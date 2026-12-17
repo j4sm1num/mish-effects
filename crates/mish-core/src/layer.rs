@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Layers.
+
+use crate::Id;
+use crate::property::{PropGroup, Property, path};
+use crate::time::Time;
+use crate::value::Value;
+use imbl::Vector;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LightType {
+    Parallel,
+    Spot,
+    Point,
+    Ambient,
+}
+
+/// What a layer shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LayerKind {
+    Solid {
+        color: [f64; 4],
+        width: u32,
+        height: u32,
+    },
+    Footage {
+        item: Id,
+    },
+    Comp {
+        item: Id,
+    },
+    Null,
+    Shape,
+    Text {
+        text: String,
+    },
+    Camera {
+        two_node: bool,
+    },
+    Light {
+        light: LightType,
+    },
+    Model {
+        item: Id,
+    },
+}
+
+impl LayerKind {
+    /// The project item this layer uses as its source, if any.
+    pub fn source_item(&self) -> Option<Id> {
+        match self {
+            LayerKind::Footage { item } | LayerKind::Comp { item } | LayerKind::Model { item } => {
+                Some(*item)
+            }
+            _ => None,
+        }
+    }
+
+    /// Layers with pixels (as opposed to null, camera and light).
+    pub fn is_visual(&self) -> bool {
+        !matches!(
+            self,
+            LayerKind::Null | LayerKind::Camera { .. } | LayerKind::Light { .. }
+        )
+    }
+}
+
+/// Layer switches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Switch {
+    Visible,
+    Audio,
+    Solo,
+    Shy,
+    Lock,
+    Adjustment,
+    ThreeD,
+    Collapse,
+    MotionBlur,
+    Guide,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Switches {
+    pub visible: bool,
+    pub audio: bool,
+    pub solo: bool,
+    pub shy: bool,
+    pub lock: bool,
+    pub adjustment: bool,
+    pub three_d: bool,
+    pub collapse: bool,
+    pub motion_blur: bool,
+    pub guide: bool,
+}
+
+impl Default for Switches {
+    fn default() -> Switches {
+        Switches {
+            visible: true,
+            audio: true,
+            solo: false,
+            shy: false,
+            lock: false,
+            adjustment: false,
+            three_d: false,
+            collapse: false,
+            motion_blur: false,
+            guide: false,
+        }
+    }
+}
+
+impl Switches {
+    pub fn get(&self, s: Switch) -> bool {
+        match s {
+            Switch::Visible => self.visible,
+            Switch::Audio => self.audio,
+            Switch::Solo => self.solo,
+            Switch::Shy => self.shy,
+            Switch::Lock => self.lock,
+            Switch::Adjustment => self.adjustment,
+            Switch::ThreeD => self.three_d,
+            Switch::Collapse => self.collapse,
+            Switch::MotionBlur => self.motion_blur,
+            Switch::Guide => self.guide,
+        }
+    }
+
+    pub fn set(&mut self, s: Switch, on: bool) {
+        let f = match s {
+            Switch::Visible => &mut self.visible,
+            Switch::Audio => &mut self.audio,
+            Switch::Solo => &mut self.solo,
+            Switch::Shy => &mut self.shy,
+            Switch::Lock => &mut self.lock,
+            Switch::Adjustment => &mut self.adjustment,
+            Switch::ThreeD => &mut self.three_d,
+            Switch::Collapse => &mut self.collapse,
+            Switch::MotionBlur => &mut self.motion_blur,
+            Switch::Guide => &mut self.guide,
+        };
+        *f = on;
+    }
+}
+
+/// Auto-orientation of a layer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoOrient {
+    #[default]
+    Off,
+    AlongPath,
+}
+
+/// A marker on a layer or a composition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Marker {
+    pub time: Time,
+    pub duration: Time,
+    pub comment: String,
+    pub label: u8,
+}
+
+/// Time stretch as an exact fraction: 1/1 is 100 %, 2/1 is 200 % (slower),
+/// -1/1 is a reversed layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Stretch {
+    pub num: i32,
+    pub den: u32,
+}
+
+impl Stretch {
+    pub const NORMAL: Stretch = Stretch { num: 1, den: 1 };
+    pub const REVERSED: Stretch = Stretch { num: -1, den: 1 };
+
+    pub fn is_valid(&self) -> bool {
+        self.num != 0 && self.den != 0
+    }
+
+    pub fn is_reversed(&self) -> bool {
+        self.num < 0
+    }
+}
+
+/// Property paths used by the model itself.
+pub mod props {
+    pub const TRANSFORM: &str = "transform";
+    pub const ANCHOR: &str = "anchor_point";
+    pub const POSITION: &str = "position";
+    pub const POSITION_X: &str = "position_x";
+    pub const POSITION_Y: &str = "position_y";
+    pub const POSITION_Z: &str = "position_z";
+    pub const SCALE: &str = "scale";
+    pub const ORIENTATION: &str = "orientation";
+    pub const ROTATION_X: &str = "rotation_x";
+    pub const ROTATION_Y: &str = "rotation_y";
+    pub const ROTATION_Z: &str = "rotation";
+    pub const OPACITY: &str = "opacity";
+    /// Time remap, in seconds of source time (f64 is allowed here).
+    pub const TIME_REMAP: &str = "time_remap";
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Layer {
+    pub name: String,
+    pub kind: LayerKind,
+    pub parent: Option<Id>,
+    /// Visible range in composition time, `in_point <= out_point`.
+    pub in_point: Time,
+    pub out_point: Time,
+    /// Composition time at which source time 0 plays (before stretch).
+    pub start_time: Time,
+    pub stretch: Stretch,
+    pub switches: Switches,
+    /// Label color index (0 = none).
+    pub label: u8,
+    pub markers: Vector<Marker>,
+    /// Position is stored as three scalar properties instead of one vector.
+    pub position_separated: bool,
+    pub auto_orient: AutoOrient,
+    pub props: PropGroup,
+}
+
+impl Layer {
+    /// A new layer with the standard transform properties, spanning `in_point..out_point`.
+    pub fn new(name: impl Into<String>, kind: LayerKind, in_point: Time, out_point: Time) -> Layer {
+        let mut props = PropGroup::default();
+        let t = |name: &str| path(&[props::TRANSFORM, name]);
+        props.insert(&t(props::ANCHOR), Property::spatial(Value::Vec3([0.0; 3])));
+        props.insert(
+            &t(props::POSITION),
+            Property::spatial(Value::Vec3([0.0; 3])),
+        );
+        props.insert(&t(props::SCALE), Property::new(Value::Vec3([100.0; 3])));
+        props.insert(&t(props::ORIENTATION), Property::new(Value::Vec3([0.0; 3])));
+        props.insert(&t(props::ROTATION_X), Property::new(Value::Scalar(0.0)));
+        props.insert(&t(props::ROTATION_Y), Property::new(Value::Scalar(0.0)));
+        props.insert(&t(props::ROTATION_Z), Property::new(Value::Scalar(0.0)));
+        props.insert(&t(props::OPACITY), Property::new(Value::Scalar(100.0)));
+        Layer {
+            name: name.into(),
+            kind,
+            parent: None,
+            in_point,
+            out_point,
+            start_time: in_point,
+            stretch: Stretch::NORMAL,
+            switches: Switches::default(),
+            label: 0,
+            markers: Vector::new(),
+            position_separated: false,
+            auto_orient: AutoOrient::Off,
+            props,
+        }
+    }
+
+    pub fn time_remap_enabled(&self) -> bool {
+        self.props.get(&path(&[props::TIME_REMAP])).is_some()
+    }
+}

@@ -9,10 +9,18 @@ publish.workspace = true
 
 [dependencies]
 serde = { workspace = true }
+imbl = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
+# The integration tests use the random command generator.
+mish-core = { path = ".", features = ["testgen"] }
 proptest = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]
 workspace = true
+
+[features]
+# Random commands for property tests in this and other crates.
+testgen = []

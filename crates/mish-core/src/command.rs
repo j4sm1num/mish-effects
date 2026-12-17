@@ -1,0 +1,707 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Commands: the only way to change a project.
+//!
+//! A command either applies completely and leaves a valid project, or fails and changes
+//! nothing. Commands carry every id they create, so replaying a list of commands is
+//! deterministic (the crash journal relies on this).
+
+use crate::Id;
+use crate::layer::{AutoOrient, Layer, LayerKind, Marker, Stretch, Switch, props};
+use crate::project::{Comp, CompSettings, Footage, Item, ItemKind, Project, ProjectSettings};
+use crate::property::{Keyframe, PropNode, Property};
+use crate::time::Time;
+use crate::validate;
+use crate::value::{Value, ValueKind};
+use serde::{Deserialize, Serialize};
+
+/// A layer inside a composition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LayerRef {
+    pub comp: Id,
+    pub layer: Id,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Command {
+    SetProjectSettings {
+        settings: ProjectSettings,
+    },
+
+    AddFolder {
+        id: Id,
+        name: String,
+        parent: Option<Id>,
+    },
+    AddFootage {
+        id: Id,
+        name: String,
+        parent: Option<Id>,
+        footage: Footage,
+    },
+    AddComp {
+        id: Id,
+        name: String,
+        parent: Option<Id>,
+        settings: CompSettings,
+    },
+    RenameItem {
+        id: Id,
+        name: String,
+    },
+    MoveItem {
+        id: Id,
+        parent: Option<Id>,
+    },
+    /// Fails if the item is used by a layer, or is a folder that is not empty.
+    RemoveItem {
+        id: Id,
+    },
+    SetFootage {
+        id: Id,
+        footage: Footage,
+    },
+
+    SetCompSettings {
+        comp: Id,
+        settings: CompSettings,
+    },
+    SetWorkArea {
+        comp: Id,
+        range: [Time; 2],
+    },
+    SetCompMarkers {
+        comp: Id,
+        markers: Vec<Marker>,
+    },
+
+    /// Insert a layer at `index` in the stacking order (0 = top).
+    AddLayer {
+        comp: Id,
+        id: Id,
+        index: usize,
+        layer: Box<Layer>,
+    },
+    /// Children are unparented; layer references to it become empty.
+    RemoveLayer {
+        at: LayerRef,
+    },
+    MoveLayer {
+        at: LayerRef,
+        index: usize,
+    },
+    RenameLayer {
+        at: LayerRef,
+        name: String,
+    },
+    SetLayerLabel {
+        at: LayerRef,
+        label: u8,
+    },
+    SetLayerKind {
+        at: LayerRef,
+        kind: LayerKind,
+    },
+    SetSwitch {
+        at: LayerRef,
+        switch: Switch,
+        on: bool,
+    },
+    SetParent {
+        at: LayerRef,
+        parent: Option<Id>,
+    },
+    SetTiming {
+        at: LayerRef,
+        in_point: Time,
+        out_point: Time,
+        start_time: Time,
+        stretch: Stretch,
+    },
+    SetAutoOrient {
+        at: LayerRef,
+        mode: AutoOrient,
+    },
+    SetLayerMarkers {
+        at: LayerRef,
+        markers: Vec<Marker>,
+    },
+    /// Switch between one spatial `position` and `position_x/y/z`. `position` holds the
+    /// new properties: one Vec3 when joining, three scalars (x, y, z) when separating.
+    SetPositionSeparated {
+        at: LayerRef,
+        separated: bool,
+        position: Vec<Property>,
+    },
+
+    /// Set the static value of a property.
+    SetValue {
+        at: LayerRef,
+        path: Vec<String>,
+        value: Value,
+    },
+    /// Add a keyframe, replacing one at the same time.
+    SetKey {
+        at: LayerRef,
+        path: Vec<String>,
+        key: Keyframe,
+    },
+    RemoveKey {
+        at: LayerRef,
+        path: Vec<String>,
+        time: Time,
+    },
+    /// Replace a whole property (value and keys). Kind and spatiality must not change.
+    SetProperty {
+        at: LayerRef,
+        path: Vec<String>,
+        prop: Property,
+    },
+    InsertProperty {
+        at: LayerRef,
+        path: Vec<String>,
+        prop: Property,
+    },
+    RemoveProperty {
+        at: LayerRef,
+        path: Vec<String>,
+    },
+
+    /// Several commands as one undo step. All apply or none.
+    Batch {
+        label: String,
+        commands: Vec<Command>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum CmdError {
+    #[error("no item {0}")]
+    NoItem(Id),
+    #[error("item {0} is not a composition")]
+    NotComp(Id),
+    #[error("item {0} is not a folder")]
+    NotFolder(Id),
+    #[error("item {0} is not footage")]
+    NotFootage(Id),
+    #[error("no layer {1} in composition {0}")]
+    NoLayer(Id, Id),
+    #[error("id {0} is already in use")]
+    IdInUse(Id),
+    #[error("no property {0}")]
+    NoProperty(String),
+    #[error("property {0} already exists")]
+    PropertyExists(String),
+    #[error("expected a {expected:?} value, got {got:?}")]
+    WrongKind { expected: ValueKind, got: ValueKind },
+    #[error("invalid: {0}")]
+    Invalid(String),
+    #[error("this change would create a cycle")]
+    Cycle,
+    #[error("item {0} is used by a layer")]
+    InUse(Id),
+    #[error("folder {0} is not empty")]
+    FolderNotEmpty(Id),
+    #[error("layer {0} is locked")]
+    Locked(Id),
+}
+
+impl Command {
+    /// A short name for the undo menu.
+    pub fn label(&self) -> String {
+        use Command::*;
+        match self {
+            SetProjectSettings { .. } => "Project Settings",
+            AddFolder { .. } => "New Folder",
+            AddFootage { .. } => "Import",
+            AddComp { .. } => "New Composition",
+            RenameItem { .. } | RenameLayer { .. } => "Rename",
+            MoveItem { .. } => "Move Item",
+            RemoveItem { .. } => "Delete Item",
+            SetFootage { .. } => "Interpret Footage",
+            SetCompSettings { .. } => "Composition Settings",
+            SetWorkArea { .. } => "Work Area",
+            SetCompMarkers { .. } | SetLayerMarkers { .. } => "Markers",
+            AddLayer { .. } => "New Layer",
+            RemoveLayer { .. } => "Delete Layer",
+            MoveLayer { .. } => "Reorder Layers",
+            SetLayerLabel { .. } => "Label",
+            SetLayerKind { .. } => "Replace Source",
+            SetSwitch { .. } => "Layer Switch",
+            SetParent { .. } => "Parent",
+            SetTiming { .. } => "Layer Timing",
+            SetAutoOrient { .. } => "Auto-Orient",
+            SetPositionSeparated { .. } => "Separate Dimensions",
+            SetValue { .. } | SetProperty { .. } => "Change Value",
+            SetKey { .. } => "Keyframe",
+            RemoveKey { .. } => "Delete Keyframe",
+            InsertProperty { .. } => "Add Property",
+            RemoveProperty { .. } => "Remove Property",
+            Batch { label, .. } => return label.clone(),
+        }
+        .to_owned()
+    }
+
+    /// Apply to `project`. On error the project is unchanged.
+    pub fn apply(&self, project: &mut Project) -> Result<(), CmdError> {
+        let mut next = project.clone();
+        apply_one(self, &mut next)?;
+        *project = next;
+        Ok(())
+    }
+}
+
+fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
+    use Command::*;
+    match cmd {
+        SetProjectSettings { settings } => {
+            validate::project_settings(settings)?;
+            p.settings = settings.clone();
+        }
+        AddFolder { id, name, parent } => add_item(p, *id, name, *parent, ItemKind::Folder)?,
+        AddFootage {
+            id,
+            name,
+            parent,
+            footage,
+        } => {
+            validate::footage(footage)?;
+            add_item(p, *id, name, *parent, ItemKind::Footage(footage.clone()))?;
+        }
+        AddComp {
+            id,
+            name,
+            parent,
+            settings,
+        } => {
+            validate::comp_settings(settings)?;
+            add_item(
+                p,
+                *id,
+                name,
+                *parent,
+                ItemKind::Comp(Comp::new(settings.clone())),
+            )?;
+        }
+        RenameItem { id, name } => {
+            validate::name(name)?;
+            item_mut(p, *id)?.name = name.clone();
+        }
+        MoveItem { id, parent } => {
+            item(p, *id)?;
+            check_folder(p, *parent)?;
+            if let Some(f) = parent
+                && folder_reaches(p, *f, *id)
+            {
+                return Err(CmdError::Cycle);
+            }
+            item_mut(p, *id)?.parent = *parent;
+        }
+        RemoveItem { id } => {
+            let it = item(p, *id)?;
+            if matches!(it.kind, ItemKind::Folder)
+                && p.items.values().any(|i| i.parent == Some(*id))
+            {
+                return Err(CmdError::FolderNotEmpty(*id));
+            }
+            if p.item_is_used(*id) {
+                return Err(CmdError::InUse(*id));
+            }
+            p.items.remove(id);
+        }
+        SetFootage { id, footage } => {
+            validate::footage(footage)?;
+            match &mut item_mut(p, *id)?.kind {
+                ItemKind::Footage(f) => *f = footage.clone(),
+                _ => return Err(CmdError::NotFootage(*id)),
+            }
+        }
+        SetCompSettings { comp, settings } => {
+            validate::comp_settings(settings)?;
+            let c = comp_mut(p, *comp)?;
+            c.settings = settings.clone();
+            c.work_area = [
+                c.work_area[0].min(settings.duration),
+                c.work_area[1].min(settings.duration),
+            ];
+        }
+        SetWorkArea { comp, range } => {
+            let c = comp_mut(p, *comp)?;
+            if !(Time::ZERO <= range[0] && range[0] < range[1] && range[1] <= c.settings.duration) {
+                return Err(CmdError::Invalid(
+                    "work area outside the composition".into(),
+                ));
+            }
+            c.work_area = *range;
+        }
+        SetCompMarkers { comp, markers } => {
+            validate::markers(markers)?;
+            comp_mut(p, *comp)?.markers = markers.iter().cloned().collect();
+        }
+        AddLayer {
+            comp,
+            id,
+            index,
+            layer,
+        } => {
+            if p.id_in_use(*id) || *id == Id(0) {
+                return Err(CmdError::IdInUse(*id));
+            }
+            let c = comp_ref(p, *comp)?;
+            if *index > c.order.len() {
+                return Err(CmdError::Invalid(format!(
+                    "layer index {index} out of range"
+                )));
+            }
+            let mut c = c.clone();
+            c.layers.insert(*id, (**layer).clone());
+            c.order.insert(*index, *id);
+            validate::layer(p, *comp, &c, *id)?;
+            *comp_mut(p, *comp)? = c;
+            p.next_id = p.next_id.max(id.0 + 1);
+        }
+        RemoveLayer { at } => {
+            unlocked(p, *at)?;
+            let c = comp_mut(p, at.comp)?;
+            c.layers.remove(&at.layer);
+            c.order.retain(|l| *l != at.layer);
+            let ids: Vec<Id> = c.layers.keys().copied().collect();
+            for id in ids {
+                if let Some(l) = c.layers.get_mut(&id) {
+                    if l.parent == Some(at.layer) {
+                        l.parent = None;
+                    }
+                    clear_layer_refs(l, at.layer);
+                }
+            }
+        }
+        MoveLayer { at, index } => {
+            unlocked(p, *at)?;
+            let c = comp_mut(p, at.comp)?;
+            if *index >= c.order.len() {
+                return Err(CmdError::Invalid(format!(
+                    "layer index {index} out of range"
+                )));
+            }
+            c.order.retain(|l| *l != at.layer);
+            c.order.insert(*index, at.layer);
+        }
+        RenameLayer { at, name } => {
+            validate::name(name)?;
+            edit_layer(p, *at, |l| {
+                l.name = name.clone();
+                Ok(())
+            })?;
+        }
+        SetLayerLabel { at, label } => edit_layer(p, *at, |l| {
+            l.label = *label;
+            Ok(())
+        })?,
+        SetLayerKind { at, kind } => edit_layer(p, *at, |l| {
+            l.kind = kind.clone();
+            Ok(())
+        })?,
+        SetSwitch { at, switch, on } => {
+            // Switches work on locked layers too (that is how a layer is unlocked).
+            let c = comp_mut(p, at.comp)?;
+            let l = c
+                .layers
+                .get_mut(&at.layer)
+                .ok_or(CmdError::NoLayer(at.comp, at.layer))?;
+            l.switches.set(*switch, *on);
+        }
+        SetParent { at, parent } => edit_layer(p, *at, |l| {
+            l.parent = *parent;
+            Ok(())
+        })?,
+        SetTiming {
+            at,
+            in_point,
+            out_point,
+            start_time,
+            stretch,
+        } => edit_layer(p, *at, |l| {
+            l.in_point = *in_point;
+            l.out_point = *out_point;
+            l.start_time = *start_time;
+            l.stretch = *stretch;
+            Ok(())
+        })?,
+        SetAutoOrient { at, mode } => edit_layer(p, *at, |l| {
+            l.auto_orient = *mode;
+            Ok(())
+        })?,
+        SetLayerMarkers { at, markers } => {
+            validate::markers(markers)?;
+            edit_layer(p, *at, |l| {
+                l.markers = markers.iter().cloned().collect();
+                Ok(())
+            })?;
+        }
+        SetPositionSeparated {
+            at,
+            separated,
+            position,
+        } => edit_layer(p, *at, |l| {
+            let t = |n: &str| vec![props::TRANSFORM.to_owned(), n.to_owned()];
+            let names: &[&str] = if *separated {
+                &[props::POSITION_X, props::POSITION_Y, props::POSITION_Z]
+            } else {
+                &[props::POSITION]
+            };
+            if position.len() != names.len() {
+                return Err(CmdError::Invalid(format!(
+                    "expected {} position properties",
+                    names.len()
+                )));
+            }
+            for n in [
+                props::POSITION,
+                props::POSITION_X,
+                props::POSITION_Y,
+                props::POSITION_Z,
+            ] {
+                l.props.remove(&t(n));
+            }
+            for (n, prop) in names.iter().zip(position) {
+                l.props.insert(&t(n), prop.clone());
+            }
+            l.position_separated = *separated;
+            Ok(())
+        })?,
+        SetValue { at, path, value } => edit_layer(p, *at, |l| {
+            let prop = prop_mut(l, path)?;
+            kind_matches(prop.kind, value.kind())?;
+            prop.value = value.clone();
+            Ok(())
+        })?,
+        SetKey { at, path, key } => edit_layer(p, *at, |l| {
+            let prop = prop_mut(l, path)?;
+            kind_matches(prop.kind, key.value.kind())?;
+            prop.set_key(key.clone());
+            Ok(())
+        })?,
+        RemoveKey { at, path, time } => edit_layer(p, *at, |l| {
+            let prop = prop_mut(l, path)?;
+            prop.remove_key(*time)
+                .ok_or_else(|| CmdError::Invalid(format!("no keyframe at {time}")))?;
+            Ok(())
+        })?,
+        SetProperty { at, path, prop } => edit_layer(p, *at, |l| {
+            let old = prop_mut(l, path)?;
+            kind_matches(old.kind, prop.kind)?;
+            if old.spatial != prop.spatial {
+                return Err(CmdError::Invalid(
+                    "spatiality of a property cannot change".into(),
+                ));
+            }
+            *old = prop.clone();
+            Ok(())
+        })?,
+        InsertProperty { at, path, prop } => edit_layer(p, *at, |l| {
+            if path.is_empty() {
+                return Err(CmdError::Invalid("empty property path".into()));
+            }
+            if node_exists(l, path) {
+                return Err(CmdError::PropertyExists(path.join(".")));
+            }
+            l.props.insert(path, prop.clone());
+            Ok(())
+        })?,
+        RemoveProperty { at, path } => edit_layer(p, *at, |l| {
+            if is_core_property(path) {
+                return Err(CmdError::Invalid(format!(
+                    "{} cannot be removed",
+                    path.join(".")
+                )));
+            }
+            l.props
+                .remove(path)
+                .ok_or_else(|| CmdError::NoProperty(path.join(".")))?;
+            Ok(())
+        })?,
+        Batch { label: _, commands } => {
+            for c in commands {
+                apply_one(c, p)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn add_item(
+    p: &mut Project,
+    id: Id,
+    name: &str,
+    parent: Option<Id>,
+    kind: ItemKind,
+) -> Result<(), CmdError> {
+    if p.id_in_use(id) || id == Id(0) {
+        return Err(CmdError::IdInUse(id));
+    }
+    validate::name(name)?;
+    check_folder(p, parent)?;
+    p.items.insert(
+        id,
+        Item {
+            name: name.to_owned(),
+            parent,
+            kind,
+        },
+    );
+    p.next_id = p.next_id.max(id.0 + 1);
+    Ok(())
+}
+
+fn item(p: &Project, id: Id) -> Result<&Item, CmdError> {
+    p.items.get(&id).ok_or(CmdError::NoItem(id))
+}
+
+fn item_mut(p: &mut Project, id: Id) -> Result<&mut Item, CmdError> {
+    p.items.get_mut(&id).ok_or(CmdError::NoItem(id))
+}
+
+fn comp_ref(p: &Project, id: Id) -> Result<&Comp, CmdError> {
+    match &item(p, id)?.kind {
+        ItemKind::Comp(c) => Ok(c),
+        _ => Err(CmdError::NotComp(id)),
+    }
+}
+
+fn comp_mut(p: &mut Project, id: Id) -> Result<&mut Comp, CmdError> {
+    match &mut item_mut(p, id)?.kind {
+        ItemKind::Comp(c) => Ok(c),
+        _ => Err(CmdError::NotComp(id)),
+    }
+}
+
+fn check_folder(p: &Project, folder: Option<Id>) -> Result<(), CmdError> {
+    match folder {
+        None => Ok(()),
+        Some(f) => match item(p, f)?.kind {
+            ItemKind::Folder => Ok(()),
+            _ => Err(CmdError::NotFolder(f)),
+        },
+    }
+}
+
+/// True if folder `from` is `target` or lies inside it.
+fn folder_reaches(p: &Project, from: Id, target: Id) -> bool {
+    let mut cur = Some(from);
+    let mut steps = 0usize;
+    while let Some(c) = cur {
+        if c == target {
+            return true;
+        }
+        steps += 1;
+        if steps > p.items.len() {
+            return true;
+        }
+        cur = p.items.get(&c).and_then(|i| i.parent);
+    }
+    false
+}
+
+fn unlocked(p: &Project, at: LayerRef) -> Result<(), CmdError> {
+    let l = comp_ref(p, at.comp)?
+        .layers
+        .get(&at.layer)
+        .ok_or(CmdError::NoLayer(at.comp, at.layer))?;
+    if l.switches.lock {
+        return Err(CmdError::Locked(at.layer));
+    }
+    Ok(())
+}
+
+/// Edit a copy of an unlocked layer, validate it in place, then store it.
+fn edit_layer(
+    p: &mut Project,
+    at: LayerRef,
+    f: impl FnOnce(&mut Layer) -> Result<(), CmdError>,
+) -> Result<(), CmdError> {
+    unlocked(p, at)?;
+    let mut c = comp_ref(p, at.comp)?.clone();
+    let l = c
+        .layers
+        .get_mut(&at.layer)
+        .ok_or(CmdError::NoLayer(at.comp, at.layer))?;
+    f(l)?;
+    validate::layer(p, at.comp, &c, at.layer)?;
+    *comp_mut(p, at.comp)? = c;
+    Ok(())
+}
+
+fn prop_mut<'a>(l: &'a mut Layer, path: &[String]) -> Result<&'a mut Property, CmdError> {
+    l.props
+        .get_mut(path)
+        .ok_or_else(|| CmdError::NoProperty(path.join(".")))
+}
+
+fn node_exists(l: &Layer, path: &[String]) -> bool {
+    let Some((last, parents)) = path.split_last() else {
+        return false;
+    };
+    let mut g = &l.props;
+    for name in parents {
+        match g.0.get(name) {
+            Some(PropNode::Group(inner)) => g = inner,
+            Some(PropNode::Prop(_)) => return true,
+            None => return false,
+        }
+    }
+    g.0.contains_key(last)
+}
+
+fn kind_matches(expected: ValueKind, got: ValueKind) -> Result<(), CmdError> {
+    if expected == got {
+        Ok(())
+    } else {
+        Err(CmdError::WrongKind { expected, got })
+    }
+}
+
+/// Transform properties every layer keeps. Position is handled by `SetPositionSeparated`.
+fn is_core_property(path: &[String]) -> bool {
+    match path {
+        [g, name] if g == props::TRANSFORM => [
+            props::ANCHOR,
+            props::POSITION,
+            props::POSITION_X,
+            props::POSITION_Y,
+            props::POSITION_Z,
+            props::SCALE,
+            props::ORIENTATION,
+            props::ROTATION_X,
+            props::ROTATION_Y,
+            props::ROTATION_Z,
+            props::OPACITY,
+        ]
+        .contains(&name.as_str()),
+        [g] => g == props::TRANSFORM,
+        _ => false,
+    }
+}
+
+fn clear_layer_refs(l: &mut Layer, removed: Id) {
+    let paths: Vec<Vec<String>> = l
+        .props
+        .walk()
+        .into_iter()
+        .filter(|(_, p)| p.kind == ValueKind::Layer)
+        .map(|(path, _)| path)
+        .collect();
+    for path in paths {
+        if let Some(prop) = l.props.get_mut(&path) {
+            if prop.value == Value::Layer(Some(removed)) {
+                prop.value = Value::Layer(None);
+            }
+            for i in 0..prop.keys.len() {
+                if prop.keys[i].value == Value::Layer(Some(removed)) {
+                    let mut k = prop.keys[i].clone();
+                    k.value = Value::Layer(None);
+                    prop.keys.set(i, k);
+                }
+            }
+        }
+    }
+}

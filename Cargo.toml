@@ -37,7 +37,8 @@ egui_dock = "0.23"
 pollster = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+imbl = { version = "7", features = ["serde"] }
 thiserror = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }
 resvg = "0.51"

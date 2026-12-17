@@ -1,0 +1,515 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Random commands for property tests (feature `testgen`).
+//!
+//! Commands are drawn against the current project, so most of them apply; some are
+//! invalid on purpose (wrong ids, cycles, bad values) to check that failures change nothing.
+
+use crate::Id;
+use crate::command::{Command, LayerRef};
+use crate::layer::{AutoOrient, Layer, LayerKind, LightType, Marker, Stretch, Switch, props};
+use crate::project::{
+    AlphaMode, BitDepth, CompSettings, Footage, ItemKind, Project, ProjectSettings,
+};
+use crate::property::{Ease, Interp, Keyframe, Property, path, temporal_dims};
+use crate::time::{FLICKS_PER_SECOND, FrameRate, Time};
+use crate::value::{BezierPath, Value, ValueKind};
+
+/// SplitMix64: small, fast, deterministic.
+#[derive(Clone, Debug)]
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Rng {
+        Rng(seed)
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform in `0..n` (n > 0).
+    pub fn below(&mut self, n: usize) -> usize {
+        (self.next_u64() % n.max(1) as u64) as usize
+    }
+
+    pub fn chance(&mut self, percent: u32) -> bool {
+        self.below(100) < percent as usize
+    }
+
+    /// A value with few significant digits, like a user would type, plus some odd ones.
+    pub fn num(&mut self) -> f64 {
+        match self.below(6) {
+            0 => 0.0,
+            1 => (self.below(2001) as f64 - 1000.0) / 4.0,
+            2 => self.next_u64() as f64 / u64::MAX as f64,
+            3 => (self.below(200_001) as f64 - 100_000.0) * 1e-3,
+            4 => f64::from_bits(0x3FF0_0000_0000_0000 | (self.next_u64() >> 12)) - 1.0,
+            _ => -(self.below(10) as f64) * 1e7,
+        }
+    }
+
+    pub fn pick<T: Clone>(&mut self, items: &[T]) -> Option<T> {
+        if items.is_empty() {
+            None
+        } else {
+            Some(items[self.below(items.len())].clone())
+        }
+    }
+
+    fn time(&mut self) -> Time {
+        Time(self.below(20 * 30) as i64 * FLICKS_PER_SECOND / 30)
+    }
+
+    fn name(&mut self) -> String {
+        const PARTS: [&str; 8] = ["Main", "Слой", "bg", "Title", "日本", "x", "", "Null 1"];
+        format!(
+            "{} {}",
+            self.pick(&PARTS).unwrap_or_default(),
+            self.below(100)
+        )
+    }
+}
+
+fn settings(rng: &mut Rng) -> CompSettings {
+    let rates = [
+        FrameRate::FPS_24,
+        FrameRate::FPS_29_97,
+        FrameRate::FPS_30,
+        FrameRate::FPS_59_94,
+    ];
+    CompSettings {
+        width: 1 + rng.below(4000) as u32,
+        height: 1 + rng.below(4000) as u32,
+        pixel_aspect: [1 + rng.below(3) as u32, 1 + rng.below(2) as u32],
+        frame_rate: rng.pick(&rates).unwrap_or(FrameRate::FPS_30),
+        duration: Time((1 + rng.below(60)) as i64 * FLICKS_PER_SECOND),
+        start_time: Time::ZERO,
+        background: [rng.num(), rng.num(), rng.num()],
+    }
+}
+
+fn value(rng: &mut Rng, kind: ValueKind, layers: &[Id]) -> Value {
+    match kind {
+        ValueKind::Scalar => Value::Scalar(rng.num()),
+        ValueKind::Vec2 => Value::Vec2([rng.num(), rng.num()]),
+        ValueKind::Vec3 => Value::Vec3([rng.num(), rng.num(), rng.num()]),
+        ValueKind::Color => Value::Color([rng.num(), rng.num(), rng.num(), rng.num()]),
+        ValueKind::Path => {
+            let n = rng.below(5);
+            let mut pts = || (0..n).map(|_| [rng.num(), rng.num()]).collect::<Vec<_>>();
+            let (vertices, in_tangents, out_tangents) = (pts(), pts(), pts());
+            Value::Path(BezierPath {
+                vertices,
+                in_tangents,
+                out_tangents,
+                closed: rng.chance(50),
+            })
+        }
+        ValueKind::Text => Value::Text(rng.name()),
+        ValueKind::Enum => Value::Enum(rng.below(30) as u32),
+        ValueKind::Layer => Value::Layer(if rng.chance(30) {
+            None
+        } else {
+            rng.pick(layers)
+        }),
+    }
+}
+
+fn keyframe(rng: &mut Rng, kind: ValueKind, spatial: bool, layers: &[Id]) -> Keyframe {
+    let dims = temporal_dims(kind, spatial);
+    let interps = [Interp::Linear, Interp::Bezier, Interp::Hold];
+    let ease = |rng: &mut Rng| -> Vec<Ease> {
+        (0..dims)
+            .map(|_| Ease::new(rng.num(), rng.below(1001) as f64 / 1000.0))
+            .collect()
+    };
+    let mut k = Keyframe::linear(rng.time(), value(rng, kind, layers), dims);
+    k.in_interp = rng.pick(&interps).unwrap_or(Interp::Linear);
+    k.out_interp = rng.pick(&interps).unwrap_or(Interp::Linear);
+    k.in_ease = ease(rng);
+    k.out_ease = ease(rng);
+    k.auto_bezier = rng.chance(20);
+    k.continuous = rng.chance(20);
+    k.roving = spatial && rng.chance(20);
+    if spatial {
+        k.spatial_in = [rng.num(), rng.num(), rng.num()];
+        k.spatial_out = [rng.num(), rng.num(), rng.num()];
+        k.spatial_auto = rng.chance(30);
+    }
+    k
+}
+
+fn markers(rng: &mut Rng) -> Vec<Marker> {
+    (0..rng.below(3))
+        .map(|_| Marker {
+            time: rng.time(),
+            duration: rng.time(),
+            comment: rng.name(),
+            label: rng.below(16) as u8,
+        })
+        .collect()
+}
+
+/// A random command against `p`.
+pub fn command(p: &Project, rng: &mut Rng) -> Command {
+    let folders: Vec<Id> = p
+        .items
+        .iter()
+        .filter(|(_, i)| matches!(i.kind, ItemKind::Folder))
+        .map(|(id, _)| *id)
+        .collect();
+    let footage: Vec<Id> = p
+        .items
+        .iter()
+        .filter(|(_, i)| matches!(i.kind, ItemKind::Footage(_)))
+        .map(|(id, _)| *id)
+        .collect();
+    let comps: Vec<Id> = p.comps().map(|(id, _, _)| id).collect();
+    let items: Vec<Id> = p.items.keys().copied().collect();
+    // Sometimes an id that does not exist.
+    let bogus = Id(p.next_id + rng.below(3) as u64);
+    let folder = |rng: &mut Rng| {
+        if rng.chance(50) {
+            None
+        } else {
+            rng.pick(&folders)
+        }
+    };
+    let new_id = if rng.chance(95) {
+        p.peek_id()
+    } else {
+        rng.pick(&items).unwrap_or(bogus)
+    };
+
+    // Item-level commands while there is little to work with, layer-level after.
+    let layered: Vec<LayerRef> = p
+        .comps()
+        .flat_map(|(cid, _, c)| {
+            c.layers.keys().map(move |l| LayerRef {
+                comp: cid,
+                layer: *l,
+            })
+        })
+        .collect();
+    let roll = rng.below(100);
+    if comps.is_empty() || roll < 15 || (layered.is_empty() && roll < 40) {
+        return match rng.below(9) {
+            0 => Command::AddFolder {
+                id: new_id,
+                name: rng.name(),
+                parent: folder(rng),
+            },
+            1 => Command::AddFootage {
+                id: new_id,
+                name: rng.name(),
+                parent: folder(rng),
+                footage: Footage {
+                    path: format!("/media/clip{}.mov", rng.below(50)),
+                    sequence: if rng.chance(30) {
+                        Some([1, 1 + rng.below(100) as u32])
+                    } else {
+                        None
+                    },
+                    frame_rate: if rng.chance(30) {
+                        Some(FrameRate::FPS_25)
+                    } else {
+                        None
+                    },
+                    alpha: rng
+                        .pick(&[
+                            AlphaMode::Straight,
+                            AlphaMode::Premultiplied,
+                            AlphaMode::Ignore,
+                        ])
+                        .unwrap_or_default(),
+                    pixel_aspect: [1, 1],
+                    color_space: None,
+                    loops: 1 + rng.below(3) as u32,
+                    proxy: None,
+                },
+            },
+            2 | 3 => Command::AddComp {
+                id: new_id,
+                name: rng.name(),
+                parent: folder(rng),
+                settings: settings(rng),
+            },
+            4 => Command::RenameItem {
+                id: rng.pick(&items).unwrap_or(bogus),
+                name: rng.name(),
+            },
+            5 => Command::MoveItem {
+                id: rng.pick(&items).unwrap_or(bogus),
+                parent: folder(rng),
+            },
+            6 => Command::RemoveItem {
+                id: rng.pick(&items).unwrap_or(bogus),
+            },
+            7 => Command::SetCompSettings {
+                comp: rng.pick(&comps).unwrap_or(bogus),
+                settings: settings(rng),
+            },
+            _ => Command::SetProjectSettings {
+                settings: ProjectSettings {
+                    bit_depth: rng
+                        .pick(&[BitDepth::Eight, BitDepth::Sixteen, BitDepth::ThirtyTwo])
+                        .unwrap_or_default(),
+                    working_space: if rng.chance(50) {
+                        Some("ACEScg".into())
+                    } else {
+                        None
+                    },
+                    linear_blending: rng.chance(50),
+                },
+            },
+        };
+    }
+
+    if layered.is_empty() || roll < 50 {
+        let comp = rng.pick(&comps).unwrap_or(bogus);
+        let len = p.comp(comp).map_or(0, |c| c.order.len());
+        let dur = p
+            .comp(comp)
+            .map_or(Time(FLICKS_PER_SECOND), |c| c.settings.duration);
+        let kind = match rng.below(9) {
+            0 => LayerKind::Solid {
+                color: [rng.num(), rng.num(), rng.num(), 1.0],
+                width: 1920,
+                height: 1080,
+            },
+            1 => LayerKind::Footage {
+                item: rng.pick(&footage).unwrap_or(bogus),
+            },
+            2 => LayerKind::Comp {
+                item: rng.pick(&comps).unwrap_or(bogus),
+            },
+            3 => LayerKind::Shape,
+            4 => LayerKind::Text { text: rng.name() },
+            5 => LayerKind::Camera {
+                two_node: rng.chance(50),
+            },
+            6 => LayerKind::Light {
+                light: rng
+                    .pick(&[
+                        LightType::Parallel,
+                        LightType::Spot,
+                        LightType::Point,
+                        LightType::Ambient,
+                    ])
+                    .unwrap_or(LightType::Point),
+            },
+            7 => LayerKind::Model {
+                item: rng.pick(&footage).unwrap_or(bogus),
+            },
+            _ => LayerKind::Null,
+        };
+        let mut layer = Layer::new(rng.name(), kind, Time::ZERO, dur);
+        layer.switches.adjustment = rng.chance(10);
+        return Command::AddLayer {
+            comp,
+            id: new_id,
+            index: rng.below(len + 1),
+            layer: Box::new(layer),
+        };
+    }
+
+    let at = rng.pick(&layered).unwrap_or(LayerRef {
+        comp: bogus,
+        layer: bogus,
+    });
+    let comp = p.comp(at.comp);
+    let siblings: Vec<Id> = comp
+        .map(|c| c.layers.keys().copied().collect())
+        .unwrap_or_default();
+    let layer = comp.and_then(|c| c.layers.get(&at.layer));
+    let props: Vec<(Vec<String>, ValueKind, bool)> = layer
+        .map(|l| {
+            l.props
+                .walk()
+                .into_iter()
+                .map(|(path, p)| (path, p.kind, p.spatial))
+                .collect()
+        })
+        .unwrap_or_default();
+    let switches = [
+        Switch::Visible,
+        Switch::Audio,
+        Switch::Solo,
+        Switch::Shy,
+        Switch::Lock,
+        Switch::Adjustment,
+        Switch::ThreeD,
+        Switch::Collapse,
+        Switch::MotionBlur,
+        Switch::Guide,
+    ];
+    match rng.below(20) {
+        0 => Command::RemoveLayer { at },
+        1 => Command::MoveLayer {
+            at,
+            index: rng.below(siblings.len() + 1),
+        },
+        2 => Command::RenameLayer {
+            at,
+            name: rng.name(),
+        },
+        3 => Command::SetLayerLabel {
+            at,
+            label: rng.below(16) as u8,
+        },
+        // Unlock more often than lock, so locked layers do not freeze the test.
+        4 | 5 => {
+            let switch = rng.pick(&switches).unwrap_or(Switch::Visible);
+            let on = if switch == Switch::Lock {
+                rng.chance(20)
+            } else {
+                rng.chance(50)
+            };
+            Command::SetSwitch { at, switch, on }
+        }
+        6 => Command::SetParent {
+            at,
+            parent: if rng.chance(30) {
+                None
+            } else {
+                rng.pick(&siblings)
+            },
+        },
+        7 => {
+            let a = rng.time();
+            let b = rng.time();
+            let stretch = rng
+                .pick(&[
+                    Stretch::NORMAL,
+                    Stretch::REVERSED,
+                    Stretch { num: 2, den: 1 },
+                    Stretch { num: 1, den: 3 },
+                ])
+                .unwrap_or(Stretch::NORMAL);
+            Command::SetTiming {
+                at,
+                in_point: a.min(b),
+                out_point: a.max(b),
+                start_time: rng.time(),
+                stretch,
+            }
+        }
+        8 => Command::SetAutoOrient {
+            at,
+            mode: if rng.chance(50) {
+                AutoOrient::AlongPath
+            } else {
+                AutoOrient::Off
+            },
+        },
+        9 => Command::SetLayerMarkers {
+            at,
+            markers: markers(rng),
+        },
+        10 => Command::SetCompMarkers {
+            comp: at.comp,
+            markers: markers(rng),
+        },
+        11 => {
+            let separated = !layer.is_some_and(|l| l.position_separated);
+            let position = if separated {
+                (0..3)
+                    .map(|_| Property::new(Value::Scalar(rng.num())))
+                    .collect()
+            } else {
+                vec![Property::spatial(Value::Vec3([
+                    rng.num(),
+                    rng.num(),
+                    rng.num(),
+                ]))]
+            };
+            Command::SetPositionSeparated {
+                at,
+                separated,
+                position,
+            }
+        }
+        12 | 13 => {
+            let (path, kind, _) =
+                rng.pick(&props)
+                    .unwrap_or((vec!["nope".into()], ValueKind::Scalar, false));
+            // Mostly the right kind, sometimes the wrong one.
+            let kind = if rng.chance(90) {
+                kind
+            } else {
+                ValueKind::Text
+            };
+            Command::SetValue {
+                at,
+                path,
+                value: value(rng, kind, &siblings),
+            }
+        }
+        14..=16 => {
+            let (path, kind, spatial) =
+                rng.pick(&props)
+                    .unwrap_or((vec!["nope".into()], ValueKind::Scalar, false));
+            Command::SetKey {
+                at,
+                path,
+                key: keyframe(rng, kind, spatial, &siblings),
+            }
+        }
+        17 => {
+            let (path, _, _) =
+                rng.pick(&props)
+                    .unwrap_or((vec!["nope".into()], ValueKind::Scalar, false));
+            let time = layer
+                .and_then(|l| l.props.get(&path))
+                .and_then(|p| rng.pick(&p.keys.iter().map(|k| k.time).collect::<Vec<_>>()))
+                .unwrap_or(Time::ZERO);
+            Command::RemoveKey { at, path, time }
+        }
+        18 => {
+            let kinds = [
+                ValueKind::Scalar,
+                ValueKind::Color,
+                ValueKind::Path,
+                ValueKind::Enum,
+                ValueKind::Layer,
+                ValueKind::Text,
+            ];
+            let kind = rng.pick(&kinds).unwrap_or(ValueKind::Scalar);
+            let name = format!("p{}", rng.below(4));
+            let prop_path = if rng.chance(20) {
+                path(&[props::TIME_REMAP])
+            } else {
+                vec!["effects".into(), format!("fx{}", rng.below(3)), name]
+            };
+            let kind = if prop_path[0] == props::TIME_REMAP {
+                ValueKind::Scalar
+            } else {
+                kind
+            };
+            Command::InsertProperty {
+                at,
+                path: prop_path,
+                prop: Property::new(value(rng, kind, &siblings)),
+            }
+        }
+        _ => {
+            if rng.chance(50) {
+                let (path, _, _) =
+                    rng.pick(&props)
+                        .unwrap_or((vec!["nope".into()], ValueKind::Scalar, false));
+                Command::RemoveProperty { at, path }
+            } else {
+                let n = 1 + rng.below(3);
+                let commands = (0..n).map(|_| command(p, rng)).collect();
+                Command::Batch {
+                    label: "Batch".into(),
+                    commands,
+                }
+            }
+        }
+    }
+}
