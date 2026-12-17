@@ -51,6 +51,20 @@ pub fn footage(f: &Footage) -> Result<(), CmdError> {
     {
         return Err(invalid("sequence range is reversed"));
     }
+    if f.use_proxy
+        && f.proxy
+            .as_deref()
+            .is_none_or(|p| p.is_empty() || p.contains('\0'))
+    {
+        return Err(invalid("proxy is on but has no file"));
+    }
+    if let Some(m) = &f.meta
+        && (m.duration < Time::ZERO
+            || m.width > crate::project::MAX_COMP_SIDE
+            || m.height > crate::project::MAX_COMP_SIDE)
+    {
+        return Err(invalid("footage info out of range"));
+    }
     Ok(())
 }
 

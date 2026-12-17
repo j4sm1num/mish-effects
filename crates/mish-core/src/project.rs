@@ -137,6 +137,43 @@ pub struct Footage {
     /// How many times the footage plays (1 = once).
     pub loops: u32,
     pub proxy: Option<String>,
+    // Fields below were added in schema 3; older files get the defaults.
+    /// Render from `proxy` instead of `path`.
+    #[serde(default)]
+    pub use_proxy: bool,
+    /// Interlaced footage: play each field as a picture of its own.
+    #[serde(default)]
+    pub fields: FieldMode,
+    /// What the file held when it was imported. Keeps size and duration known while the
+    /// file is missing, and scales a smaller proxy up to the original size.
+    #[serde(default)]
+    pub meta: Option<FootageMeta>,
+}
+
+/// Field separation for interlaced footage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldMode {
+    #[default]
+    Off,
+    UpperFirst,
+    LowerFirst,
+}
+
+/// Facts about a footage file, recorded at import.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FootageMeta {
+    /// Picture size as displayed (after rotation); 0 × 0 for audio only.
+    pub width: u32,
+    pub height: u32,
+    /// Frames in the file; 1 for a still.
+    pub frames: u64,
+    /// The file's own frame rate.
+    pub frame_rate: FrameRate,
+    pub duration: Time,
+    pub has_video: bool,
+    pub has_audio: bool,
+    pub still: bool,
 }
 
 impl Footage {
@@ -150,6 +187,9 @@ impl Footage {
             color_space: None,
             loops: 1,
             proxy: None,
+            use_proxy: false,
+            fields: FieldMode::Off,
+            meta: None,
         }
     }
 }

@@ -1,0 +1,31 @@
+{
+  "schema": 2,
+  "project": {
+    "next_id": 2,
+    "settings": {
+      "bit_depth": "sixteen",
+      "working_space": null,
+      "linear_blending": false
+    },
+    "items": {
+      "1": {
+        "name": "plate.mov",
+        "parent": null,
+        "kind": {
+          "type": "footage",
+          "path": "media/plate.mov",
+          "sequence": null,
+          "frame_rate": null,
+          "alpha": "straight",
+          "pixel_aspect": [
+            1,
+            1
+          ],
+          "color_space": null,
+          "loops": 1,
+          "proxy": null
+        }
+      }
+    }
+  }
+}

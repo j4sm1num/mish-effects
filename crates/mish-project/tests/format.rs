@@ -227,5 +227,22 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 2,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 3,"));
+}
+
+#[test]
+fn schema_2_footage_gets_the_new_fields() {
+    let bytes = include_bytes!("fixtures/schema2_footage.mish");
+    let p = from_bytes(bytes, Path::new("/proj")).expect("schema 2 loads");
+    let Some(mish_core::ItemKind::Footage(f)) = p.items.values().next().map(|i| &i.kind) else {
+        panic!("footage item");
+    };
+    assert_eq!(f.path, "/proj/media/plate.mov");
+    assert!(!f.use_proxy);
+    assert_eq!(f.fields, mish_core::project::FieldMode::Off);
+    assert!(f.meta.is_none());
+    let again = to_bytes(&p, Path::new("/proj")).expect("encode");
+    let text = String::from_utf8_lossy(&again);
+    assert!(text.starts_with("{\n  \"schema\": 3,"));
+    assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }

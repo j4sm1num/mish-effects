@@ -11,7 +11,8 @@ use crate::layer::{
     TrackMatte, props,
 };
 use crate::project::{
-    AlphaMode, BitDepth, CompSettings, Footage, ItemKind, Project, ProjectSettings,
+    AlphaMode, BitDepth, CompSettings, FieldMode, Footage, FootageMeta, ItemKind, Project,
+    ProjectSettings,
 };
 use crate::property::{Ease, Interp, Keyframe, Property, path, temporal_dims};
 use crate::time::{FLICKS_PER_SECOND, FrameRate, Time};
@@ -239,6 +240,20 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
                     color_space: None,
                     loops: 1 + rng.below(3) as u32,
                     proxy: None,
+                    use_proxy: false,
+                    fields: rng
+                        .pick(&[FieldMode::Off, FieldMode::UpperFirst, FieldMode::LowerFirst])
+                        .unwrap_or_default(),
+                    meta: rng.chance(50).then(|| FootageMeta {
+                        width: 1 + rng.below(4000) as u32,
+                        height: 1 + rng.below(4000) as u32,
+                        frames: 1 + rng.below(1000) as u64,
+                        frame_rate: FrameRate::FPS_29_97,
+                        duration: Time(rng.below(1000) as i64 * 1_000_000),
+                        has_video: true,
+                        has_audio: rng.chance(50),
+                        still: false,
+                    }),
                 },
             },
             2 | 3 => Command::AddComp {
