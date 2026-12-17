@@ -53,6 +53,10 @@ pub fn import(
     footage.meta = Some(mish_media::source::meta(&info));
     if let Some(v) = &info.video {
         footage.pixel_aspect = mish_media::source::pixel_aspect(v);
+        // In a colour-managed project, take the file's own colour tags.
+        if project.settings.working_space.is_some() {
+            footage.color_space = mish_media::source::suggest_color_space(v).map(str::to_owned);
+        }
         if v.alpha {
             footage.alpha = mish_core::project::AlphaMode::Straight;
         }

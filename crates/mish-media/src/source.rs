@@ -169,6 +169,30 @@ pub fn meta(info: &MediaInfo) -> FootageMeta {
     }
 }
 
+/// The colour space of the built-in ACES studio configs that matches a file's colour
+/// tags, when the tags say enough (H.273 code points). Untagged files get `None`: the
+/// project's default applies.
+pub fn suggest_color_space(v: &VideoInfo) -> Option<&'static str> {
+    const BT709: u8 = 1;
+    const BT2020: u8 = 9;
+    const P3_D65: u8 = 12;
+    let c = v.color;
+    Some(match (c.primaries, c.transfer) {
+        (BT2020, 16) => "Rec.2100-PQ - Display",
+        (BT2020, 18) => "Rec.2100-HLG - Display",
+        (BT709, 13) => "sRGB Encoded Rec.709 (sRGB)",
+        (P3_D65, 13) => "sRGB Encoded P3-D65",
+        (BT709, 8) => "Linear Rec.709 (sRGB)",
+        (BT2020, 8) => "Linear Rec.2020",
+        (P3_D65, 8) => "Linear P3-D65",
+        // BT.709, BT.601 and BT.2020 SDR transfer: video meant for a BT.1886 display.
+        (BT709 | 5 | 6 | 2, 1 | 6 | 14 | 15) if c.primaries == BT709 => {
+            "Rec.1886 Rec.709 - Display"
+        }
+        _ => return None,
+    })
+}
+
 /// Pixel aspect ratio of a file in lowest terms; 1/1 when unknown.
 pub fn pixel_aspect(info: &VideoInfo) -> [u32; 2] {
     let [a, b] = info.sample_aspect;
@@ -326,6 +350,18 @@ mod tests {
             ..upper
         };
         assert_eq!(pick(&v, &lower, 0.0).field, Some(Field::Bottom));
+    }
+
+    #[test]
+    fn colour_tags_pick_a_space() {
+        let mut v = video(1, [25, 1], None);
+        assert_eq!(suggest_color_space(&v), None);
+        v.color.primaries = 1;
+        v.color.transfer = 1;
+        assert_eq!(suggest_color_space(&v), Some("Rec.1886 Rec.709 - Display"));
+        v.color.primaries = 9;
+        v.color.transfer = 18;
+        assert_eq!(suggest_color_space(&v), Some("Rec.2100-HLG - Display"));
     }
 
     #[test]
