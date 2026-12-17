@@ -6,7 +6,10 @@
 
 use crate::Id;
 use crate::command::{Command, LayerRef};
-use crate::layer::{AutoOrient, Layer, LayerKind, LightType, Marker, Stretch, Switch, props};
+use crate::layer::{
+    AutoOrient, BlendMode, Layer, LayerKind, LightType, Marker, MatteMode, Stretch, Switch,
+    TrackMatte, props,
+};
 use crate::project::{
     AlphaMode, BitDepth, CompSettings, Footage, ItemKind, Project, ProjectSettings,
 };
@@ -89,6 +92,12 @@ fn settings(rng: &mut Rng) -> CompSettings {
         duration: Time((1 + rng.below(60)) as i64 * FLICKS_PER_SECOND),
         start_time: Time::ZERO,
         background: [rng.num(), rng.num(), rng.num()],
+        motion_blur: crate::project::MotionBlur {
+            enabled: rng.chance(50),
+            shutter_angle: rng.below(721) as f64,
+            shutter_phase: rng.below(721) as f64 - 360.0,
+            samples: 2 + rng.below(63) as u32,
+        },
     }
 }
 
@@ -347,7 +356,33 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
         Switch::MotionBlur,
         Switch::Guide,
     ];
-    match rng.below(20) {
+    match rng.below(23) {
+        20 => Command::SetBlendMode {
+            at,
+            mode: rng.pick(&BlendMode::ALL).unwrap_or_default(),
+        },
+        21 => Command::SetTrackMatte {
+            at,
+            matte: if rng.chance(30) {
+                None
+            } else {
+                rng.pick(&siblings).map(|layer| TrackMatte {
+                    layer,
+                    mode: rng
+                        .pick(&[
+                            MatteMode::Alpha,
+                            MatteMode::AlphaInverted,
+                            MatteMode::Luma,
+                            MatteMode::LumaInverted,
+                        ])
+                        .unwrap_or_default(),
+                })
+            },
+        },
+        22 => Command::SetPreserveTransparency {
+            at,
+            on: rng.chance(50),
+        },
         0 => Command::RemoveLayer { at },
         1 => Command::MoveLayer {
             at,

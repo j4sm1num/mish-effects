@@ -22,6 +22,40 @@ pub struct CompSettings {
     pub start_time: Time,
     /// Background color, non-linear RGB 0..1.
     pub background: [f64; 3],
+    /// Added in schema 2.
+    #[serde(default)]
+    pub motion_blur: MotionBlur,
+}
+
+/// Composition motion blur. Layers blur only when their own switch is on as well.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MotionBlur {
+    pub enabled: bool,
+    /// Degrees; 360 is a shutter open for the whole frame. 0..=720.
+    pub shutter_angle: f64,
+    /// Degrees relative to the frame start. -360..=360.
+    pub shutter_phase: f64,
+    /// Samples per frame. 2..=64.
+    pub samples: u32,
+}
+
+impl Default for MotionBlur {
+    fn default() -> MotionBlur {
+        MotionBlur {
+            enabled: false,
+            shutter_angle: 180.0,
+            shutter_phase: -90.0,
+            samples: 16,
+        }
+    }
+}
+
+impl MotionBlur {
+    pub fn is_valid(&self) -> bool {
+        (0.0..=720.0).contains(&self.shutter_angle)
+            && (-360.0..=360.0).contains(&self.shutter_phase)
+            && (2..=64).contains(&self.samples)
+    }
 }
 
 impl CompSettings {
@@ -32,6 +66,7 @@ impl CompSettings {
             && self.pixel_aspect[1] > 0
             && self.duration > Time::ZERO
             && self.background.iter().all(|v| v.is_finite())
+            && self.motion_blur.is_valid()
     }
 
     pub fn duration_frames(&self) -> i64 {

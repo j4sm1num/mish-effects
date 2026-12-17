@@ -7,6 +7,8 @@
 #![deny(unsafe_code)]
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Which adapter to ask for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,6 +30,8 @@ pub enum GpuError {
     Readback(String),
     #[error("GPU poll failed: {0}")]
     Poll(#[from] wgpu::PollError),
+    #[error("the GPU device was lost; it is recreated on the next frame")]
+    Lost,
 }
 
 /// A headless GPU context: device, queue and what we actually got.
@@ -39,6 +43,8 @@ pub struct Gpu {
     /// True when `Auto` could not find hardware and fell back to software.
     /// The UI must show this (docs/ROADMAP.md, phase 2): silent CPU fallback is not allowed.
     pub fell_back: bool,
+    /// Set by the driver when the device is lost (driver reset, GPU removed, `destroy`).
+    lost: Arc<AtomicBool>,
 }
 
 impl Gpu {
@@ -70,17 +76,49 @@ impl Gpu {
             },
         };
         let info = adapter.get_info();
+        // Compositions go up to 30000 px a side; ask for the largest textures the adapter has
+        // instead of the 8192 default.
+        let required_limits = wgpu::Limits {
+            max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
+            ..wgpu::Limits::default()
+        };
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("mish-headless"),
+                required_limits,
                 ..Default::default()
             }))?;
-        Ok(Gpu {
+        Ok(Gpu::from_parts(device, queue, info, fell_back))
+    }
+
+    /// Wrap a device created elsewhere (the window's device in the app).
+    pub fn from_parts(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        info: wgpu::AdapterInfo,
+        fell_back: bool,
+    ) -> Gpu {
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        device
+            .set_device_lost_callback(move |_reason, _message| flag.store(true, Ordering::SeqCst));
+        Gpu {
             device,
             queue,
             info,
             fell_back,
-        })
+            lost,
+        }
+    }
+
+    /// True once the device is lost. Everything made on it must be made again.
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::SeqCst)
+    }
+
+    /// Largest texture side this device accepts.
+    pub fn max_texture_side(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
     }
 
     pub fn is_software(&self) -> bool {
@@ -94,14 +132,48 @@ impl Gpu {
 
     /// Copy a 2D texture with a 4-byte-per-pixel format into tightly packed rows.
     pub fn read_texture_rgba8(&self, texture: &wgpu::Texture) -> Result<Vec<u8>, GpuError> {
-        let size = texture.size();
         if texture.format().block_copy_size(None) != Some(4) {
             return Err(GpuError::Readback(format!(
                 "format {:?} is not 4 bytes per pixel",
                 texture.format()
             )));
         }
-        let row = size.width as usize * 4;
+        self.read_texture_bytes(texture)
+    }
+
+    /// Read an RGBA texture (8-bit unorm, 16-bit float or 32-bit float) as f32 values.
+    pub fn read_texture_rgba_f32(&self, texture: &wgpu::Texture) -> Result<Vec<f32>, GpuError> {
+        let bytes = self.read_texture_bytes(texture)?;
+        Ok(match texture.format() {
+            wgpu::TextureFormat::Rgba8Unorm => {
+                bytes.iter().map(|b| f32::from(*b) / 255.0).collect()
+            }
+            wgpu::TextureFormat::Rgba16Float => bytes
+                .chunks_exact(2)
+                .map(|c| f16_to_f32(u16::from_le_bytes([c[0], c[1]])))
+                .collect(),
+            wgpu::TextureFormat::Rgba32Float => bytes
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect(),
+            other => {
+                return Err(GpuError::Readback(format!(
+                    "cannot read {other:?} as RGBA float"
+                )));
+            }
+        })
+    }
+
+    /// Copy mip level 0 of a 2D texture into tightly packed rows.
+    pub fn read_texture_bytes(&self, texture: &wgpu::Texture) -> Result<Vec<u8>, GpuError> {
+        if self.is_lost() {
+            return Err(GpuError::Lost);
+        }
+        let size = texture.size();
+        let bpp = texture.format().block_copy_size(None).ok_or_else(|| {
+            GpuError::Readback(format!("format {:?} cannot be copied", texture.format()))
+        })?;
+        let row = size.width as usize * bpp as usize;
         let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
@@ -150,6 +222,41 @@ impl Gpu {
         drop(mapped);
         buffer.unmap();
         Ok(out)
+    }
+}
+
+/// IEEE 754 half to single precision (readback of 16-bit float textures).
+pub fn f16_to_f32(h: u16) -> f32 {
+    let sign = u32::from(h >> 15) << 31;
+    let exp = u32::from((h >> 10) & 0x1f);
+    let man = u32::from(h & 0x3ff);
+    let bits = match (exp, man) {
+        (0, 0) => sign,
+        (0, m) => {
+            // Subnormal: normalise.
+            let shift = m.leading_zeros() - 21;
+            let m = (m << shift) & 0x3ff;
+            sign | ((113 - shift) << 23) | (m << 13)
+        }
+        (31, 0) => sign | 0x7f80_0000,
+        (31, m) => sign | 0x7f80_0000 | (m << 13),
+        (e, m) => sign | ((e + 112) << 23) | (m << 13),
+    };
+    f32::from_bits(bits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::f16_to_f32;
+
+    #[test]
+    fn half_conversion() {
+        assert_eq!(f16_to_f32(0x3c00), 1.0);
+        assert_eq!(f16_to_f32(0xc000), -2.0);
+        assert_eq!(f16_to_f32(0x7bff), 65504.0);
+        assert_eq!(f16_to_f32(0x0001), 2f32.powi(-24));
+        assert_eq!(f16_to_f32(0x3555), 0.333_251_95);
+        assert!(f16_to_f32(0x7c00).is_infinite());
     }
 }
 

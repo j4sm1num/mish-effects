@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "project": {
     "next_id": 10,
     "settings": {
@@ -37,7 +37,13 @@
               0.054902,
               0.164706,
               0.168627
-            ]
+            ],
+            "motion_blur": {
+              "enabled": false,
+              "shutter_angle": 180.0,
+              "shutter_phase": -90.0,
+              "samples": 16
+            }
           },
           "layers": {},
           "order": [],
@@ -70,7 +76,13 @@
               0.054902,
               0.164706,
               0.168627
-            ]
+            ],
+            "motion_blur": {
+              "enabled": false,
+              "shutter_angle": 180.0,
+              "shutter_phase": -90.0,
+              "samples": 16
+            }
           },
           "layers": {
             "4": {
@@ -103,6 +115,9 @@
               "markers": [],
               "position_separated": false,
               "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
               "props": {
                 "transform": {
                   "group": {
@@ -244,6 +259,9 @@
               "markers": [],
               "position_separated": false,
               "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
               "props": {
                 "transform": {
                   "group": {
@@ -384,6 +402,9 @@
               "markers": [],
               "position_separated": false,
               "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
               "props": {
                 "transform": {
                   "group": {
@@ -525,6 +546,9 @@
               "markers": [],
               "position_separated": false,
               "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
               "props": {
                 "transform": {
                   "group": {
@@ -816,6 +840,9 @@
               "markers": [],
               "position_separated": false,
               "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
               "props": {
                 "transform": {
                   "group": {
@@ -964,6 +991,9 @@
               "markers": [],
               "position_separated": false,
               "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
               "props": {
                 "transform": {
                   "group": {

@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "project": {
     "next_id": 2,
     "settings": {
@@ -30,7 +30,13 @@
               0.054902,
               0.164706,
               0.168627
-            ]
+            ],
+            "motion_blur": {
+              "enabled": false,
+              "shutter_angle": 180.0,
+              "shutter_phase": -90.0,
+              "samples": 16
+            }
           },
           "layers": {},
           "order": [],

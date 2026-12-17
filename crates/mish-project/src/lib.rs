@@ -20,7 +20,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The newest schema this build can read and the one it writes.
-pub const SCHEMA_VERSION: u32 = 1;
+///
+/// History: 0 compositions only; 1 full model (phase 1); 2 blending modes, track mattes,
+/// preserve transparency, motion blur. Schema 1 files read as 2 with defaults.
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Refuse project files larger than this before parsing them.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -51,14 +54,14 @@ pub enum SaveError {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FileV1 {
+struct FileV2 {
     schema: u32,
     project: Project,
 }
 
 /// Encode a project. Media paths become relative to `base_dir` where possible.
 pub fn to_bytes(project: &Project, base_dir: &Path) -> Result<Vec<u8>, SaveError> {
-    let file = FileV1 {
+    let file = FileV2 {
         schema: SCHEMA_VERSION,
         project: paths::map_media(project, |p| paths::to_stored(p, base_dir)),
     };
@@ -78,7 +81,8 @@ pub fn from_bytes(bytes: &[u8], base_dir: &Path) -> Result<Project, LoadError> {
     let header: Header = serde_json::from_slice(bytes)?;
     let project = match header.schema {
         0 => migrate_v0(serde_json::from_slice(bytes)?),
-        SCHEMA_VERSION => serde_json::from_slice::<FileV1>(bytes)?.project,
+        // Schema 1 differs only by fields that have defaults.
+        1 | SCHEMA_VERSION => serde_json::from_slice::<FileV2>(bytes)?.project,
         found => return Err(LoadError::NewerSchema { found }),
     };
     let project = paths::map_media(&project, |p| paths::from_stored(p, base_dir));
@@ -206,6 +210,7 @@ fn migrate_v0(v0: FileV0) -> Project {
             duration: c.frame_rate.frame_to_time(frames),
             start_time: Time::ZERO,
             background: c.background,
+            motion_blur: Default::default(),
         };
         p.items.insert(
             id,

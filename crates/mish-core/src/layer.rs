@@ -157,6 +157,120 @@ pub enum AutoOrient {
     AlongPath,
 }
 
+/// How a layer combines with the layers below it.
+///
+/// The formulas are in `mish-render` (CPU reference and shader). Order follows the usual
+/// grouping: normal, darken, lighten, contrast, inversion, component, matte.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendMode {
+    #[default]
+    Normal,
+    Dissolve,
+    DancingDissolve,
+    Darken,
+    Multiply,
+    ColorBurn,
+    ClassicColorBurn,
+    LinearBurn,
+    DarkerColor,
+    Add,
+    Lighten,
+    Screen,
+    ColorDodge,
+    ClassicColorDodge,
+    LinearDodge,
+    LighterColor,
+    Overlay,
+    SoftLight,
+    HardLight,
+    LinearLight,
+    VividLight,
+    PinLight,
+    HardMix,
+    Difference,
+    ClassicDifference,
+    Exclusion,
+    Subtract,
+    Divide,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+    StencilAlpha,
+    StencilLuma,
+    SilhouetteAlpha,
+    SilhouetteLuma,
+    AlphaAdd,
+    LuminescentPremul,
+}
+
+impl BlendMode {
+    pub const ALL: [BlendMode; 38] = [
+        BlendMode::Normal,
+        BlendMode::Dissolve,
+        BlendMode::DancingDissolve,
+        BlendMode::Darken,
+        BlendMode::Multiply,
+        BlendMode::ColorBurn,
+        BlendMode::ClassicColorBurn,
+        BlendMode::LinearBurn,
+        BlendMode::DarkerColor,
+        BlendMode::Add,
+        BlendMode::Lighten,
+        BlendMode::Screen,
+        BlendMode::ColorDodge,
+        BlendMode::ClassicColorDodge,
+        BlendMode::LinearDodge,
+        BlendMode::LighterColor,
+        BlendMode::Overlay,
+        BlendMode::SoftLight,
+        BlendMode::HardLight,
+        BlendMode::LinearLight,
+        BlendMode::VividLight,
+        BlendMode::PinLight,
+        BlendMode::HardMix,
+        BlendMode::Difference,
+        BlendMode::ClassicDifference,
+        BlendMode::Exclusion,
+        BlendMode::Subtract,
+        BlendMode::Divide,
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
+        BlendMode::StencilAlpha,
+        BlendMode::StencilLuma,
+        BlendMode::SilhouetteAlpha,
+        BlendMode::SilhouetteLuma,
+        BlendMode::AlphaAdd,
+        BlendMode::LuminescentPremul,
+    ];
+
+    /// Index used by the shader.
+    pub fn index(self) -> u32 {
+        BlendMode::ALL.iter().position(|m| *m == self).unwrap_or(0) as u32
+    }
+}
+
+/// What a track matte takes from its source layer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MatteMode {
+    #[default]
+    Alpha,
+    AlphaInverted,
+    Luma,
+    LumaInverted,
+}
+
+/// A track matte: any layer of the same composition, above or below.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TrackMatte {
+    pub layer: Id,
+    pub mode: MatteMode,
+}
+
 /// A marker on a layer or a composition.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
@@ -223,6 +337,14 @@ pub struct Layer {
     /// Position is stored as three scalar properties instead of one vector.
     pub position_separated: bool,
     pub auto_orient: AutoOrient,
+    // Fields below were added in schema 2; older files get the defaults.
+    #[serde(default)]
+    pub blend_mode: BlendMode,
+    #[serde(default)]
+    pub track_matte: Option<TrackMatte>,
+    /// Draw only where the layers below are opaque, keeping their alpha.
+    #[serde(default)]
+    pub preserve_transparency: bool,
     pub props: PropGroup,
 }
 
@@ -255,6 +377,9 @@ impl Layer {
             markers: Vector::new(),
             position_separated: false,
             auto_orient: AutoOrient::Off,
+            blend_mode: BlendMode::Normal,
+            track_matte: None,
+            preserve_transparency: false,
             props,
         }
     }

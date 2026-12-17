@@ -217,3 +217,15 @@ fn every_example_is_valid_and_canonical() {
     }
     assert!(n >= 2, "examples missing");
 }
+
+#[test]
+fn schema_1_is_read_with_defaults() {
+    let bytes = include_bytes!("fixtures/schema1.mish");
+    let p = from_bytes(bytes, Path::new("/")).expect("schema 1 loads");
+    let (_, _, c) = p.find_comp("Main").expect("Main exists");
+    assert_eq!(c.layers.len(), 6);
+    assert!(!c.settings.motion_blur.enabled);
+    assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
+    let again = to_bytes(&p, Path::new("/")).expect("encode");
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 2,"));
+}

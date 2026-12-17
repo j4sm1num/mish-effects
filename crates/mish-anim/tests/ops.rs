@@ -22,6 +22,7 @@ fn setup() -> (Project, LayerRef) {
         duration: Time(10 * S),
         start_time: Time::ZERO,
         background: [0.0; 3],
+        motion_blur: Default::default(),
     };
     Command::AddComp {
         id: comp,

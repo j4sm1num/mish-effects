@@ -111,6 +111,21 @@ pub fn layer(p: &Project, comp_id: Id, comp: &Comp, id: Id) -> Result<(), CmdErr
             .parent;
         steps += 1;
     }
+    // Track matte: another layer of this composition, and no loop through matte chains.
+    let mut cur = l.track_matte.map(|m| m.layer);
+    let mut steps = 0usize;
+    while let Some(m) = cur {
+        if m == id || steps > comp.layers.len() {
+            return Err(CmdError::Cycle);
+        }
+        cur = comp
+            .layers
+            .get(&m)
+            .ok_or(CmdError::NoLayer(comp_id, m))?
+            .track_matte
+            .map(|t| t.layer);
+        steps += 1;
+    }
     match &l.kind {
         LayerKind::Solid {
             color,

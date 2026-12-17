@@ -6,7 +6,9 @@
 //! deterministic (the crash journal relies on this).
 
 use crate::Id;
-use crate::layer::{AutoOrient, Layer, LayerKind, Marker, Stretch, Switch, props};
+use crate::layer::{
+    AutoOrient, BlendMode, Layer, LayerKind, Marker, Stretch, Switch, TrackMatte, props,
+};
 use crate::project::{Comp, CompSettings, Footage, Item, ItemKind, Project, ProjectSettings};
 use crate::property::{Keyframe, PropNode, Property};
 use crate::time::Time;
@@ -122,6 +124,19 @@ pub enum Command {
         at: LayerRef,
         mode: AutoOrient,
     },
+    SetBlendMode {
+        at: LayerRef,
+        mode: BlendMode,
+    },
+    /// Use another layer of the same composition as this layer's matte, or none.
+    SetTrackMatte {
+        at: LayerRef,
+        matte: Option<TrackMatte>,
+    },
+    SetPreserveTransparency {
+        at: LayerRef,
+        on: bool,
+    },
     SetLayerMarkers {
         at: LayerRef,
         markers: Vec<Marker>,
@@ -231,6 +246,9 @@ impl Command {
             SetParent { .. } => "Parent",
             SetTiming { .. } => "Layer Timing",
             SetAutoOrient { .. } => "Auto-Orient",
+            SetBlendMode { .. } => "Blending Mode",
+            SetTrackMatte { .. } => "Track Matte",
+            SetPreserveTransparency { .. } => "Preserve Transparency",
             SetPositionSeparated { .. } => "Separate Dimensions",
             SetValue { .. } | SetProperty { .. } => "Change Value",
             SetKey { .. } => "Keyframe",
@@ -371,6 +389,9 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
                     if l.parent == Some(at.layer) {
                         l.parent = None;
                     }
+                    if l.track_matte.is_some_and(|m| m.layer == at.layer) {
+                        l.track_matte = None;
+                    }
                     clear_layer_refs(l, at.layer);
                 }
             }
@@ -429,6 +450,18 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
         })?,
         SetAutoOrient { at, mode } => edit_layer(p, *at, |l| {
             l.auto_orient = *mode;
+            Ok(())
+        })?,
+        SetBlendMode { at, mode } => edit_layer(p, *at, |l| {
+            l.blend_mode = *mode;
+            Ok(())
+        })?,
+        SetTrackMatte { at, matte } => edit_layer(p, *at, |l| {
+            l.track_matte = *matte;
+            Ok(())
+        })?,
+        SetPreserveTransparency { at, on } => edit_layer(p, *at, |l| {
+            l.preserve_transparency = *on;
             Ok(())
         })?,
         SetLayerMarkers { at, markers } => {

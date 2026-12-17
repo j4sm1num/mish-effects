@@ -220,6 +220,7 @@ mod tests {
             duration: Time(10 * s),
             start_time: Time::ZERO,
             background: [0.0; 3],
+            motion_blur: Default::default(),
         });
         let mut parent = Layer::new("p", LayerKind::Null, Time::ZERO, Time(10 * s));
         set(&mut parent, props::POSITION, Value::Vec3([50.0, 50.0, 0.0]));

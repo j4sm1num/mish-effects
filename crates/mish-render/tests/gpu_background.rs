@@ -25,6 +25,7 @@ fn background_reaches_the_png_exactly() {
         duration: Time(s),
         start_time: Time::ZERO,
         background: [14.0 / 255.0, 42.0 / 255.0, 43.0 / 255.0],
+        motion_blur: Default::default(),
     });
     let renderer = Renderer::new(&gpu);
     let px = render_frame_rgba8(&gpu, &renderer, &comp, 0).unwrap();
