@@ -125,6 +125,26 @@ impl FootageMedia {
         }
     }
 
+    /// Stop the helper process now. The next frame starts a new one (used when the user
+    /// cancels everything, and by tests).
+    pub fn kill_helper(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.client.kill_helper();
+        }
+    }
+
+    /// Forget converted frames (memory pressure, tests).
+    pub fn clear_cache(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.frames.clear();
+        }
+    }
+
+    /// How many times the helper had to be restarted.
+    pub fn helper_restarts(&self) -> u32 {
+        self.inner.lock().map_or(0, |g| g.client.restarts())
+    }
+
     /// Why an item shows nothing, if it could not be read.
     pub fn error(&self, item: Id) -> Option<String> {
         self.inner.lock().ok()?.items.get(&item)?.error.clone()
