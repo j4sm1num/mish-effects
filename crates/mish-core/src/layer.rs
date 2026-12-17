@@ -317,6 +317,9 @@ pub mod props {
     pub const OPACITY: &str = "opacity";
     /// Time remap, in seconds of source time (f64 is allowed here).
     pub const TIME_REMAP: &str = "time_remap";
+    pub const AUDIO: &str = "audio";
+    /// Left and right gain in decibels; 0 is unchanged.
+    pub const AUDIO_LEVELS: &str = "audio_levels";
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -382,6 +385,15 @@ impl Layer {
             preserve_transparency: false,
             props,
         }
+    }
+
+    /// Adds the Audio group (Audio Levels at 0 dB) to a layer with sound.
+    pub fn with_audio(mut self) -> Layer {
+        self.props.insert(
+            &path(&[props::AUDIO, props::AUDIO_LEVELS]),
+            Property::new(Value::Vec2([0.0, 0.0])),
+        );
+        self
     }
 
     pub fn time_remap_enabled(&self) -> bool {

@@ -1,6 +1,6 @@
 [package]
 name = "mish-audio"
-description = "Audio mixer, effects and A/V sync."
+description = "Audio mixer, master clock, meters, waveforms and device output."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+mish-core = { workspace = true }
+mish-anim = { workspace = true }
+mish-media = { workspace = true }
+cpal = "0.18"
+rtrb = "0.4"
+thiserror = { workspace = true }
 
 [lints]
 workspace = true

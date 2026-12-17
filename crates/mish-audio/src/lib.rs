@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Audio mixer, effects and A/V sync.
+//! Sound: mixing compositions, the master clock, meters, waveforms, WAV and playback.
 //!
-//! See docs/ARCHITECTURE.md. Nothing in this crate is user-facing yet; features land in the
-//! phase that owns them and are tracked in docs/PARITY.md.
+//! The sound card is the master clock (docs/ARCHITECTURE.md): video asks [`Clock`] which
+//! composition sample is being heard and shows the matching frame.
 #![forbid(unsafe_code)]
+
+pub mod clock;
+pub mod footage;
+pub mod levels;
+pub mod mix;
+pub mod player;
+pub mod wav;
+
+pub use clock::Clock;
+pub use footage::FootageAudio;
+pub use levels::{Meters, Waveform};
+pub use mix::{Mixer, NoPcm, Pcm};
+pub use player::{Device, Player, Program};
+pub use wav::{WavFormat, WavWriter};
