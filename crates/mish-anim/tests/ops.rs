@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Time remap, freeze frame, reverse and separate dimensions, through real commands.
+
+use mish_anim::{ops, scalar_at, source_seconds, transform_at};
+use mish_core::layer::{LayerKind, props};
+use mish_core::project::CompSettings;
+use mish_core::property::path;
+use mish_core::{
+    CmdError, Command, FrameRate, Id, Keyframe, Layer, LayerRef, Project, Time, Value,
+};
+
+const S: i64 = mish_core::time::FLICKS_PER_SECOND;
+
+fn setup() -> (Project, LayerRef) {
+    let mut p = Project::new();
+    let comp = p.peek_id();
+    let settings = CompSettings {
+        width: 100,
+        height: 100,
+        pixel_aspect: [1, 1],
+        frame_rate: FrameRate::FPS_30,
+        duration: Time(10 * S),
+        start_time: Time::ZERO,
+        background: [0.0; 3],
+    };
+    Command::AddComp {
+        id: comp,
+        name: "c".into(),
+        parent: None,
+        settings,
+    }
+    .apply(&mut p)
+    .expect("comp");
+    let layer = p.peek_id();
+    let l = Layer::new("l", LayerKind::Null, Time(S), Time(5 * S));
+    Command::AddLayer {
+        comp,
+        id: layer,
+        index: 0,
+        layer: Box::new(l),
+    }
+    .apply(&mut p)
+    .expect("layer");
+    (p, LayerRef { comp, layer })
+}
+
+fn layer(p: &Project, at: LayerRef) -> &Layer {
+    &p.comp(at.comp).expect("comp").layers[&at.layer]
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+#[test]
+fn time_remap_starts_as_identity_and_can_be_retimed() {
+    let (mut p, at) = setup();
+    ops::enable_time_remap(&p, at)
+        .expect("build")
+        .apply(&mut p)
+        .expect("apply");
+    for t in [S, 2 * S, 4 * S] {
+        assert!(close(
+            source_seconds(layer(&p, at), Time(t)),
+            (t - S) as f64 / S as f64
+        ));
+    }
+    assert!(matches!(
+        ops::enable_time_remap(&p, at),
+        Err(CmdError::PropertyExists(_))
+    ));
+    // Play the first second of source over four seconds.
+    let remap = path(&[props::TIME_REMAP]);
+    let key = Keyframe::linear(Time(4 * S), Value::Scalar(1.0), 1);
+    Command::SetKey {
+        at,
+        path: remap,
+        key,
+    }
+    .apply(&mut p)
+    .expect("retime");
+    assert!(close(source_seconds(layer(&p, at), Time(3 * S)), 0.5));
+}
+
+#[test]
+fn freeze_frame_holds_the_current_source_time() {
+    let (mut p, at) = setup();
+    ops::freeze_frame(&p, at, Time(3 * S))
+        .expect("build")
+        .apply(&mut p)
+        .expect("apply");
+    for t in [S, 2 * S, 3 * S, 5 * S - 1] {
+        assert!(close(source_seconds(layer(&p, at), Time(t)), 2.0), "t={t}");
+    }
+}
+
+#[test]
+fn reverse_plays_backwards_in_place_with_keys() {
+    let (mut p, at) = setup();
+    let op = path(&[props::TRANSFORM, props::OPACITY]);
+    for (t, v) in [(0, 0.0), (4 * S, 100.0)] {
+        Command::SetKey {
+            at,
+            path: op.clone(),
+            key: Keyframe::linear(Time(t), Value::Scalar(v), 1),
+        }
+        .apply(&mut p)
+        .expect("key");
+    }
+    let before_in = source_seconds(layer(&p, at), Time(S));
+    let before_out = source_seconds(layer(&p, at), Time(5 * S));
+    ops::reverse_layer(&p, at)
+        .expect("build")
+        .apply(&mut p)
+        .expect("apply");
+    let l = layer(&p, at);
+    assert_eq!((l.in_point, l.out_point), (Time(S), Time(5 * S)));
+    assert!(close(source_seconds(l, Time(S)), before_out));
+    assert!(close(source_seconds(l, Time(5 * S)), before_in));
+    // Opacity now falls over the layer instead of rising.
+    let opacity = |t: i64| transform_at(l, mish_anim::layer_time(l, Time(t))).opacity;
+    assert!(close(opacity(S), 100.0) && close(opacity(5 * S), 0.0));
+}
+
+#[test]
+fn separate_and_join_dimensions_keep_values_at_keys() {
+    let (mut p, at) = setup();
+    let pos = path(&[props::TRANSFORM, props::POSITION]);
+    for (t, v) in [
+        (0, [0.0, 0.0, 0.0]),
+        (S, [100.0, 50.0, 0.0]),
+        (2 * S, [100.0, 100.0, 10.0]),
+    ] {
+        let mut k = Keyframe::linear(Time(t), Value::Vec3(v), 1);
+        k.spatial_auto = true;
+        Command::SetKey {
+            at,
+            path: pos.clone(),
+            key: k,
+        }
+        .apply(&mut p)
+        .expect("key");
+    }
+    let position = |p: &Project, t: i64| transform_at(layer(p, at), Time(t)).position;
+    let keys_before: Vec<[f64; 3]> = [0, S, 2 * S].iter().map(|t| position(&p, *t)).collect();
+    ops::separate_dimensions(&p, at, true)
+        .expect("build")
+        .apply(&mut p)
+        .expect("separate");
+    assert!(layer(&p, at).position_separated);
+    let x = layer(&p, at)
+        .props
+        .get(&path(&[props::TRANSFORM, props::POSITION_X]))
+        .expect("x");
+    assert!(close(scalar_at(x, Time(S)), 100.0));
+    for (i, t) in [0, S, 2 * S].iter().enumerate() {
+        let now = position(&p, *t);
+        assert!(
+            now.iter().zip(keys_before[i]).all(|(a, b)| close(*a, b)),
+            "{now:?}"
+        );
+    }
+    ops::separate_dimensions(&p, at, false)
+        .expect("build")
+        .apply(&mut p)
+        .expect("join");
+    for (i, t) in [0, S, 2 * S].iter().enumerate() {
+        let now = position(&p, *t);
+        assert!(
+            now.iter().zip(keys_before[i]).all(|(a, b)| close(*a, b)),
+            "{now:?}"
+        );
+    }
+}
+
+#[test]
+fn nesting_and_parent_cycles_are_refused() {
+    let (mut p, at) = setup();
+    let inner = p.peek_id();
+    let settings = p.comp(at.comp).expect("comp").settings.clone();
+    Command::AddComp {
+        id: inner,
+        name: "inner".into(),
+        parent: None,
+        settings,
+    }
+    .apply(&mut p)
+    .expect("comp");
+    let nest = |p: &mut Project, comp: Id, item: Id| {
+        let id = p.peek_id();
+        let l = Layer::new("n", LayerKind::Comp { item }, Time::ZERO, Time(S));
+        Command::AddLayer {
+            comp,
+            id,
+            index: 0,
+            layer: Box::new(l),
+        }
+        .apply(p)
+    };
+    nest(&mut p, at.comp, inner).expect("outer contains inner");
+    assert_eq!(nest(&mut p, inner, at.comp), Err(CmdError::Cycle));
+    assert_eq!(nest(&mut p, inner, inner), Err(CmdError::Cycle));
+
+    let other = p.comp(at.comp).expect("comp").order[0];
+    Command::SetParent {
+        at,
+        parent: Some(other),
+    }
+    .apply(&mut p)
+    .expect("parent");
+    let back = Command::SetParent {
+        at: LayerRef {
+            comp: at.comp,
+            layer: other,
+        },
+        parent: Some(at.layer),
+    };
+    assert_eq!(back.apply(&mut p), Err(CmdError::Cycle));
+}

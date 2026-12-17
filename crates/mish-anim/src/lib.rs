@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Keyframes, interpolation, motion paths and property evaluation.
 //!
-//! See docs/ARCHITECTURE.md. Nothing in this crate is user-facing yet; features land in the
-//! phase that owns them and are tracked in docs/PARITY.md.
+//! Reads the model from `mish-core`; never changes it except by building commands
+//! (see [`ops`]).
 #![forbid(unsafe_code)]
+
+pub mod curve;
+pub mod eval;
+pub mod ops;
+pub mod spatial;
+pub mod time;
+pub mod transform;
+
+pub use eval::{key_times, scalar_at, value_at, vec3_at};
+pub use time::{comp_time, layer_time, source_seconds};
+pub use transform::{Mat4, Transform, transform_at, world_matrix};
