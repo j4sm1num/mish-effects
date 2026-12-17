@@ -1,0 +1,8 @@
+/target
+/out
+*.profraw
+.DS_Store
+/.env
+/.env.*
+/secrets/
+/out

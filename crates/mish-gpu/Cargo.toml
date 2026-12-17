@@ -1,0 +1,16 @@
+[package]
+name = "mish-gpu"
+description = "GPU device, texture pool, pipeline cache and pass graph."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+wgpu = { workspace = true }
+pollster = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "mish-render"
+description = "Frame from snapshot: render graph, blending, masks, cache."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mish-core = { workspace = true }
+mish-gpu = { workspace = true }
+mish-project = { workspace = true }
+wgpu = { workspace = true }
+bytemuck = { workspace = true }
+
+[lints]
+workspace = true

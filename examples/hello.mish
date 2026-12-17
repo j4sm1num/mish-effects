@@ -1,0 +1,21 @@
+{
+  "schema": 0,
+  "comps": [
+    {
+      "id": "main",
+      "name": "Main",
+      "width": 1920,
+      "height": 1080,
+      "frame_rate": [
+        30000,
+        1001
+      ],
+      "duration_frames": 300,
+      "background": [
+        0.054902,
+        0.164706,
+        0.168627
+      ]
+    }
+  ]
+}

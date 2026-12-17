@@ -1,0 +1,22 @@
+[package]
+name = "mish-app"
+description = "The MISH Effects desktop application."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mish"
+path = "src/main.rs"
+
+[dependencies]
+mish-project = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+egui_dock = { workspace = true }
+image = { workspace = true }
+
+[lints]
+workspace = true

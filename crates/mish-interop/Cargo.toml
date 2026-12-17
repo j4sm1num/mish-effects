@@ -1,0 +1,13 @@
+[package]
+name = "mish-interop"
+description = "Lottie, SVG, PSD and After Effects project import."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

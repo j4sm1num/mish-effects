@@ -1,0 +1,13 @@
+[package]
+name = "mish-expr"
+description = "Expression and scripting engine behind the ExprEngine trait."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

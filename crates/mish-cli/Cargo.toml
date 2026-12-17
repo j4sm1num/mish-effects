@@ -1,0 +1,21 @@
+[package]
+name = "mish-cli"
+description = "Headless rendering and control of MISH Effects."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mish-cli"
+path = "src/main.rs"
+
+[dependencies]
+mish-gpu = { workspace = true }
+mish-project = { workspace = true }
+mish-render = { workspace = true }
+image = { workspace = true }
+
+[lints]
+workspace = true
