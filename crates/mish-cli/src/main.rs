@@ -14,6 +14,7 @@ usage:
   mish-cli render --project <file.mish> --comp <id|name> --frame <n> --out <file.png> [--software]
   mish-cli resave --project <file.mish> [--out <file.mish>]
   mish-cli probe --file <media> [--sequence <first>..<last>]
+  mish-cli relink --project <file.mish> --file <folder to search> [--out <file.mish>]
   mish-cli import --project <file.mish> --file <media> [--sequence a..b] [--comp <id|name>] [--out <file.mish>]
   mish-cli export --project <file.mish> --comp <id|name> --out <file> --codec <codec>
                   [--from <frame>] [--to <frame>] [--audio aac|pcm16|pcm24|none] [--no-hardware]
@@ -238,6 +239,36 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 .ok_or_else(|| Failure::Usage("probe needs --file".into()))?;
             let info = media::probe(&file, o.sequence).map_err(err)?;
             println!("{}", serde_json::to_string_pretty(&info).map_err(err)?);
+            Ok(())
+        }
+        "relink" => {
+            let o = parse(rest)?;
+            let need = |name: &str| Failure::Usage(format!("relink needs --{name}"));
+            let src = o.project.ok_or_else(|| need("project"))?;
+            let root = o.file.ok_or_else(|| need("file"))?;
+            let project =
+                mish_project::load(&src).map_err(|e| err(format!("{}: {e}", src.display())))?;
+            let lost = mish_project::relink::missing(&project);
+            let found = mish_project::relink::search(&project, &[root]);
+            for f in &found {
+                eprintln!("{} -> {}", f.old, f.new);
+            }
+            let cmds: Vec<mish_core::Command> = mish_project::relink::apply(&project, &found)
+                .into_iter()
+                .map(|(id, footage)| mish_core::Command::SetFootage { id, footage })
+                .collect();
+            let mut doc = mish_core::Doc::new(project);
+            if !cmds.is_empty() {
+                doc.apply(mish_core::Command::Batch {
+                    label: "Find Missing Footage".into(),
+                    commands: cmds,
+                })
+                .map_err(err)?;
+            }
+            let dst = o.out.unwrap_or(src);
+            mish_project::save(doc.project(), &dst)
+                .map_err(|e| err(format!("{}: {e}", dst.display())))?;
+            eprintln!("{} of {} missing files found", found.len(), lost.len());
             Ok(())
         }
         "import" => {

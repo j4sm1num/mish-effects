@@ -12,6 +12,7 @@
 pub mod collect;
 pub mod journal;
 pub mod paths;
+pub mod relink;
 
 use mish_core::project::{Comp, CompSettings, Item, ItemKind};
 use mish_core::{CmdError, FrameRate, Id, Project, Time};
