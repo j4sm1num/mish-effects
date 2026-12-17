@@ -1,0 +1,13 @@
+# Text files are stored and checked out with LF on every system. Project files and
+# reference data are compared byte for byte in tests, so a CRLF checkout on Windows
+# would change them.
+* text=auto eol=lf
+*.mish text eol=lf
+*.json text eol=lf
+*.svg text eol=lf
+
+# Binary assets.
+*.png binary
+*.ico binary
+*.icns binary
+*.exr binary

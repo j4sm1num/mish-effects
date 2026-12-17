@@ -107,9 +107,11 @@ fn ci() -> Result {
             "--workspace",
             "--locked",
             "--no-tests=warn",
+            // Report every failing test, not only the first: CI runs are long.
+            "--no-fail-fast",
         ]);
     } else {
-        test.args(["test", "--workspace", "--locked"]);
+        test.args(["test", "--workspace", "--locked", "--no-fail-fast"]);
     }
     step("test", test)?;
 
