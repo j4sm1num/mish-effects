@@ -248,6 +248,10 @@ fn scale_affine(s: f64) -> Affine {
     [s, 0.0, 0.0, 0.0, s, 0.0]
 }
 
+fn scale_affine_xy(sx: f64, sy: f64) -> Affine {
+    [sx, 0.0, 0.0, 0.0, sy, 0.0]
+}
+
 /// One sample of an enclosing collapsed layer (or of the root): how this composition's
 /// pixels map to render pixels, what opacity is inherited, and the time inside it.
 #[derive(Clone, Copy, Debug)]
@@ -456,12 +460,22 @@ fn plan_layer(
                     matte: None,
                     ..blend
                 };
-                plan_layer_body(ctx, id, layer, &per, plain, None, depth, f)
+                plan_layer_body(ctx, id, layer, &per, plain, None, depth, f, par_of(comp))
             }
             _ => Ok(Vec::new()),
         };
     }
-    plan_layer_body(ctx, id, layer, &per, blend, matte, depth, f)
+    plan_layer_body(ctx, id, layer, &per, blend, matte, depth, f, par_of(comp))
+}
+
+/// Pixel aspect ratio of a composition.
+fn par_of(comp: &Comp) -> f64 {
+    let [n, d] = comp.settings.pixel_aspect;
+    if n == 0 || d == 0 {
+        1.0
+    } else {
+        f64::from(n) / f64::from(d)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -474,8 +488,11 @@ fn plan_layer_body(
     matte: Option<Box<LayerPlan>>,
     depth: usize,
     f: f64,
+    comp_par: f64,
 ) -> Result<Vec<LayerPlan>, PlanError> {
     let center = per[per.len() / 2].2;
+    // Horizontal stretch of source pixels in composition pixels (pixel aspect ratios).
+    let mut aspect = 1.0;
     let (source, src_scale) = match &layer.kind {
         LayerKind::Solid {
             color,
@@ -524,6 +541,10 @@ fn plan_layer_body(
             let Some(ItemKind::Footage(fp)) = ctx.project.items.get(item).map(|i| &i.kind) else {
                 return Ok(Vec::new());
             };
+            let [pn, pd] = fp.pixel_aspect;
+            if pn > 0 && pd > 0 && comp_par > 0.0 {
+                aspect = f64::from(pn) / f64::from(pd) / comp_par;
+            }
             let (conversion, linearize) = match (&ctx.color, &fp.color_space) {
                 (WorkingColor::Managed { config, space }, Some(from)) if from != space => (
                     Some(Conversion::Spaces {
@@ -565,7 +586,10 @@ fn plan_layer_body(
         per.iter()
             .filter_map(|(m, opacity, _)| {
                 // Render pixels to source texels.
-                let to_src = compose(&scale_affine(1.0 / src_scale), &invert(m)?);
+                let to_src = compose(
+                    &scale_affine_xy(1.0 / (src_scale * aspect), 1.0 / src_scale),
+                    &invert(m)?,
+                );
                 let footprint = (to_src[0].hypot(to_src[3])).max(to_src[1].hypot(to_src[4]));
                 Some(Sample {
                     inv: to_src,

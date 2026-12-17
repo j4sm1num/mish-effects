@@ -12,6 +12,7 @@ mish-core = { workspace = true }
 mish-anim = { workspace = true }
 mish-color = { workspace = true }
 mish-gpu = { workspace = true }
+mish-media = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
 thiserror = { workspace = true }

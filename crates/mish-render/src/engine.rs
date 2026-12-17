@@ -1350,6 +1350,26 @@ impl Engine {
         Ok((f.width, f.height, self.gpu.read_texture_rgba8(&tex)?))
     }
 
+    /// Render one frame for a file: straight RGBA as `f32` in the output encoding (the
+    /// project's display transform or sRGB), unclamped. Movies, 16-bit PNG and EXR take it.
+    pub fn render_output_f32(
+        &mut self,
+        project: &mish_core::Project,
+        comp: Id,
+        frame: i64,
+        settings: &crate::plan::RenderSettings,
+        media: &dyn Media,
+    ) -> Result<(u32, u32, Vec<f32>), RenderError> {
+        let c = project
+            .comp(comp)
+            .ok_or(crate::plan::PlanError::NoComp(comp))?;
+        let t = c.settings.frame_rate.frame_to_time(frame);
+        let f = self.render(project, comp, t, settings, media, &CancelToken::new())?;
+        let out = Output::for_project(project, &*self.color, wgpu::TextureFormat::Rgba32Float)?;
+        let tex = self.output(&f, &out)?;
+        Ok((f.width, f.height, self.gpu.read_texture_rgba_f32(&tex)?))
+    }
+
     /// Read a frame's working pixels as f32 RGBA (tests, EXR export).
     pub fn read_f32(&self, frame: &Frame) -> Result<Vec<f32>, RenderError> {
         Ok(self.gpu.read_texture_rgba_f32(&frame.texture)?)
