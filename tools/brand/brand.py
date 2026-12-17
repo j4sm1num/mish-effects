@@ -49,6 +49,40 @@ open(f"{OUT}/icon-small.svg", "w").write(doc(TILE + glyph(L, W, big=False)))
 # mono: bare mark, single colour, no tile; gaps keep the keys readable on any background.
 open(f"{OUT}/icon-mono.svg", "w").write(doc(f'<g>{glyph("#000", "#000")}</g>', vb="44 86 424 340"))
 
+# --- platform icons: each system has its own icon grid ---
+def squircle(x, y, size, n=5.0, steps=256):
+    """Superellipse |u|^n + |v|^n = 1: the continuous-corner shape of macOS and iOS icons."""
+    r = size / 2; cx, cy = x + r, y + r; pts = []
+    for i in range(steps):
+        t = 2 * math.pi * i / steps; c, s_ = math.cos(t), math.sin(t)
+        pts.append((cx + r * math.copysign(abs(c) ** (2 / n), c), cy + r * math.copysign(abs(s_) ** (2 / n), s_)))
+    return "M" + " L".join(f"{px:.2f} {py:.2f}" for px, py in pts) + "Z"
+def inner(x, y, size, big):
+    return f'<svg x="{x}" y="{y}" width="{size}" height="{size}" viewBox="0 0 512 512">{glyph(L, W, big)}</svg>'
+# macOS: 1024 canvas, 824 body at 100 (Apple icon grid), shadow below. Without this margin the
+# icon looks larger than every other app in the Dock, and macOS 26 puts icons that do not
+# fill the squircle onto a grey plate.
+SHADOW = ('<defs><filter id="s" x="-10%" y="-10%" width="120%" height="130%">'
+          '<feGaussianBlur in="SourceAlpha" stdDeviation="14"/><feOffset dy="12"/>'
+          '<feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>'
+          '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>')
+def macos(big):
+    return doc(SHADOW + f'<g filter="url(#s)"><path d="{squircle(100, 100, 824)}" fill="{P}"/></g>' + inner(100, 100, 824, big), vb="0 0 1024 1024")
+open(f"{OUT}/icon-macos.svg", "w").write(macos(True))
+open(f"{OUT}/icon-macos-small.svg", "w").write(macos(False))
+# Layers for Icon Composer (macOS 26 Liquid Glass: light, dark and tinted looks are made by
+# the system from a background and a foreground layer).
+os.makedirs(f"{OUT}/macos-layers", exist_ok=True)
+open(f"{OUT}/macos-layers/background.svg", "w").write(doc(f'<rect width="1024" height="1024" fill="{P}"/>', vb="0 0 1024 1024"))
+open(f"{OUT}/macos-layers/mark.svg", "w").write(doc(inner(0, 0, 1024, True), vb="0 0 1024 1024"))
+# Linux app menus (GNOME, KDE): square icons keep a small margin, like their neighbours.
+def linux(big):
+    return doc(f'<rect x="24" y="24" width="464" height="464" rx="100" fill="{P}"/>' + inner(24, 24, 464, big))
+open(f"{OUT}/icon-linux.svg", "w").write(linux(True))
+open(f"{OUT}/icon-linux-small.svg", "w").write(linux(False))
+# GNOME symbolic icon: one colour, recoloured by the theme.
+open(f"{OUT}/icon-symbolic.svg", "w").write(doc(f'<g>{glyph("#2e3436", "#2e3436", False)}</g>', vb="64 120 384 300"))
+
 # --- wordmark: own monoline letters on a 100-unit cap height, drawn as stroked paths (no font) ---
 LET = {
  "M": ("M0 100V0L36 62L72 0V100", 72),

@@ -1,47 +1,119 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `cargo xtask icons`: render the brand SVGs into PNG, .ico and .icns (assets/brand/BRAND.md).
+//! `cargo xtask icons`: render the brand SVGs into icons for every system (assets/brand/BRAND.md).
 //!
-//! Sizes 16 to 32 come from `icon-small.svg`, a simplified drawing that stays readable
-//! at that size; everything else comes from `icon.svg`.
+//! Each system gets icons drawn to its own grid, so the app sits right next to other apps:
+//! - macOS (`icon.icns`, `png/macos-*.png`): squircle body of 824 in a 1024 canvas, with a
+//!   shadow. A full-bleed icon would look larger than every other app in the Dock.
+//! - Windows (`icon.ico`): rounded tile, sizes for 100-250 % display scaling.
+//! - Linux (`linux/hicolor`): freedesktop icon theme layout, with a symbolic icon for GNOME.
+//!
+//! Sizes up to 32 use a simplified drawing that stays readable when small.
 
 use crate::Result;
 use std::fs;
 use std::path::Path;
 
 const PNG_SIZES: &[u32] = &[16, 24, 32, 48, 64, 128, 256, 512, 1024];
-const ICO_SIZES: &[u32] = &[16, 24, 32, 48, 64, 128, 256];
+/// 20, 40 and 96 are what the Windows taskbar and Explorer ask for at 125-250 % scaling.
+const ICO_SIZES: &[u32] = &[16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
 const ICNS_SIZES: &[u32] = &[16, 32, 64, 128, 256, 512, 1024];
+const MACOS_PNG_SIZES: &[u32] = &[256, 512];
+const LINUX_SIZES: &[u32] = &[16, 22, 24, 32, 48, 64, 128, 256, 512];
+/// Icon name in the Linux icon theme and in the `.desktop` file.
+pub const LINUX_ICON_NAME: &str = "mish-effects";
+
+struct Pair {
+    big: resvg::usvg::Tree,
+    small: resvg::usvg::Tree,
+}
+
+impl Pair {
+    fn load(brand: &Path, big: &str, small: &str) -> Result<Pair> {
+        Ok(Pair {
+            big: load(&brand.join(big))?,
+            small: load(&brand.join(small))?,
+        })
+    }
+
+    fn render(&self, size: u32) -> Result<Vec<u8>> {
+        render(if size <= 32 { &self.small } else { &self.big }, size, size)
+    }
+}
+
+fn io(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
 
 pub fn generate(root: &Path) -> Result {
     let brand = root.join("assets/brand");
-    let big = load(&brand.join("icon.svg"))?;
-    let small = load(&brand.join("icon-small.svg"))?;
-    let pick = |size: u32| if size <= 32 { &small } else { &big };
+    let generic = Pair::load(&brand, "icon.svg", "icon-small.svg")?;
+    let macos = Pair::load(&brand, "icon-macos.svg", "icon-macos-small.svg")?;
+    let linux = Pair::load(&brand, "icon-linux.svg", "icon-linux-small.svg")?;
 
     let png_dir = brand.join("png");
-    fs::create_dir_all(&png_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&png_dir).map_err(io)?;
     for &s in PNG_SIZES {
-        let rgba = render(pick(s), s, s)?;
-        save_png(&png_dir.join(format!("icon-{s}.png")), &rgba, s, s)?;
+        save_png(
+            &png_dir.join(format!("icon-{s}.png")),
+            &generic.render(s)?,
+            s,
+            s,
+        )?;
+    }
+    for &s in MACOS_PNG_SIZES {
+        save_png(
+            &png_dir.join(format!("macos-{s}.png")),
+            &macos.render(s)?,
+            s,
+            s,
+        )?;
     }
 
     let mut ico = ico::IconDir::new(ico::ResourceType::Icon);
     for &s in ICO_SIZES {
-        let img = ico::IconImage::from_rgba_data(s, s, render(pick(s), s, s)?);
-        ico.add_entry(ico::IconDirEntry::encode(&img).map_err(|e| e.to_string())?);
+        let img = ico::IconImage::from_rgba_data(s, s, generic.render(s)?);
+        ico.add_entry(ico::IconDirEntry::encode(&img).map_err(io)?);
     }
-    let f = fs::File::create(brand.join("icon.ico")).map_err(|e| e.to_string())?;
-    ico.write(f).map_err(|e| e.to_string())?;
+    ico.write(fs::File::create(brand.join("icon.ico")).map_err(io)?)
+        .map_err(io)?;
 
     let mut icns = icns::IconFamily::new();
     for &s in ICNS_SIZES {
-        let img = icns::Image::from_data(icns::PixelFormat::RGBA, s, s, render(pick(s), s, s)?)
-            .map_err(|e| e.to_string())?;
+        let img =
+            icns::Image::from_data(icns::PixelFormat::RGBA, s, s, macos.render(s)?).map_err(io)?;
         icns.add_icon(&img)
             .map_err(|e| format!("icns {s}px: {e}"))?;
     }
-    let f = fs::File::create(brand.join("icon.icns")).map_err(|e| e.to_string())?;
-    icns.write(f).map_err(|e| e.to_string())?;
+    icns.write(fs::File::create(brand.join("icon.icns")).map_err(io)?)
+        .map_err(io)?;
+
+    let hicolor = brand.join("linux/hicolor");
+    for &s in LINUX_SIZES {
+        let dir = hicolor.join(format!("{s}x{s}/apps"));
+        fs::create_dir_all(&dir).map_err(io)?;
+        save_png(
+            &dir.join(format!("{LINUX_ICON_NAME}.png")),
+            &linux.render(s)?,
+            s,
+            s,
+        )?;
+    }
+    for (src, sub, name) in [
+        (
+            "icon-linux.svg",
+            "scalable/apps",
+            format!("{LINUX_ICON_NAME}.svg"),
+        ),
+        (
+            "icon-symbolic.svg",
+            "symbolic/apps",
+            format!("{LINUX_ICON_NAME}-symbolic.svg"),
+        ),
+    ] {
+        let dir = hicolor.join(sub);
+        fs::create_dir_all(&dir).map_err(io)?;
+        fs::copy(brand.join(src), dir.join(name)).map_err(io)?;
+    }
 
     let social = brand.join("social-preview.svg");
     if social.exists() {
@@ -55,10 +127,11 @@ pub fn generate(root: &Path) -> Result {
     }
 
     println!(
-        "icons: {} PNGs, icon.ico ({} sizes), icon.icns ({} sizes), social-preview.png -> {}",
-        PNG_SIZES.len(),
+        "icons: {} PNGs, icon.ico ({} sizes), icon.icns ({} sizes, macOS grid), linux/hicolor ({} sizes + svg + symbolic) -> {}",
+        PNG_SIZES.len() + MACOS_PNG_SIZES.len(),
         ICO_SIZES.len(),
         ICNS_SIZES.len(),
+        LINUX_SIZES.len(),
         brand.display()
     );
     Ok(())

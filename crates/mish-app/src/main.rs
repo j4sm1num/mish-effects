@@ -18,6 +18,11 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 
 const USAGE: &str = "usage: mish [--open <project.mish>] [--screenshot <out.png>]";
+/// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
+/// so it follows the macOS icon grid; elsewhere the rounded tile.
+#[cfg(target_os = "macos")]
+const ICON_PNG: &[u8] = include_bytes!("../../../assets/brand/png/macos-512.png");
+#[cfg(not(target_os = "macos"))]
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/brand/png/icon-256.png");
 
 struct Args {
