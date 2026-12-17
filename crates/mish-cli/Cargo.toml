@@ -16,11 +16,17 @@ mish-gpu = { workspace = true }
 mish-core = { workspace = true }
 mish-project = { workspace = true }
 mish-render = { workspace = true }
+mish-media = { workspace = true }
+mish-audio = { workspace = true }
 mish-color = { workspace = true }
 wgpu = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 image = { workspace = true, features = ["exr"] }
+
+[dev-dependencies]
+mish-core = { workspace = true }
+mish-project = { workspace = true }
 
 [lints]
 workspace = true

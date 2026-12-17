@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Import and export through the `mish-cli` binary, checked with the reference ffmpeg.
+//!
+//! A clip with beeps is imported into a composition and exported to H.264 (mp4 + AAC),
+//! ProRes 4444 (mov + PCM), 16-bit PNG and WAV. Pictures are compared with the program's
+//! own render, sound is checked for beeps at the right instants.
+
+use mish_core::Project;
+use mish_core::command::Command;
+use mish_core::project::{CompSettings, MotionBlur};
+use mish_core::time::{FLICKS_PER_SECOND, FrameRate, Time};
+use std::path::{Path, PathBuf};
+use std::process::Command as Proc;
+
+const BEEPS: [f64; 2] = [0.4, 1.2];
+
+fn have_tools() -> bool {
+    let ff = Proc::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    let helper = Path::new(env!("CARGO_BIN_EXE_mish-cli"))
+        .with_file_name(format!("mish-media-helper{}", std::env::consts::EXE_SUFFIX))
+        .is_file();
+    let required = std::env::var("MISH_REQUIRE_FFMPEG").as_deref() == Ok("1");
+    if required {
+        assert!(ff, "MISH_REQUIRE_FFMPEG=1 but ffmpeg is not on PATH");
+        assert!(helper, "the media helper is not built next to mish-cli");
+    }
+    if !(ff && helper) {
+        eprintln!("skipping: ffmpeg {ff}, helper {helper}");
+    }
+    ff && helper
+}
+
+fn cli(args: &[&str]) -> Result<String, String> {
+    let o = Proc::new(env!("CARGO_BIN_EXE_mish-cli"))
+        .args(args)
+        .output()
+        .expect("run mish-cli");
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    if o.status.success() {
+        Ok(err)
+    } else {
+        Err(err)
+    }
+}
+
+fn ffmpeg_raw(args: &[&str]) -> Vec<u8> {
+    let o = Proc::new("ffmpeg")
+        .args(["-v", "error", "-nostdin"])
+        .args(args)
+        .output()
+        .expect("ffmpeg");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    o.stdout
+}
+
+fn onsets(samples: &[f32], rate: f64) -> Vec<f64> {
+    let mut out = Vec::new();
+    let mut quiet = 0usize;
+    for (i, s) in samples.chunks_exact(2).enumerate() {
+        if s[0].abs() > 0.05 {
+            if quiet > (0.1 * rate) as usize || out.is_empty() && i > 0 {
+                out.push(i as f64 / rate);
+            }
+            quiet = 0;
+        } else {
+            quiet += 1;
+        }
+    }
+    out
+}
+
+fn f32s(b: &[u8]) -> Vec<f32> {
+    b.chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
+}
+
+#[test]
+fn export_round_trip() {
+    if !have_tools() {
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli-export");
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mov");
+    let beeps: Vec<String> = BEEPS
+        .iter()
+        .map(|t| format!("between(t\\,{t}\\,{})", t + 0.1))
+        .collect();
+    let audio = format!(
+        "aevalsrc='0.5*({})*sin(2*PI*1000*t)':s=44100:d=2",
+        beeps.join("+")
+    );
+    let o = Proc::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x240:r=25:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            &audio,
+        ])
+        .args(["-c:v", "prores_ks", "-profile:v", "hq", "-c:a", "pcm_s16le"])
+        .arg(&clip)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    // A 320 × 240, 25 fps, 2 s composition.
+    let mut doc = mish_core::Doc::new(Project::new());
+    doc.apply(Command::AddComp {
+        id: mish_core::Id(1),
+        name: "Main".into(),
+        parent: None,
+        settings: CompSettings {
+            width: 320,
+            height: 240,
+            pixel_aspect: [1, 1],
+            frame_rate: FrameRate::FPS_25,
+            duration: Time(2 * FLICKS_PER_SECOND),
+            start_time: Time::ZERO,
+            background: [0.0, 0.0, 0.0],
+            motion_blur: MotionBlur::default(),
+        },
+    })
+    .unwrap();
+    let proj = dir.join("p.mish");
+    mish_project::save(doc.project(), &proj).unwrap();
+    let p = proj.to_str().unwrap();
+    cli(&[
+        "import",
+        "--project",
+        p,
+        "--file",
+        clip.to_str().unwrap(),
+        "--comp",
+        "Main",
+    ])
+    .expect("import");
+
+    // The program's own render of frame 12, 8-bit.
+    let png = dir.join("f12.png");
+    if let Err(e) = cli(&[
+        "render",
+        "--project",
+        p,
+        "--comp",
+        "Main",
+        "--frame",
+        "12",
+        "--out",
+        png.to_str().unwrap(),
+    ]) {
+        assert!(
+            std::env::var("MISH_REQUIRE_GPU").as_deref() != Ok("1"),
+            "render: {e}"
+        );
+        eprintln!("skipping: no GPU here ({e})");
+        return;
+    }
+    let ours = image::open(&png).unwrap().to_rgba8().into_raw();
+
+    // H.264 + AAC.
+    let mp4 = dir.join("out.mp4");
+    let log = cli(&[
+        "export",
+        "--project",
+        p,
+        "--comp",
+        "Main",
+        "--out",
+        mp4.to_str().unwrap(),
+        "--codec",
+        "h264",
+    ])
+    .expect("mp4");
+    println!("mp4: {}", log.lines().last().unwrap_or(""));
+    let frame_of = |n: u32| {
+        let sel = format!("select=eq(n\\,{n})");
+        ffmpeg_raw(&[
+            "-i",
+            mp4.to_str().unwrap(),
+            "-vf",
+            &sel,
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-",
+        ])
+    };
+    let mse = |raw: &[u8]| {
+        raw.iter()
+            .zip(&ours)
+            .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+            .sum::<f64>()
+            / raw.len() as f64
+    };
+    let raw = frame_of(12);
+    assert_eq!(raw.len(), ours.len());
+    let psnr = 10.0 * (255.0f64 * 255.0 / mse(&raw).max(1e-9)).log10();
+    // Colour must not shift: the mean difference per channel stays near zero. What is
+    // left is compression and 4:2:0 chroma on the test pattern's sharp colour edges.
+    let bias: Vec<f64> = (0..3)
+        .map(|c| {
+            let d: Vec<f64> = (c..raw.len())
+                .step_by(4)
+                .map(|i| f64::from(raw[i]) - f64::from(ours[i]))
+                .collect();
+            d.iter().sum::<f64>() / d.len() as f64
+        })
+        .collect();
+    println!(
+        "H.264 frame 12 vs render: PSNR {psnr:.1} dB, mean shift R {:.2} G {:.2} B {:.2}",
+        bias[0], bias[1], bias[2]
+    );
+    assert!(psnr > 25.0, "PSNR {psnr}");
+    assert!(bias.iter().all(|b| b.abs() < 1.5), "colour shift {bias:?}");
+    // And it is frame 12, not a neighbour.
+    assert!(mse(&raw) < mse(&frame_of(11)) && mse(&raw) < mse(&frame_of(13)));
+    let pcm = f32s(&ffmpeg_raw(&[
+        "-i",
+        mp4.to_str().unwrap(),
+        "-f",
+        "f32le",
+        "-ac",
+        "2",
+        "-",
+    ]));
+    let got = onsets(&pcm, 48_000.0);
+    assert_eq!(got.len(), BEEPS.len(), "beeps in mp4: {got:?}");
+    for (g, w) in got.iter().zip(BEEPS) {
+        assert!(
+            (g - w).abs() < 0.02,
+            "mp4 beep at {g}, want {w} (half a frame is 20 ms)"
+        );
+    }
+
+    // ProRes 4444 + PCM: high quality, so close to the render.
+    let mov = dir.join("out.mov");
+    cli(&[
+        "export",
+        "--project",
+        p,
+        "--comp",
+        "Main",
+        "--out",
+        mov.to_str().unwrap(),
+        "--codec",
+        "prores4444",
+        "--from",
+        "10",
+        "--to",
+        "14",
+    ])
+    .expect("mov");
+    let raw = ffmpeg_raw(&[
+        "-i",
+        mov.to_str().unwrap(),
+        "-vf",
+        "select=eq(n\\,2)",
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgba",
+        "-",
+    ]);
+    let max = raw
+        .iter()
+        .zip(&ours)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    println!("ProRes 4444 frame 12 vs render: max difference {max}/255");
+    assert!(max <= 6, "ProRes differs by {max}");
+
+    // 16-bit PNG equals the 8-bit render within rounding.
+    let seq = dir.join("seq_####.png");
+    cli(&[
+        "export",
+        "--project",
+        p,
+        "--comp",
+        "Main",
+        "--out",
+        seq.to_str().unwrap(),
+        "--codec",
+        "png16",
+        "--from",
+        "12",
+        "--to",
+        "13",
+    ])
+    .expect("png16");
+    let img = image::open(dir.join("seq_0012.png"))
+        .unwrap()
+        .to_rgba16()
+        .into_raw();
+    let max16 = img
+        .iter()
+        .zip(&ours)
+        .map(|(a, b)| (f64::from(*a) / 257.0 - f64::from(*b)).abs())
+        .fold(0.0, f64::max);
+    assert!(max16 <= 0.51, "png16 differs by {max16}");
+
+    // WAV: the beeps at their instants, to the millisecond.
+    let wav = dir.join("out.wav");
+    cli(&[
+        "export",
+        "--project",
+        p,
+        "--comp",
+        "Main",
+        "--out",
+        wav.to_str().unwrap(),
+        "--codec",
+        "wav",
+    ])
+    .expect("wav");
+    let pcm = f32s(&ffmpeg_raw(&[
+        "-i",
+        wav.to_str().unwrap(),
+        "-f",
+        "f32le",
+        "-",
+    ]));
+    let got = onsets(&pcm, 48_000.0);
+    assert_eq!(got.len(), BEEPS.len(), "beeps in wav: {got:?}");
+    for (g, w) in got.iter().zip(BEEPS) {
+        assert!((g - w).abs() < 0.001, "wav beep at {g}, want {w}");
+    }
+}

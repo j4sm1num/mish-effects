@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod fidelity;
+mod media;
 
 use mish_gpu::{AdapterChoice, Gpu};
 use std::path::PathBuf;
@@ -12,10 +13,17 @@ const USAGE: &str = "\
 usage:
   mish-cli render --project <file.mish> --comp <id|name> --frame <n> --out <file.png> [--software]
   mish-cli resave --project <file.mish> [--out <file.mish>]
+  mish-cli probe --file <media> [--sequence <first>..<last>]
+  mish-cli import --project <file.mish> --file <media> [--sequence a..b] [--comp <id|name>] [--out <file.mish>]
+  mish-cli export --project <file.mish> --comp <id|name> --out <file> --codec <codec>
+                  [--from <frame>] [--to <frame>] [--audio aac|pcm16|pcm24|none] [--no-hardware]
   mish-cli gpu-info [--software]
   mish-cli fidelity --scenes <scenes.json> [--renders <dir>] --out <dir> [--software]
 
 resave reads a project of any supported schema and writes it in the current one.
+export codecs: h264, hevc (hardware encoder when available), prores422, prores422hq,
+prores4444 (alpha), png, png16, exr (one file per frame: name_####.png), wav. The
+frame range defaults to the work area; --to is exclusive.
 fidelity renders the test scenes and compares them with After Effects renders (EXR) in
 --renders, if given; the report is <out>/report.html. See docs/FIDELITY.md.
 
@@ -54,6 +62,18 @@ struct Opts {
     scenes: Option<PathBuf>,
     renders: Option<PathBuf>,
     software: bool,
+    file: Option<PathBuf>,
+    sequence: Option<[u32; 2]>,
+    codec: Option<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+    audio: Option<String>,
+    no_hardware: bool,
+}
+
+fn int(v: &str) -> Result<i64, Failure> {
+    v.parse()
+        .map_err(|_| Failure::Usage(format!("not an integer: {v}")))
 }
 
 fn parse(args: &[String]) -> Result<Opts, Failure> {
@@ -79,6 +99,19 @@ fn parse(args: &[String]) -> Result<Opts, Failure> {
             "--scenes" => o.scenes = Some(value()?.into()),
             "--renders" => o.renders = Some(value()?.into()),
             "--software" => o.software = true,
+            "--file" => o.file = Some(value()?.into()),
+            "--sequence" => {
+                let v = value()?;
+                o.sequence =
+                    Some(media::parse_range(&v).ok_or_else(|| {
+                        Failure::Usage(format!("--sequence {v}: use first..last"))
+                    })?);
+            }
+            "--codec" => o.codec = Some(value()?),
+            "--from" => o.from = Some(int(&value()?)?),
+            "--to" => o.to = Some(int(&value()?)?),
+            "--audio" => o.audio = Some(value()?),
+            "--no-hardware" => o.no_hardware = true,
             other => return Err(Failure::Usage(format!("unknown argument {other}"))),
         }
     }
@@ -130,15 +163,32 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 Box::new(move || Gpu::new_headless(choice)),
                 std::sync::Arc::new(mish_color::Ocio::new()),
             );
+            let footage =
+                mish_render::FootageMedia::new(mish_media::MediaClient::new().map_err(err)?);
+            footage.sync(&project);
+            let has_footage = project
+                .items
+                .values()
+                .any(|i| matches!(i.kind, mish_core::ItemKind::Footage(_)));
+            let media: &dyn mish_render::Media = if has_footage {
+                &footage
+            } else {
+                &mish_render::NoMedia
+            };
             let (w, h, px) = engine
                 .render_rgba8(
                     &project,
                     id,
                     frame,
                     &mish_render::RenderSettings::default(),
-                    &mish_render::NoMedia,
+                    media,
                 )
                 .map_err(err)?;
+            for (iid, it) in &project.items {
+                if let Some(e) = footage.error(*iid) {
+                    eprintln!("warning: {}: {e}", it.name);
+                }
+            }
             image::save_buffer(&out, &px, w, h, image::ColorType::Rgba8)
                 .map_err(|e| err(format!("{}: {e}", out.display())))?;
             eprintln!("wrote {} ({w}x{h}, frame {frame})", out.display());
@@ -178,6 +228,100 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 "wrote {} (schema {})",
                 dst.display(),
                 mish_project::SCHEMA_VERSION
+            );
+            Ok(())
+        }
+        "probe" => {
+            let o = parse(rest)?;
+            let file = o
+                .file
+                .ok_or_else(|| Failure::Usage("probe needs --file".into()))?;
+            let info = media::probe(&file, o.sequence).map_err(err)?;
+            println!("{}", serde_json::to_string_pretty(&info).map_err(err)?);
+            Ok(())
+        }
+        "import" => {
+            let o = parse(rest)?;
+            let need = |name: &str| Failure::Usage(format!("import needs --{name}"));
+            let src = o.project.ok_or_else(|| need("project"))?;
+            let file = o.file.ok_or_else(|| need("file"))?;
+            let project =
+                mish_project::load(&src).map_err(|e| err(format!("{}: {e}", src.display())))?;
+            let comp = match &o.comp {
+                Some(k) => Some(
+                    project
+                        .find_comp(k)
+                        .map(|c| c.0)
+                        .ok_or_else(|| err(format!("no composition {k:?}")))?,
+                ),
+                None => None,
+            };
+            let (project, item) = media::import(project, &file, o.sequence, comp).map_err(err)?;
+            let dst = o.out.unwrap_or(src);
+            mish_project::save(&project, &dst)
+                .map_err(|e| err(format!("{}: {e}", dst.display())))?;
+            eprintln!(
+                "imported {} as item {item} into {}",
+                file.display(),
+                dst.display()
+            );
+            Ok(())
+        }
+        "export" => {
+            let o = parse(rest)?;
+            let need = |name: &str| Failure::Usage(format!("export needs --{name}"));
+            let project_path = o.project.ok_or_else(|| need("project"))?;
+            let key = o.comp.ok_or_else(|| need("comp"))?;
+            let out = o.out.ok_or_else(|| need("out"))?;
+            let codec = o.codec.ok_or_else(|| need("codec"))?;
+            let kind = media::kind(&codec)
+                .ok_or_else(|| Failure::Usage(format!("unknown codec {codec}")))?;
+            let audio = match o.audio.as_deref() {
+                None => None,
+                Some("none") => Some(None),
+                Some("aac") => Some(Some(mish_media::proto::AudioCodec::Aac)),
+                Some("pcm16") => Some(Some(mish_media::proto::AudioCodec::Pcm16)),
+                Some("pcm24") => Some(Some(mish_media::proto::AudioCodec::Pcm24)),
+                Some(a) => return Err(Failure::Usage(format!("unknown audio {a}"))),
+            };
+            let project = mish_project::load(&project_path)
+                .map_err(|e| err(format!("{}: {e}", project_path.display())))?;
+            let (id, _, comp) = project
+                .find_comp(&key)
+                .ok_or_else(|| err(format!("no composition {key:?} in the project")))?;
+            let fr = comp.settings.frame_rate;
+            let from = o
+                .from
+                .unwrap_or_else(|| fr.time_to_frame(comp.work_area[0]));
+            let to = o.to.unwrap_or_else(|| fr.time_to_frame(comp.work_area[1]));
+            if from < 0 || to <= from || to > comp.settings.duration_frames() {
+                return Err(err(format!(
+                    "frames {from}..{to} are outside the composition"
+                )));
+            }
+            let choice = if o.software {
+                AdapterChoice::Software
+            } else {
+                AdapterChoice::Auto
+            };
+            let mut engine = mish_render::Engine::with_gpu(
+                gpu(o.software)?,
+                Box::new(move || Gpu::new_headless(choice)),
+                std::sync::Arc::new(mish_color::Ocio::new()),
+            );
+            let started = std::time::Instant::now();
+            let x = media::Export {
+                kind,
+                from,
+                to,
+                hardware: !o.no_hardware,
+                audio,
+            };
+            let what = media::export(&mut engine, &project, id, &out, &x).map_err(err)?;
+            eprintln!(
+                "wrote {} ({what}) in {:.1} s",
+                out.display(),
+                started.elapsed().as_secs_f64()
             );
             Ok(())
         }
