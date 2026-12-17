@@ -1,0 +1,16 @@
+# Сторонний код и ресурсы
+
+MISH Effects распространяется под GPL-3.0-only (файл `LICENSE`). Код из чужих проектов в репозиторий не копировался. Зависимости подключены через Cargo; `cargo deny` (`deny.toml`) пропускает только лицензии, совместимые с GPL-3.0.
+
+Заметные зависимости и их лицензии:
+
+| Что | Лицензия | Где используется |
+|---|---|---|
+| wgpu, naga | MIT OR Apache-2.0 | GPU |
+| egui, eframe, egui_dock | MIT OR Apache-2.0 | интерфейс |
+| Шрифты egui по умолчанию (epaint_default_fonts) | OFL-1.1, Ubuntu Font Licence 1.0 | интерфейс |
+| ocio (порт OpenColorIO) | BSD-3-Clause | эксперимент, позже mish-color |
+| rquickjs / QuickJS | MIT | эксперимент, позже mish-expr |
+| resvg | Apache-2.0 OR MIT | `cargo xtask icons` |
+
+Знак и надпись MISH Effects нарисованы в этом репозитории (`tools/brand/brand.py`); буквы надписи собственные, шрифты не использовались. Кривая знака построена по формуле Mish: f(x) = x · tanh(ln(1 + eˣ)).
