@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! GPU test: needs an adapter. On CI Linux this is lavapipe, on Windows WARP.
 
-use mish_core::{Comp, CompSettings, FrameRate, Time};
-use mish_gpu::{AdapterChoice, Gpu};
-use mish_render::{Renderer, render_frame_rgba8};
+mod common;
+
+use mish_core::project::{Item, ItemKind};
+use mish_core::{Comp, CompSettings, FrameRate, Id, Project, Time};
+use mish_render::{NoMedia, RenderSettings};
 
 #[test]
 fn background_reaches_the_png_exactly() {
-    let gpu = match Gpu::new_headless(AdapterChoice::Auto) {
-        Ok(g) => g,
-        Err(e) if std::env::var_os("MISH_REQUIRE_GPU").is_none() => {
-            eprintln!("skipping: {e} (set MISH_REQUIRE_GPU=1 to fail instead)");
-            return;
-        }
-        Err(e) => panic!("{e}"),
+    let Some(mut engine) = common::engine() else {
+        return;
     };
-    eprintln!("adapter: {}", gpu.describe());
     let s = mish_core::time::FLICKS_PER_SECOND;
     let comp = Comp::new(CompSettings {
         width: 64,
@@ -27,10 +23,21 @@ fn background_reaches_the_png_exactly() {
         background: [14.0 / 255.0, 42.0 / 255.0, 43.0 / 255.0],
         motion_blur: Default::default(),
     });
-    let renderer = Renderer::new(&gpu);
-    let px = render_frame_rgba8(&gpu, &renderer, &comp, 0).unwrap();
-    assert_eq!(px.len(), 64 * 48 * 4);
-    for p in px.chunks(4) {
-        assert_eq!(p, [14, 42, 43, 255]);
+    let mut p = Project::new();
+    p.items.insert(
+        Id(1),
+        Item {
+            name: "Main".into(),
+            parent: None,
+            kind: ItemKind::Comp(comp),
+        },
+    );
+    p.next_id = 2;
+    let (w, h, px) = engine
+        .render_rgba8(&p, Id(1), 0, &RenderSettings::default(), &NoMedia)
+        .unwrap();
+    assert_eq!((w, h), (64, 48));
+    for c in px.chunks(4) {
+        assert_eq!(c, [14, 42, 43, 255]);
     }
 }

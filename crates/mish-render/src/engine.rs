@@ -1,0 +1,1423 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Runs a [`CompPlan`] on the GPU.
+//!
+//! Each layer is drawn into a composition-space texture by the layer pass, then the blend
+//! pass combines it with the composite below into a new texture (ping-pong). Nested
+//! compositions render into their own textures with mip levels. Intermediate textures come
+//! from a pool; finished composites go into a cache keyed by the plan's hashes, so a later
+//! render that shares a prefix of layers starts from the cached composite.
+
+use crate::blend::BlendParams;
+use crate::plan::{CompPlan, Depth, FootagePlan, LayerPlan, MAX_SAMPLES, SourcePlan};
+use mish_color::{ColorEngine, Conversion, LutFormat};
+use mish_core::Id;
+use mish_core::project::AlphaMode;
+use mish_gpu::{Gpu, GpuError};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use wgpu::util::DeviceExt;
+
+const COMMON: &str = include_str!("shaders/common.wgsl");
+const LAYER: &str = include_str!("shaders/layer.wgsl");
+const BLEND: &str = include_str!("shaders/blend.wgsl");
+const MIP: &str = include_str!("shaders/mip.wgsl");
+const CONVERT: &str = include_str!("shaders/convert.wgsl");
+
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error(transparent)]
+    Plan(#[from] crate::plan::PlanError),
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
+    #[error(transparent)]
+    Color(#[from] mish_color::ColorError),
+    #[error("the render was cancelled by a newer request")]
+    Cancelled,
+    #[error("{width}×{height} is larger than this GPU's limit of {max} pixels a side")]
+    TooLarge { width: u32, height: u32, max: u32 },
+}
+
+/// A decoded footage frame: straight or premultiplied RGBA as the footage says.
+#[derive(Clone, Debug)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    /// `width × height × 4` values, rows top to bottom.
+    pub pixels: Vec<f32>,
+}
+
+/// Where footage frames come from. Decoding arrives in phase 3; tests supply images.
+pub trait Media {
+    fn frame(&self, item: Id, seconds: f64) -> Option<Arc<Image>>;
+}
+
+/// No footage at all.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoMedia;
+
+impl Media for NoMedia {
+    fn frame(&self, _item: Id, _seconds: f64) -> Option<Arc<Image>> {
+        None
+    }
+}
+
+/// Cancels a render from another thread. A newer request cancels the older one through
+/// [`Latest`].
+#[derive(Clone, Debug, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    pub fn new() -> CancelToken {
+        CancelToken::default()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Hands out tokens; each new one cancels the one before, so only the latest request for a
+/// viewer finishes.
+#[derive(Debug, Default)]
+pub struct Latest(std::sync::Mutex<CancelToken>);
+
+impl Latest {
+    pub fn begin(&self) -> CancelToken {
+        let mut cur = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        cur.cancel();
+        *cur = CancelToken::new();
+        cur.clone()
+    }
+}
+
+/// What a render did, for tests and the performance HUD.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub layer_passes: u32,
+    pub blend_passes: u32,
+    pub comps_rendered: u32,
+    pub cache_hits: u32,
+    pub textures_created: u32,
+    pub missing_media: u32,
+    /// Times the engine rebuilt itself after the GPU device was lost.
+    pub device_recoveries: u32,
+}
+
+/// A rendered composite in the working format, premultiplied.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    pub texture: wgpu::Texture,
+    pub width: u32,
+    pub height: u32,
+    pub depth: Depth,
+    pub key: u64,
+}
+
+/// How a frame leaves the working space.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Output {
+    pub format: wgpu::TextureFormat,
+    pub conversion: Option<Conversion>,
+    pub encode_srgb: bool,
+    /// Straight alpha, as PNG and most files expect.
+    pub straight_alpha: bool,
+}
+
+impl Output {
+    /// 8-bit straight-alpha output for PNG, using the project's color settings.
+    pub fn png(
+        project: &mish_core::Project,
+        color: &dyn ColorEngine,
+    ) -> Result<Output, RenderError> {
+        Output::for_project(project, color, wgpu::TextureFormat::Rgba8Unorm)
+    }
+
+    pub fn for_project(
+        project: &mish_core::Project,
+        color: &dyn ColorEngine,
+        format: wgpu::TextureFormat,
+    ) -> Result<Output, RenderError> {
+        Ok(match crate::plan::WorkingColor::of(project) {
+            crate::plan::WorkingColor::Unmanaged { linear } => Output {
+                format,
+                conversion: None,
+                encode_srgb: linear,
+                straight_alpha: true,
+            },
+            crate::plan::WorkingColor::Managed { config, space } => {
+                let (display, view) = color.default_display_view(&config)?;
+                Output {
+                    format,
+                    conversion: Some(Conversion::Display {
+                        config,
+                        from: space,
+                        display,
+                        view,
+                    }),
+                    encode_srgb: false,
+                    straight_alpha: true,
+                }
+            }
+        })
+    }
+}
+
+pub fn working_format(depth: Depth) -> wgpu::TextureFormat {
+    match depth {
+        Depth::Eight | Depth::Sixteen => wgpu::TextureFormat::Rgba16Float,
+        Depth::ThirtyTwo => wgpu::TextureFormat::Rgba32Float,
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct LayerU {
+    kind: u32,
+    n: u32,
+    flags: u32,
+    levels: u32,
+    solid: [f32; 4],
+    size: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SampleU {
+    r0: [f32; 4],
+    r1: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct BlendU {
+    mode: u32,
+    seed: u32,
+    flags: u32,
+    matte_mode: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct ConvU {
+    flags: u32,
+    pad: [u32; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct TexKey {
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    levels: u32,
+}
+
+/// Reuses intermediate textures between passes and frames.
+#[derive(Debug, Default)]
+struct Pool {
+    free: HashMap<TexKey, Vec<wgpu::Texture>>,
+}
+
+const POOL_PER_KEY: usize = 8;
+
+/// Finished composites by key, least recently used dropped first.
+#[derive(Debug)]
+struct Cache {
+    map: HashMap<u64, (wgpu::Texture, u64)>,
+    clock: u64,
+    bytes: u64,
+    budget: u64,
+}
+
+fn texture_bytes(t: &wgpu::Texture) -> u64 {
+    let px = u64::from(t.width()) * u64::from(t.height());
+    let bpp = u64::from(t.format().block_copy_size(None).unwrap_or(16));
+    // A full mip chain adds a third.
+    if t.mip_level_count() > 1 {
+        px * bpp * 4 / 3
+    } else {
+        px * bpp
+    }
+}
+
+impl Cache {
+    fn get(&mut self, key: u64) -> Option<wgpu::Texture> {
+        self.clock += 1;
+        let clock = self.clock;
+        self.map.get_mut(&key).map(|(t, used)| {
+            *used = clock;
+            t.clone()
+        })
+    }
+
+    fn insert(&mut self, key: u64, t: wgpu::Texture) {
+        let size = texture_bytes(&t);
+        if size > self.budget {
+            return;
+        }
+        self.clock += 1;
+        if let Some((old, _)) = self.map.insert(key, (t, self.clock)) {
+            self.bytes -= texture_bytes(&old);
+        }
+        self.bytes += size;
+        self.evict();
+    }
+
+    fn evict(&mut self) {
+        while self.bytes > self.budget {
+            let Some((&k, _)) = self.map.iter().min_by_key(|(_, (_, used))| *used) else {
+                break;
+            };
+            if let Some((old, _)) = self.map.remove(&k) {
+                self.bytes -= texture_bytes(&old);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.bytes = 0;
+    }
+}
+
+/// A texture this render holds: back to the pool when done, unless the cache owns it.
+#[derive(Debug)]
+enum Held {
+    Pooled(wgpu::Texture),
+    Shared(wgpu::Texture),
+}
+
+impl Held {
+    fn tex(&self) -> &wgpu::Texture {
+        match self {
+            Held::Pooled(t) | Held::Shared(t) => t,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct FormatPipes {
+    layer: wgpu::RenderPipeline,
+    blend: wgpu::RenderPipeline,
+    mip: wgpu::RenderPipeline,
+}
+
+#[derive(Debug)]
+struct ConvertPipe {
+    pipeline: wgpu::RenderPipeline,
+    /// Bind group 1 with the OCIO resources, if the conversion has any.
+    resources: Option<wgpu::BindGroup>,
+}
+
+#[derive(Debug)]
+struct Layouts {
+    layer: wgpu::BindGroupLayout,
+    blend: wgpu::BindGroupLayout,
+    mip: wgpu::BindGroupLayout,
+    convert: wgpu::BindGroupLayout,
+}
+
+type GpuFactory = Box<dyn Fn() -> Result<Gpu, GpuError> + Send>;
+
+/// The GPU renderer. Owns the device-dependent state and rebuilds it if the device is lost;
+/// the project lives on the CPU and is never affected.
+pub struct Engine {
+    gpu: Gpu,
+    factory: GpuFactory,
+    color: Arc<dyn ColorEngine>,
+    layouts: Layouts,
+    pipes: HashMap<wgpu::TextureFormat, FormatPipes>,
+    converts: HashMap<(Option<Conversion>, wgpu::TextureFormat), Arc<ConvertPipe>>,
+    pool: Pool,
+    cache: Cache,
+    dummy: wgpu::Texture,
+    /// Keep every intermediate composite in the cache (on by default).
+    pub cache_prefixes: bool,
+    pub stats: Stats,
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine")
+            .field("gpu", &self.gpu.describe().to_string())
+            .field("stats", &self.stats)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Default cache budget: 1 GiB of GPU memory.
+pub const DEFAULT_CACHE_BYTES: u64 = 1 << 30;
+
+fn tex_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn layouts(d: &wgpu::Device) -> Layouts {
+    let make = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
+        d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(label),
+            entries,
+        })
+    };
+    Layouts {
+        layer: make(
+            "layer",
+            &[
+                uniform_entry(0),
+                uniform_entry(1),
+                tex_entry(2),
+                tex_entry(3),
+            ],
+        ),
+        blend: make(
+            "blend",
+            &[uniform_entry(0), tex_entry(1), tex_entry(2), tex_entry(3)],
+        ),
+        mip: make("mip", &[tex_entry(0)]),
+        convert: make("convert", &[tex_entry(0), uniform_entry(1)]),
+    }
+}
+
+fn pipeline(
+    d: &wgpu::Device,
+    source: &str,
+    entry: &str,
+    layouts: &[&wgpu::BindGroupLayout],
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(entry),
+        source: wgpu::ShaderSource::Wgsl(format!("{COMMON}\n{source}").into()),
+    });
+    let groups: Vec<Option<&wgpu::BindGroupLayout>> = layouts.iter().map(|l| Some(*l)).collect();
+    let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(entry),
+        bind_group_layouts: &groups,
+        immediate_size: 0,
+    });
+    d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(entry),
+        layout: Some(&pl),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_fullscreen"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn full_view(t: &wgpu::Texture) -> wgpu::TextureView {
+    t.create_view(&Default::default())
+}
+
+fn level_view(t: &wgpu::Texture, level: u32) -> wgpu::TextureView {
+    t.create_view(&wgpu::TextureViewDescriptor {
+        base_mip_level: level,
+        mip_level_count: Some(1),
+        ..Default::default()
+    })
+}
+
+fn draw(
+    enc: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::RenderPipeline,
+    groups: &[&wgpu::BindGroup],
+    target: &wgpu::TextureView,
+    clear: wgpu::Color,
+) {
+    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(clear),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
+    pass.set_pipeline(pipeline);
+    for (i, g) in groups.iter().enumerate() {
+        pass.set_bind_group(i as u32, *g, &[]);
+    }
+    pass.draw(0..3, 0..1);
+}
+
+fn clear_only(enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, c: wgpu::Color) {
+    let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("clear"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(c),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
+}
+
+fn mip_levels(w: u32, h: u32) -> u32 {
+    32 - w.max(h).max(1).leading_zeros()
+}
+
+/// One render's scratch state.
+struct Run<'a> {
+    enc: wgpu::CommandEncoder,
+    media: &'a dyn Media,
+    cancel: &'a CancelToken,
+}
+
+impl Engine {
+    /// A headless engine on a new device.
+    pub fn new(
+        choice: mish_gpu::AdapterChoice,
+        color: Arc<dyn ColorEngine>,
+    ) -> Result<Engine, RenderError> {
+        let factory: GpuFactory = Box::new(move || Gpu::new_headless(choice));
+        let gpu = factory()?;
+        Ok(Engine::with_gpu(gpu, factory, color))
+    }
+
+    /// An engine on an existing device; `factory` makes a new one if it is lost.
+    pub fn with_gpu(gpu: Gpu, factory: GpuFactory, color: Arc<dyn ColorEngine>) -> Engine {
+        let layouts = layouts(&gpu.device);
+        let dummy = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("dummy"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        Engine {
+            gpu,
+            factory,
+            color,
+            layouts,
+            pipes: HashMap::new(),
+            converts: HashMap::new(),
+            pool: Pool::default(),
+            cache: Cache {
+                map: HashMap::new(),
+                clock: 0,
+                bytes: 0,
+                budget: DEFAULT_CACHE_BYTES,
+            },
+            dummy,
+            cache_prefixes: true,
+            stats: Stats::default(),
+        }
+    }
+
+    pub fn gpu(&self) -> &Gpu {
+        &self.gpu
+    }
+
+    pub fn color(&self) -> &dyn ColorEngine {
+        &*self.color
+    }
+
+    pub fn set_cache_budget(&mut self, bytes: u64) {
+        self.cache.budget = bytes;
+        self.cache.evict();
+    }
+
+    pub fn clear_cache(&mut self) {
+        self.cache.clear();
+    }
+
+    /// Rebuild everything on a new device if the current one was lost.
+    fn ensure_device(&mut self) -> Result<(), RenderError> {
+        // Callbacks, the device-lost one included, run when the device is polled.
+        let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+        if !self.gpu.is_lost() {
+            return Ok(());
+        }
+        let gpu = (self.factory)()?;
+        let stats = self.stats;
+        let factory = std::mem::replace(&mut self.factory, Box::new(|| Err(GpuError::Lost)));
+        let cache_prefixes = self.cache_prefixes;
+        let budget = self.cache.budget;
+        *self = Engine::with_gpu(gpu, factory, self.color.clone());
+        self.cache_prefixes = cache_prefixes;
+        self.cache.budget = budget;
+        self.stats = stats;
+        self.stats.device_recoveries += 1;
+        Ok(())
+    }
+
+    fn pipes(&mut self, format: wgpu::TextureFormat) -> &FormatPipes {
+        let d = &self.gpu.device;
+        let l = &self.layouts;
+        self.pipes.entry(format).or_insert_with(|| FormatPipes {
+            layer: pipeline(d, LAYER, "fs_layer", &[&l.layer], format),
+            blend: pipeline(d, BLEND, "fs_blend", &[&l.blend], format),
+            mip: pipeline(d, MIP, "fs_mip", &[&l.mip], format),
+        })
+    }
+
+    fn convert_pipe(
+        &mut self,
+        conv: &Option<Conversion>,
+        format: wgpu::TextureFormat,
+    ) -> Result<Arc<ConvertPipe>, RenderError> {
+        if let Some(p) = self.converts.get(&(conv.clone(), format)) {
+            return Ok(p.clone());
+        }
+        let d = &self.gpu.device;
+        let (source, resources_layout, resources) = match conv {
+            None => (
+                format!(
+                    "{CONVERT}\nfn mish_convert(px: vec4<f32>) -> vec4<f32> {{ return px; }}\n"
+                ),
+                None,
+                None,
+            ),
+            Some(c) => {
+                let sh = self.color.shader(c, "mish_ocio", 1, 1)?;
+                let mut entries = Vec::new();
+                let mut views = Vec::new();
+                for t in &sh.textures {
+                    let dim = match t.dimensions {
+                        1 => wgpu::TextureDimension::D1,
+                        2 => wgpu::TextureDimension::D2,
+                        _ => wgpu::TextureDimension::D3,
+                    };
+                    let format = match t.format {
+                        LutFormat::R32Float => wgpu::TextureFormat::R32Float,
+                        LutFormat::Rgba32Float => wgpu::TextureFormat::Rgba32Float,
+                    };
+                    let tex = d.create_texture_with_data(
+                        &self.gpu.queue,
+                        &wgpu::TextureDescriptor {
+                            label: Some("ocio-lut"),
+                            size: wgpu::Extent3d {
+                                width: t.width,
+                                height: t.height,
+                                depth_or_array_layers: t.depth,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: dim,
+                            format,
+                            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        },
+                        wgpu::util::TextureDataOrder::LayerMajor,
+                        &t.data,
+                    );
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding: t.binding,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: match t.dimensions {
+                                1 => wgpu::TextureViewDimension::D1,
+                                2 => wgpu::TextureViewDimension::D2,
+                                _ => wgpu::TextureViewDimension::D3,
+                            },
+                            multisampled: false,
+                        },
+                        count: None,
+                    });
+                    views.push((t.binding, tex.create_view(&Default::default())));
+                }
+                let uniform = sh.uniform_binding.map(|b| {
+                    entries.push(uniform_entry(b));
+                    let mut data = sh.uniforms.clone();
+                    data.resize(data.len().max(16).next_multiple_of(16), 0);
+                    (
+                        b,
+                        d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("ocio-uniforms"),
+                            contents: &data,
+                            usage: wgpu::BufferUsages::UNIFORM,
+                        }),
+                    )
+                });
+                let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("ocio"),
+                    entries: &entries,
+                });
+                let mut bind = Vec::new();
+                for (b, v) in &views {
+                    bind.push(wgpu::BindGroupEntry {
+                        binding: *b,
+                        resource: wgpu::BindingResource::TextureView(v),
+                    });
+                }
+                if let Some((b, buf)) = &uniform {
+                    bind.push(wgpu::BindGroupEntry {
+                        binding: *b,
+                        resource: buf.as_entire_binding(),
+                    });
+                }
+                let group = (!entries.is_empty()).then(|| {
+                    d.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("ocio"),
+                        layout: &layout,
+                        entries: &bind,
+                    })
+                });
+                let src = format!(
+                    "{}\n{CONVERT}\nfn mish_convert(px: vec4<f32>) -> vec4<f32> {{ return mish_ocio(px); }}\n",
+                    sh.wgsl
+                );
+                (src, group.as_ref().map(|_| layout), group)
+            }
+        };
+        let mut groups = vec![&self.layouts.convert];
+        if let Some(l) = &resources_layout {
+            groups.push(l);
+        }
+        let p = Arc::new(ConvertPipe {
+            pipeline: pipeline(d, &source, "fs_convert", &groups, format),
+            resources,
+        });
+        self.converts.insert((conv.clone(), format), p.clone());
+        Ok(p)
+    }
+
+    fn acquire(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        levels: u32,
+    ) -> wgpu::Texture {
+        let key = TexKey {
+            width,
+            height,
+            format,
+            levels,
+        };
+        if let Some(t) = self.pool.free.get_mut(&key).and_then(Vec::pop) {
+            return t;
+        }
+        self.stats.textures_created += 1;
+        self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pool"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        })
+    }
+
+    fn release(&mut self, h: Held) {
+        if let Held::Pooled(t) = h {
+            let key = TexKey {
+                width: t.width(),
+                height: t.height(),
+                format: t.format(),
+                levels: t.mip_level_count(),
+            };
+            let v = self.pool.free.entry(key).or_default();
+            if v.len() < POOL_PER_KEY {
+                v.push(t);
+            }
+        }
+    }
+
+    /// Render a composition at a time. Cancelling the token stops it between layers.
+    pub fn render(
+        &mut self,
+        project: &mish_core::Project,
+        comp: Id,
+        t: mish_core::Time,
+        settings: &crate::plan::RenderSettings,
+        media: &dyn Media,
+        cancel: &CancelToken,
+    ) -> Result<Frame, RenderError> {
+        let plan = crate::plan::plan(project, comp, t, settings)?;
+        self.render_plan(&plan, media, cancel)
+    }
+
+    /// Render a plan built by [`crate::plan::plan`].
+    pub fn render_plan(
+        &mut self,
+        plan: &CompPlan,
+        media: &dyn Media,
+        cancel: &CancelToken,
+    ) -> Result<Frame, RenderError> {
+        self.ensure_device()?;
+        let max = self.gpu.max_texture_side();
+        if plan.width > max || plan.height > max {
+            return Err(RenderError::TooLarge {
+                width: plan.width,
+                height: plan.height,
+                max,
+            });
+        }
+        let mut run = Run {
+            enc: self.gpu.device.create_command_encoder(&Default::default()),
+            media,
+            cancel,
+        };
+        let held = self.render_comp(plan, &mut run)?;
+        self.gpu.queue.submit([run.enc.finish()]);
+        let texture = held.tex().clone();
+        Ok(Frame {
+            texture,
+            width: plan.width,
+            height: plan.height,
+            depth: plan.depth,
+            key: *plan.prefix_keys().last().unwrap_or(&plan.key),
+        })
+    }
+
+    fn render_comp(&mut self, plan: &CompPlan, run: &mut Run<'_>) -> Result<Held, RenderError> {
+        let format = working_format(plan.depth);
+        let keys = plan.prefix_keys();
+        let (w, h) = (plan.width, plan.height);
+        // Start from the longest prefix already rendered.
+        let mut start = 0;
+        let mut acc: Option<Held> = None;
+        for i in (0..keys.len()).rev() {
+            if let Some(t) = self.cache.get(keys[i]) {
+                self.stats.cache_hits += 1;
+                acc = Some(Held::Shared(t));
+                start = i;
+                break;
+            }
+        }
+        let mut acc = match acc {
+            Some(a) => a,
+            None => {
+                let t = self.acquire(w, h, format, 1);
+                let mut bg = plan.background;
+                if plan.depth == Depth::Eight {
+                    bg = bg.map(|v| (v * 255.0 + 0.5).floor() / 255.0);
+                }
+                clear_only(
+                    &mut run.enc,
+                    &full_view(&t),
+                    wgpu::Color {
+                        r: bg[0],
+                        g: bg[1],
+                        b: bg[2],
+                        a: bg[3],
+                    },
+                );
+                if self.cache_prefixes {
+                    self.cache.insert(keys[0], t.clone());
+                    Held::Shared(t)
+                } else {
+                    Held::Pooled(t)
+                }
+            }
+        };
+        if start < plan.ops.len() {
+            self.stats.comps_rendered += 1;
+        }
+        for (i, op) in plan.ops.iter().enumerate().skip(start) {
+            if run.cancel.is_cancelled() {
+                self.release(acc);
+                return Err(RenderError::Cancelled);
+            }
+            let next = match self.apply_op(op, acc.tex(), w, h, format, run) {
+                Ok(n) => n,
+                Err(e) => {
+                    self.release(acc);
+                    return Err(e);
+                }
+            };
+            let old = std::mem::replace(&mut acc, next);
+            self.release(old);
+            if (self.cache_prefixes || i + 1 == plan.ops.len())
+                && let Held::Pooled(t) = &acc
+            {
+                let t = t.clone();
+                self.cache.insert(keys[i + 1], t.clone());
+                acc = Held::Shared(t);
+            }
+        }
+        Ok(acc)
+    }
+
+    /// The layer drawn and matted on its own, in composition space.
+    fn layer_alone(
+        &mut self,
+        op: &LayerPlan,
+        below: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Result<Held, RenderError> {
+        let l = self.layer_pass(op, below, w, h, format, run)?;
+        let Some(m) = &op.matte else {
+            return Ok(l);
+        };
+        let mt = self.layer_alone(m, below, w, h, format, run)?;
+        let empty = self.acquire(w, h, format, 1);
+        clear_only(&mut run.enc, &full_view(&empty), wgpu::Color::TRANSPARENT);
+        let params = BlendParams {
+            mode: crate::blend::BlendMode::Normal,
+            ..op.blend
+        };
+        let out = self.blend_pass(&params, &empty, l.tex(), Some(mt.tex()), format, run);
+        self.release(Held::Pooled(empty));
+        self.release(l);
+        self.release(mt);
+        Ok(out)
+    }
+
+    fn apply_op(
+        &mut self,
+        op: &LayerPlan,
+        below: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Result<Held, RenderError> {
+        let l = self.layer_pass(op, below, w, h, format, run)?;
+        let matte = match &op.matte {
+            Some(m) => Some(self.layer_alone(m, below, w, h, format, run)?),
+            None => None,
+        };
+        let out = self.blend_pass(
+            &op.blend,
+            below,
+            l.tex(),
+            matte.as_ref().map(Held::tex),
+            format,
+            run,
+        );
+        self.release(l);
+        if let Some(m) = matte {
+            self.release(m);
+        }
+        Ok(out)
+    }
+
+    fn blend_pass(
+        &mut self,
+        p: &BlendParams,
+        below: &wgpu::Texture,
+        layer: &wgpu::Texture,
+        matte: Option<&wgpu::Texture>,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Held {
+        self.stats.blend_passes += 1;
+        let out = self.acquire(below.width(), below.height(), format, 1);
+        let u = BlendU {
+            mode: p.mode.index(),
+            seed: p.seed,
+            flags: u32::from(p.preserve_transparency)
+                | u32::from(p.clamp) << 1
+                | u32::from(p.quantize8) << 2
+                | u32::from(p.matte.is_some() && matte.is_some()) << 3,
+            matte_mode: p.matte.map_or(0, |m| m as u32),
+        };
+        let d = &self.gpu.device;
+        let buf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("blend"),
+            contents: bytemuck::bytes_of(&u),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let views = [
+            full_view(below),
+            full_view(layer),
+            full_view(matte.unwrap_or(&self.dummy)),
+        ];
+        let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("blend"),
+            layout: &self.layouts.blend,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&views[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&views[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&views[2]),
+                },
+            ],
+        });
+        let target = full_view(&out);
+        let pipe = &self.pipes(format).blend;
+        draw(
+            &mut run.enc,
+            pipe,
+            &[&group],
+            &target,
+            wgpu::Color::TRANSPARENT,
+        );
+        Held::Pooled(out)
+    }
+
+    /// Draw a layer's source into composition space.
+    fn layer_pass(
+        &mut self,
+        op: &LayerPlan,
+        below: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Result<Held, RenderError> {
+        let (kind, src, solid, size) = match &op.source {
+            SourcePlan::Solid {
+                color,
+                width,
+                height,
+            } => (
+                0u32,
+                None,
+                color.map(|v| v as f32),
+                [*width as f32, *height as f32, 0.0, 0.0],
+            ),
+            SourcePlan::Comp(c) => (1, Some(self.comp_source(c, run)?), [0.0; 4], [0.0; 4]),
+            SourcePlan::Footage(f) => match self.footage_source(f, format, run)? {
+                Some(t) => (1, Some(t), [0.0; 4], [0.0; 4]),
+                None => {
+                    self.stats.missing_media += 1;
+                    (0, None, [0.0; 4], [0.0; 4])
+                }
+            },
+            SourcePlan::Group(ops) => {
+                let group = CompPlan {
+                    key: op.key,
+                    comp: op.layer,
+                    width: w,
+                    height: h,
+                    background: [0.0; 4],
+                    ops: ops.clone(),
+                    depth: depth_of(format, op.blend),
+                };
+                (2, Some(self.render_comp(&group, run)?), [0.0; 4], [0.0; 4])
+            }
+        };
+        self.stats.layer_passes += 1;
+        let n = op.samples.len().min(MAX_SAMPLES);
+        let levels = src.as_ref().map_or(1, |s| s.tex().mip_level_count());
+        let u = LayerU {
+            kind,
+            n: n as u32,
+            flags: u32::from(op.adjustment),
+            levels,
+            solid,
+            size,
+        };
+        let mut samples = [SampleU {
+            r0: [0.0; 4],
+            r1: [0.0; 4],
+        }; MAX_SAMPLES];
+        for (dst, s) in samples.iter_mut().zip(&op.samples) {
+            let m = s.inv.map(|v| v as f32);
+            dst.r0 = [m[0], m[1], m[2], s.opacity as f32];
+            dst.r1 = [m[3], m[4], m[5], s.lod as f32];
+        }
+        let d = &self.gpu.device;
+        let ubuf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("layer"),
+            contents: bytemuck::bytes_of(&u),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let sbuf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("samples"),
+            contents: bytemuck::cast_slice(&samples),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let src_view = full_view(src.as_ref().map_or(&self.dummy, Held::tex));
+        let below_view = full_view(below);
+        let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("layer"),
+            layout: &self.layouts.layer,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: sbuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&src_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&below_view),
+                },
+            ],
+        });
+        let out = self.acquire(w, h, format, 1);
+        let target = full_view(&out);
+        let pipe = &self.pipes(format).layer;
+        draw(
+            &mut run.enc,
+            pipe,
+            &[&group],
+            &target,
+            wgpu::Color::TRANSPARENT,
+        );
+        if let Some(s) = src {
+            self.release(s);
+        }
+        Ok(Held::Pooled(out))
+    }
+
+    /// A nested composition with mip levels, from the cache if it is there.
+    fn comp_source(&mut self, c: &CompPlan, run: &mut Run<'_>) -> Result<Held, RenderError> {
+        let key = c.key ^ 0x4d49_5053;
+        if let Some(t) = self.cache.get(key) {
+            self.stats.cache_hits += 1;
+            return Ok(Held::Shared(t));
+        }
+        let flat = self.render_comp(c, run)?;
+        let format = working_format(c.depth);
+        let mipped = self.with_mips(flat.tex(), format, run);
+        self.release(flat);
+        self.cache.insert(key, mipped.clone());
+        Ok(Held::Shared(mipped))
+    }
+
+    fn with_mips(
+        &mut self,
+        src: &wgpu::Texture,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> wgpu::Texture {
+        let (w, h) = (src.width(), src.height());
+        let levels = mip_levels(w, h);
+        let t = self.acquire(w, h, format, levels);
+        run.enc.copy_texture_to_texture(
+            src.as_image_copy(),
+            t.as_image_copy(),
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.gen_mips(&t, format, run);
+        t
+    }
+
+    fn gen_mips(&mut self, t: &wgpu::Texture, format: wgpu::TextureFormat, run: &mut Run<'_>) {
+        for level in 1..t.mip_level_count() {
+            let prev = level_view(t, level - 1);
+            let group = self
+                .gpu
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("mip"),
+                    layout: &self.layouts.mip,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&prev),
+                    }],
+                });
+            let target = level_view(t, level);
+            let pipe = &self.pipes(format).mip;
+            draw(
+                &mut run.enc,
+                pipe,
+                &[&group],
+                &target,
+                wgpu::Color::TRANSPARENT,
+            );
+        }
+    }
+
+    /// Upload a footage frame, convert it into the working space, build mips.
+    fn footage_source(
+        &mut self,
+        f: &FootagePlan,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Result<Option<Held>, RenderError> {
+        let Some(img) = run.media.frame(f.item, f.seconds) else {
+            return Ok(None);
+        };
+        if img.width == 0
+            || img.height == 0
+            || img.pixels.len() != img.width as usize * img.height as usize * 4
+        {
+            return Ok(None);
+        }
+        let d = &self.gpu.device;
+        // A fresh texture: queue writes run before this frame's commands, so a pooled one
+        // could still be in use by them.
+        let raw = d.create_texture_with_data(
+            &self.gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("footage"),
+                size: wgpu::Extent3d {
+                    width: img.width,
+                    height: img.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(&img.pixels),
+        );
+        let flags = match f.alpha {
+            AlphaMode::Straight => 1,
+            AlphaMode::Premultiplied => 0,
+            AlphaMode::Ignore => 2,
+        } | if f.linearize { 4 } else { 0 };
+        let levels = mip_levels(img.width, img.height);
+        let t = self.acquire(img.width, img.height, format, levels);
+        self.convert_into(&raw, &level_view(&t, 0), &f.conversion, flags, format, run)?;
+        self.gen_mips(&t, format, run);
+        Ok(Some(Held::Pooled(t)))
+    }
+
+    fn convert_into(
+        &mut self,
+        src: &wgpu::Texture,
+        target: &wgpu::TextureView,
+        conv: &Option<Conversion>,
+        flags: u32,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Result<(), RenderError> {
+        let pipe = self.convert_pipe(conv, format)?;
+        let d = &self.gpu.device;
+        let buf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("convert"),
+            contents: bytemuck::bytes_of(&ConvU { flags, pad: [0; 3] }),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let view = full_view(src);
+        let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("convert"),
+            layout: &self.layouts.convert,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: buf.as_entire_binding(),
+                },
+            ],
+        });
+        let mut groups = vec![&group];
+        if let Some(r) = &pipe.resources {
+            groups.push(r);
+        }
+        draw(
+            &mut run.enc,
+            &pipe.pipeline,
+            &groups,
+            target,
+            wgpu::Color::TRANSPARENT,
+        );
+        Ok(())
+    }
+
+    /// Convert a frame for output (file or screen).
+    pub fn output(&mut self, frame: &Frame, out: &Output) -> Result<wgpu::Texture, RenderError> {
+        self.ensure_device()?;
+        let t = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("output"),
+            size: wgpu::Extent3d {
+                width: frame.width,
+                height: frame.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: out.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let clamp = matches!(out.format, wgpu::TextureFormat::Rgba8Unorm);
+        let flags = u32::from(out.encode_srgb) << 3
+            | u32::from(out.straight_alpha) << 4
+            | u32::from(clamp) << 5;
+        let media = NoMedia;
+        let cancel = CancelToken::new();
+        let mut run = Run {
+            enc: self.gpu.device.create_command_encoder(&Default::default()),
+            media: &media,
+            cancel: &cancel,
+        };
+        self.convert_into(
+            &frame.texture,
+            &full_view(&t),
+            &out.conversion,
+            flags,
+            out.format,
+            &mut run,
+        )?;
+        self.gpu.queue.submit([run.enc.finish()]);
+        Ok(t)
+    }
+
+    /// Render one frame and return 8-bit straight RGBA for a PNG.
+    pub fn render_rgba8(
+        &mut self,
+        project: &mish_core::Project,
+        comp: Id,
+        frame: i64,
+        settings: &crate::plan::RenderSettings,
+        media: &dyn Media,
+    ) -> Result<(u32, u32, Vec<u8>), RenderError> {
+        let c = project
+            .comp(comp)
+            .ok_or(crate::plan::PlanError::NoComp(comp))?;
+        let t = c.settings.frame_rate.frame_to_time(frame);
+        let f = self.render(project, comp, t, settings, media, &CancelToken::new())?;
+        let out = Output::png(project, &*self.color)?;
+        let tex = self.output(&f, &out)?;
+        Ok((f.width, f.height, self.gpu.read_texture_rgba8(&tex)?))
+    }
+
+    /// Read a frame's working pixels as f32 RGBA (tests, EXR export).
+    pub fn read_f32(&self, frame: &Frame) -> Result<Vec<f32>, RenderError> {
+        Ok(self.gpu.read_texture_rgba_f32(&frame.texture)?)
+    }
+
+    /// Blend two images with one set of parameters: the blend pass alone, for the tests
+    /// against the CPU reference and for the fidelity report. Inputs are premultiplied RGBA
+    /// f32, `width × height × 4` values each.
+    #[allow(clippy::too_many_arguments)]
+    pub fn blend_images(
+        &mut self,
+        p: &BlendParams,
+        width: u32,
+        height: u32,
+        below: &[f32],
+        layer: &[f32],
+        matte: Option<&[f32]>,
+        depth: Depth,
+    ) -> Result<Vec<f32>, RenderError> {
+        self.ensure_device()?;
+        let upload = |data: &[f32]| {
+            self.gpu.device.create_texture_with_data(
+                &self.gpu.queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("blend-input"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(data),
+            )
+        };
+        let b = upload(below);
+        let l = upload(layer);
+        let m = matte.map(upload);
+        let media = NoMedia;
+        let cancel = CancelToken::new();
+        let mut run = Run {
+            enc: self.gpu.device.create_command_encoder(&Default::default()),
+            media: &media,
+            cancel: &cancel,
+        };
+        let out = self.blend_pass(p, &b, &l, m.as_ref(), working_format(depth), &mut run);
+        self.gpu.queue.submit([run.enc.finish()]);
+        let px = self.gpu.read_texture_rgba_f32(out.tex())?;
+        self.release(out);
+        Ok(px)
+    }
+
+    /// Destroy the device, as a driver reset would. For tests of the recovery path.
+    pub fn simulate_device_loss(&self) {
+        self.gpu.device.destroy();
+    }
+}
+
+fn depth_of(format: wgpu::TextureFormat, b: BlendParams) -> Depth {
+    match format {
+        wgpu::TextureFormat::Rgba32Float => Depth::ThirtyTwo,
+        _ if b.quantize8 => Depth::Eight,
+        _ => Depth::Sixteen,
+    }
+}

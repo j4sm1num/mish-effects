@@ -1,0 +1,649 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The render graph: what to draw for one frame, built on the CPU from the model.
+//!
+//! A [`CompPlan`] is a list of [`LayerPlan`]s, bottom layer first. Every node carries a key:
+//! a hash of everything that decides its pixels, its inputs' keys included. Equal keys mean
+//! equal pixels, which is what the cache and the "edit the top layer, reuse the rest" rule
+//! rely on. Building a plan touches no GPU, so it is tested without one.
+
+use crate::blend::{BlendMode, BlendParams};
+use mish_anim::time::{is_active, layer_time, source_seconds};
+use mish_anim::transform::{Mat4, transform_at, world_matrix};
+use mish_color::Conversion;
+use mish_core::layer::{LayerKind, MatteMode};
+use mish_core::project::{AlphaMode, BitDepth, ItemKind};
+use mish_core::{Comp, Id, Layer, Project, Time};
+
+/// Largest number of motion blur samples (the shader's array size).
+pub const MAX_SAMPLES: usize = 64;
+/// Nesting deeper than this is refused (validation forbids cycles; this bounds the work).
+pub const MAX_DEPTH: usize = 64;
+
+/// How the working space treats color.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum WorkingColor {
+    /// No color management. With `linear`, colors are linearized from sRGB on the way in
+    /// and encoded back on the way out, so blending happens in linear light.
+    Unmanaged { linear: bool },
+    /// OCIO: `space` of `config` is the working space; footage converts into it.
+    Managed { config: String, space: String },
+}
+
+impl WorkingColor {
+    pub fn of(project: &Project) -> WorkingColor {
+        match &project.settings.working_space {
+            Some(space) => WorkingColor::Managed {
+                config: mish_color::ACES_2_0.to_owned(),
+                space: space.clone(),
+            },
+            None => WorkingColor::Unmanaged {
+                linear: project.settings.linear_blending,
+            },
+        }
+    }
+}
+
+/// Quality settings of one render.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderSettings {
+    /// Render at 1/`downsample` of the composition size (preview resolution). At least 1.
+    pub downsample: u32,
+    /// Honor motion blur (draft previews turn it off).
+    pub motion_blur: bool,
+    /// Draw guide layers (the viewer does, exports do not).
+    pub guides: bool,
+}
+
+impl Default for RenderSettings {
+    fn default() -> RenderSettings {
+        RenderSettings {
+            downsample: 1,
+            motion_blur: true,
+            guides: false,
+        }
+    }
+}
+
+/// Working pixel format chosen by the project's bit depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Depth {
+    Eight,
+    Sixteen,
+    ThirtyTwo,
+}
+
+impl From<BitDepth> for Depth {
+    fn from(b: BitDepth) -> Depth {
+        match b {
+            BitDepth::Eight => Depth::Eight,
+            BitDepth::Sixteen => Depth::Sixteen,
+            BitDepth::ThirtyTwo => Depth::ThirtyTwo,
+        }
+    }
+}
+
+/// Inverse affine transform from render pixels to source texels, one per motion blur
+/// sample, with that sample's opacity and mip level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    /// Rows of a 2×3 matrix: `src = [a b c; d e f] · [x y 1]`.
+    pub inv: [f64; 6],
+    pub opacity: f64,
+    /// log2 of how many source texels one render pixel covers.
+    pub lod: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SourcePlan {
+    /// A rectangle of one color, premultiplied, in working space; drawn analytically.
+    Solid {
+        color: [f64; 4],
+        width: f64,
+        height: f64,
+    },
+    /// A nested composition rendered into its own texture.
+    Comp(Box<CompPlan>),
+    /// A footage frame supplied by the caller's media source.
+    Footage(FootagePlan),
+    /// A collapsed composition whose layers are drawn in this composition's space.
+    Group(Vec<LayerPlan>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FootagePlan {
+    pub item: Id,
+    pub seconds: f64,
+    pub alpha: AlphaMode,
+    /// Conversion from the footage's color space into the working space, if any.
+    pub conversion: Option<Conversion>,
+    /// Linearize from sRGB (unmanaged, linear blending).
+    pub linearize: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerPlan {
+    pub key: u64,
+    pub layer: Id,
+    pub source: SourcePlan,
+    pub samples: Vec<Sample>,
+    /// Adjustment layer: the source decides coverage, the color comes from below.
+    pub adjustment: bool,
+    pub blend: BlendParams,
+    /// The track matte's own plan; its blending mode is ignored.
+    pub matte: Option<Box<LayerPlan>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompPlan {
+    pub key: u64,
+    pub comp: Id,
+    /// Size in render pixels.
+    pub width: u32,
+    pub height: u32,
+    /// Premultiplied background; transparent for nested compositions.
+    pub background: [f64; 4],
+    /// Bottom layer first.
+    pub ops: Vec<LayerPlan>,
+    pub depth: Depth,
+}
+
+impl CompPlan {
+    /// Key of the composite after the first `n` ops, for the prefix cache.
+    pub fn prefix_keys(&self) -> Vec<u64> {
+        let mut h = Key::new();
+        h.u64(0x5052_4546_4958);
+        h.u64(self.width.into());
+        h.u64(self.height.into());
+        h.f64s(&self.background);
+        h.u64(self.depth as u64);
+        let mut keys = vec![h.finish()];
+        for op in &self.ops {
+            h.u64(op.key);
+            keys.push(h.finish());
+        }
+        keys
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum PlanError {
+    #[error("no composition {0}")]
+    NoComp(Id),
+    #[error("compositions are nested deeper than {MAX_DEPTH}")]
+    TooDeep,
+    #[error("downsample must be at least 1")]
+    BadDownsample,
+}
+
+/// FNV-1a over the bytes of the values fed in. Stable across runs and platforms.
+#[derive(Clone, Debug)]
+pub struct Key(u64);
+
+impl Key {
+    pub fn new() -> Key {
+        Key(0xcbf2_9ce4_8422_2325)
+    }
+    pub fn bytes(&mut self, b: &[u8]) {
+        for x in b {
+            self.0 ^= u64::from(*x);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    pub fn u64(&mut self, v: u64) {
+        self.bytes(&v.to_le_bytes());
+    }
+    pub fn f64s(&mut self, v: &[f64]) {
+        for x in v {
+            // Normalize -0.0 so equal pixels give equal keys.
+            let x = if *x == 0.0 { 0.0 } else { *x };
+            self.u64(x.to_bits());
+        }
+    }
+    pub fn str(&mut self, s: &str) {
+        self.u64(s.len() as u64);
+        self.bytes(s.as_bytes());
+    }
+    pub fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+impl Default for Key {
+    fn default() -> Key {
+        Key::new()
+    }
+}
+
+/// 2D affine `[a b c; d e f]`.
+type Affine = [f64; 6];
+
+const AFFINE_ID: Affine = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+fn affine_of(m: &Mat4) -> Affine {
+    // Layers are flat: z = 0 in layer space, and the 2D renderer drops depth.
+    [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
+}
+
+fn compose(a: &Affine, b: &Affine) -> Affine {
+    [
+        a[0] * b[0] + a[1] * b[3],
+        a[0] * b[1] + a[1] * b[4],
+        a[0] * b[2] + a[1] * b[5] + a[2],
+        a[3] * b[0] + a[4] * b[3],
+        a[3] * b[1] + a[4] * b[4],
+        a[3] * b[2] + a[4] * b[5] + a[5],
+    ]
+}
+
+fn invert(m: &Affine) -> Option<Affine> {
+    let det = m[0] * m[4] - m[1] * m[3];
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    let (a, b, d, e) = (m[4] / det, -m[1] / det, -m[3] / det, m[0] / det);
+    Some([a, b, -(a * m[2] + b * m[5]), d, e, -(d * m[2] + e * m[5])])
+}
+
+fn scale_affine(s: f64) -> Affine {
+    [s, 0.0, 0.0, 0.0, s, 0.0]
+}
+
+/// One sample of an enclosing collapsed layer (or of the root): how this composition's
+/// pixels map to render pixels, what opacity is inherited, and the time inside it.
+#[derive(Clone, Copy, Debug)]
+struct Outer {
+    to_render: Affine,
+    opacity: f64,
+    t: Time,
+}
+
+struct Ctx<'a> {
+    project: &'a Project,
+    settings: &'a RenderSettings,
+    color: WorkingColor,
+    depth: Depth,
+}
+
+/// Build the plan of `comp` at composition time `t`.
+pub fn plan(
+    project: &Project,
+    comp: Id,
+    t: Time,
+    settings: &RenderSettings,
+) -> Result<CompPlan, PlanError> {
+    if settings.downsample == 0 {
+        return Err(PlanError::BadDownsample);
+    }
+    let ctx = Ctx {
+        project,
+        settings,
+        color: WorkingColor::of(project),
+        depth: project.settings.bit_depth.into(),
+    };
+    plan_comp(&ctx, comp, t, true, 0)
+}
+
+fn time_from_seconds(s: f64) -> Time {
+    let f = (s * mish_core::time::FLICKS_PER_SECOND as f64).round();
+    Time(f.clamp(i64::MIN as f64, i64::MAX as f64) as i64)
+}
+
+fn working_color(ctx: &Ctx<'_>, rgb: [f64; 3]) -> [f64; 3] {
+    match ctx.color {
+        WorkingColor::Unmanaged { linear: true } => rgb.map(mish_color::srgb_to_linear),
+        _ => rgb,
+    }
+}
+
+fn plan_comp(
+    ctx: &Ctx<'_>,
+    id: Id,
+    t: Time,
+    root: bool,
+    depth: usize,
+) -> Result<CompPlan, PlanError> {
+    if depth > MAX_DEPTH {
+        return Err(PlanError::TooDeep);
+    }
+    let comp = ctx.project.comp(id).ok_or(PlanError::NoComp(id))?;
+    let f = f64::from(ctx.settings.downsample);
+    let width = comp.settings.width.div_ceil(ctx.settings.downsample).max(1);
+    let height = comp
+        .settings
+        .height
+        .div_ceil(ctx.settings.downsample)
+        .max(1);
+    let background = if root {
+        let [r, g, b] = working_color(ctx, comp.settings.background);
+        [r, g, b, 1.0]
+    } else {
+        [0.0; 4]
+    };
+    let times = shutter_times(ctx, comp, t);
+    let outer: Vec<Outer> = times
+        .iter()
+        .map(|&t| Outer {
+            to_render: scale_affine(1.0 / f),
+            opacity: 1.0,
+            t,
+        })
+        .collect();
+    let ops = plan_layers(ctx, comp, &outer, depth)?;
+    let mut k = Key::new();
+    k.u64(id.0);
+    k.u64(width.into());
+    k.u64(height.into());
+    k.f64s(&background);
+    k.u64(ctx.depth as u64);
+    for op in &ops {
+        k.u64(op.key);
+    }
+    Ok(CompPlan {
+        key: k.finish(),
+        comp: id,
+        width,
+        height,
+        background,
+        ops,
+        depth: ctx.depth,
+    })
+}
+
+/// Sample times of the shutter around `t`; just `t` without motion blur.
+fn shutter_times(ctx: &Ctx<'_>, comp: &Comp, t: Time) -> Vec<Time> {
+    let mb = comp.settings.motion_blur;
+    if !(ctx.settings.motion_blur && mb.enabled) || mb.shutter_angle <= 0.0 {
+        return vec![t];
+    }
+    let rate = comp.settings.frame_rate;
+    let frame = f64::from(rate.num()) / f64::from(rate.den());
+    let flicks_per_frame = mish_core::time::FLICKS_PER_SECOND as f64 / frame;
+    let n = (mb.samples as usize).clamp(2, MAX_SAMPLES);
+    let open = mb.shutter_phase / 360.0 * flicks_per_frame;
+    let span = mb.shutter_angle / 360.0 * flicks_per_frame;
+    (0..n)
+        .map(|i| {
+            let off = open + span * (i as f64 + 0.5) / n as f64;
+            Time(t.0.saturating_add(off.round() as i64))
+        })
+        .collect()
+}
+
+fn plan_layers(
+    ctx: &Ctx<'_>,
+    comp: &Comp,
+    outer: &[Outer],
+    depth: usize,
+) -> Result<Vec<LayerPlan>, PlanError> {
+    let center = outer[outer.len() / 2].t;
+    let any_solo = comp.layers.values().any(|l| l.switches.solo);
+    let mut ops = Vec::new();
+    // Bottom to top.
+    let ids: Vec<Id> = comp.layers_in_order().map(|(id, _)| id).collect();
+    for id in ids.into_iter().rev() {
+        let Some(layer) = comp.layers.get(&id) else {
+            continue;
+        };
+        if !layer.switches.visible
+            || (any_solo && !layer.switches.solo)
+            || (layer.switches.guide && !ctx.settings.guides)
+            || !is_active(layer, center)
+        {
+            continue;
+        }
+        ops.extend(plan_layer(ctx, comp, id, layer, outer, depth)?);
+    }
+    Ok(ops)
+}
+
+/// The plan of one layer; a collapsed composition with Normal blending gives its own
+/// layers instead, so it may be several.
+fn plan_layer(
+    ctx: &Ctx<'_>,
+    comp: &Comp,
+    id: Id,
+    layer: &Layer,
+    outer: &[Outer],
+    depth: usize,
+) -> Result<Vec<LayerPlan>, PlanError> {
+    let f = f64::from(ctx.settings.downsample);
+    // Inherit the enclosing samples, or pick this layer's own.
+    let outer: Vec<Outer> = if outer.len() > 1 && !layer.switches.motion_blur {
+        vec![outer[outer.len() / 2]]
+    } else {
+        outer.to_vec()
+    };
+    // Layer space to render pixels, opacity and source time for each sample.
+    let per: Vec<(Affine, f64, Time)> = outer
+        .iter()
+        .map(|o| {
+            let m = compose(&o.to_render, &affine_of(&world_matrix(comp, id, o.t)));
+            let opacity =
+                (transform_at(layer, layer_time(layer, o.t)).opacity / 100.0).clamp(0.0, 1.0);
+            (m, opacity * o.opacity, o.t)
+        })
+        .collect();
+
+    let mut blend = BlendParams::new(layer.blend_mode);
+    blend.preserve_transparency = layer.preserve_transparency;
+    blend.clamp = ctx.depth != Depth::ThirtyTwo;
+    blend.quantize8 = ctx.depth == Depth::Eight;
+    blend.seed = id.0 as u32;
+    if layer.blend_mode == BlendMode::DancingDissolve {
+        let frame = comp.settings.frame_rate.time_to_frame(per[per.len() / 2].2);
+        blend.seed ^= (frame as u32).wrapping_mul(0x2545_F491);
+    }
+    let matte = match layer.track_matte {
+        Some(m) => {
+            blend.matte = Some(m.mode);
+            match comp.layers.get(&m.layer) {
+                // The matte layer is drawn even when its own video is off.
+                Some(ml) => plan_layer(ctx, comp, m.layer, ml, &outer, depth)?
+                    .into_iter()
+                    .next()
+                    .map(Box::new),
+                None => None,
+            }
+        }
+        None => None,
+    };
+    if blend.matte.is_some() && matte.is_none() {
+        // The matte layer draws nothing: an alpha or luma matte hides the whole layer, an
+        // inverted one shows all of it.
+        return match layer.track_matte.map(|m| m.mode) {
+            Some(MatteMode::AlphaInverted | MatteMode::LumaInverted) => {
+                let plain = BlendParams {
+                    matte: None,
+                    ..blend
+                };
+                plan_layer_body(ctx, id, layer, &per, plain, None, depth, f)
+            }
+            _ => Ok(Vec::new()),
+        };
+    }
+    plan_layer_body(ctx, id, layer, &per, blend, matte, depth, f)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plan_layer_body(
+    ctx: &Ctx<'_>,
+    id: Id,
+    layer: &Layer,
+    per: &[(Affine, f64, Time)],
+    blend: BlendParams,
+    matte: Option<Box<LayerPlan>>,
+    depth: usize,
+    f: f64,
+) -> Result<Vec<LayerPlan>, PlanError> {
+    let center = per[per.len() / 2].2;
+    let (source, src_scale) = match &layer.kind {
+        LayerKind::Solid {
+            color,
+            width,
+            height,
+        } => {
+            let [r, g, b] = working_color(ctx, [color[0], color[1], color[2]]);
+            let a = color[3].clamp(0.0, 1.0);
+            (
+                SourcePlan::Solid {
+                    color: [r * a, g * a, b * a, a],
+                    width: f64::from(*width),
+                    height: f64::from(*height),
+                },
+                1.0,
+            )
+        }
+        LayerKind::Comp { item } => {
+            let simple = blend.mode == BlendMode::Normal
+                && blend.matte.is_none()
+                && !blend.preserve_transparency
+                && !layer.switches.adjustment;
+            if layer.switches.collapse {
+                let inner: Vec<Outer> = per
+                    .iter()
+                    .map(|(m, o, t)| Outer {
+                        to_render: *m,
+                        opacity: *o,
+                        t: time_from_seconds(source_seconds(layer, *t)),
+                    })
+                    .collect();
+                let nested = ctx.project.comp(*item).ok_or(PlanError::NoComp(*item))?;
+                let children = plan_layers(ctx, nested, &inner, depth + 1)?;
+                if simple {
+                    // Children blend straight into this composition.
+                    return Ok(children);
+                }
+                (SourcePlan::Group(children), 0.0)
+            } else {
+                let t = time_from_seconds(source_seconds(layer, center));
+                let p = plan_comp(ctx, *item, t, false, depth + 1)?;
+                (SourcePlan::Comp(Box::new(p)), f)
+            }
+        }
+        LayerKind::Footage { item } => {
+            let Some(ItemKind::Footage(fp)) = ctx.project.items.get(item).map(|i| &i.kind) else {
+                return Ok(Vec::new());
+            };
+            let (conversion, linearize) = match (&ctx.color, &fp.color_space) {
+                (WorkingColor::Managed { config, space }, Some(from)) if from != space => (
+                    Some(Conversion::Spaces {
+                        config: config.clone(),
+                        from: from.clone(),
+                        to: space.clone(),
+                    }),
+                    false,
+                ),
+                (WorkingColor::Unmanaged { linear: true }, _) => (None, true),
+                _ => (None, false),
+            };
+            (
+                SourcePlan::Footage(FootagePlan {
+                    item: *item,
+                    seconds: source_seconds(layer, center),
+                    alpha: fp.alpha,
+                    conversion,
+                    linearize,
+                }),
+                1.0,
+            )
+        }
+        // Nulls, cameras and lights never draw. Text, shapes and 3D models arrive with
+        // their phases (docs/PARITY.md).
+        _ => return Ok(Vec::new()),
+    };
+    let samples: Vec<Sample> = if src_scale == 0.0 {
+        // A group is already in render pixels.
+        per.iter()
+            .take(1)
+            .map(|_| Sample {
+                inv: AFFINE_ID,
+                opacity: 1.0,
+                lod: 0.0,
+            })
+            .collect()
+    } else {
+        per.iter()
+            .filter_map(|(m, opacity, _)| {
+                // Render pixels to source texels.
+                let to_src = compose(&scale_affine(1.0 / src_scale), &invert(m)?);
+                let footprint = (to_src[0].hypot(to_src[3])).max(to_src[1].hypot(to_src[4]));
+                Some(Sample {
+                    inv: to_src,
+                    opacity: *opacity,
+                    lod: footprint.max(1e-9).log2().max(0.0),
+                })
+            })
+            .collect()
+    };
+    if samples.is_empty() || samples.iter().all(|s| s.opacity <= 0.0) && !layer.switches.adjustment
+    {
+        return Ok(Vec::new());
+    }
+    let mut p = LayerPlan {
+        key: 0,
+        layer: id,
+        source,
+        samples,
+        adjustment: layer.switches.adjustment,
+        blend,
+        matte,
+    };
+    p.rekey();
+    Ok(vec![p])
+}
+
+impl LayerPlan {
+    fn rekey(&mut self) {
+        let mut k = Key::new();
+        k.u64(self.layer.0);
+        source_key(&self.source, &mut k);
+        for s in &self.samples {
+            k.f64s(&s.inv);
+            k.f64s(&[s.opacity, s.lod]);
+        }
+        k.u64(u64::from(self.adjustment));
+        k.u64(self.blend.mode.index().into());
+        k.u64(self.blend.seed.into());
+        k.u64(u64::from(self.blend.preserve_transparency));
+        k.u64(u64::from(self.blend.clamp) | u64::from(self.blend.quantize8) << 1);
+        k.u64(self.blend.matte.map_or(9, |m| m as u64));
+        if let Some(m) = &self.matte {
+            k.u64(m.key);
+        }
+        self.key = k.finish();
+    }
+}
+
+fn source_key(s: &SourcePlan, k: &mut Key) {
+    match s {
+        SourcePlan::Solid {
+            color,
+            width,
+            height,
+        } => {
+            k.u64(1);
+            k.f64s(color);
+            k.f64s(&[*width, *height]);
+        }
+        SourcePlan::Comp(c) => {
+            k.u64(2);
+            k.u64(c.key);
+        }
+        SourcePlan::Footage(f) => {
+            k.u64(3);
+            k.u64(f.item.0);
+            k.f64s(&[f.seconds]);
+            k.u64(f.alpha as u64);
+            k.u64(u64::from(f.linearize));
+            if let Some(c) = &f.conversion {
+                k.str(&format!("{c:?}"));
+            }
+        }
+        SourcePlan::Group(ops) => {
+            k.u64(4);
+            for o in ops {
+                k.u64(o.key);
+            }
+        }
+    }
+}

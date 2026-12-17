@@ -103,17 +103,33 @@ fn run(args: &[String]) -> Result<(), Failure> {
 
             let project = mish_project::load(&project_path)
                 .map_err(|e| err(format!("{}: {e}", project_path.display())))?;
-            let (_, _, comp) = project
+            let (id, _, comp) = project
                 .find_comp(&key)
                 .ok_or_else(|| err(format!("no composition {key:?} in the project")))?;
-            let (w, h) = (comp.settings.width, comp.settings.height);
             let frames = comp.settings.duration_frames();
             if frame < 0 || frame >= frames {
                 return Err(err(format!("frame {frame} is outside 0..{frames}")));
             }
             let gpu = gpu(o.software)?;
-            let renderer = mish_render::Renderer::new(&gpu);
-            let px = mish_render::render_frame_rgba8(&gpu, &renderer, comp, frame).map_err(err)?;
+            let choice = if o.software {
+                AdapterChoice::Software
+            } else {
+                AdapterChoice::Auto
+            };
+            let mut engine = mish_render::Engine::with_gpu(
+                gpu,
+                Box::new(move || Gpu::new_headless(choice)),
+                std::sync::Arc::new(mish_color::Ocio::new()),
+            );
+            let (w, h, px) = engine
+                .render_rgba8(
+                    &project,
+                    id,
+                    frame,
+                    &mish_render::RenderSettings::default(),
+                    &mish_render::NoMedia,
+                )
+                .map_err(err)?;
             image::save_buffer(&out, &px, w, h, image::ColorType::Rgba8)
                 .map_err(|e| err(format!("{}: {e}", out.display())))?;
             eprintln!("wrote {} ({w}x{h}, frame {frame})", out.display());

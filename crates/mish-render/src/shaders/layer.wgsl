@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Draws one layer into composition space: inverse transform per pixel, filtered sampling
+// with mip levels, motion blur samples averaged, opacity applied. Premultiplied output.
+// Filtering is computed here with textureLoad, so 32-bit float sources need no
+// filterable-texture feature and every backend computes the same arithmetic.
+
+struct LayerU {
+    // 0 solid, 1 texture, 2 texture already in composition space
+    kind: u32,
+    n: u32,
+    // bit 0: adjustment layer (color from below, coverage from the source)
+    flags: u32,
+    levels: u32,
+    solid: vec4<f32>,
+    size: vec4<f32>,
+};
+
+struct Sample {
+    // a, b, c, opacity
+    r0: vec4<f32>,
+    // d, e, f, lod
+    r1: vec4<f32>,
+};
+
+struct Samples {
+    s: array<Sample, 64>,
+};
+
+@group(0) @binding(0) var<uniform> lu: LayerU;
+@group(0) @binding(1) var<uniform> ss: Samples;
+@group(0) @binding(2) var src: texture_2d<f32>;
+@group(0) @binding(3) var below: texture_2d<f32>;
+
+fn texel(c: vec2<i32>, dims: vec2<i32>, level: i32) -> vec4<f32> {
+    if (c.x < 0 || c.y < 0 || c.x >= dims.x || c.y >= dims.y) {
+        return vec4<f32>(0.0);
+    }
+    return textureLoad(src, c, level);
+}
+
+fn bilinear(q: vec2<f32>, level: i32) -> vec4<f32> {
+    let dims = vec2<i32>(textureDimensions(src, level));
+    let c = q / exp2(f32(level)) - 0.5;
+    let f = floor(c);
+    let i = vec2<i32>(f);
+    let t = c - f;
+    let a = mix(texel(i, dims, level), texel(i + vec2<i32>(1, 0), dims, level), t.x);
+    let b = mix(texel(i + vec2<i32>(0, 1), dims, level), texel(i + vec2<i32>(1, 1), dims, level), t.x);
+    return mix(a, b, t.y);
+}
+
+fn sample_texture(q: vec2<f32>, lod: f32) -> vec4<f32> {
+    let top = f32(lu.levels - 1u);
+    let l = clamp(lod, 0.0, top);
+    let l0 = floor(l);
+    let l1 = min(l0 + 1.0, top);
+    let a = bilinear(q, i32(l0));
+    if (l1 == l0 || l == l0) {
+        return a;
+    }
+    return mix(a, bilinear(q, i32(l1)), l - l0);
+}
+
+fn sample_solid(q: vec2<f32>, lod: f32) -> vec4<f32> {
+    // Box-filtered coverage of the rectangle 0..size: the same as bilinear filtering of a
+    // texture of the solid with transparent surroundings, widened when minified.
+    let fw = exp2(max(lod, 0.0));
+    let d = min(q, lu.size.xy - q);
+    let cov = clamp(0.5 + d / fw, vec2<f32>(0.0), vec2<f32>(1.0));
+    return lu.solid * (cov.x * cov.y);
+}
+
+@fragment
+fn fs_layer(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let ip = vec2<i32>(pos.xy);
+    var acc = vec4<f32>(0.0);
+    if (lu.kind == 2u) {
+        acc = textureLoad(src, ip, 0) * ss.s[0].r0.w;
+    } else {
+        let p = vec3<f32>(pos.xy, 1.0);
+        for (var i = 0u; i < lu.n; i = i + 1u) {
+            let s = ss.s[i];
+            let q = vec2<f32>(dot(s.r0.xyz, p), dot(s.r1.xyz, p));
+            var v: vec4<f32>;
+            if (lu.kind == 0u) {
+                v = sample_solid(q, s.r1.w);
+            } else {
+                v = sample_texture(q, s.r1.w);
+            }
+            acc = acc + v * s.r0.w;
+        }
+        acc = acc / f32(max(lu.n, 1u));
+    }
+    if ((lu.flags & 1u) != 0u) {
+        return textureLoad(below, ip, 0) * acc.a;
+    }
+    return acc;
+}

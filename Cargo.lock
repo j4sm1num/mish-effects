@@ -2030,6 +2030,7 @@ name = "mish-cli"
 version = "0.0.0"
 dependencies = [
  "image",
+ "mish-color",
  "mish-core",
  "mish-gpu",
  "mish-project",
@@ -2039,6 +2040,10 @@ dependencies = [
 [[package]]
 name = "mish-color"
 version = "0.0.0"
+dependencies = [
+ "ocio",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "mish-core"
@@ -2097,8 +2102,12 @@ name = "mish-render"
 version = "0.0.0"
 dependencies = [
  "bytemuck",
+ "mish-anim",
+ "mish-color",
  "mish-core",
  "mish-gpu",
+ "proptest",
+ "thiserror 2.0.21",
  "wgpu",
 ]
 

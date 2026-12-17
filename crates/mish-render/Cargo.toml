@@ -9,9 +9,15 @@ publish.workspace = true
 
 [dependencies]
 mish-core = { workspace = true }
+mish-anim = { workspace = true }
+mish-color = { workspace = true }
 mish-gpu = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
 
 [lints]
 workspace = true
