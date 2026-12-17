@@ -31,8 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS ARM, os: macos-15 }
-          - { name: macOS Intel, os: macos-15-intel }
+          - { name: macOS ARM, os: macos-15, wgpu_backend: metal }
+          - { name: macOS Intel, os: macos-15-intel, wgpu_backend: metal }
           - { name: Windows x64, os: windows-2025, wgpu_backend: dx12 }
           - { name: Linux x64, os: ubuntu-24.04, wgpu_backend: vulkan }
     env:
