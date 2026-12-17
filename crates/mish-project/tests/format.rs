@@ -237,7 +237,11 @@ fn schema_2_footage_gets_the_new_fields() {
     let Some(mish_core::ItemKind::Footage(f)) = p.items.values().next().map(|i| &i.kind) else {
         panic!("footage item");
     };
-    assert_eq!(f.path, "/proj/media/plate.mov");
+    // Compared as paths: on Windows the separator is `\`.
+    assert_eq!(
+        Path::new(&f.path),
+        Path::new("/proj").join("media").join("plate.mov")
+    );
     assert!(!f.use_proxy);
     assert_eq!(f.fields, mish_core::project::FieldMode::Off);
     assert!(f.meta.is_none());

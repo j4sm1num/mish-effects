@@ -207,24 +207,16 @@ mod tests {
             .unwrap();
         }
         let found = search(d.project(), std::slice::from_ref(&root));
+        // Compared as paths: Windows writes `\` where the test spells `/`.
         let get = |id: u64| {
             found
                 .iter()
                 .find(|f| f.item == Id(id))
-                .map(|f| f.new.clone())
+                .map(|f| PathBuf::from(&f.new))
         };
-        assert_eq!(
-            get(1),
-            Some(new.join("day1/a.mov").to_string_lossy().into_owned())
-        );
-        assert_eq!(
-            get(2),
-            Some(new.join("day1/b.mov").to_string_lossy().into_owned())
-        );
-        assert_eq!(
-            get(3),
-            Some(new.join("c.wav").to_string_lossy().into_owned())
-        );
+        assert_eq!(get(1), Some(new.join("day1").join("a.mov")));
+        assert_eq!(get(2), Some(new.join("day1").join("b.mov")));
+        assert_eq!(get(3), Some(new.join("c.wav")));
         assert_eq!(get(4), None);
         let changes = apply(d.project(), &found);
         assert_eq!(changes.len(), 3);
