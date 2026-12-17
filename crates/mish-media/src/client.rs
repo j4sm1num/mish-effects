@@ -163,6 +163,8 @@ pub struct MediaClient {
     shm: Option<SharedMem>,
     files: Vec<FileSlot>,
     restarts: u32,
+    /// Hardware decoding crashed the helper once; software only from then on.
+    hardware_off: bool,
     pub timeouts: Timeouts,
 }
 
@@ -190,6 +192,7 @@ impl MediaClient {
             shm: None,
             files: Vec::new(),
             restarts: 0,
+            hardware_off: false,
             timeouts: Timeouts::default(),
         }
     }
@@ -202,6 +205,11 @@ impl MediaClient {
     /// FFmpeg versions reported by the helper.
     pub fn ffmpeg_version(&self) -> Option<&str> {
         self.proc.as_ref().map(|p| p.ffmpeg.as_str())
+    }
+
+    /// True once hardware decoding crashed the helper and was turned off.
+    pub fn hardware_off(&self) -> bool {
+        self.hardware_off
     }
 
     /// How many times the helper was restarted after dying.
@@ -382,15 +390,37 @@ impl MediaClient {
             }
         }
         let mut last = None;
-        for attempt in 0..2 {
+        let mut attempts = 2;
+        let mut hw_crashes = 0;
+        let mut attempt = 0;
+        while attempt < attempts {
             if attempt > 0 {
                 self.restarts += 1;
             }
+            attempt += 1;
             let r = self.ensure_running().and_then(|()| f(self));
             match r {
                 Err(e) if e.is_crash() => {
                     self.proc = None;
-                    if let Some(h) = h {
+                    // Hardware decoders and their drivers are the usual suspects. One
+                    // crash may be anything (a kill, a bad moment), so the retry keeps
+                    // hardware on; a second one turns hardware off for every file, and
+                    // the file is not blamed for it.
+                    let hw = h.is_some_and(|h| self.files[h.0 as usize].opts.hardware);
+                    if hw && !self.hardware_off {
+                        hw_crashes += 1;
+                        if hw_crashes >= 2 {
+                            self.hardware_off = true;
+                            for f in &mut self.files {
+                                f.opts.hardware = false;
+                            }
+                            if let Some(h) = h {
+                                self.files[h.0 as usize].crashes = 0;
+                            }
+                            // Software gets the usual two tries.
+                            attempts += 2;
+                        }
+                    } else if let Some(h) = h {
                         self.files[h.0 as usize].crashes += 1;
                     }
                     last = Some(e);
@@ -420,6 +450,10 @@ impl MediaClient {
         opts: OpenOptions,
     ) -> Result<(Handle, MediaInfo), MediaError> {
         let h = Handle(self.files.len() as u32);
+        let opts = OpenOptions {
+            hardware: opts.hardware && !self.hardware_off,
+            ..opts
+        };
         self.files.push(FileSlot {
             path: path.to_string_lossy().into_owned(),
             opts,

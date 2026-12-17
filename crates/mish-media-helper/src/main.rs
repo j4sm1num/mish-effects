@@ -162,6 +162,11 @@ impl State {
             // Test hook: behave like a decoder that crashes on this file.
             std::process::abort();
         }
+        #[cfg(debug_assertions)]
+        if hardware && std::env::var_os("MISH_MEDIA_HELPER_CRASH_ON_HARDWARE").is_some() {
+            // Test hook: behave like a hardware decoder whose driver takes the process down.
+            std::process::abort();
+        }
         let (file, info) = if let Some(range) = sequence {
             let seq = video::Sequence::open(path, range)?;
             let v = seq.info.clone();
