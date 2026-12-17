@@ -1,7 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Client and helper process for media decoding and encoding.
+//! Media for the main process: the client of the media helper process.
 //!
-//! See docs/ARCHITECTURE.md. Nothing in this crate is user-facing yet; features land in the
-//! phase that owns them and are tracked in docs/PARITY.md.
-// Unsafe is permitted here (docs/ARCHITECTURE.md) but every block needs a `// SAFETY:` comment and a test.
+//! Untrusted files are decoded by `mish-media-helper`, a separate process that links
+//! FFmpeg (docs/ARCHITECTURE.md). This crate holds everything the main process needs to
+//! use it: the message protocol, shared memory for pixels and samples, the client that
+//! restarts a crashed helper, frame conversion to RGBA, and the footage timing rules that
+//! turn a source time into a frame number or a sample position.
+// Unsafe is permitted here (docs/ARCHITECTURE.md) but every block needs a `// SAFETY:`
+// comment and a test. Only `shm` uses it.
 #![deny(unsafe_code)]
+
+pub mod client;
+pub mod frame;
+pub mod proto;
+pub mod resample;
+pub mod shm;
+pub mod source;
+
+pub use client::{Handle, HelperCommand, MediaClient, MediaError, OpenOptions};
+pub use frame::{FrameDesc, to_rgba};
+pub use proto::{AudioInfo, MediaInfo, VideoInfo};

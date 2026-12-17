@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The helper under stress: killed mid-work, crashing on a file, hardware decoding.
+
+mod common;
+
+use common::*;
+use mish_media::client::{HelperCommand, MediaClient, MediaError, OpenOptions};
+use std::path::PathBuf;
+
+fn clip(name: &str, args: &[&str]) -> PathBuf {
+    let out = dir("media-robust").join(name);
+    if !out.is_file() {
+        let mut a = s(&["-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=3"]);
+        a.extend(s(args));
+        a.push(out.to_string_lossy().into_owned());
+        ffmpeg(&a);
+    }
+    out
+}
+
+#[test]
+fn a_killed_helper_restarts_and_work_goes_on() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let file = clip(
+        "kill.mp4",
+        &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "15"],
+    );
+    let mut c = client();
+    let (h, info) = c.open(&file, OpenOptions::default()).expect("open");
+    let frames = info.video.expect("video").frames;
+    let first = c.video(h, 10, pack).expect("frame 10");
+    let mut killed = 0;
+    for round in 0..20u64 {
+        let pid = c.pid().expect("running");
+        c.kill_helper();
+        killed += 1;
+        // The next request finds the helper dead, starts a new one, reopens the file
+        // and answers as if nothing happened.
+        let n = (round * 7) % frames;
+        let got = c.video(h, n, |d, _| d.index).expect("frame after kill");
+        assert_eq!(got, n);
+        assert_ne!(c.pid(), Some(pid), "a new helper process");
+    }
+    let again = c.video(h, 10, pack).expect("frame 10 again");
+    assert_eq!(first, again, "same pixels after restarts");
+    assert_eq!(c.restarts(), killed);
+    println!("helper killed {killed} times, every request answered");
+}
+
+#[test]
+fn a_file_that_crashes_the_helper_is_set_aside() {
+    if !have_ffmpeg() || !cfg!(debug_assertions) {
+        return;
+    }
+    // The debug helper aborts when it opens a path containing this marker, like a
+    // decoder crashing on hostile data. Only that file gets an error.
+    let good = clip("good.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let poison = clip(
+        "poison-crash.mp4",
+        &["-c:v", "libx264", "-pix_fmt", "yuv420p"],
+    );
+    let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
+    cmd.env
+        .push(("MISH_MEDIA_HELPER_CRASH_ON".into(), "poison-crash".into()));
+    let mut c = MediaClient::with_command(cmd);
+    let (g, _) = c.open(&good, OpenOptions::default()).expect("open good");
+    let err = c.open(&poison, OpenOptions::default()).expect_err("poison");
+    assert!(matches!(err, MediaError::Broken { .. }), "{err}");
+    // The good file still decodes through a fresh helper.
+    let n = c.video(g, 5, |d, _| d.index).expect("good file");
+    assert_eq!(n, 5);
+}
+
+#[test]
+fn hardware_decoding_matches_software() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let files = [
+        clip(
+            "hw_h264.mp4",
+            &[
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30", "-bf", "2",
+            ],
+        ),
+        clip(
+            "hw_hevc.mp4",
+            &[
+                "-c:v",
+                "libx265",
+                "-pix_fmt",
+                "yuv420p",
+                "-x265-params",
+                "log-level=error",
+                "-tag:v",
+                "hvc1",
+            ],
+        ),
+        clip(
+            "hw_hevc10.mp4",
+            &[
+                "-c:v",
+                "libx265",
+                "-pix_fmt",
+                "yuv420p10le",
+                "-x265-params",
+                "log-level=error",
+                "-tag:v",
+                "hvc1",
+            ],
+        ),
+    ];
+    let mut c = client();
+    for f in &files {
+        let (hw, info) = c
+            .open(
+                f,
+                OpenOptions {
+                    sequence: None,
+                    hardware: true,
+                },
+            )
+            .expect("open hw");
+        let (sw, _) = c
+            .open(
+                f,
+                OpenOptions {
+                    sequence: None,
+                    hardware: false,
+                },
+            )
+            .expect("open sw");
+        let v = info.video.expect("video");
+        let Some(dev) = v.hardware.clone() else {
+            println!("{}: no hardware decoder here, software used", f.display());
+            continue;
+        };
+        let mut worst = 0i64;
+        for n in [0, 1, 17, 45, v.frames - 1, 30, 2] {
+            let a = c
+                .video(hw, n, |d, p| (d.pix_fmt.clone(), pack(d, p)))
+                .expect("hw frame");
+            let b = c
+                .video(sw, n, |d, p| (d.pix_fmt.clone(), pack(d, p)))
+                .expect("sw frame");
+            assert_eq!(a.0, b.0, "same layout");
+            assert_eq!(a.1.len(), b.1.len());
+            let wide = a.0.contains("10le");
+            let diff = if wide {
+                a.1.chunks_exact(2)
+                    .zip(b.1.chunks_exact(2))
+                    .map(|(x, y)| {
+                        (i64::from(u16::from_le_bytes([x[0], x[1]]))
+                            - i64::from(u16::from_le_bytes([y[0], y[1]])))
+                        .abs()
+                    })
+                    .max()
+                    .unwrap_or(0)
+            } else {
+                a.1.iter()
+                    .zip(&b.1)
+                    .map(|(x, y)| (i64::from(*x) - i64::from(*y)).abs())
+                    .max()
+                    .unwrap_or(0)
+            };
+            worst = worst.max(diff);
+        }
+        println!(
+            "{}: {dev} vs software, largest sample difference {worst}",
+            f.display()
+        );
+        assert_eq!(
+            worst, 0,
+            "hardware decoding must match the bit-exact software decoder"
+        );
+    }
+}

@@ -21,6 +21,9 @@ allow = [
     "CC0-1.0",
     # File-level copyleft; section 3.3 lists the GPL as a compatible secondary license.
     "MPL-2.0",
+    # ffmpeg-next and ffmpeg-sys-next (the Rust bindings; FFmpeg itself is linked
+    # dynamically from the system). Permissive; the FSF lists it as GPL-compatible.
+    "WTFPL",
 ]
 # MISH Effects is GPL-3.0-only: every dependency must be GPL-3.0-compatible.
 # Not allowed: GPL-2.0-only, AGPL, proprietary or "no commercial use" licenses.

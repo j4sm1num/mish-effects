@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Footage timing: which frame, field and audio sample play at a source time.
+//!
+//! Source time 0 is the file's first frame. The rules, applied in order:
+//! 1. Looping: a footage item that plays `loops` times wraps source time into one pass.
+//! 2. Frame rate: a conformed rate (Interpret Footage) numbers frames at that rate, so
+//!    frame `n` plays at `n / rate`. Otherwise the file's own timing decides: an exact
+//!    rate for constant-rate video, the recorded frame times for variable-rate video.
+//! 3. Fields: separated fields play at twice the frame rate, each field as a picture.
+//! 4. Times before the first frame show the first frame, times after the last show the
+//!    last (Time Remap can reach both).
+//!
+//! Audio is not conformed: it keeps the file's own timing, as a conformed frame rate is
+//! a statement about the pictures.
+
+use crate::proto::{MediaInfo, VideoInfo};
+use mish_core::project::{FieldMode, Footage, FootageMeta};
+use mish_core::time::{FLICKS_PER_SECOND, FrameRate, Time};
+use std::path::{Path, PathBuf};
+
+/// Allowance for `f64` rounding of times that sit exactly on a frame boundary.
+const EPS_FRAMES: f64 = 1e-9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Field {
+    Top,
+    Bottom,
+}
+
+/// The picture to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Pick {
+    pub frame: u64,
+    /// Which field of the frame, when fields are separated.
+    pub field: Option<Field>,
+}
+
+fn rate_f64(r: [u32; 2]) -> f64 {
+    if r[0] == 0 || r[1] == 0 {
+        0.0
+    } else {
+        f64::from(r[0]) / f64::from(r[1])
+    }
+}
+
+/// Seconds one pass of the pictures lasts under this interpretation.
+pub fn video_duration(info: &VideoInfo, footage: &Footage) -> f64 {
+    if let Some(r) = footage.frame_rate {
+        return info.frames as f64 / r.as_f64();
+    }
+    let rate = rate_f64(info.rate);
+    match (&info.times, rate > 0.0) {
+        (Some(t), true) if !t.is_empty() => t[t.len() - 1] + 1.0 / rate,
+        (_, true) => info.frames as f64 / rate,
+        _ => 0.0,
+    }
+}
+
+fn wrap(seconds: f64, pass: f64, loops: u32) -> f64 {
+    if pass > 0.0 && seconds >= pass && seconds < pass * f64::from(loops.max(1)) {
+        seconds.rem_euclid(pass)
+    } else {
+        seconds
+    }
+}
+
+/// The frame (and field) of `info` that `footage` shows at `seconds` of source time.
+pub fn pick(info: &VideoInfo, footage: &Footage, seconds: f64) -> Pick {
+    let last = info.frames.saturating_sub(1);
+    if info.still || info.frames <= 1 {
+        return Pick {
+            frame: 0,
+            field: None,
+        };
+    }
+    let s = wrap(seconds, video_duration(info, footage), footage.loops);
+    let conform = footage.frame_rate.map(FrameRate::as_f64);
+    let rate = conform.unwrap_or_else(|| rate_f64(info.rate));
+    if footage.fields != FieldMode::Off && rate > 0.0 {
+        let f = (s * 2.0 * rate + EPS_FRAMES).floor().max(0.0) as u64;
+        let frame = (f / 2).min(last);
+        let first = f.is_multiple_of(2);
+        let top = first == (footage.fields == FieldMode::UpperFirst);
+        return Pick {
+            frame,
+            field: Some(if top { Field::Top } else { Field::Bottom }),
+        };
+    }
+    let frame = match (&info.times, conform) {
+        (Some(times), None) if !times.is_empty() => {
+            // The last frame that starts at or before `s`.
+            let i = times.partition_point(|t| *t <= s + 1e-9);
+            i.saturating_sub(1) as u64
+        }
+        _ if rate > 0.0 => (s * rate + EPS_FRAMES).floor().max(0.0) as u64,
+        _ => 0,
+    };
+    Pick {
+        frame: frame.min(last),
+        field: None,
+    }
+}
+
+/// The audio sample at `rate` Hz that plays at `seconds` of source time. Not clamped:
+/// samples outside the file are silence.
+pub fn audio_sample(info: &MediaInfo, footage: &Footage, seconds: f64, rate: u32) -> i64 {
+    let pass = info.audio.as_ref().map_or(0.0, |a| a.duration);
+    let pass = info.video.as_ref().filter(|v| !v.still).map_or(pass, |v| {
+        video_duration(
+            v,
+            &Footage {
+                frame_rate: None,
+                ..footage.clone()
+            },
+        )
+    });
+    let s = wrap(seconds, pass, footage.loops);
+    (s * f64::from(rate)).floor() as i64
+}
+
+/// The file for frame `number` of an image sequence whose frames are named like `path`:
+/// the last run of digits in the file name is replaced, keeping its width.
+pub fn sequence_frame_path(path: &Path, number: u32) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    let stem_end = name.rfind('.').unwrap_or(name.len());
+    let stem = &name[..stem_end];
+    let end = stem.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let start = stem[..end]
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |i| i + 1);
+    let width = end - start;
+    let new = format!(
+        "{}{:0width$}{}",
+        &name[..start],
+        number,
+        &name[end..],
+        width = width
+    );
+    Some(path.with_file_name(new))
+}
+
+/// What to record in the project about a file just imported.
+pub fn meta(info: &MediaInfo) -> FootageMeta {
+    let v = info.video.as_ref();
+    let rate = v
+        .and_then(|v| FrameRate::new(v.rate[0], v.rate[1]).ok())
+        .unwrap_or(FrameRate::FPS_30);
+    let (w, h) = v.map_or((0, 0), |v| {
+        if v.rotation % 180 == 90 {
+            (v.height, v.width)
+        } else {
+            (v.width, v.height)
+        }
+    });
+    let secs = if v.is_some_and(|v| v.still) {
+        0.0
+    } else {
+        info.duration.max(0.0)
+    };
+    FootageMeta {
+        width: w,
+        height: h,
+        frames: v.map_or(0, |v| v.frames),
+        frame_rate: rate,
+        duration: Time((secs * FLICKS_PER_SECOND as f64).round() as i64),
+        has_video: v.is_some(),
+        has_audio: info.audio.is_some(),
+        still: v.is_some_and(|v| v.still),
+    }
+}
+
+/// Pixel aspect ratio of a file in lowest terms; 1/1 when unknown.
+pub fn pixel_aspect(info: &VideoInfo) -> [u32; 2] {
+    let [a, b] = info.sample_aspect;
+    if a == 0 || b == 0 {
+        return [1, 1];
+    }
+    let g = gcd(a, b);
+    [a / g, b / g]
+}
+
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Keeps one field of an RGBA picture and fills the other field's lines by
+/// interpolating between their neighbours.
+pub fn separate_field(rgba: &mut [f32], width: u32, height: u32, field: Field) {
+    let w4 = width as usize * 4;
+    let h = height as usize;
+    if h < 2 || rgba.len() != w4 * h {
+        return;
+    }
+    let keep = match field {
+        Field::Top => 0,
+        Field::Bottom => 1,
+    };
+    for y in (0..h).filter(|y| y % 2 != keep) {
+        let above = y.checked_sub(1);
+        let below = (y + 1 < h).then_some(y + 1);
+        match (above, below) {
+            (Some(a), Some(b)) => {
+                for i in 0..w4 {
+                    rgba[y * w4 + i] = 0.5 * (rgba[a * w4 + i] + rgba[b * w4 + i]);
+                }
+            }
+            (Some(n), None) | (None, Some(n)) => {
+                rgba.copy_within(n * w4..(n + 1) * w4, y * w4);
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+/// Turns an RGBA picture by a multiple of 90° clockwise. Returns the new size.
+pub fn rotate(rgba: &[f32], width: u32, height: u32, degrees: u16) -> (Vec<f32>, u32, u32) {
+    let (w, h) = (width as usize, height as usize);
+    let (nw, nh) = if degrees % 180 == 90 { (h, w) } else { (w, h) };
+    let mut out = vec![0.0; rgba.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let (nx, ny) = match degrees {
+                90 => (h - 1 - y, x),
+                180 => (w - 1 - x, h - 1 - y),
+                270 => (y, w - 1 - x),
+                _ => (x, y),
+            };
+            let s = (y * w + x) * 4;
+            let d = (ny * nw + nx) * 4;
+            out[d..d + 4].copy_from_slice(&rgba[s..s + 4]);
+        }
+    }
+    (out, nw as u32, nh as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::ColorDesc;
+    use crate::proto::FieldOrder;
+
+    fn video(frames: u64, rate: [u32; 2], times: Option<Vec<f64>>) -> VideoInfo {
+        VideoInfo {
+            codec: "h264".into(),
+            width: 64,
+            height: 48,
+            sample_aspect: [1, 1],
+            frames,
+            rate,
+            times,
+            still: false,
+            pix_fmt: "yuv420p".into(),
+            bits: 8,
+            alpha: false,
+            color: ColorDesc::default(),
+            field_order: FieldOrder::Progressive,
+            rotation: 0,
+            hardware: None,
+        }
+    }
+
+    fn at(v: &VideoInfo, f: &Footage, s: f64) -> u64 {
+        pick(v, f, s).frame
+    }
+
+    #[test]
+    fn ntsc_frames_land_exactly() {
+        let v = video(1_000_000, [30000, 1001], None);
+        let f = Footage::file("a.mov");
+        let r = FrameRate::FPS_29_97;
+        for n in [0, 1, 2, 1000, 17_982, 999_999] {
+            let t = r.frame_to_time(n).as_seconds_f64();
+            assert_eq!(at(&v, &f, t), n as u64, "frame {n}");
+            let before = r.frame_to_time(n).flicks() - 1;
+            if n > 0 {
+                assert_eq!(at(&v, &f, Time(before).as_seconds_f64()), n as u64 - 1);
+            }
+        }
+    }
+
+    #[test]
+    fn variable_rate_uses_recorded_times() {
+        let v = video(4, [30, 1], Some(vec![0.0, 0.05, 0.06, 0.2]));
+        let f = Footage::file("phone.mov");
+        assert_eq!(at(&v, &f, 0.0), 0);
+        assert_eq!(at(&v, &f, 0.0499), 0);
+        assert_eq!(at(&v, &f, 0.05), 1);
+        assert_eq!(at(&v, &f, 0.1), 2);
+        assert_eq!(at(&v, &f, 5.0), 3);
+        assert_eq!(at(&v, &f, -1.0), 0);
+        // Conforming ignores the recorded times.
+        let c = Footage {
+            frame_rate: Some(FrameRate::FPS_25),
+            ..f
+        };
+        assert_eq!(at(&v, &c, 0.08), 2);
+    }
+
+    #[test]
+    fn loops_wrap_then_hold() {
+        let v = video(10, [10, 1], None);
+        let f = Footage {
+            loops: 3,
+            ..Footage::file("a.mov")
+        };
+        assert_eq!(at(&v, &f, 0.95), 9);
+        assert_eq!(at(&v, &f, 1.0), 0);
+        assert_eq!(at(&v, &f, 2.35), 3);
+        assert_eq!(at(&v, &f, 3.5), 9);
+    }
+
+    #[test]
+    fn fields_play_at_double_rate() {
+        let v = video(10, [25, 1], None);
+        let upper = Footage {
+            fields: FieldMode::UpperFirst,
+            ..Footage::file("i.mov")
+        };
+        let p = |s| pick(&v, &upper, s);
+        assert_eq!(p(0.0).field, Some(Field::Top));
+        assert_eq!(p(0.02).field, Some(Field::Bottom));
+        assert_eq!(p(0.02).frame, 0);
+        assert_eq!(p(0.04).frame, 1);
+        let lower = Footage {
+            fields: FieldMode::LowerFirst,
+            ..upper
+        };
+        assert_eq!(pick(&v, &lower, 0.0).field, Some(Field::Bottom));
+    }
+
+    #[test]
+    fn sequence_names_keep_padding() {
+        let p = Path::new("/shots/a1/plate_0007.exr");
+        assert_eq!(
+            sequence_frame_path(p, 12).unwrap(),
+            Path::new("/shots/a1/plate_0012.exr")
+        );
+        assert_eq!(
+            sequence_frame_path(Path::new("f9.png"), 10).unwrap(),
+            Path::new("f10.png")
+        );
+        assert!(sequence_frame_path(Path::new("still.png"), 1).is_none());
+    }
+
+    #[test]
+    fn field_lines_are_interpolated() {
+        let mut px: Vec<f32> = (0..4).flat_map(|y| [y as f32; 4]).collect();
+        separate_field(&mut px, 1, 4, Field::Top);
+        assert_eq!(
+            px.chunks(4).map(|p| p[0]).collect::<Vec<_>>(),
+            [0.0, 1.0, 2.0, 2.0]
+        );
+    }
+
+    #[test]
+    fn rotation_moves_corners() {
+        // 2 × 1: red then green.
+        let px = [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0];
+        let (r, w, h) = rotate(&px, 2, 1, 90);
+        assert_eq!((w, h), (1, 2));
+        assert_eq!(&r[..4], &px[..4]);
+        let (r, _, _) = rotate(&px, 2, 1, 180);
+        assert_eq!(&r[..4], &px[4..]);
+    }
+}

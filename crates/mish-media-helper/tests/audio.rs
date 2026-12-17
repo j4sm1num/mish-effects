@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Audio decoding: formats, sample-exact placement, conversion to 48 kHz.
+
+mod common;
+
+use common::*;
+use mish_media::client::OpenOptions;
+use std::path::PathBuf;
+
+/// Beeps of 1 kHz, 50 ms long, start at these times.
+const BEEPS: [f64; 3] = [0.5, 1.0 + 1.0 / 3.0, 2.25];
+
+fn beeps_expr() -> String {
+    let terms: Vec<String> = BEEPS
+        .iter()
+        .map(|t| format!("between(t\\,{t:.9}\\,{:.9})", t + 0.05))
+        .collect();
+    format!("0.5*({})*sin(2*PI*1000*t)", terms.join("+"))
+}
+
+fn make(name: &str, rate: u32, channels: &str, args: &[&str]) -> PathBuf {
+    let out = dir("media-audio").join(name);
+    if !out.is_file() {
+        let mut a = s(&["-f", "lavfi", "-i"]);
+        a.push(format!(
+            "aevalsrc='{}|{}':s={rate}:d=3,aformat=channel_layouts={channels}",
+            beeps_expr(),
+            beeps_expr()
+        ));
+        a.extend(s(args));
+        a.push(out.to_string_lossy().into_owned());
+        ffmpeg(&a);
+    }
+    out
+}
+
+/// First sample at or after `from` whose envelope passes 0.1.
+fn onset(buf: &[f32], from: usize) -> Option<usize> {
+    (from..buf.len() / 2).find(|i| buf[2 * i].abs() > 0.1)
+}
+
+#[test]
+fn formats_decode_with_beeps_in_place() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let enc = encoders();
+    let opus = if has_encoder(&enc, "libopus") {
+        "libopus"
+    } else {
+        "opus"
+    };
+    // (file, tolerance in ms). Lossless files are exact; the detector itself needs up to
+    // two samples (0.04 ms) to see a beep that starts at phase 0.
+    let files = vec![
+        (
+            make("s16.wav", 48_000, "stereo", &["-c:a", "pcm_s16le"]),
+            0.1,
+        ),
+        (
+            make("s24_96k.wav", 96_000, "stereo", &["-c:a", "pcm_s24le"]),
+            0.1,
+        ),
+        (
+            make("mono_44k.aiff", 44_100, "mono", &["-c:a", "pcm_s24be"]),
+            0.1,
+        ),
+        (make("flac.flac", 48_000, "stereo", &["-c:a", "flac"]), 0.06),
+        (
+            make(
+                "lame.mp3",
+                44_100,
+                "stereo",
+                &["-c:a", "libmp3lame", "-b:a", "192k"],
+            ),
+            3.0,
+        ),
+        (
+            make(
+                "aac.m4a",
+                48_000,
+                "stereo",
+                &["-c:a", "aac", "-b:a", "192k"],
+            ),
+            3.0,
+        ),
+        (
+            make(
+                "aac_44k.mp4",
+                44_100,
+                "stereo",
+                &["-c:a", "aac", "-b:a", "128k"],
+            ),
+            3.0,
+        ),
+        (
+            make(
+                "opus.ogg",
+                48_000,
+                "stereo",
+                &["-c:a", opus, "-b:a", "128k"],
+            ),
+            3.0,
+        ),
+        (
+            make(
+                "opus.webm",
+                48_000,
+                "stereo",
+                &["-c:a", opus, "-b:a", "128k"],
+            ),
+            3.0,
+        ),
+        (
+            make("surround.wav", 48_000, "5.1", &["-c:a", "pcm_s16le"]),
+            0.1,
+        ),
+    ];
+    let mut c = client();
+    for (f, tol_ms) in &files {
+        let (h, info) = c.open(f, OpenOptions::default()).expect("open");
+        let a = info.audio.clone().expect("audio");
+        assert!(
+            (a.duration - 3.0).abs() < 0.05,
+            "{}: duration {}",
+            f.display(),
+            a.duration
+        );
+        // Whole file at 48 kHz in uneven pieces, as playback would read it.
+        let mut buf = vec![0.0f32; 2 * 48_000 * 3];
+        let mut pos = 0usize;
+        for piece in [1000usize, 4096, 333, 48_000, 17_777].iter().cycle() {
+            if pos >= buf.len() / 2 {
+                break;
+            }
+            let n = (*piece).min(buf.len() / 2 - pos);
+            c.audio(h, pos as i64, 48_000, &mut buf[2 * pos..2 * (pos + n)])
+                .expect("audio");
+            pos += n;
+        }
+        let mut worst: f64 = 0.0;
+        for t in BEEPS {
+            let from = ((t - 0.1) * 48_000.0) as usize;
+            let got = onset(&buf, from).expect("beep found") as f64 / 48_000.0;
+            worst = worst.max((got - t).abs() * 1000.0);
+        }
+        println!(
+            "{}: {} {} Hz, beeps off by at most {worst:.3} ms",
+            f.display(),
+            a.codec,
+            a.sample_rate
+        );
+        assert!(worst <= *tol_ms, "{}: {worst} ms", f.display());
+        // Random access gives the same samples as reading in order.
+        let mut again = vec![0.0f32; 2 * 2000];
+        c.audio(h, 63_000, 48_000, &mut again).expect("seek");
+        let same = again
+            .iter()
+            .zip(&buf[2 * 63_000..2 * 65_000])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(
+            same < 1e-4,
+            "{}: random access differs by {same}",
+            f.display()
+        );
+    }
+}
+
+#[test]
+fn lossless_audio_matches_reference_ffmpeg() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let f = make("ref.flac", 48_000, "stereo", &["-c:a", "flac"]);
+    let mut c = client();
+    let (h, _) = c.open(&f, OpenOptions::default()).expect("open");
+    let mut ours = vec![0.0f32; 2 * 48_000 * 3];
+    c.audio(h, 0, 48_000, &mut ours).expect("audio");
+    let mut a = s(&["-i"]);
+    a.push(f.to_string_lossy().into_owned());
+    a.extend(s(&["-f", "f32le", "-"]));
+    let raw = ffmpeg_out(&a);
+    let reference: Vec<f32> = raw
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+    assert_eq!(reference.len(), ours.len());
+    assert_eq!(reference, ours);
+}

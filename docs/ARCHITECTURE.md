@@ -46,7 +46,8 @@ FFmpeg and third-party plugins run in their own processes. If they crash, the ma
 | `mish-text` | Text layout and animators |
 | `mish-effects` | Built-in effects |
 | `mish-scene3d` | Cameras, lights, meshes, shadows |
-| `mish-media` | Decoding/encoding client and helper process |
+| `mish-media` | Client of the media helper: protocol, shared memory, frame conversion, footage timing |
+| `mish-media-helper` | The helper process: decoding and encoding with FFmpeg. The only crate that links FFmpeg ([ADR 009](adr/009-media-helper.md)) |
 | `mish-audio` | Mixer, effects, A/V sync |
 | `mish-track` | Tracking, stabilization, camera solver |
 | `mish-plugin` | OpenFX, WASM, public SDK |
@@ -116,7 +117,7 @@ Targets, not results. Reference machines: an Apple M-series Mac with 16 GB, a PC
 
 ## Security
 
-- **Code.** `#![forbid(unsafe_code)]` everywhere except `mish-gpu`, `mish-media`, `mish-plugin` and bindings. There, each `unsafe` block is small, has a `// SAFETY:` comment and a test. No `unwrap()` on outside data (clippy).
+- **Code.** `#![forbid(unsafe_code)]` everywhere except `mish-gpu`, `mish-media`, `mish-media-helper`, `mish-plugin` and bindings. There, each `unsafe` block is small, has a `// SAFETY:` comment and a test. No `unwrap()` on outside data (clippy).
 - **Untrusted files.** Decoders run sandboxed (Linux: landlock and seccomp; Windows: restricted token and job object; macOS: App Sandbox), with no network and access only to the opened files. Limits on sizes, durations, nesting and counts; overflow checks when sizing buffers.
 - **Projects.** Opening a project never runs anything. Scripts need consent. Paths from archives cannot escape the allowed folders.
 - **User data.** Atomic writes, a command journal, autosave history, integrity checks on open. An older version never damages a file from a newer one.

@@ -1,0 +1,649 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The main process side of the media helper.
+//!
+//! [`MediaClient`] starts `mish-media-helper`, talks to it over its stdin/stdout and reads
+//! payloads from shared memory. When the helper dies or stops answering, the client kills
+//! it, starts a new one, opens the same files again and repeats the request once. A file
+//! that takes the helper down twice in a row is marked broken and gets an error instead of
+//! more restarts.
+
+use crate::frame::FrameDesc;
+use crate::proto::{
+    EncodeSettings, ErrorKind, MediaInfo, PROTOCOL, Request, Response, read_msg, write_msg,
+};
+use crate::shm::{self, SharedMem};
+use std::io::{self, BufReader, BufWriter};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::Duration;
+
+/// Name of the helper executable, without the platform suffix.
+pub const HELPER_NAME: &str = "mish-media-helper";
+/// Environment variable that points at the helper explicitly.
+pub const HELPER_ENV: &str = "MISH_MEDIA_HELPER";
+
+/// First shared memory size; grows when a frame needs more.
+const INITIAL_SHM: u64 = 16 << 20;
+
+#[derive(Debug, thiserror::Error)]
+pub enum MediaError {
+    #[error(
+        "media helper not found (looked for {0}); build it with `cargo build -p mish-media-helper`"
+    )]
+    HelperMissing(String),
+    #[error("media helper could not start: {0}")]
+    Spawn(io::Error),
+    #[error("media helper stopped: {0}")]
+    HelperDied(String),
+    #[error("{path} keeps crashing the media helper and is skipped")]
+    Broken { path: String },
+    #[error("{message}")]
+    Helper { kind: ErrorKind, message: String },
+    #[error("helper sent bad data: {0}")]
+    Protocol(String),
+    #[error("unknown media handle")]
+    BadHandle,
+}
+
+impl MediaError {
+    /// The helper is gone or unusable (as opposed to an error about the file).
+    fn is_crash(&self) -> bool {
+        matches!(self, MediaError::HelperDied(_) | MediaError::Protocol(_))
+    }
+}
+
+/// How to start the helper.
+#[derive(Clone, Debug)]
+pub struct HelperCommand {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    /// Extra environment for the helper.
+    pub env: Vec<(String, String)>,
+}
+
+impl HelperCommand {
+    pub fn new(program: impl Into<PathBuf>) -> HelperCommand {
+        HelperCommand {
+            program: program.into(),
+            args: Vec::new(),
+            env: Vec::new(),
+        }
+    }
+
+    /// `MISH_MEDIA_HELPER`, else next to the running executable, else one folder up (test
+    /// executables live in `target/<profile>/deps`).
+    pub fn locate() -> Result<HelperCommand, MediaError> {
+        if let Some(p) = std::env::var_os(HELPER_ENV) {
+            return Ok(HelperCommand::new(p));
+        }
+        let file = format!("{HELPER_NAME}{}", std::env::consts::EXE_SUFFIX);
+        let exe = std::env::current_exe().map_err(|e| MediaError::HelperMissing(e.to_string()))?;
+        let mut tried = Vec::new();
+        let mut dir = exe.parent();
+        for _ in 0..2 {
+            let Some(d) = dir else { break };
+            let cand = d.join(&file);
+            if cand.is_file() {
+                return Ok(HelperCommand::new(cand));
+            }
+            tried.push(cand.display().to_string());
+            dir = d.parent();
+        }
+        Err(MediaError::HelperMissing(tried.join(", ")))
+    }
+}
+
+/// Options for one open file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenOptions {
+    pub sequence: Option<[u32; 2]>,
+    pub hardware: bool,
+}
+
+impl Default for OpenOptions {
+    fn default() -> OpenOptions {
+        OpenOptions {
+            sequence: None,
+            hardware: true,
+        }
+    }
+}
+
+/// A file opened through the client. Stays valid across helper restarts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Handle(u32);
+
+struct FileSlot {
+    path: String,
+    opts: OpenOptions,
+    /// The helper's id for this file in the current helper process.
+    remote: Option<u32>,
+    /// Crashes in a row while serving this file.
+    crashes: u32,
+    open: bool,
+}
+
+struct Proc {
+    child: Child,
+    stdin: BufWriter<ChildStdin>,
+    rx: Receiver<io::Result<Option<Response>>>,
+    pid: u32,
+    ffmpeg: String,
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        // Closing stdin asks the helper to exit; kill it in case it hangs.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Timeouts {
+    pub start: Duration,
+    pub open: Duration,
+    pub decode: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Timeouts {
+        Timeouts {
+            start: Duration::from_secs(10),
+            open: Duration::from_secs(120),
+            decode: Duration::from_secs(30),
+        }
+    }
+}
+
+pub struct MediaClient {
+    cmd: HelperCommand,
+    proc: Option<Proc>,
+    shm: Option<SharedMem>,
+    files: Vec<FileSlot>,
+    restarts: u32,
+    pub timeouts: Timeouts,
+}
+
+impl std::fmt::Debug for MediaClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MediaClient")
+            .field("helper", &self.cmd.program)
+            .field("pid", &self.pid())
+            .field("restarts", &self.restarts)
+            .finish()
+    }
+}
+
+impl MediaClient {
+    /// A client for the helper found by [`HelperCommand::locate`]. The helper starts on
+    /// the first request.
+    pub fn new() -> Result<MediaClient, MediaError> {
+        Ok(MediaClient::with_command(HelperCommand::locate()?))
+    }
+
+    pub fn with_command(cmd: HelperCommand) -> MediaClient {
+        MediaClient {
+            cmd,
+            proc: None,
+            shm: None,
+            files: Vec::new(),
+            restarts: 0,
+            timeouts: Timeouts::default(),
+        }
+    }
+
+    /// Process id of the running helper.
+    pub fn pid(&self) -> Option<u32> {
+        self.proc.as_ref().map(|p| p.pid)
+    }
+
+    /// FFmpeg versions reported by the helper.
+    pub fn ffmpeg_version(&self) -> Option<&str> {
+        self.proc.as_ref().map(|p| p.ffmpeg.as_str())
+    }
+
+    /// How many times the helper was restarted after dying.
+    pub fn restarts(&self) -> u32 {
+        self.restarts
+    }
+
+    /// Kill the helper the hard way (tests and "stop everything").
+    pub fn kill_helper(&mut self) {
+        if let Some(p) = self.proc.as_mut() {
+            let _ = p.child.kill();
+            let _ = p.child.wait();
+        }
+    }
+
+    fn start(&mut self) -> Result<(), MediaError> {
+        if !self.cmd.program.is_file() {
+            return Err(MediaError::HelperMissing(
+                self.cmd.program.display().to_string(),
+            ));
+        }
+        let mut child = Command::new(&self.cmd.program)
+            .args(&self.cmd.args)
+            .envs(self.cmd.env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(MediaError::Spawn)?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            return Err(MediaError::Spawn(io::Error::other("no pipes")));
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("mish-media-reader".into())
+            .spawn(move || {
+                let mut r = BufReader::new(stdout);
+                loop {
+                    let msg = read_msg::<Response>(&mut r);
+                    let end = !matches!(msg, Ok(Some(_)));
+                    if tx.send(msg).is_err() || end {
+                        break;
+                    }
+                }
+            })
+            .map_err(MediaError::Spawn)?;
+        let pid = child.id();
+        self.proc = Some(Proc {
+            child,
+            stdin: BufWriter::new(stdin),
+            rx,
+            pid,
+            ffmpeg: String::new(),
+        });
+        let t = self.timeouts.start;
+        match self.exchange(&Request::Hello { protocol: PROTOCOL }, t)? {
+            Response::Hello {
+                protocol: PROTOCOL,
+                ffmpeg,
+                ..
+            } => {
+                if let Some(p) = self.proc.as_mut() {
+                    p.ffmpeg = ffmpeg;
+                }
+            }
+            Response::Hello { protocol, .. } => {
+                self.proc = None;
+                return Err(MediaError::Protocol(format!(
+                    "helper speaks protocol {protocol}, expected {PROTOCOL}"
+                )));
+            }
+            other => return Err(self.unexpected(other)),
+        }
+        let len = self.shm.as_ref().map_or(INITIAL_SHM, |s| s.len());
+        self.attach(len)?;
+        for f in &mut self.files {
+            f.remote = None;
+        }
+        Ok(())
+    }
+
+    /// Create a region of `len` bytes and hand it to the helper.
+    fn attach(&mut self, len: u64) -> Result<(), MediaError> {
+        let mut mem = SharedMem::create(len).map_err(|e| MediaError::Protocol(e.to_string()))?;
+        let req = Request::Attach {
+            name: mem.name().to_owned(),
+            len,
+        };
+        let t = self.timeouts.start;
+        match self.exchange(&req, t)? {
+            Response::Done => {
+                mem.unlink();
+                self.shm = Some(mem);
+                Ok(())
+            }
+            other => Err(self.unexpected(other)),
+        }
+    }
+
+    fn unexpected(&mut self, r: Response) -> MediaError {
+        match r {
+            Response::Error { kind, message } => MediaError::Helper { kind, message },
+            other => {
+                self.proc = None;
+                MediaError::Protocol(format!("unexpected answer {other:?}"))
+            }
+        }
+    }
+
+    /// One request and its answer. Any failure of the channel kills the helper.
+    fn exchange(&mut self, req: &Request, timeout: Duration) -> Result<Response, MediaError> {
+        let Some(p) = self.proc.as_mut() else {
+            return Err(MediaError::HelperDied("not running".into()));
+        };
+        let res = match write_msg(&mut p.stdin, req) {
+            Err(e) => Err(MediaError::HelperDied(e.to_string())),
+            Ok(()) => match p.rx.recv_timeout(timeout) {
+                Ok(Ok(Some(r))) => Ok(r),
+                Ok(Ok(None)) => Err(MediaError::HelperDied("exited".into())),
+                Ok(Err(e)) if e.kind() == io::ErrorKind::InvalidData => {
+                    Err(MediaError::Protocol(e.to_string()))
+                }
+                Ok(Err(e)) => Err(MediaError::HelperDied(e.to_string())),
+                Err(RecvTimeoutError::Timeout) => Err(MediaError::HelperDied(format!(
+                    "no answer in {} s",
+                    timeout.as_secs()
+                ))),
+                Err(RecvTimeoutError::Disconnected) => Err(MediaError::HelperDied("exited".into())),
+            },
+        };
+        if res.is_err() {
+            self.proc = None;
+        }
+        res
+    }
+
+    fn ensure_running(&mut self) -> Result<(), MediaError> {
+        if self.proc.is_none() {
+            self.start()?;
+        }
+        Ok(())
+    }
+
+    /// The helper's id for a file, opening it in the current helper if needed.
+    fn remote(&mut self, h: Handle) -> Result<(u32, MediaInfo), MediaError> {
+        let slot = self.files.get(h.0 as usize).ok_or(MediaError::BadHandle)?;
+        if !slot.open {
+            return Err(MediaError::BadHandle);
+        }
+        let req = Request::Open {
+            path: slot.path.clone(),
+            sequence: slot.opts.sequence,
+            hardware: slot.opts.hardware,
+        };
+        let t = self.timeouts.open;
+        match self.exchange(&req, t)? {
+            Response::Opened { file, info } => {
+                self.files[h.0 as usize].remote = Some(file);
+                Ok((file, info))
+            }
+            other => Err(self.unexpected(other)),
+        }
+    }
+
+    /// Runs `f` against the live helper; restarts it and retries once if it dies.
+    fn with_retry<T>(
+        &mut self,
+        h: Option<Handle>,
+        mut f: impl FnMut(&mut MediaClient) -> Result<T, MediaError>,
+    ) -> Result<T, MediaError> {
+        if let Some(h) = h {
+            let slot = self.files.get(h.0 as usize).ok_or(MediaError::BadHandle)?;
+            if slot.crashes >= 2 {
+                return Err(MediaError::Broken {
+                    path: slot.path.clone(),
+                });
+            }
+        }
+        let mut last = None;
+        for attempt in 0..2 {
+            if attempt > 0 {
+                self.restarts += 1;
+            }
+            let r = self.ensure_running().and_then(|()| f(self));
+            match r {
+                Err(e) if e.is_crash() => {
+                    self.proc = None;
+                    if let Some(h) = h {
+                        self.files[h.0 as usize].crashes += 1;
+                    }
+                    last = Some(e);
+                }
+                other => {
+                    if let (Some(h), Ok(_)) = (h, &other) {
+                        self.files[h.0 as usize].crashes = 0;
+                    }
+                    return other;
+                }
+            }
+        }
+        if let Some(h) = h
+            && self.files[h.0 as usize].crashes >= 2
+        {
+            return Err(MediaError::Broken {
+                path: self.files[h.0 as usize].path.clone(),
+            });
+        }
+        Err(last.unwrap_or_else(|| MediaError::HelperDied("unknown".into())))
+    }
+
+    /// Open a file and read what it contains.
+    pub fn open(
+        &mut self,
+        path: &Path,
+        opts: OpenOptions,
+    ) -> Result<(Handle, MediaInfo), MediaError> {
+        let h = Handle(self.files.len() as u32);
+        self.files.push(FileSlot {
+            path: path.to_string_lossy().into_owned(),
+            opts,
+            remote: None,
+            crashes: 0,
+            open: true,
+        });
+        let r = self.with_retry(Some(h), |c| c.remote(h));
+        match r {
+            Ok((_, info)) => Ok((h, info)),
+            Err(e) => {
+                self.files[h.0 as usize].open = false;
+                Err(e)
+            }
+        }
+    }
+
+    pub fn close(&mut self, h: Handle) {
+        let Some(slot) = self.files.get_mut(h.0 as usize) else {
+            return;
+        };
+        slot.open = false;
+        if let Some(file) = slot.remote.take()
+            && self.proc.is_some()
+        {
+            let t = self.timeouts.start;
+            let _ = self.exchange(&Request::Close { file }, t);
+        }
+    }
+
+    fn remote_id(&mut self, h: Handle) -> Result<u32, MediaError> {
+        match self.files.get(h.0 as usize) {
+            Some(FileSlot {
+                remote: Some(id),
+                open: true,
+                ..
+            }) => Ok(*id),
+            Some(FileSlot { open: true, .. }) => self.remote(h).map(|(id, _)| id),
+            _ => Err(MediaError::BadHandle),
+        }
+    }
+
+    /// Sends a request whose answer has a payload; grows shared memory when asked to.
+    fn payload_request(&mut self, req: &Request) -> Result<Response, MediaError> {
+        for _ in 0..3 {
+            let t = self.timeouts.decode;
+            match self.exchange(req, t)? {
+                Response::NeedSpace { len } => {
+                    let len = len
+                        .checked_add(len / 4)
+                        .filter(|l| *l <= shm::MAX_LEN)
+                        .ok_or_else(|| MediaError::Protocol(format!("frame of {len} bytes")))?;
+                    self.attach(len)?;
+                }
+                other => return Ok(other),
+            }
+        }
+        Err(MediaError::Protocol("shared memory keeps growing".into()))
+    }
+
+    /// Decode frame `index` of a video file. Calls `read` with the description and the
+    /// payload while the payload is valid.
+    pub fn video<T>(
+        &mut self,
+        h: Handle,
+        index: u64,
+        mut read: impl FnMut(&FrameDesc, &[u8]) -> T,
+    ) -> Result<T, MediaError> {
+        let desc = self.with_retry(Some(h), |c| {
+            let file = c.remote_id(h)?;
+            match c.payload_request(&Request::Video { file, frame: index })? {
+                Response::Frame { desc } => Ok(desc),
+                other => Err(c.unexpected(other)),
+            }
+        })?;
+        let shm = self
+            .shm
+            .as_ref()
+            .ok_or(MediaError::HelperDied("no shared memory".into()))?;
+        desc.validate(shm.bytes().len())
+            .map_err(|e| MediaError::Protocol(e.to_string()))?;
+        Ok(read(&desc, shm.bytes()))
+    }
+
+    /// Decode `out.len() / 2` stereo samples at `rate` Hz from sample `start`.
+    pub fn audio(
+        &mut self,
+        h: Handle,
+        start: i64,
+        rate: u32,
+        out: &mut [f32],
+    ) -> Result<(), MediaError> {
+        let count = u32::try_from(out.len() / 2).map_err(|_| MediaError::BadHandle)?;
+        let got = self.with_retry(Some(h), |c| {
+            let file = c.remote_id(h)?;
+            match c.payload_request(&Request::Audio {
+                file,
+                start,
+                count,
+                rate,
+            })? {
+                Response::Audio { count } => Ok(count),
+                other => Err(c.unexpected(other)),
+            }
+        })?;
+        let shm = self
+            .shm
+            .as_ref()
+            .ok_or(MediaError::HelperDied("no shared memory".into()))?;
+        let n = got as usize * 2;
+        if got != count || n * 4 > shm.bytes().len() {
+            return Err(MediaError::Protocol("audio sample count".into()));
+        }
+        for (o, b) in out.iter_mut().zip(shm.bytes()[..n * 4].chunks_exact(4)) {
+            *o = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        }
+        Ok(())
+    }
+
+    /// Start writing a movie. Encoding is not retried: a helper crash fails the export.
+    pub fn encode_start(
+        &mut self,
+        path: &Path,
+        settings: EncodeSettings,
+    ) -> Result<Encoder, MediaError> {
+        self.ensure_running()?;
+        let req = Request::EncodeStart {
+            path: path.to_string_lossy().into_owned(),
+            settings,
+        };
+        let t = self.timeouts.open;
+        match self.exchange(&req, t)? {
+            Response::EncodeStarted { id, video, audio } => Ok(Encoder {
+                id,
+                pid: self.pid(),
+                video,
+                audio,
+            }),
+            other => Err(self.unexpected(other)),
+        }
+    }
+
+    fn encoder_alive(&self, e: &Encoder) -> Result<(), MediaError> {
+        if self.pid() == e.pid && e.pid.is_some() {
+            Ok(())
+        } else {
+            Err(MediaError::HelperDied(
+                "helper restarted during export".into(),
+            ))
+        }
+    }
+
+    fn shm_for(&mut self, len: u64) -> Result<&mut [u8], MediaError> {
+        if self.shm.as_ref().is_none_or(|s| s.len() < len) {
+            self.attach(len.max(INITIAL_SHM))?;
+        }
+        let shm = self
+            .shm
+            .as_mut()
+            .ok_or(MediaError::HelperDied("no shared memory".into()))?;
+        Ok(&mut shm.bytes_mut()[..len as usize])
+    }
+
+    /// Send one frame: `rgba` holds `width × height × 4` 16-bit values, straight alpha.
+    pub fn encode_video(
+        &mut self,
+        e: &Encoder,
+        width: u32,
+        height: u32,
+        rgba: &[u16],
+    ) -> Result<(), MediaError> {
+        self.encoder_alive(e)?;
+        if rgba.len() != width as usize * height as usize * 4 {
+            return Err(MediaError::BadHandle);
+        }
+        let dst = self.shm_for(rgba.len() as u64 * 2)?;
+        for (d, s) in dst.chunks_exact_mut(2).zip(rgba) {
+            d.copy_from_slice(&s.to_le_bytes());
+        }
+        let t = self.timeouts.decode;
+        match self.exchange(
+            &Request::EncodeVideo {
+                id: e.id,
+                width,
+                height,
+            },
+            t,
+        )? {
+            Response::Done => Ok(()),
+            other => Err(self.unexpected(other)),
+        }
+    }
+
+    /// Send interleaved stereo samples.
+    pub fn encode_audio(&mut self, e: &Encoder, samples: &[f32]) -> Result<(), MediaError> {
+        self.encoder_alive(e)?;
+        let count = u32::try_from(samples.len() / 2).map_err(|_| MediaError::BadHandle)?;
+        let dst = self.shm_for(samples.len() as u64 * 4)?;
+        for (d, s) in dst.chunks_exact_mut(4).zip(samples) {
+            d.copy_from_slice(&s.to_le_bytes());
+        }
+        let t = self.timeouts.decode;
+        match self.exchange(&Request::EncodeAudio { id: e.id, count }, t)? {
+            Response::Done => Ok(()),
+            other => Err(self.unexpected(other)),
+        }
+    }
+
+    pub fn encode_finish(&mut self, e: Encoder) -> Result<(), MediaError> {
+        self.encoder_alive(&e)?;
+        let t = self.timeouts.open;
+        match self.exchange(&Request::EncodeFinish { id: e.id }, t)? {
+            Response::Done => Ok(()),
+            other => Err(self.unexpected(other)),
+        }
+    }
+}
+
+/// An export in progress inside the helper.
+#[derive(Debug)]
+pub struct Encoder {
+    id: u32,
+    pid: Option<u32>,
+    /// Encoders the helper picked.
+    pub video: Option<String>,
+    pub audio: Option<String>,
+}

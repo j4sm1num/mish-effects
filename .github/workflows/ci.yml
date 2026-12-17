@@ -22,6 +22,8 @@ env:
   RUST_BACKTRACE: 1
   # GPU tests fail instead of skipping when no adapter is found.
   MISH_REQUIRE_GPU: "1"
+  # Media tests fail instead of skipping when the reference ffmpeg is missing.
+  MISH_REQUIRE_FFMPEG: "1"
 
 jobs:
   ci:
@@ -50,7 +52,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-tools \
-            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libasound2-dev
+
+      - name: FFmpeg 9.1 (media helper libraries, reference ffmpeg for tests)
+        shell: bash
+        run: scripts/ci-ffmpeg.sh
 
       - name: Install cargo-deny and cargo-nextest
         uses: taiki-e/install-action@v2

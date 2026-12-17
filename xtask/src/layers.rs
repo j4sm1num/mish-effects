@@ -19,6 +19,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("mish-project", &["mish-core", "mish-anim"]),
     ("mish-text", &["mish-core", "mish-vector"]),
     ("mish-media", &["mish-core"]),
+    // The helper process: the only place FFmpeg is linked.
+    ("mish-media-helper", &["mish-core", "mish-media"]),
     ("mish-audio", &["mish-core", "mish-media"]),
     ("mish-effects", &["mish-core", "mish-gpu", "mish-color"]),
     ("mish-scene3d", &["mish-core", "mish-gpu"]),
@@ -79,6 +81,9 @@ const ALLOWED: &[(&str, &[&str])] = &[
 /// External crates that mark a layer: UI toolkits and the GPU API.
 const UI_CRATES: &[&str] = &["egui", "eframe", "egui_dock", "winit"];
 const GPU_CRATES: &[&str] = &["wgpu", "wgpu-core", "wgpu-hal"];
+/// FFmpeg runs in the helper process only, never in the main process (ADR 009).
+const FFMPEG_CRATES: &[&str] = &["ffmpeg-next", "ffmpeg-sys-next"];
+const FFMPEG_HOST: &str = "mish-media-helper";
 /// Crates that must stay free of the GPU API.
 const NO_GPU: &[&str] = &[
     "mish-core",
@@ -88,6 +93,7 @@ const NO_GPU: &[&str] = &[
     "mish-color",
     "mish-vector",
     "mish-media",
+    "mish-media-helper",
     "mish-audio",
 ];
 
@@ -165,6 +171,11 @@ fn violations(meta: &Value) -> Result<Vec<String>> {
             if name != "mish-app" && UI_CRATES.contains(&dep.as_str()) {
                 out.push(format!(
                     "{name} depends on UI crate {dep}; only mish-app may"
+                ));
+            }
+            if name != FFMPEG_HOST && FFMPEG_CRATES.contains(&dep.as_str()) {
+                out.push(format!(
+                    "{name} depends on {dep}; FFmpeg belongs to {FFMPEG_HOST} only"
                 ));
             }
             if NO_GPU.contains(&name.as_str()) && GPU_CRATES.contains(&dep.as_str()) {
@@ -260,6 +271,18 @@ mod tests {
         ]))
         .unwrap();
         assert!(v.is_empty(), "{v:?}");
+    }
+
+    #[test]
+    fn ffmpeg_stays_in_the_helper() {
+        let v = violations(&meta(&[
+            ("mish-render", "mish-media"),
+            ("mish-media", "ffmpeg-next"),
+        ]))
+        .unwrap();
+        assert!(v.iter().any(|s| s.contains("FFmpeg belongs")), "{v:?}");
+        let ok = violations(&meta(&[("mish-media-helper", "ffmpeg-next")])).unwrap();
+        assert!(ok.is_empty(), "{ok:?}");
     }
 
     #[test]
