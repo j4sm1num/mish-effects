@@ -1,0 +1,103 @@
+# Branch flow: work lands on `test`. Every push to `test` runs CI on four targets;
+# when all pass, the same commit is fast-forwarded to `main`. `main` never gets
+# merge commits or commits of its own, so its history is exactly `test`'s.
+name: ci
+
+on:
+  push:
+    branches: [test]
+  pull_request:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # GPU tests fail instead of skipping when no adapter is found.
+  MISH_REQUIRE_GPU: "1"
+
+jobs:
+  ci:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS ARM, os: macos-15 }
+          - { name: macOS Intel, os: macos-15-intel }
+          - { name: Windows x64, os: windows-2025, wgpu_backend: dx12 }
+          - { name: Linux x64, os: ubuntu-24.04, wgpu_backend: vulkan }
+    env:
+      WGPU_BACKEND: ${{ matrix.wgpu_backend }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Linux packages (lavapipe software Vulkan, X11/Wayland headers)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-tools \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+
+      - name: Install cargo-deny and cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-nextest
+
+      - name: cargo xtask ci
+        shell: bash
+        run: cargo xtask ci
+
+      - name: CLI render smoke test
+        shell: bash
+        run: |
+          mkdir -p out
+          cargo run -q -p mish-cli -- render --project examples/hello.mish --comp Main --frame 0 --out out/frame0.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-${{ matrix.os }}
+          path: out/
+          if-no-files-found: ignore
+
+  promote:
+    name: Fast-forward main
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: promote-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Push the tested commit to main (fast-forward only)
+        run: |
+          git fetch origin main || true
+          if git rev-parse --verify -q origin/main >/dev/null; then
+            if ! git merge-base --is-ancestor origin/main "$GITHUB_SHA"; then
+              echo "::error::main has commits that are not on test; refusing to rewrite main."
+              exit 1
+            fi
+          fi
+          # A plain push (no --force) is rejected by the server unless it is a fast-forward.
+          git push origin "$GITHUB_SHA:refs/heads/main"
