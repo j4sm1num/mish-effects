@@ -12,5 +12,6 @@ MISH Effects распространяется под GPL-3.0-only (файл `LIC
 | ocio (порт OpenColorIO) | BSD-3-Clause | эксперимент, позже mish-color |
 | rquickjs / QuickJS | MIT | эксперимент, позже mish-expr |
 | resvg | Apache-2.0 OR MIT | `cargo xtask icons` |
+| imbl, imbl-sized-chunks | MPL-2.0+ | модель проекта (неизменяемые коллекции для undo) |
 
 Знак и надпись MISH Effects нарисованы в этом репозитории (`tools/brand/brand.py`); буквы надписи собственные, шрифты не использовались. Кривая знака построена по формуле Mish: f(x) = x · tanh(ln(1 + eˣ)).

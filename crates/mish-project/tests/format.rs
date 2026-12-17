@@ -1,44 +1,219 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use mish_project::{LoadError, Project};
+//! The `.mish` format: round trips, migration, bad input, journal, collect.
 
-const HELLO: &str = include_str!("../../../examples/hello.mish");
+use mish_core::testgen::{Rng, command};
+use mish_core::{Doc, Project};
+use mish_project::journal::{Journal, journal_path, recover};
+use mish_project::{LoadError, from_bytes, load, save, to_bytes};
+use proptest::prelude::*;
+use std::path::{Path, PathBuf};
 
-#[test]
-fn example_project_loads_and_roundtrips() {
-    let p = Project::from_json(HELLO).unwrap();
-    assert_eq!(p.comps.len(), 1);
-    assert_eq!(
-        p.to_json(),
-        HELLO,
-        "saving must reproduce the file byte for byte"
-    );
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("mish-format-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
 }
 
-#[test]
-fn newer_schema_is_refused_clearly() {
-    let err = Project::from_json(r#"{"schema": 99, "comps": [], "future_field": 1}"#).unwrap_err();
-    assert!(matches!(err, LoadError::NewerSchema { found: 99 }), "{err}");
+fn random_project(seed: u64, n: usize) -> Project {
+    let mut rng = Rng::new(seed);
+    let mut p = Project::new();
+    for _ in 0..n {
+        let _ = command(&p, &mut rng).apply(&mut p);
+    }
+    p
 }
 
-#[test]
-fn bad_inputs_are_errors_not_panics() {
-    for text in [
-        "",
-        "null",
-        "{",
-        r#"{"schema": 0}"#,
-        r#"{"schema": -1, "comps": []}"#,
-        r#"{"schema": 0, "comps": [{"id":"a","name":"A","width":0,"height":1,"frame_rate":[30,1],"duration_frames":1,"background":[0,0,0]}]}"#,
-        r#"{"schema": 0, "comps": [{"id":"a","name":"A","width":8,"height":8,"frame_rate":[0,1],"duration_frames":1,"background":[0,0,0]}]}"#,
-        r#"{"schema": 0, "comps": [{"id":"a","name":"A","width":8,"height":8,"frame_rate":[30,1],"duration_frames":0,"background":[0,0,0]}]}"#,
-    ] {
-        assert!(Project::from_json(text).is_err(), "accepted: {text}");
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 48, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// Save and load lose nothing, and saving again gives the same bytes.
+    #[test]
+    fn save_load_is_lossless(seed in any::<u64>(), n in 0usize..600) {
+        let p = random_project(seed, n);
+        let base = std::env::temp_dir().join("mish-base");
+        let bytes = to_bytes(&p, &base).expect("encode");
+        let back = from_bytes(&bytes, &base).expect("decode");
+        prop_assert!(back == p, "project changed in a round trip");
+        prop_assert!(to_bytes(&back, &base).expect("encode") == bytes, "bytes changed in a round trip");
     }
 }
 
 #[test]
-fn duplicate_ids_are_rejected() {
-    let c = r#"{"id":"a","name":"A","width":8,"height":8,"frame_rate":[30,1],"duration_frames":1,"background":[0,0,0]}"#;
-    let text = format!(r#"{{"schema": 0, "comps": [{c},{c}]}}"#);
-    assert!(Project::from_json(&text).is_err());
+fn example_project_loads_and_is_stable() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello.mish");
+    let p = load(&path).expect("example loads");
+    let (_, item, comp) = p.find_comp("Main").expect("Main exists");
+    assert_eq!(item.name, "Main");
+    assert_eq!((comp.settings.width, comp.settings.height), (1920, 1080));
+    assert_eq!(comp.settings.duration_frames(), 300);
+    let original = std::fs::read(&path).expect("read");
+    assert_eq!(
+        to_bytes(&p, &mish_project::base_dir(&path)).expect("encode"),
+        original,
+        "example is not in canonical form"
+    );
+}
+
+#[test]
+fn schema_0_is_migrated() {
+    let v0 = r#"{"schema":0,"comps":[{"id":"main","name":"Main","width":640,"height":360,
+        "frame_rate":[30000,1001],"duration_frames":300,"background":[0.054902,0.164706,0.168627]}]}"#;
+    let p = from_bytes(v0.as_bytes(), Path::new("/")).expect("v0 loads");
+    let (_, _, c) = p.find_comp("Main").expect("Main exists");
+    assert_eq!(c.settings.duration_frames(), 300);
+    assert_eq!(c.settings.background, [0.054902, 0.164706, 0.168627]);
+}
+
+#[test]
+fn newer_schema_is_refused_clearly() {
+    let e = from_bytes(br#"{"schema":99,"project":{}}"#, Path::new("/")).expect_err("newer schema");
+    assert!(matches!(e, LoadError::NewerSchema { found: 99 }), "{e}");
+}
+
+#[test]
+fn bad_inputs_are_errors_not_panics() {
+    let cases: &[&[u8]] = &[
+        b"",
+        b"null",
+        b"{",
+        b"\xff\xfe",
+        br#"{"schema":"1"}"#,
+        br#"{"schema":1}"#,
+        br#"{"schema":1,"project":{"next_id":1,"settings":{"bit_depth":"eight","working_space":null,"linear_blending":false},"items":{"5":{"name":"x","parent":9,"kind":{"type":"folder"}}}}}"#,
+        br#"{"schema":1,"project":{"next_id":1,"settings":{"bit_depth":"eight","working_space":null,"linear_blending":false},"items":{"5":{"name":"x","parent":null,"kind":{"type":"folder"}}}}}"#,
+        br#"{"schema":1,"project":{},"extra":1}"#,
+    ];
+    for c in cases {
+        assert!(
+            from_bytes(c, Path::new("/")).is_err(),
+            "accepted {:?}",
+            String::from_utf8_lossy(c)
+        );
+    }
+}
+
+#[test]
+fn atomic_save_leaves_no_temp_file() {
+    let dir = scratch("atomic");
+    let file = dir.join("a.mish");
+    let p = random_project(1, 300);
+    save(&p, &file).expect("save");
+    save(&p, &file).expect("save over");
+    assert_eq!(load(&file).expect("load"), p);
+    assert!(!mish_project::temp_path(&file).exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn journal_replays_after_a_crash() {
+    let dir = scratch("journal");
+    let file = dir.join("j.mish");
+    let mut rng = Rng::new(11);
+    let mut doc = Doc::new(random_project(5, 200));
+    let saved = save(doc.project(), &file).expect("save");
+    let jpath = journal_path(&file);
+    let mut journal = Journal::create(&jpath, Some(&saved)).expect("journal");
+    for i in 0..400 {
+        if i % 17 == 0 {
+            doc.undo();
+        } else {
+            let cmd = command(doc.project(), &mut rng);
+            let _ = doc.apply(cmd);
+        }
+        journal.append(&doc.take_events()).expect("append");
+    }
+    // A crash in the middle of a write leaves a torn line at the end.
+    drop(journal);
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&jpath)
+        .expect("open");
+    std::io::Write::write_all(&mut f, br#"{"ev":"apply","cmd":{"op":"rena"#).expect("tear");
+    drop(f);
+
+    let rec = recover(&file, &jpath)
+        .expect("recover")
+        .expect("journal applies");
+    assert_eq!(rec.skipped, 0);
+    assert_eq!(rec.doc.project(), doc.project());
+    // Undo works across the recovered history.
+    let mut a = rec.doc;
+    let mut b = doc;
+    while b.undo() {
+        assert!(a.undo());
+        assert_eq!(a.project(), b.project());
+    }
+
+    // After a later save the journal is stale and is not replayed.
+    save(&random_project(6, 50), &file).expect("save");
+    assert!(recover(&file, &jpath).expect("recover").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn collect_copies_media_and_rewrites_paths() {
+    use mish_core::Command;
+    use mish_core::project::Footage;
+    let dir = scratch("collect");
+    let media = dir.join("src");
+    std::fs::create_dir_all(&media).expect("media dir");
+    std::fs::write(media.join("clip.mov"), b"movie").expect("write");
+    for i in 1..=3 {
+        std::fs::write(media.join(format!("shot_{i:04}.exr")), b"frame").expect("write");
+    }
+    std::fs::write(media.join("other.exr"), b"x").expect("write");
+    let mut p = Project::new();
+    let clip = Footage::file(media.join("clip.mov").to_string_lossy());
+    let mut seq = Footage::file(media.join("shot_0001.exr").to_string_lossy());
+    seq.sequence = Some([1, 3]);
+    let gone = Footage::file(media.join("gone.mov").to_string_lossy());
+    for (i, f) in [clip, seq, gone].into_iter().enumerate() {
+        Command::AddFootage {
+            id: p.peek_id(),
+            name: format!("f{i}"),
+            parent: None,
+            footage: f,
+        }
+        .apply(&mut p)
+        .expect("add");
+    }
+    let report = mish_project::collect::collect(&p, "show", &dir.join("out")).expect("collect");
+    assert_eq!(report.files_copied, 4);
+    assert_eq!(report.missing.len(), 1);
+    let collected = load(&report.project_file).expect("load collected");
+    let text = std::fs::read_to_string(&report.project_file).expect("read");
+    assert!(
+        text.contains("\"media/1/clip.mov\""),
+        "paths are not relative:\n{text}"
+    );
+    for (_, item) in collected.items.iter() {
+        if let mish_core::ItemKind::Footage(f) = &item.kind
+            && !f.path.ends_with("gone.mov")
+        {
+            assert!(Path::new(&f.path).is_file(), "{} missing", f.path);
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn every_example_is_valid_and_canonical() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut n = 0;
+    for entry in std::fs::read_dir(&dir).expect("examples dir") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|e| e == "mish") {
+            let p = load(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let original = std::fs::read(&path).expect("read");
+            let again = to_bytes(&p, &mish_project::base_dir(&path)).expect("encode");
+            assert!(
+                again == original,
+                "{} is not in canonical form",
+                path.display()
+            );
+            n += 1;
+        }
+    }
+    assert!(n >= 2, "examples missing");
 }

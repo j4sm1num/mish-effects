@@ -7,9 +7,9 @@
 //! then an output pass that quantizes to 8 bits.
 #![forbid(unsafe_code)]
 
+use mish_core::Comp;
 use mish_core::Time;
 use mish_gpu::Gpu;
-use mish_project::Comp;
 
 /// Internal working format (docs/ARCHITECTURE.md: 16 or 32 bit float, premultiplied alpha).
 pub const WORKING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -110,7 +110,7 @@ impl Renderer {
     pub fn render(&self, gpu: &Gpu, comp: &Comp, _time: Time) -> wgpu::Texture {
         let d = &gpu.device;
         let target = texture(d, comp, WORKING_FORMAT, "working");
-        let [r, g, b] = comp.background;
+        let [r, g, b] = comp.settings.background.map(|v| v as f32);
         let params = FillParams {
             color: [r, g, b, 1.0],
         };
@@ -200,8 +200,8 @@ fn texture(
     d.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
-            width: comp.width,
-            height: comp.height,
+            width: comp.settings.width,
+            height: comp.settings.height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -222,7 +222,7 @@ pub fn render_frame_rgba8(
     comp: &Comp,
     frame: i64,
 ) -> Result<Vec<u8>, mish_gpu::GpuError> {
-    let time = comp.frame_rate.frame_to_time(frame);
+    let time = comp.settings.frame_rate.frame_to_time(frame);
     let working = renderer.render(gpu, comp, time);
     let out = renderer.to_output(gpu, &working);
     gpu.read_texture_rgba8(&out)

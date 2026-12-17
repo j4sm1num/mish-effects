@@ -1,43 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The `.mish` project format.
 //!
-//! JSON with a stable field order and a schema number, so it diffs well in git
-//! (docs/ROADMAP.md, phase 1). Phase 0 schema holds compositions with a background only;
-//! layers, atomic save, the command journal and recovery arrive in phase 1.
+//! JSON with a stable field order and a schema number, so it diffs well in git.
+//! Media paths are stored relative to the project file when they share a root with it.
+//! Saving is atomic: the new file is written next to the old one, flushed to disk and
+//! renamed over it, so a crash leaves either the old or the new project, never a mix.
+//! Between saves, every change is appended to a journal (see [`journal`]) and can be
+//! replayed after a crash.
 #![forbid(unsafe_code)]
 
-use mish_core::FrameRate;
+pub mod collect;
+pub mod journal;
+pub mod paths;
+
+use mish_core::project::{Comp, CompSettings, Item, ItemKind};
+use mish_core::{CmdError, FrameRate, Id, Project, Time};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 /// The newest schema this build can read and the one it writes.
-pub const SCHEMA_VERSION: u32 = 0;
+pub const SCHEMA_VERSION: u32 = 1;
 
 /// Refuse project files larger than this before parsing them.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
-
-/// Largest composition side, in pixels.
-pub const MAX_COMP_SIDE: u32 = 30_000;
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Project {
-    pub schema: u32,
-    pub comps: Vec<Comp>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Comp {
-    pub id: String,
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub frame_rate: FrameRate,
-    pub duration_frames: u64,
-    /// Background color, non-linear sRGB, 0..1.
-    pub background: [f32; 3],
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -51,74 +37,164 @@ pub enum LoadError {
         "project was saved by a newer MISH Effects (schema {found}, this build reads up to {SCHEMA_VERSION})"
     )]
     NewerSchema { found: u32 },
-    #[error("composition {comp:?}: {problem}")]
-    Invalid { comp: String, problem: String },
+    #[error("project is not consistent: {0}")]
+    Invalid(#[from] CmdError),
 }
 
-impl Project {
-    pub fn load(path: &Path) -> Result<Project, LoadError> {
-        let len = std::fs::metadata(path)?.len();
-        if len > MAX_FILE_BYTES {
-            return Err(LoadError::TooLarge(len));
-        }
-        Project::from_json(&std::fs::read_to_string(path)?)
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum SaveError {
+    #[error("cannot write project file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("cannot encode project: {0}")]
+    Encode(#[from] serde_json::Error),
+}
 
-    pub fn from_json(text: &str) -> Result<Project, LoadError> {
-        // Read the schema number first, so a newer file gives a clear error
-        // instead of an "unknown field" one.
-        #[derive(Deserialize)]
-        struct Header {
-            schema: u32,
-        }
-        let header: Header = serde_json::from_str(text)?;
-        if header.schema > SCHEMA_VERSION {
-            return Err(LoadError::NewerSchema {
-                found: header.schema,
-            });
-        }
-        let project: Project = serde_json::from_str(text)?;
-        project.validate()?;
-        Ok(project)
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileV1 {
+    schema: u32,
+    project: Project,
+}
 
-    pub fn to_json(&self) -> String {
-        let mut s = serde_json::to_string_pretty(self).unwrap_or_default();
-        s.push('\n');
-        s
-    }
+/// Encode a project. Media paths become relative to `base_dir` where possible.
+pub fn to_bytes(project: &Project, base_dir: &Path) -> Result<Vec<u8>, SaveError> {
+    let file = FileV1 {
+        schema: SCHEMA_VERSION,
+        project: paths::map_media(project, |p| paths::to_stored(p, base_dir)),
+    };
+    let mut out = serde_json::to_vec_pretty(&file)?;
+    out.push(b'\n');
+    Ok(out)
+}
 
-    /// Find a composition by id, or by name if no id matches.
-    pub fn comp(&self, key: &str) -> Option<&Comp> {
-        self.comps
-            .iter()
-            .find(|c| c.id == key)
-            .or_else(|| self.comps.iter().find(|c| c.name == key))
+/// Decode a project of any supported schema. Relative media paths resolve against `base_dir`.
+pub fn from_bytes(bytes: &[u8], base_dir: &Path) -> Result<Project, LoadError> {
+    // Read the schema number first, so a newer file gives a clear error
+    // instead of an "unknown field" one.
+    #[derive(Deserialize)]
+    struct Header {
+        schema: u32,
     }
+    let header: Header = serde_json::from_slice(bytes)?;
+    let project = match header.schema {
+        0 => migrate_v0(serde_json::from_slice(bytes)?),
+        SCHEMA_VERSION => serde_json::from_slice::<FileV1>(bytes)?.project,
+        found => return Err(LoadError::NewerSchema { found }),
+    };
+    let project = paths::map_media(&project, |p| paths::from_stored(p, base_dir));
+    mish_core::validate::project(&project)?;
+    Ok(project)
+}
 
-    fn validate(&self) -> Result<(), LoadError> {
-        let mut ids = std::collections::HashSet::new();
-        for c in &self.comps {
-            let bad = |problem: &str| LoadError::Invalid {
-                comp: c.id.clone(),
-                problem: problem.to_owned(),
-            };
-            if !ids.insert(c.id.as_str()) {
-                return Err(bad("duplicate id"));
-            }
-            if c.width == 0 || c.height == 0 || c.width > MAX_COMP_SIDE || c.height > MAX_COMP_SIDE
-            {
-                return Err(bad(&format!(
-                    "size must be 1..={MAX_COMP_SIDE} pixels per side"
-                )));
-            }
-            if c.duration_frames == 0 {
-                return Err(bad("duration must be at least one frame"));
-            }
-            if c.background.iter().any(|v| !v.is_finite()) {
-                return Err(bad("background color must be finite"));
-            }
-        }
-        Ok(())
+/// Load a project file.
+pub fn load(path: &Path) -> Result<Project, LoadError> {
+    let len = std::fs::metadata(path)?.len();
+    if len > MAX_FILE_BYTES {
+        return Err(LoadError::TooLarge(len));
     }
+    from_bytes(&std::fs::read(path)?, &base_dir(path))
+}
+
+/// The directory relative media paths are stored against.
+pub fn base_dir(project_file: &Path) -> PathBuf {
+    let abs = std::path::absolute(project_file).unwrap_or_else(|_| project_file.to_path_buf());
+    abs.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// The temporary file a save writes before renaming it into place.
+pub fn temp_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    path.with_file_name(format!(".{name}.saving"))
+}
+
+/// Save atomically. Returns the bytes written (the journal records their hash).
+pub fn save(project: &Project, path: &Path) -> Result<Vec<u8>, SaveError> {
+    let bytes = to_bytes(project, &base_dir(path))?;
+    write_atomic(path, &bytes)?;
+    Ok(bytes)
+}
+
+/// Write `bytes` to `path` so that readers see either the old or the new content.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = temp_path(path);
+    let result = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)?;
+        sync_dir(path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Make the rename durable (POSIX needs the directory flushed; Windows has no equivalent).
+fn sync_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// Schema 0 (phase 0): a list of compositions with a background.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileV0 {
+    #[allow(dead_code)]
+    schema: u32,
+    comps: Vec<CompV0>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompV0 {
+    #[allow(dead_code)]
+    id: String,
+    name: String,
+    width: u32,
+    height: u32,
+    frame_rate: FrameRate,
+    duration_frames: u64,
+    background: [f64; 3],
+}
+
+fn migrate_v0(v0: FileV0) -> Project {
+    let mut p = Project::new();
+    for c in v0.comps {
+        let id = Id(p.next_id);
+        p.next_id += 1;
+        let frames = i64::try_from(c.duration_frames).unwrap_or(i64::MAX);
+        let settings = CompSettings {
+            width: c.width,
+            height: c.height,
+            pixel_aspect: [1, 1],
+            frame_rate: c.frame_rate,
+            duration: c.frame_rate.frame_to_time(frames),
+            start_time: Time::ZERO,
+            background: c.background,
+        };
+        p.items.insert(
+            id,
+            Item {
+                name: c.name,
+                parent: None,
+                kind: ItemKind::Comp(Comp::new(settings)),
+            },
+        );
+    }
+    p
 }

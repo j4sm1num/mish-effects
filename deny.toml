@@ -19,6 +19,8 @@ allow = [
     "Unicode-3.0",
     "BSL-1.0",
     "CC0-1.0",
+    # File-level copyleft; section 3.3 lists the GPL as a compatible secondary license.
+    "MPL-2.0",
 ]
 # MISH Effects is GPL-3.0-only: every dependency must be GPL-3.0-compatible.
 # Not allowed: GPL-2.0-only, AGPL, proprietary or "no commercial use" licenses.

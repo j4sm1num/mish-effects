@@ -1,21 +1,46 @@
 {
-  "schema": 0,
-  "comps": [
-    {
-      "id": "main",
-      "name": "Main",
-      "width": 1920,
-      "height": 1080,
-      "frame_rate": [
-        30000,
-        1001
-      ],
-      "duration_frames": 300,
-      "background": [
-        0.054902,
-        0.164706,
-        0.168627
-      ]
+  "schema": 1,
+  "project": {
+    "next_id": 2,
+    "settings": {
+      "bit_depth": "eight",
+      "working_space": null,
+      "linear_blending": false
+    },
+    "items": {
+      "1": {
+        "name": "Main",
+        "parent": null,
+        "kind": {
+          "type": "comp",
+          "settings": {
+            "width": 1920,
+            "height": 1080,
+            "pixel_aspect": [
+              1,
+              1
+            ],
+            "frame_rate": [
+              30000,
+              1001
+            ],
+            "duration": 7063056000,
+            "start_time": 0,
+            "background": [
+              0.054902,
+              0.164706,
+              0.168627
+            ]
+          },
+          "layers": {},
+          "order": [],
+          "markers": [],
+          "work_area": [
+            0,
+            7063056000
+          ]
+        }
+      }
     }
-  ]
+  }
 }

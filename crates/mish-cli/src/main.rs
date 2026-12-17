@@ -3,14 +3,16 @@
 #![forbid(unsafe_code)]
 
 use mish_gpu::{AdapterChoice, Gpu};
-use mish_project::Project;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage:
   mish-cli render --project <file.mish> --comp <id|name> --frame <n> --out <file.png> [--software]
+  mish-cli resave --project <file.mish> [--out <file.mish>]
   mish-cli gpu-info [--software]
+
+resave reads a project of any supported schema and writes it in the current one.
 
 Exit codes: 0 ok, 1 error, 2 bad arguments.";
 
@@ -99,27 +101,38 @@ fn run(args: &[String]) -> Result<(), Failure> {
             let frame = o.frame.ok_or_else(|| need("frame"))?;
             let out = o.out.ok_or_else(|| need("out"))?;
 
-            let project = Project::load(&project_path)
+            let project = mish_project::load(&project_path)
                 .map_err(|e| err(format!("{}: {e}", project_path.display())))?;
-            let comp = project
-                .comp(&key)
+            let (_, _, comp) = project
+                .find_comp(&key)
                 .ok_or_else(|| err(format!("no composition {key:?} in the project")))?;
-            if frame < 0 || frame as u64 >= comp.duration_frames {
-                return Err(err(format!(
-                    "frame {frame} is outside 0..{}",
-                    comp.duration_frames
-                )));
+            let (w, h) = (comp.settings.width, comp.settings.height);
+            let frames = comp.settings.duration_frames();
+            if frame < 0 || frame >= frames {
+                return Err(err(format!("frame {frame} is outside 0..{frames}")));
             }
             let gpu = gpu(o.software)?;
             let renderer = mish_render::Renderer::new(&gpu);
             let px = mish_render::render_frame_rgba8(&gpu, &renderer, comp, frame).map_err(err)?;
-            image::save_buffer(&out, &px, comp.width, comp.height, image::ColorType::Rgba8)
+            image::save_buffer(&out, &px, w, h, image::ColorType::Rgba8)
                 .map_err(|e| err(format!("{}: {e}", out.display())))?;
+            eprintln!("wrote {} ({w}x{h}, frame {frame})", out.display());
+            Ok(())
+        }
+        "resave" => {
+            let o = parse(rest)?;
+            let src = o
+                .project
+                .ok_or_else(|| Failure::Usage("resave needs --project".into()))?;
+            let dst = o.out.unwrap_or_else(|| src.clone());
+            let project =
+                mish_project::load(&src).map_err(|e| err(format!("{}: {e}", src.display())))?;
+            mish_project::save(&project, &dst)
+                .map_err(|e| err(format!("{}: {e}", dst.display())))?;
             eprintln!(
-                "wrote {} ({}x{}, frame {frame})",
-                out.display(),
-                comp.width,
-                comp.height
+                "wrote {} (schema {})",
+                dst.display(),
+                mish_project::SCHEMA_VERSION
             );
             Ok(())
         }

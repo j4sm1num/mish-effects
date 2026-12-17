@@ -6,3 +6,7 @@
 /.env.*
 /secrets/
 /out
+
+# Crash journal and in-progress saves next to project files.
+*.mish.journal
+.*.mish.saving

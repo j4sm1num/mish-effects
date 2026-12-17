@@ -12,6 +12,7 @@ name = "mish"
 path = "src/main.rs"
 
 [dependencies]
+mish-core = { workspace = true }
 mish-project = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }

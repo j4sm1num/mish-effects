@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 mish-core = { workspace = true }
 mish-gpu = { workspace = true }
-mish-project = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
 

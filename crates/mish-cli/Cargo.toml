@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 mish-gpu = { workspace = true }
+mish-core = { workspace = true }
 mish-project = { workspace = true }
 mish-render = { workspace = true }
 image = { workspace = true }
