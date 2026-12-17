@@ -10,7 +10,8 @@
 //! luma, the hue of an almost grey color, the Dissolve threshold, an 8-bit rounding tie)
 //! cannot be compared across f32 and f64: a change of 1e-4 in the input already moves the
 //! reference by more than the tolerance there. Those pixels are found by evaluating the
-//! reference at perturbed inputs, skipped, counted, and limited to 3% of a mode's pixels.
+//! reference with each input channel moved on its own, skipped, counted, and limited to 3%
+//! of a mode's pixels.
 
 mod common;
 
@@ -91,26 +92,22 @@ fn limit(t: &Tol, r: f64) -> f64 {
     t.abs.max(t.rel * r.abs())
 }
 
-/// True when the formula moves by more than the tolerance within `delta` of the inputs.
-#[allow(clippy::too_many_arguments)]
-fn jumps(
-    p: &BlendParams,
-    d: Rgba,
-    s: Rgba,
-    m: Rgba,
-    x: u32,
-    y: u32,
-    t: &Tol,
-    rng: &mut Rng,
-) -> bool {
+/// True when the formula moves by more than the tolerance within `delta` of the inputs:
+/// each of the twelve input channels is moved by ±delta on its own.
+fn jumps(p: &BlendParams, d: Rgba, s: Rgba, m: Rgba, x: u32, y: u32, t: &Tol) -> bool {
     let base = blend(p, d, s, m, x, y);
-    for _ in 0..6 {
-        let mut nudge =
-            |c: Rgba| c.map(|v| v + (rng.unit() * 2.0 - 1.0) * t.delta * v.abs().max(1.0));
-        let (d2, s2, m2) = (nudge(d), nudge(s), nudge(m));
-        let o = blend(p, d2, s2, m2, x, y);
-        if (0..4).any(|k| (o[k] - base[k]).abs() > limit(t, base[k])) {
-            return true;
+    let mut inputs = [d, s, m];
+    for which in 0..3 {
+        for k in 0..4 {
+            for sign in [-1.0, 1.0] {
+                let keep = inputs[which][k];
+                inputs[which][k] = keep + sign * t.delta * keep.abs().max(1.0);
+                let o = blend(p, inputs[0], inputs[1], inputs[2], x, y);
+                inputs[which][k] = keep;
+                if (0..4).any(|c| (o[c] - base[c]).abs() > limit(t, base[c])) {
+                    return true;
+                }
+            }
         }
     }
     false
@@ -165,7 +162,7 @@ fn check_depth(depth: Depth) {
                     worst = worst.max(err);
                     continue;
                 }
-                if jumps(&p, d, s, m, x, y, &t, &mut rng) {
+                if jumps(&p, d, s, m, x, y, &t) {
                     skipped += 1;
                     continue;
                 }

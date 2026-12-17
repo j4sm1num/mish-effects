@@ -75,14 +75,17 @@ pub fn hash01(x: u32, y: u32, seed: u32) -> f64 {
 }
 
 /// How much of the layer a matte lets through, from the matte layer's premultiplied pixel.
+/// Clamped to 0..1: an HDR matte in 32 bit mode is brighter than 1 and would otherwise
+/// make the layer's alpha negative through an inverted matte.
 pub fn matte_factor(mode: MatteMode, m: Rgba) -> f64 {
     let luma = LUMA_709[0] * m[0] + LUMA_709[1] * m[1] + LUMA_709[2] * m[2];
-    match mode {
+    let f = match mode {
         MatteMode::Alpha => m[3],
         MatteMode::AlphaInverted => 1.0 - m[3],
         MatteMode::Luma => luma,
         MatteMode::LumaInverted => 1.0 - luma,
-    }
+    };
+    f.clamp(0.0, 1.0)
 }
 
 fn unpremult(c: Rgba) -> [f64; 3] {
@@ -206,10 +209,11 @@ fn clip_color(c: [f64; 3]) -> [f64; 3] {
     let n = c[0].min(c[1]).min(c[2]);
     let x = c[0].max(c[1]).max(c[2]);
     let mut c = c;
-    if n < 0.0 {
+    // A grey has n = x = l: nothing to clip, and the W3C formulas would divide 0 by 0.
+    if n < 0.0 && l > n {
         c = c.map(|v| l + (v - l) * l / (l - n));
     }
-    if x > 1.0 {
+    if x > 1.0 && x > l {
         c = c.map(|v| l + (v - l) * (1.0 - l) / (x - l));
     }
     c
@@ -376,6 +380,25 @@ mod tests {
         );
         assert_eq!(n, d);
         assert!((l[0] - 0.6).abs() < 1e-12);
+    }
+
+    #[test]
+    fn non_separable_modes_over_a_bright_grey_are_finite() {
+        // A grey a little above 1 (white unpremultiplied on some GPUs, or HDR in 32 bit)
+        // used to divide 0 by 0 in ClipColor.
+        for b in [1.000_000_1, 1.5, -0.25] {
+            for mode in [
+                BlendMode::Hue,
+                BlendMode::Saturation,
+                BlendMode::Color,
+                BlendMode::Luminosity,
+            ] {
+                let mut p = BlendParams::new(mode);
+                p.clamp = false;
+                let o = blend(&p, [b, b, b, 1.0], [0.2, 0.9, 0.8, 1.0], [0.0; 4], 0, 0);
+                assert!(o.iter().all(|v| v.is_finite()), "{mode:?} over {b}: {o:?}");
+            }
+        }
     }
 
     #[test]

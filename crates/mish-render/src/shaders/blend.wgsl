@@ -31,7 +31,9 @@ fn hash01(x: u32, y: u32, seed: u32) -> f32 {
 
 fn unpremult(c: vec4<f32>) -> vec3<f32> {
     if (c.a > 0.0) {
-        return c.rgb / c.a;
+        // WGSL division is accurate to 2.5 ulp, so white (c == a) may come out just under
+        // 1 and land on the wrong side of a threshold. Make that case exact, as on the CPU.
+        return select(c.rgb / c.a, vec3<f32>(1.0), c.rgb == vec3<f32>(c.a));
     }
     return vec3<f32>(0.0);
 }
@@ -112,10 +114,11 @@ fn clip_color(c0: vec3<f32>) -> vec3<f32> {
     let l = lum(c);
     let n = min(min(c.r, c.g), c.b);
     let x = max(max(c.r, c.g), c.b);
-    if (n < 0.0) {
+    // A grey has n = x = l: nothing to clip, and the formulas would divide 0 by 0.
+    if (n < 0.0 && l > n) {
         c = l + (c - l) * l / (l - n);
     }
-    if (x > 1.0) {
+    if (x > 1.0 && x > l) {
         c = l + (c - l) * (1.0 - l) / (x - l);
     }
     return c;
@@ -157,13 +160,16 @@ fn non_separable(mode: u32, b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
 }
 
 fn matte_factor(mode: u32, m: vec4<f32>) -> f32 {
+    // Clamped to 0..1 like matte_factor in blend.rs (HDR mattes in 32 bit mode).
     let luma = dot(m.rgb, LUMA_709);
+    var f: f32;
     switch mode {
-        case 0u: { return m.a; }
-        case 1u: { return 1.0 - m.a; }
-        case 2u: { return luma; }
-        default: { return 1.0 - luma; }
+        case 0u: { f = m.a; }
+        case 1u: { f = 1.0 - m.a; }
+        case 2u: { f = luma; }
+        default: { f = 1.0 - luma; }
     }
+    return clamp(f, 0.0, 1.0);
 }
 
 fn blend_px(dst: vec4<f32>, src0: vec4<f32>, mt: vec4<f32>, px: vec2<u32>) -> vec4<f32> {
