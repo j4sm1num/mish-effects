@@ -18,6 +18,8 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+mish-project = { workspace = true }
+image = { workspace = true }
 
 [lints]
 workspace = true

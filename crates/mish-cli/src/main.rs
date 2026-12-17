@@ -2,6 +2,8 @@
 //! `mish-cli`: render and control MISH Effects without a window.
 #![forbid(unsafe_code)]
 
+mod fidelity;
+
 use mish_gpu::{AdapterChoice, Gpu};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,8 +13,11 @@ usage:
   mish-cli render --project <file.mish> --comp <id|name> --frame <n> --out <file.png> [--software]
   mish-cli resave --project <file.mish> [--out <file.mish>]
   mish-cli gpu-info [--software]
+  mish-cli fidelity --scenes <scenes.json> [--renders <dir>] --out <dir> [--software]
 
 resave reads a project of any supported schema and writes it in the current one.
+fidelity renders the test scenes and compares them with After Effects renders (EXR) in
+--renders, if given; the report is <out>/report.html. See docs/FIDELITY.md.
 
 Exit codes: 0 ok, 1 error, 2 bad arguments.";
 
@@ -46,6 +51,8 @@ struct Opts {
     comp: Option<String>,
     frame: Option<i64>,
     out: Option<PathBuf>,
+    scenes: Option<PathBuf>,
+    renders: Option<PathBuf>,
     software: bool,
 }
 
@@ -69,6 +76,8 @@ fn parse(args: &[String]) -> Result<Opts, Failure> {
                 );
             }
             "--out" => o.out = Some(value()?.into()),
+            "--scenes" => o.scenes = Some(value()?.into()),
+            "--renders" => o.renders = Some(value()?.into()),
             "--software" => o.software = true,
             other => return Err(Failure::Usage(format!("unknown argument {other}"))),
         }
@@ -134,6 +143,26 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 .map_err(|e| err(format!("{}: {e}", out.display())))?;
             eprintln!("wrote {} ({w}x{h}, frame {frame})", out.display());
             Ok(())
+        }
+        "fidelity" => {
+            let o = parse(rest)?;
+            let scenes = o
+                .scenes
+                .ok_or_else(|| Failure::Usage("fidelity needs --scenes".into()))?;
+            let out = o
+                .out
+                .ok_or_else(|| Failure::Usage("fidelity needs --out".into()))?;
+            let choice = if o.software {
+                AdapterChoice::Software
+            } else {
+                AdapterChoice::Auto
+            };
+            let mut engine = mish_render::Engine::with_gpu(
+                gpu(o.software)?,
+                Box::new(move || Gpu::new_headless(choice)),
+                std::sync::Arc::new(mish_color::Ocio::new()),
+            );
+            fidelity::run(&mut engine, &scenes, o.renders.as_deref(), &out).map_err(err)
         }
         "resave" => {
             let o = parse(rest)?;

@@ -17,7 +17,10 @@ mish-core = { workspace = true }
 mish-project = { workspace = true }
 mish-render = { workspace = true }
 mish-color = { workspace = true }
-image = { workspace = true }
+wgpu = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+image = { workspace = true, features = ["exr"] }
 
 [lints]
 workspace = true

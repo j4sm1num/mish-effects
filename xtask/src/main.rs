@@ -17,6 +17,8 @@ cargo xtask <task>
   layers    check that crate dependencies only point down (docs/ARCHITECTURE.md)
   icons     render assets/brand/*.svg into PNG 16..1024, .ico and .icns
   parity    count docs/PARITY.md statuses and update its summary block
+  fidelity  render tools/ae-reference/scenes.json in MISH and compare with After Effects
+            renders: cargo xtask fidelity [<folder with EXR renders>] (docs/FIDELITY.md)
   help      this text";
 
 pub type Result<T = ()> = std::result::Result<T, String>;
@@ -29,6 +31,7 @@ fn main() -> ExitCode {
         "layers" => layers::check(&root()),
         "icons" => icons::generate(&root()),
         "parity" => parity::run(&root()),
+        "fidelity" => fidelity(&args[1..]),
         "help" | "-h" | "--help" => {
             println!("{HELP}");
             Ok(())
@@ -79,6 +82,32 @@ fn step(name: &str, mut cmd: Command) -> Result {
     } else {
         Err(format!("step `{name}` failed ({status})"))
     }
+}
+
+/// Fidelity report: builds the CLI in release mode and runs its `fidelity` command.
+fn fidelity(args: &[String]) -> Result {
+    let root = root();
+    let renders = args
+        .first()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("tools/ae-reference/renders"));
+    let mut cmd = cargo();
+    cmd.args([
+        "run",
+        "--release",
+        "-p",
+        "mish-cli",
+        "--",
+        "fidelity",
+        "--scenes",
+    ])
+    .arg(root.join("tools/ae-reference/scenes.json"))
+    .arg("--out")
+    .arg(root.join("out/fidelity"));
+    if renders.is_dir() {
+        cmd.arg("--renders").arg(&renders);
+    }
+    step("fidelity", cmd)
 }
 
 fn ci() -> Result {

@@ -93,7 +93,12 @@ fn main() -> ExitCode {
                 .as_ref()
                 .map(|s| {
                     let i = s.adapter.get_info();
-                    format!("{} · {:?} · {:?}", i.name, i.backend, i.device_type)
+                    let mut text = format!("{} · {:?} · {:?}", i.name, i.backend, i.device_type);
+                    // Rendering on the CPU is never silent (docs/ROADMAP.md, phase 2).
+                    if i.device_type == eframe::wgpu::DeviceType::Cpu {
+                        text = format!("software rendering, no hardware GPU found · {text}");
+                    }
+                    text
                 })
                 .unwrap_or_else(|| "no GPU renderer".into());
             Ok(Box::new(MishApp::new(project, adapter, screenshot)))
@@ -392,7 +397,11 @@ impl eframe::App for MishApp {
         });
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.weak(format!("GPU: {}", self.adapter));
+                if self.adapter.starts_with("software") {
+                    ui.colored_label(ui.visuals().warn_fg_color, format!("GPU: {}", self.adapter));
+                } else {
+                    ui.weak(format!("GPU: {}", self.adapter));
+                }
                 if let Some(s) = self.session.as_ref().filter(|s| !s.status.is_empty()) {
                     ui.separator();
                     ui.label(&s.status);

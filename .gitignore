@@ -10,3 +10,6 @@
 # Crash journal and in-progress saves next to project files.
 *.mish.journal
 .*.mish.saving
+
+# After Effects renders for the fidelity report (made locally, not committed)
+/tools/ae-reference/renders/

@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! One scene, the same pixels on every backend.
+//!
+//! `examples/compositing.mish` uses every feature of the compositor: blending modes, a
+//! track matte from a lower layer, a collapsed and a minified nested composition, an
+//! adjustment layer and motion blur. Its frame 20 at quarter size in 16 bit mode is stored
+//! in `tests/golden/` as a 16-bit PNG of the working values (premultiplied). CI renders it
+//! on Metal (macOS), Vulkan (Linux, lavapipe) and DX12 (Windows, WARP) and compares with
+//! the same 1/1024 tolerance as the blending modes, so the backends agree within it.
+//!
+//! The reference changes only in its own commit that says why. To write it:
+//! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden`.
+
+mod common;
+
+use mish_core::Command;
+use mish_core::project::BitDepth;
+use mish_render::RenderSettings;
+use std::path::PathBuf;
+
+const TOL: f32 = 1.0 / 1024.0;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+#[test]
+fn compositing_example_matches_the_reference_on_this_backend() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let path = root().join("../../examples/compositing.mish");
+    let mut project = mish_project::load(&path).expect("example loads");
+    let mut settings = project.settings.clone();
+    settings.bit_depth = BitDepth::Sixteen;
+    Command::SetProjectSettings { settings }
+        .apply(&mut project)
+        .expect("settings");
+    let (id, _, _) = project.find_comp("Main").expect("Main");
+    let quarter = RenderSettings {
+        downsample: 4,
+        ..RenderSettings::default()
+    };
+    let (w, px) = common::render_with(&mut e, &project, id, 20, &quarter);
+    let h = px.len() as u32 / 4 / w;
+    let golden = root().join("tests/golden/compositing-f20-quarter.png");
+
+    if std::env::var_os("MISH_UPDATE_GOLDEN").is_some() {
+        let data: Vec<u16> = px
+            .iter()
+            .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16)
+            .collect();
+        let img = image::ImageBuffer::<image::Rgba<u16>, _>::from_raw(w, h, data).expect("buffer");
+        std::fs::create_dir_all(golden.parent().unwrap()).unwrap();
+        img.save(&golden).expect("write golden");
+        eprintln!("wrote {} on {}", golden.display(), e.gpu().describe());
+        return;
+    }
+
+    let reference = image::open(&golden).expect("golden image").into_rgba16();
+    assert_eq!((reference.width(), reference.height()), (w, h));
+    let mut worst = (0.0f32, 0usize);
+    let mut over = 0;
+    for (i, (r, g)) in reference.as_raw().iter().zip(&px).enumerate() {
+        let err = (f32::from(*r) / 65535.0 - g).abs();
+        if err > worst.0 {
+            worst = (err, i);
+        }
+        if err > TOL {
+            over += 1;
+        }
+    }
+    let p = worst.1 / 4;
+    eprintln!(
+        "{}: worst difference {:.5} (tolerance {TOL:.5}) at ({}, {}), {over} values over",
+        e.gpu().describe(),
+        worst.0,
+        p as u32 % w,
+        p as u32 / w
+    );
+    assert_eq!(
+        over, 0,
+        "{over} values differ from the reference by more than 1/1024"
+    );
+}
