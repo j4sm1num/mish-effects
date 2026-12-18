@@ -45,8 +45,6 @@ jobs:
       - name: Toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
-
       - name: Linux packages (lavapipe software Vulkan, X11/Wayland headers)
         if: runner.os == 'Linux'
         run: |
@@ -58,6 +56,12 @@ jobs:
       - name: FFmpeg 9.1 (media helper libraries, reference ffmpeg for tests)
         shell: bash
         run: scripts/ci-ffmpeg.sh
+
+      # After FFmpeg: the cache key names the FFmpeg build, so a newer one never links
+      # against paths and bindings cached from an older one.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.FFMPEG_CACHE_KEY }}
 
       - name: Install cargo-deny and cargo-nextest
         uses: taiki-e/install-action@v2

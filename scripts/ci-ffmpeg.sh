@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Installs FFmpeg 9.1 (shared libraries, headers and the ffmpeg/ffprobe tools) on a CI
 # runner and exports what the build and the media tests need:
-#   FFMPEG_DIR       where ffmpeg-sys-next finds include/ and lib/ (Linux, Windows, macOS Intel)
+#   FFMPEG_DIR       where ffmpeg-sys-next finds include/ and lib/
 #   PATH             ffmpeg and ffprobe for the reference tests, DLLs on Windows
 #   LD_LIBRARY_PATH  shared libraries on Linux
 #   RUSTFLAGS        an rpath to the libraries on macOS Intel (SIP drops DYLD_* variables)
 #   LIBCLANG_PATH    libclang for bindgen on Windows
-# macOS ARM uses Homebrew, which pkg-config finds by itself.
+#   FFMPEG_CACHE_KEY which FFmpeg the build was made against, part of the Rust cache key:
+#                    a cached build keeps the library paths and bindings of the FFmpeg it
+#                    saw, so a different FFmpeg must not reuse it.
 set -euo pipefail
 
 builds=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
@@ -17,6 +19,9 @@ case "$RUNNER_OS" in
   macOS)
     if [ "$(uname -m)" = arm64 ]; then
       brew install ffmpeg
+      # The opt link stays put when Homebrew moves to a new revision; Cellar paths do not.
+      echo "FFMPEG_DIR=$(brew --prefix ffmpeg)" >> "$GITHUB_ENV"
+      echo "FFMPEG_CACHE_KEY=brew-$(brew list --versions ffmpeg | tr ' ' '-')" >> "$GITHUB_ENV"
     else
       # Homebrew has no bottles for Intel Macs any more (Tier 3): it compiles FFmpeg and
       # its whole dependency tree, over an hour, and failed linking an unrelated Python.
@@ -38,6 +43,7 @@ case "$RUNNER_OS" in
       done
       echo "$tools" >> "$GITHUB_PATH"
       PATH="$tools:$PATH"
+      echo "FFMPEG_CACHE_KEY=conda-$(ls "$dir/conda-meta" | grep '^ffmpeg-' | sed 's/\.json$//')" >> "$GITHUB_ENV"
     fi
     ;;
   Linux)
@@ -48,6 +54,7 @@ case "$RUNNER_OS" in
     echo "FFMPEG_DIR=$dir" >> "$GITHUB_ENV"
     echo "LD_LIBRARY_PATH=$dir/lib" >> "$GITHUB_ENV"
     echo "$dir/bin" >> "$GITHUB_PATH"
+    echo "FFMPEG_CACHE_KEY=btbn-9.1" >> "$GITHUB_ENV"
     ;;
   Windows)
     curl -fsSL -o "$RUNNER_TEMP/ffmpeg.zip" "$builds/ffmpeg-n9.1-latest-win64-gpl-shared-9.1.zip"
@@ -56,6 +63,7 @@ case "$RUNNER_OS" in
     echo "FFMPEG_DIR=$(cygpath -w "$dir")" >> "$GITHUB_ENV"
     cygpath -w "$dir/bin" >> "$GITHUB_PATH"
     echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+    echo "FFMPEG_CACHE_KEY=btbn-9.1" >> "$GITHUB_ENV"
     ;;
 esac
 
