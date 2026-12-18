@@ -52,6 +52,7 @@ FFmpeg and third-party plugins run in their own processes. If they crash, the ma
 | `mish-track` | Tracking, stabilization, camera solver |
 | `mish-plugin` | OpenFX, WASM, public SDK |
 | `mish-interop` | Lottie, SVG, PSD, After Effects import |
+| `mish-export` | Writing compositions to movies, image sequences and sound files: the CLI's export and the window's render queue |
 | `mish-app` | The application window |
 | `mish-cli` | Headless rendering and control |
 | `xtask` | CI, icons, parity, fidelity, benchmarks, release |

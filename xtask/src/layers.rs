@@ -53,9 +53,24 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "mish-plugin",
         ],
     ),
+    // Writing compositions to files: the CLI's export and the window's render queue.
+    (
+        "mish-export",
+        &[
+            "mish-core",
+            "mish-anim",
+            "mish-color",
+            "mish-gpu",
+            "mish-text",
+            "mish-render",
+            "mish-media",
+            "mish-audio",
+        ],
+    ),
     (
         "mish-cli",
         &[
+            "mish-export",
             "mish-core",
             "mish-anim",
             "mish-expr",

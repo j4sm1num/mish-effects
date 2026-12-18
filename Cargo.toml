@@ -28,6 +28,7 @@ mish-audio = { path = "crates/mish-audio" }
 mish-track = { path = "crates/mish-track" }
 mish-plugin = { path = "crates/mish-plugin" }
 mish-interop = { path = "crates/mish-interop" }
+mish-export = { path = "crates/mish-export" }
 
 # External. wgpu, egui and vello move together only (docs/ARCHITECTURE.md).
 wgpu = "30"

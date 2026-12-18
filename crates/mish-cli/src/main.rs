@@ -309,7 +309,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             let key = o.comp.ok_or_else(|| need("comp"))?;
             let out = o.out.ok_or_else(|| need("out"))?;
             let codec = o.codec.ok_or_else(|| need("codec"))?;
-            let kind = media::kind(&codec)
+            let kind = mish_export::kind(&codec)
                 .ok_or_else(|| Failure::Usage(format!("unknown codec {codec}")))?;
             let audio = match o.audio.as_deref() {
                 None => None,
@@ -345,7 +345,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 std::sync::Arc::new(mish_color::Ocio::new()),
             );
             let started = std::time::Instant::now();
-            let x = media::Export {
+            let x = mish_export::Export {
                 kind,
                 from,
                 to,
@@ -353,7 +353,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 audio,
                 allow_missing: o.allow_missing,
             };
-            let what = media::export(&mut engine, &project, id, &out, &x).map_err(err)?;
+            let what = mish_export::export(&mut engine, &project, id, &out, &x, &mut |_, _| true)
+                .map_err(err)?;
             eprintln!(
                 "wrote {} ({what}) in {:.1} s",
                 out.display(),

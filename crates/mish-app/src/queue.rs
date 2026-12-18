@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The render queue: compositions waiting to be written to files, rendered one after
+//! another on a background thread with a GPU device of its own, so the window stays
+//! responsive. Progress comes back frame by frame; a render can be stopped.
+
+use mish_core::{Id, Project};
+use mish_export::{Export, Kind};
+use mish_media::proto::VideoCodec;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+
+/// What a queue item is written as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset {
+    H264,
+    Hevc,
+    ProRes422Hq,
+    ProRes4444,
+    Png,
+    Exr,
+    Wav,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 7] = [
+        Preset::H264,
+        Preset::Hevc,
+        Preset::ProRes422Hq,
+        Preset::ProRes4444,
+        Preset::Png,
+        Preset::Exr,
+        Preset::Wav,
+    ];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Preset::H264 => "rq-preset-h264",
+            Preset::Hevc => "rq-preset-hevc",
+            Preset::ProRes422Hq => "rq-preset-prores422",
+            Preset::ProRes4444 => "rq-preset-prores4444",
+            Preset::Png => "rq-preset-png",
+            Preset::Exr => "rq-preset-exr",
+            Preset::Wav => "rq-preset-wav",
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Preset::H264 | Preset::Hevc => "mp4",
+            Preset::ProRes422Hq | Preset::ProRes4444 => "mov",
+            Preset::Png => "png",
+            Preset::Exr => "exr",
+            Preset::Wav => "wav",
+        }
+    }
+
+    pub fn kind(self) -> Kind {
+        match self {
+            Preset::H264 => Kind::Movie(VideoCodec::H264),
+            Preset::Hevc => Kind::Movie(VideoCodec::Hevc),
+            Preset::ProRes422Hq => Kind::Movie(VideoCodec::ProRes422Hq),
+            Preset::ProRes4444 => Kind::Movie(VideoCodec::ProRes4444),
+            Preset::Png => Kind::Png8,
+            Preset::Exr => Kind::Exr,
+            Preset::Wav => Kind::Wav,
+        }
+    }
+
+    /// The preset a file name suggests.
+    pub fn for_path(path: &std::path::Path) -> Preset {
+        match path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("mov") => Preset::ProRes422Hq,
+            Some("png") => Preset::Png,
+            Some("exr") => Preset::Exr,
+            Some("wav") => Preset::Wav,
+            _ => Preset::H264,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Queued,
+    Rendering { done: i64, total: i64 },
+    Done(String),
+    Failed(String),
+    Stopped,
+}
+
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub id: u64,
+    pub comp: Id,
+    pub name: String,
+    pub out: PathBuf,
+    pub preset: Preset,
+    /// Frames `[from, to)`.
+    pub range: [i64; 2],
+    pub state: State,
+}
+
+enum Msg {
+    Started(u64),
+    Progress(u64, i64, i64),
+    Finished(u64, Result<String, String>),
+    Idle,
+}
+
+struct Worker {
+    stop: Arc<AtomicBool>,
+}
+
+pub struct Queue {
+    pub items: Vec<Item>,
+    next: u64,
+    worker: Option<Worker>,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    ctx: egui::Context,
+}
+
+impl Queue {
+    pub fn new(ctx: egui::Context) -> Queue {
+        let (tx, rx) = mpsc::channel();
+        Queue {
+            items: Vec::new(),
+            next: 1,
+            worker: None,
+            tx,
+            rx,
+            ctx,
+        }
+    }
+
+    pub fn add(&mut self, comp: Id, name: String, out: PathBuf, range: [i64; 2]) -> u64 {
+        let id = self.next;
+        self.next += 1;
+        let preset = Preset::for_path(&out);
+        self.items.push(Item {
+            id,
+            comp,
+            name,
+            out,
+            preset,
+            range,
+            state: State::Queued,
+        });
+        id
+    }
+
+    pub fn rendering(&self) -> bool {
+        self.worker.is_some()
+    }
+
+    /// Render every queued item of `project`, in order.
+    pub fn start(&mut self, project: &Project) {
+        if self.worker.is_some() {
+            return;
+        }
+        let jobs: Vec<Item> = self
+            .items
+            .iter()
+            .filter(|i| i.state == State::Queued)
+            .cloned()
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, ctx, flag) = (self.tx.clone(), self.ctx.clone(), stop.clone());
+        let project = project.clone();
+        let spawned = std::thread::Builder::new()
+            .name("mish-render-queue".into())
+            .spawn(move || {
+                let engine = mish_render::Engine::new(
+                    mish_gpu::AdapterChoice::Auto,
+                    Arc::new(mish_color::Ocio::new()),
+                );
+                let mut engine = match engine {
+                    Ok(e) => Some(e),
+                    Err(e) => {
+                        for j in &jobs {
+                            let _ = tx.send(Msg::Finished(j.id, Err(e.to_string())));
+                        }
+                        None
+                    }
+                };
+                for job in jobs {
+                    let Some(engine) = engine.as_mut() else { break };
+                    if flag.load(Ordering::Relaxed) {
+                        let _ = tx.send(Msg::Finished(job.id, Err(mish_export::STOPPED.into())));
+                        continue;
+                    }
+                    let _ = tx.send(Msg::Started(job.id));
+                    ctx.request_repaint();
+                    let x = Export {
+                        kind: job.preset.kind(),
+                        from: job.range[0],
+                        to: job.range[1],
+                        hardware: true,
+                        audio: None,
+                        allow_missing: false,
+                    };
+                    let mut progress = |done: i64, total: i64| {
+                        let _ = tx.send(Msg::Progress(job.id, done, total));
+                        ctx.request_repaint();
+                        !flag.load(Ordering::Relaxed)
+                    };
+                    let out = if matches!(job.preset, Preset::Png | Preset::Exr) {
+                        numbered(&job.out)
+                    } else {
+                        job.out.clone()
+                    };
+                    if let Some(dir) = out.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    let r =
+                        mish_export::export(engine, &project, job.comp, &out, &x, &mut progress);
+                    let _ = tx.send(Msg::Finished(job.id, r));
+                    ctx.request_repaint();
+                }
+                let _ = tx.send(Msg::Idle);
+                ctx.request_repaint();
+            });
+        if spawned.is_ok() {
+            self.worker = Some(Worker { stop });
+        }
+    }
+
+    pub fn stop(&self) {
+        if let Some(w) = &self.worker {
+            w.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Take the worker's news.
+    pub fn poll(&mut self) {
+        for m in self.rx.try_iter().collect::<Vec<_>>() {
+            match m {
+                Msg::Started(id) => self.set(id, State::Rendering { done: 0, total: 0 }),
+                Msg::Progress(id, done, total) => self.set(id, State::Rendering { done, total }),
+                Msg::Finished(id, Ok(what)) => self.set(id, State::Done(what)),
+                Msg::Finished(id, Err(e)) if e == mish_export::STOPPED => {
+                    self.set(id, State::Stopped)
+                }
+                Msg::Finished(id, Err(e)) => self.set(id, State::Failed(e)),
+                Msg::Idle => self.worker = None,
+            }
+        }
+    }
+
+    fn set(&mut self, id: u64, s: State) {
+        if let Some(i) = self.items.iter_mut().find(|i| i.id == id) {
+            i.state = s;
+        }
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.items
+            .retain(|i| i.id != id || matches!(i.state, State::Rendering { .. }));
+    }
+}
+
+/// An image sequence's file pattern: `name_#####.ext`.
+fn numbered(out: &std::path::Path) -> PathBuf {
+    if out.to_string_lossy().contains('#') {
+        return out.to_path_buf();
+    }
+    let stem = out
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = out
+        .extension()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    out.with_file_name(format!("{stem}_#####.{ext}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_follow_file_names() {
+        assert_eq!(
+            Preset::for_path(std::path::Path::new("a.mov")),
+            Preset::ProRes422Hq
+        );
+        assert_eq!(
+            Preset::for_path(std::path::Path::new("a.MP4")),
+            Preset::H264
+        );
+        assert_eq!(Preset::for_path(std::path::Path::new("a.exr")), Preset::Exr);
+        for p in Preset::ALL {
+            assert_eq!(
+                Preset::for_path(&PathBuf::from(format!("x.{}", p.extension()))).extension(),
+                p.extension()
+            );
+        }
+        assert_eq!(
+            numbered(std::path::Path::new("/o/f.png")),
+            PathBuf::from("/o/f_#####.png")
+        );
+    }
+}

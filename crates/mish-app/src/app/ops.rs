@@ -254,6 +254,31 @@ impl MishApp {
         }
     }
 
+    /// Add the active composition to the render queue, writing where the user chooses,
+    /// and show the queue.
+    pub(super) fn export_dialog(&mut self) {
+        let (Some(s), Some(comp)) = (&self.session, self.active_comp) else {
+            return;
+        };
+        let p = s.doc.project();
+        let (Some(c), Some(item)) = (p.comp(comp), p.items.get(&comp)) else {
+            return;
+        };
+        let Some(out) = files::pick_export(&item.name) else {
+            return;
+        };
+        let fr = c.settings.frame_rate;
+        let range = [
+            fr.time_to_frame(c.work_area[0]),
+            fr.time_to_frame(c.work_area[1])
+                .max(fr.time_to_frame(c.work_area[0]) + 1),
+        ];
+        self.queue.add(comp, item.name.clone(), out, range);
+        if let Some(tab) = self.dock.find_tab(&crate::panels::Panel::RenderQueue) {
+            let _ = self.dock.set_active_tab(tab);
+        }
+    }
+
     /// A new text or solid layer on top of the active composition, the length of the
     /// composition, centred, and selected.
     pub(super) fn new_layer(&mut self, a: crate::actions::Action) {

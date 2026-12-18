@@ -30,6 +30,7 @@ fails when it is out of date.
 | Save | `⌘S` | `Ctrl+S` |
 | Save As | `⇧⌘S` | `Ctrl+Shift+S` |
 | Import | `⌘I` | `Ctrl+I` |
+| Export | `⌘E` | `Ctrl+E` |
 
 ### Edit
 

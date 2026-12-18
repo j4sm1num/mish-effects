@@ -21,11 +21,13 @@ pub enum Panel {
     Timeline,
     EffectControls,
     Properties,
+    RenderQueue,
 }
 
 impl Panel {
     #[cfg(test)]
-    pub const ALL: [Panel; 5] = [
+    pub const ALL: [Panel; 6] = [
+        Panel::RenderQueue,
         Panel::Project,
         Panel::Composition,
         Panel::Timeline,
@@ -40,6 +42,7 @@ impl Panel {
             Panel::Timeline => "panel-timeline",
             Panel::EffectControls => "panel-effect-controls",
             Panel::Properties => "panel-properties",
+            Panel::RenderQueue => "panel-render-queue",
         }
     }
 }
@@ -59,6 +62,7 @@ pub struct Panels<'a> {
     pub requests: Vec<Request>,
     /// Playback is running.
     pub playing: bool,
+    pub queue: &'a mut crate::queue::Queue,
 }
 
 /// Work a panel asks the window to do.
@@ -354,6 +358,10 @@ impl TabViewer for Panels<'_> {
                 }
             }
             (Panel::Timeline, None) => widgets::empty(ui, Icon::Layers, tr("empty-no-project"), ""),
+            (Panel::RenderQueue, s) => {
+                let project = s.map(|s| s.doc.project());
+                crate::queue_panel::show(ui, self.queue, project);
+            }
             (Panel::EffectControls | Panel::Properties, s) => {
                 let picked = s.and_then(|s| {
                     let id = (*self.active_comp)?;

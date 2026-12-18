@@ -48,6 +48,19 @@ pub fn pick_save(current: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
+/// Where to write a render: a movie, image sequence or sound file.
+pub fn pick_export(name: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title(tr("dialog-export-title"))
+        .add_filter("MP4", &["mp4"])
+        .add_filter("QuickTime", &["mov"])
+        .add_filter("PNG", &["png"])
+        .add_filter("OpenEXR", &["exr"])
+        .add_filter("WAV", &["wav"])
+        .set_file_name(format!("{name}.mp4"))
+        .save_file()
+}
+
 pub fn pick_media() -> Vec<PathBuf> {
     rfd::FileDialog::new()
         .set_title(tr("dialog-import-title"))

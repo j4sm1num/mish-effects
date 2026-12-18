@@ -282,3 +282,61 @@ fn a_new_text_layer_is_centred_selected_and_editable() {
         }
     ));
 }
+
+#[test]
+fn the_render_queue_writes_a_movie_in_the_background() {
+    if !tools()
+        || std::env::var_os("MISH_REQUIRE_GPU").is_none()
+            && mish_gpu::Gpu::new_headless(mish_gpu::AdapterChoice::Auto).is_err()
+    {
+        return;
+    }
+    let dir = std::env::temp_dir().join("mish-app-queue");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let mut w = Window::new(Session::untitled());
+    w.step(egui::RawInput::default());
+    w.app.run(crate::actions::Action::NewComp);
+    let crate::dialogs::Dialog::Comp(form) = &w.app.dialog else {
+        panic!("the composition window opens");
+    };
+    let mut form = form.clone();
+    form.width = 320.0;
+    form.height = 180.0;
+    form.seconds = 1.0;
+    w.app.dialog = crate::dialogs::Dialog::None;
+    w.app.accept_comp(&form);
+    w.app.run(crate::actions::Action::NewText);
+    let comp = w.app.active_comp.expect("comp");
+    let out = dir.join("queue.mp4");
+    let _ = std::fs::remove_file(&out);
+    w.app.queue.add(comp, "q".into(), out.clone(), [0, 30]);
+    let project = w
+        .app
+        .session
+        .as_ref()
+        .expect("session")
+        .doc
+        .project()
+        .clone();
+    w.app.queue.start(&project);
+    let start = Instant::now();
+    while w.app.queue.rendering() && start.elapsed() < Duration::from_secs(120) {
+        std::thread::sleep(Duration::from_millis(20));
+        w.step(egui::RawInput::default());
+    }
+    let state = w.app.queue.items[0].state.clone();
+    assert!(matches!(state, crate::queue::State::Done(_)), "{state:?}");
+    let o = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-count_frames", "-select_streams", "v:0"])
+        .args([
+            "-show_entries",
+            "stream=nb_read_frames,width,height",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(&out)
+        .output()
+        .expect("ffprobe");
+    let probe = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+    assert_eq!(probe, "320,180,30", "{probe}");
+}

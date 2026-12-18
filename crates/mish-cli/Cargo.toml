@@ -18,6 +18,7 @@ mish-project = { workspace = true }
 mish-render = { workspace = true }
 mish-media = { workspace = true }
 mish-audio = { workspace = true }
+mish-export = { workspace = true }
 mish-color = { workspace = true }
 wgpu = { workspace = true }
 serde = { workspace = true }

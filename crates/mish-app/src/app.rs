@@ -9,6 +9,7 @@ use crate::i18n::{self, Lang, command_label, tr, trf};
 use crate::icons::{self, Icon};
 use crate::panels::{Panel, Panels};
 use crate::playback::Playback;
+use crate::queue::Queue;
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{self, LEMON, Theme};
@@ -95,6 +96,7 @@ pub struct MishApp {
     playback: Option<Playback>,
     /// Project revision the playback was last given.
     played_revision: u64,
+    queue: Queue,
 }
 
 #[cfg(test)]
@@ -152,7 +154,8 @@ impl MishApp {
         let mut dock = DockState::new(vec![Panel::Composition]);
         let surface = dock.main_surface_mut();
         let [center, _left] = surface.split_left(NodeIndex::root(), 0.22, vec![Panel::Project]);
-        let [center, _bottom] = surface.split_below(center, 0.6, vec![Panel::Timeline]);
+        let [center, _bottom] =
+            surface.split_below(center, 0.6, vec![Panel::Timeline, Panel::RenderQueue]);
         let [_center, _right] =
             surface.split_right(center, 0.72, vec![Panel::Properties, Panel::EffectControls]);
         let dialog = match launch.show.as_deref() {
@@ -208,6 +211,7 @@ impl MishApp {
             ctx: cc.egui_ctx.clone(),
             playback: None,
             played_revision: 0,
+            queue: Queue::new(cc.egui_ctx.clone()),
         };
         app.apply_settings(&cc.egui_ctx);
         app
@@ -260,6 +264,7 @@ impl MishApp {
                 self.save_as();
             }
             Action::Import => self.import_dialog(),
+            Action::Export => self.export_dialog(),
             Action::NewComp => {
                 self.dialog = Dialog::Comp(dialogs::CompForm::new(self.new_comp_name()));
             }
@@ -469,6 +474,7 @@ impl MishApp {
         let s = self.session.as_ref();
         match a {
             Action::Save | Action::SaveAs | Action::Import | Action::NewComp => s.is_some(),
+            Action::Export => self.comp_info().is_some(),
             Action::NewProject | Action::OpenProject => !self.jobs.busy(),
             Action::CompSettings | Action::NewText | Action::NewSolid => self.comp_info().is_some(),
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
@@ -511,6 +517,7 @@ impl MishApp {
             | Action::OpenProject
             | Action::SaveAs
             | Action::Import
+            | Action::Export
             | Action::NewComp
             | Action::CompSettings => format!("{}…", tr(a.label_key())),
             _ => tr(a.label_key()).to_owned(),
@@ -685,6 +692,7 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::SaveAs));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Import));
+                    clicked = clicked.or(self.menu_item(ui, Action::Export));
                 });
                 ui.menu_button(tr("menu-edit"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Undo));
@@ -843,6 +851,7 @@ impl eframe::App for MishApp {
             v.poll();
         }
         self.poll_jobs();
+        self.queue.poll();
         self.follow_playback(&ctx);
         self.handle_drops(&ctx);
         self.handle_close(&ctx);
@@ -891,6 +900,7 @@ impl eframe::App for MishApp {
             project_selected: &mut self.project_selected,
             requests: Vec::new(),
             playing: self.playback.is_some(),
+            queue: &mut self.queue,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)

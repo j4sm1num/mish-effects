@@ -286,6 +286,7 @@ pub(crate) mod tests {
         "palette",
         "panel",
         "prop",
+        "rq",
         "settings",
         "shortcuts",
         "status",

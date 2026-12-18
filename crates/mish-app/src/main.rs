@@ -18,6 +18,8 @@ mod panels;
 mod perf;
 mod playback;
 mod properties;
+mod queue;
+mod queue_panel;
 mod session;
 mod settings;
 mod theme;
