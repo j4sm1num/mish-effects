@@ -489,7 +489,7 @@ fn header_list(ui: &mut Ui, st: &mut TimelineState, rect: Rect) {
     } else {
         (Icon::MagnetOff, tr("timeline-snap-off"))
     };
-    if widgets::icon_button_with(&mut child, icon, true, |ui| {
+    if widgets::icon_button_with(&mut child, icon, tip, true, |ui| {
         ui.label(tip);
     })
     .clicked()
@@ -788,6 +788,21 @@ fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: 
     st.drag = Some(drag);
 }
 
+/// The translation key of a property's name, from its path.
+fn key_name(p: &[String]) -> &'static str {
+    match p.last().map(String::as_str) {
+        Some(props::ANCHOR) => "prop-anchor",
+        Some(props::POSITION) => "prop-position",
+        Some(props::POSITION_X) => "prop-position-x",
+        Some(props::POSITION_Y) => "prop-position-y",
+        Some(props::POSITION_Z) => "prop-position-z",
+        Some(props::SCALE) => "prop-scale",
+        Some(props::ROTATION_Z) => "prop-rotation",
+        Some(props::OPACITY) => "prop-opacity",
+        _ => "prop-transform",
+    }
+}
+
 /// How selected keyframes interpolate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interpolation {
@@ -966,6 +981,14 @@ fn row_ui(
                 chev.shrink(2.0),
                 if cr.hovered() { p.text } else { p.text_dim },
             );
+            cr.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::CheckBox,
+                    true,
+                    open,
+                    crate::i18n::trf("a11y-expand", &[("name", l.name.clone().into())]),
+                )
+            });
             if cr.clicked() {
                 if open {
                     st.expanded.remove(&row.layer);
@@ -1014,6 +1037,9 @@ fn row_ui(
                 egui::Id::unique(("tl-row", cx.comp_id, row.layer)),
                 Sense::click(),
             );
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Row, true, selected, &l.name)
+            });
             if resp.clicked() {
                 select(st, row.layer, rows, ui.input(|i| i.modifiers));
             }
@@ -1070,6 +1096,14 @@ fn row_ui(
                     Sense::click(),
                 )
                 .on_hover_text(tr("timeline-stopwatch"));
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::CheckBox,
+                    true,
+                    prop.is_animated(),
+                    crate::i18n::trf("a11y-stopwatch", &[("name", tr(key).into())]),
+                )
+            });
             icons::paint(
                 ui,
                 Icon::Stopwatch,
@@ -1296,6 +1330,21 @@ fn keys_ui(
             egui::Id::unique(("tl-key", cx.comp_id, id, ppath.join("/"), k.time.0)),
             Sense::click_and_drag(),
         );
+        let frame_no = fr.time_to_frame(comp_time(l, k.time));
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::Role::ListItem,
+                true,
+                on,
+                crate::i18n::trf(
+                    "a11y-keyframe",
+                    &[
+                        ("name", tr(key_name(ppath)).into()),
+                        ("frame", frame_no.into()),
+                    ],
+                ),
+            )
+        });
         let m = ui.input(|i| i.modifiers);
         resp.context_menu(|ui| {
             // The menu acts on the selection, which this key joins.

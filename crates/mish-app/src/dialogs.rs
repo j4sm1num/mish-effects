@@ -809,6 +809,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
                     Format::plain(4.0).range(1.0, 30_000.0),
                     90.0,
                     false,
+                    tr("comp-width"),
                 ) {
                     f.width = c.value.round();
                 }
@@ -820,6 +821,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
                     Format::plain(4.0).range(1.0, 30_000.0),
                     90.0,
                     false,
+                    tr("comp-height"),
                 ) {
                     f.height = c.value.round();
                 }
@@ -864,6 +866,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
                         .range(0.04, 86_400.0),
                     110.0,
                     false,
+                    tr("comp-duration"),
                 ) {
                     f.seconds = c.value;
                 }

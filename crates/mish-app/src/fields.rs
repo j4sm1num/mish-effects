@@ -231,7 +231,8 @@ struct State {
     drag: Option<(f64, Gesture)>,
 }
 
-/// A number field of `width` points. Returns the value to set, if it changed.
+/// A number field of `width` points, named `label` for screen readers. Returns the
+/// value to set, if it changed.
 pub fn number(
     ui: &mut Ui,
     id: egui::Id,
@@ -239,11 +240,13 @@ pub fn number(
     fmt: Format,
     width: f32,
     highlight: bool,
+    label: &str,
 ) -> Option<Change> {
     let p = widgets::palette(ui);
     let key = id.with("number-field");
     let mut st: State = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::slider(true, value, label));
     let mut out = None;
 
     if let Some(text) = st.editing.as_mut() {
@@ -451,6 +454,7 @@ mod ui_tests {
                         Format::plain(0.5),
                         120.0,
                         false,
+                        "value",
                     ) {
                         w.value = c.value;
                         w.changes.push(c);

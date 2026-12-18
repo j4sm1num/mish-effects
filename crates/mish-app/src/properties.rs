@@ -100,8 +100,14 @@ pub fn value_fields(
     let mut out = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
+        let axes = ["X", "Y", "Z"];
         for (i, x) in parts.iter().enumerate() {
-            if let Some(c) = fields::number(ui, id.with(i), *x, fmt, w, animated) {
+            let label = if parts.len() > 1 {
+                format!("{} {}", tr(key), axes[i.min(2)])
+            } else {
+                tr(key).to_owned()
+            };
+            if let Some(c) = fields::number(ui, id.with(i), *x, fmt, w, animated, &label) {
                 let mut next = with_component(value, i, c.value);
                 // Scale keeps its aspect: x and y move together.
                 if key == "prop-scale"
@@ -356,6 +362,7 @@ fn text_section(
                     fmt,
                     90.0,
                     prop.is_animated(),
+                    tr(key),
                 ) {
                     edits.push((
                         set_command(at, &t(name), &prop, tau, Value::Scalar(c.value)),
@@ -481,6 +488,14 @@ pub fn property_row(
             Sense::click(),
         )
         .on_hover_text(tr("timeline-stopwatch"));
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::CheckBox,
+            true,
+            prop.is_animated(),
+            crate::i18n::trf("a11y-stopwatch", &[("name", tr(key).into())]),
+        )
+    });
     icons::paint(
         ui,
         Icon::Stopwatch,

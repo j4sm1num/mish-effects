@@ -30,6 +30,7 @@ pub const PALETTE: &str = "mish-palette";
 pub fn icon_button_with(
     ui: &mut Ui,
     icon: Icon,
+    label: &str,
     enabled: bool,
     tip: impl FnOnce(&mut Ui),
 ) -> Response {
@@ -62,6 +63,7 @@ pub fn icon_button_with(
             tint,
         );
     }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     resp.on_hover_ui(tip)
 }
 
@@ -89,6 +91,7 @@ pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
             tint,
         );
     }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
     resp.on_hover_text(tooltip)
 }
 
@@ -116,6 +119,7 @@ pub fn switch(ui: &mut Ui, on_icon: Icon, off_icon: Icon, on: bool, tooltip: &st
             tint,
         );
     }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, tooltip));
     resp.on_hover_text(tooltip)
 }
 
@@ -145,6 +149,10 @@ impl Row<'_> {
         let p = palette(ui);
         let width = ui.available_width();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW), Sense::click());
+        let (name, selected) = (self.name.to_owned(), self.selected);
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &name)
+        });
         if !ui.is_rect_visible(rect) {
             return resp;
         }
@@ -366,6 +374,7 @@ pub fn menu_item(ui: &mut Ui, text: &str, keys: Option<Chord>, enabled: bool) ->
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW), sense);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, text));
     if ui.is_rect_visible(rect) {
         if enabled && resp.hovered() {
             ui.painter()

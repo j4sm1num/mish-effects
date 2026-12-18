@@ -102,6 +102,8 @@ pub struct MishApp {
 #[cfg(test)]
 mod flow_tests;
 mod ops;
+#[cfg(test)]
+mod scenario;
 
 impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
@@ -808,7 +810,7 @@ impl MishApp {
                         let enabled = self.enabled(a) && (a != Action::Save || self.is_dirty());
                         let tip = self.action_text(a);
                         let keys = self.keymap.first(a);
-                        let r = widgets::icon_button_with(ui, icon, enabled, |ui| {
+                        let r = widgets::icon_button_with(ui, icon, &tip, enabled, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(&tip);
                                 if let Some(c) = keys {

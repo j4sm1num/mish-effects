@@ -118,10 +118,18 @@ impl Chord {
         s
     }
 
-    /// Single keys and Shift chords type text: they do nothing while a text field is
-    /// being edited.
+    /// Chords a text field needs while it is being edited: single keys and Shift chords
+    /// type text, and the primary key with A, C, V, X, Z (and Y) edit it. They go to the
+    /// field, not to the program's actions.
     pub fn types_text(self) -> bool {
-        !self.primary && !self.alt && !is_function_key(self.key) && self.key != Key::Escape
+        let editing = self.primary
+            && !self.alt
+            && matches!(
+                self.key,
+                Key::A | Key::C | Key::V | Key::X | Key::Z | Key::Y
+            );
+        editing
+            || !self.primary && !self.alt && !is_function_key(self.key) && self.key != Key::Escape
     }
 }
 
@@ -563,6 +571,14 @@ mod tests {
     fn typing_keeps_single_keys_but_not_primary_chords() {
         let (fired, _) = fire(vec![press(Key::S, Some(Key::S), Modifiers::COMMAND)], true);
         assert_eq!(fired, vec![Action::Save]);
+        // Text editing chords belong to the field being edited.
+        for k in [Key::A, Key::Z, Key::C, Key::V] {
+            let (fired, left) = fire(vec![press(k, Some(k), Modifiers::COMMAND)], true);
+            assert_eq!(fired, vec![], "{k:?}");
+            assert_eq!(left, 1);
+        }
+        let (fired, _) = fire(vec![press(Key::Z, Some(Key::Z), Modifiers::COMMAND)], false);
+        assert_eq!(fired, vec![Action::Undo], "outside a text field it is Undo");
         let (fired, left) = fire(vec![press(Key::S, Some(Key::S), Modifiers::NONE)], true);
         assert_eq!(fired, vec![]);
         assert_eq!(left, 1);
