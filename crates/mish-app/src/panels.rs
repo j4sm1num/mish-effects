@@ -20,15 +20,17 @@ pub enum Panel {
     Composition,
     Timeline,
     EffectControls,
+    Properties,
 }
 
 impl Panel {
     #[cfg(test)]
-    pub const ALL: [Panel; 4] = [
+    pub const ALL: [Panel; 5] = [
         Panel::Project,
         Panel::Composition,
         Panel::Timeline,
         Panel::EffectControls,
+        Panel::Properties,
     ];
 
     pub fn title_key(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Panel {
             Panel::Composition => "panel-composition",
             Panel::Timeline => "panel-timeline",
             Panel::EffectControls => "panel-effect-controls",
+            Panel::Properties => "panel-properties",
         }
     }
 }
@@ -288,8 +291,40 @@ impl TabViewer for Panels<'_> {
                 }
             }
             (Panel::Timeline, None) => widgets::empty(ui, Icon::Layers, tr("empty-no-project"), ""),
-            (Panel::EffectControls, _) => {
-                widgets::empty(ui, Icon::Sliders, tr("empty-no-layer-selected"), "")
+            (Panel::EffectControls | Panel::Properties, s) => {
+                let picked = s.and_then(|s| {
+                    let id = (*self.active_comp)?;
+                    let layer = self.timelines.get(&id)?.selected.iter().next().copied()?;
+                    Some((s, id, layer))
+                });
+                match (*tab, picked) {
+                    (_, None) => {
+                        widgets::empty(ui, Icon::Sliders, tr("empty-no-layer-selected"), "")
+                    }
+                    // Effects arrive with the effects phase: say so plainly.
+                    (Panel::EffectControls, Some(_)) => {
+                        widgets::empty(ui, Icon::Sliders, tr("empty-no-effects"), "")
+                    }
+                    (_, Some((s, id, layer))) => {
+                        let p = s.doc.project();
+                        let Some(comp) = p.comp(id) else {
+                            return;
+                        };
+                        let frame = self.times.get(&id).copied().unwrap_or(0);
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                crate::properties::panel(
+                                    ui,
+                                    id,
+                                    comp,
+                                    layer,
+                                    frame,
+                                    &mut self.pending,
+                                );
+                            });
+                    }
+                }
             }
         }
     }

@@ -37,6 +37,8 @@ pub struct Launch {
     pub comp: Option<String>,
     /// `--frame`: its current frame.
     pub frame: Option<i64>,
+    /// `--layer`: a layer to select and expand, by name.
+    pub layer: Option<String>,
 }
 
 /// Windows `--show` can open.
@@ -100,6 +102,15 @@ impl MishApp {
                     .map(|(id, _, _)| id)
             })
         });
+        let mut timelines: HashMap<Id, TimelineState> = HashMap::new();
+        if let (Some(id), Some(name), Some(s)) = (active_comp, &launch.layer, &launch.session)
+            && let Some(c) = s.doc.project().comp(id)
+            && let Some((lid, _)) = c.layers.iter().find(|(_, l)| &l.name == name)
+        {
+            let st = timelines.entry(id).or_default();
+            st.selected.insert(*lid);
+            st.expanded.insert(*lid);
+        }
         let mut times = HashMap::new();
         if let (Some(id), Some(f)) = (active_comp, launch.frame) {
             times.insert(id, f);
@@ -109,7 +120,8 @@ impl MishApp {
         let surface = dock.main_surface_mut();
         let [center, _left] = surface.split_left(NodeIndex::root(), 0.22, vec![Panel::Project]);
         let [center, _bottom] = surface.split_below(center, 0.6, vec![Panel::Timeline]);
-        let [_center, _right] = surface.split_right(center, 0.72, vec![Panel::EffectControls]);
+        let [_center, _right] =
+            surface.split_right(center, 0.72, vec![Panel::Properties, Panel::EffectControls]);
         let dialog = match launch.show.as_deref() {
             Some("palette") => Dialog::Palette(Default::default()),
             Some("settings") => Dialog::Settings,
@@ -147,7 +159,7 @@ impl MishApp {
             viewer,
             views: HashMap::new(),
             times,
-            timelines: HashMap::new(),
+            timelines,
             media_problem,
             ppp: cc.egui_ctx.pixels_per_point(),
         };

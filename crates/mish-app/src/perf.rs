@@ -97,6 +97,7 @@ fn a_timeline_of_500_layers_stays_within_the_frame_budget() {
             show: None,
             comp: None,
             frame: None,
+            layer: None,
         },
     );
     let mut frame = eframe::Frame::_new_kittest();

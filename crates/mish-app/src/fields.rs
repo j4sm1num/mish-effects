@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Number fields: drag sideways to change the value, click to type one.
+//!
+//! Typing accepts arithmetic: `1920/2`, `(100 - 8) * 1.5`, `2^8`. Input that starts with
+//! `+`, `*` or `/` applies to the value already there (`*2` doubles it, `+10` adds ten);
+//! a leading `-` is a negative number, as people expect. Dragging sends one change per
+//! frame under one gesture, so a whole drag is one undo step.
+
+use crate::theme::{ERROR, LEMON};
+use crate::widgets;
+use egui::{Align2, CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
+use mish_core::history::Gesture;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The value of an arithmetic expression, or why it has none.
+pub fn eval(text: &str) -> Result<f64, String> {
+    let tokens = lex(text)?;
+    let mut p = Parser { t: &tokens, i: 0 };
+    let v = p.sum()?;
+    if p.i != tokens.len() {
+        return Err(format!("unexpected {:?}", tokens[p.i]));
+    }
+    if v.is_finite() {
+        Ok(v)
+    } else {
+        Err("not a finite number".into())
+    }
+}
+
+/// What typed text means for a field holding `current`.
+pub fn eval_typed(text: &str, current: f64) -> Result<f64, String> {
+    let t = text.trim();
+    // `,` is the decimal separator in Russian and many other languages.
+    let t = t.replace(',', ".");
+    match t.chars().next() {
+        Some('+' | '*' | '/' | '^') => eval(&format!("({current}){t}")),
+        _ => eval(&t),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tok {
+    Num(f64),
+    Op(char),
+}
+
+fn lex(s: &str) -> Result<Vec<Tok>, String> {
+    let mut out = Vec::new();
+    let b: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c.is_whitespace() {
+            i += 1;
+        } else if c.is_ascii_digit() || c == '.' {
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_digit() || b[i] == '.') {
+                i += 1;
+            }
+            // Exponent: 1e3, 2.5E-2.
+            if i < b.len() && (b[i] == 'e' || b[i] == 'E') {
+                let mut j = i + 1;
+                if j < b.len() && (b[j] == '+' || b[j] == '-') {
+                    j += 1;
+                }
+                if j < b.len() && b[j].is_ascii_digit() {
+                    i = j;
+                    while i < b.len() && b[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
+            }
+            let text: String = b[start..i].iter().collect();
+            out.push(Tok::Num(
+                text.parse().map_err(|_| format!("not a number: {text}"))?,
+            ));
+        } else if "+-*/^()%".contains(c) {
+            out.push(Tok::Op(c));
+            i += 1;
+        } else {
+            return Err(format!("unexpected {c}"));
+        }
+    }
+    Ok(out)
+}
+
+struct Parser<'a> {
+    t: &'a [Tok],
+    i: usize,
+}
+
+impl Parser<'_> {
+    fn peek(&self) -> Option<Tok> {
+        self.t.get(self.i).copied()
+    }
+
+    fn sum(&mut self) -> Result<f64, String> {
+        let mut v = self.product()?;
+        while let Some(Tok::Op(c @ ('+' | '-'))) = self.peek() {
+            self.i += 1;
+            let r = self.product()?;
+            v = if c == '+' { v + r } else { v - r };
+        }
+        Ok(v)
+    }
+
+    fn product(&mut self) -> Result<f64, String> {
+        let mut v = self.power()?;
+        while let Some(Tok::Op(c @ ('*' | '/' | '%'))) = self.peek() {
+            self.i += 1;
+            let r = self.power()?;
+            v = match c {
+                '*' => v * r,
+                '/' => v / r,
+                _ => v % r,
+            };
+        }
+        Ok(v)
+    }
+
+    fn power(&mut self) -> Result<f64, String> {
+        let base = self.unary()?;
+        if let Some(Tok::Op('^')) = self.peek() {
+            self.i += 1;
+            // Right-associative: 2^3^2 = 2^9.
+            let e = self.power()?;
+            return Ok(base.powf(e));
+        }
+        Ok(base)
+    }
+
+    fn unary(&mut self) -> Result<f64, String> {
+        match self.peek() {
+            Some(Tok::Op('-')) => {
+                self.i += 1;
+                Ok(-self.unary()?)
+            }
+            Some(Tok::Op('+')) => {
+                self.i += 1;
+                self.unary()
+            }
+            _ => self.atom(),
+        }
+    }
+
+    fn atom(&mut self) -> Result<f64, String> {
+        match self.peek() {
+            Some(Tok::Num(n)) => {
+                self.i += 1;
+                Ok(n)
+            }
+            Some(Tok::Op('(')) => {
+                self.i += 1;
+                let v = self.sum()?;
+                if self.peek() != Some(Tok::Op(')')) {
+                    return Err("missing )".into());
+                }
+                self.i += 1;
+                Ok(v)
+            }
+            Some(t) => Err(format!("unexpected {t:?}")),
+            None => Err("empty".into()),
+        }
+    }
+}
+
+/// How a field shows its number.
+#[derive(Clone, Copy, Debug)]
+pub struct Format {
+    pub decimals: usize,
+    pub suffix: &'static str,
+    /// Change per point dragged.
+    pub speed: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+impl Format {
+    pub const fn plain(speed: f64) -> Format {
+        Format {
+            decimals: 1,
+            suffix: "",
+            speed,
+            min: f64::NEG_INFINITY,
+            max: f64::INFINITY,
+        }
+    }
+
+    pub const fn suffix(mut self, s: &'static str) -> Format {
+        self.suffix = s;
+        self
+    }
+
+    pub const fn range(mut self, min: f64, max: f64) -> Format {
+        self.min = min;
+        self.max = max;
+        self
+    }
+
+    pub fn text(&self, v: f64) -> String {
+        let s = if (v - v.round()).abs() < 0.5 * 10f64.powi(-(self.decimals as i32)) {
+            format!("{v:.0}")
+        } else {
+            format!("{v:.*}", self.decimals)
+        };
+        // No "-0".
+        let s = if s == "-0" { "0".to_owned() } else { s };
+        format!("{s}{}", self.suffix)
+    }
+}
+
+/// A change a field asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Change {
+    pub value: f64,
+    /// Set while dragging: all changes of one drag share it.
+    pub gesture: Option<Gesture>,
+}
+
+fn new_gesture() -> Gesture {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    Gesture((2 << 48) | NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+#[derive(Clone, Debug, Default)]
+struct State {
+    /// Text being typed, when the field is in typing mode.
+    editing: Option<String>,
+    error: bool,
+    /// Value at the start of a drag, and the drag's gesture.
+    drag: Option<(f64, Gesture)>,
+}
+
+/// A number field of `width` points. Returns the value to set, if it changed.
+pub fn number(
+    ui: &mut Ui,
+    id: egui::Id,
+    value: f64,
+    fmt: Format,
+    width: f32,
+    highlight: bool,
+) -> Option<Change> {
+    let p = widgets::palette(ui);
+    let key = id.with("number-field");
+    let mut st: State = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click_and_drag());
+    let mut out = None;
+
+    if let Some(text) = st.editing.as_mut() {
+        let edit_id = key.with("edit");
+        let r = ui.put(
+            rect,
+            egui::TextEdit::singleline(text)
+                .id(edit_id)
+                .font(FontId::monospace(12.0))
+                .margin(egui::Margin::symmetric(4, 2))
+                .text_color(if st.error { ERROR } else { p.text }),
+        );
+        if !r.has_focus() && !r.lost_focus() {
+            r.request_focus();
+            // Select everything on entry, so typing replaces the value.
+            if let Some(mut s) = egui::TextEdit::load_state(ui.ctx(), edit_id) {
+                s.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(text.chars().count()),
+                )));
+                s.store(ui.ctx(), edit_id);
+            }
+        }
+        let (enter, escape) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if escape {
+            st.editing = None;
+            st.error = false;
+        } else if r.lost_focus() || enter {
+            match eval_typed(text, value) {
+                Ok(v) => {
+                    let v = v.clamp(fmt.min, fmt.max);
+                    if v != value {
+                        out = Some(Change {
+                            value: v,
+                            gesture: None,
+                        });
+                    }
+                    st.editing = None;
+                    st.error = false;
+                }
+                Err(_) if enter => {
+                    st.error = true;
+                    r.request_focus();
+                }
+                // Clicking elsewhere with bad text gives up on it.
+                Err(_) => {
+                    st.editing = None;
+                    st.error = false;
+                }
+            }
+        }
+        if st.error {
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(3),
+                Stroke::new(1.0, ERROR),
+                egui::StrokeKind::Inside,
+            );
+        }
+    } else {
+        let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+        if resp.drag_started() {
+            st.drag = Some((value, new_gesture()));
+        }
+        if resp.dragged()
+            && let Some((start, gesture)) = st.drag
+        {
+            let m = ui.input(|i| i.modifiers);
+            let k = if m.shift {
+                10.0
+            } else if m.alt {
+                0.1
+            } else {
+                1.0
+            };
+            let total = f64::from(resp.total_drag_delta().map_or(0.0, |d| d.x));
+            let v = (start + total * fmt.speed * k).clamp(fmt.min, fmt.max);
+            // Round to what the field shows, so the number does not jitter.
+            let q = 10f64.powi(fmt.decimals as i32);
+            let v = (v * q).round() / q;
+            if v != value {
+                out = Some(Change {
+                    value: v,
+                    gesture: Some(gesture),
+                });
+            }
+        }
+        if resp.drag_stopped() {
+            st.drag = None;
+        }
+        if resp.clicked() {
+            st.editing = Some(fmt.text(value).trim_end_matches(fmt.suffix).to_owned());
+        }
+        if ui.is_rect_visible(rect) {
+            let bg = if resp.dragged() {
+                p.pressed
+            } else if resp.hovered() {
+                p.hover
+            } else {
+                egui::Color32::TRANSPARENT
+            };
+            ui.painter().rect_filled(rect, CornerRadius::same(3), bg);
+            ui.painter().text(
+                rect.left_center() + Vec2::new(4.0, 0.0),
+                Align2::LEFT_CENTER,
+                fmt.text(value),
+                FontId::monospace(12.0),
+                if highlight { LEMON } else { p.text },
+            );
+            // A dotted underline says "drag me".
+            let y = rect.bottom() - 2.0;
+            let mut x = rect.left() + 4.0;
+            let end = (rect.left() + 4.0 + width * 0.6).min(rect.right() - 4.0);
+            while x < end {
+                ui.painter().line_segment(
+                    [egui::pos2(x, y), egui::pos2((x + 1.0).min(end), y)],
+                    Stroke::new(1.0, p.text_faint),
+                );
+                x += 3.0;
+            }
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(key, st));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arithmetic() {
+        assert_eq!(eval("1920/2"), Ok(960.0));
+        assert_eq!(eval("(100 - 8) * 1.5"), Ok(138.0));
+        assert_eq!(eval("2^3^2"), Ok(512.0));
+        assert_eq!(eval("-3 + 5"), Ok(2.0));
+        assert_eq!(eval("1e3 + 2.5E-1"), Ok(1000.25));
+        assert_eq!(eval("7 % 4"), Ok(3.0));
+        assert!(eval("1/0").is_err());
+        assert!(eval("2 +").is_err());
+        assert!(eval("(1").is_err());
+        assert!(eval("abc").is_err());
+        assert!(eval("").is_err());
+    }
+
+    #[test]
+    fn typing_relative_to_the_value() {
+        assert_eq!(eval_typed("*2", 50.0), Ok(100.0));
+        assert_eq!(eval_typed("+10", 50.0), Ok(60.0));
+        assert_eq!(eval_typed("/4", 100.0), Ok(25.0));
+        // A leading minus is a negative number, not "subtract".
+        assert_eq!(eval_typed("-10", 50.0), Ok(-10.0));
+        // A decimal comma, as written in Russian.
+        assert_eq!(eval_typed("12,5", 0.0), Ok(12.5));
+        assert_eq!(eval_typed(" 42 ", 0.0), Ok(42.0));
+    }
+
+    #[test]
+    fn numbers_read_well() {
+        let f = Format::plain(1.0);
+        assert_eq!(f.text(960.0), "960");
+        assert_eq!(f.text(12.34), "12.3");
+        assert_eq!(f.text(-0.01), "0");
+        assert_eq!(Format::plain(1.0).suffix(" %").text(50.0), "50 %");
+    }
+}
+
+/// Fields driven by simulated input.
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use egui::Rect;
+    use egui_kittest::Harness;
+
+    struct W {
+        value: f64,
+        changes: Vec<Change>,
+        rect: Rect,
+    }
+
+    fn click(h: &mut Harness<'_, W>, at: egui::Pos2) {
+        h.hover_at(at);
+        h.step();
+        h.drag_at(at);
+        h.step();
+        h.drop_at(at);
+        h.step();
+    }
+
+    fn harness(value: f64) -> Harness<'static, W> {
+        Harness::builder()
+            .with_size(Vec2::new(300.0, 60.0))
+            .build_ui_state(
+                |ui, w: &mut W| {
+                    let before = ui.cursor().min;
+                    if let Some(c) = number(
+                        ui,
+                        egui::Id::unique("f"),
+                        w.value,
+                        Format::plain(0.5),
+                        120.0,
+                        false,
+                    ) {
+                        w.value = c.value;
+                        w.changes.push(c);
+                    }
+                    w.rect = Rect::from_min_size(before, Vec2::new(120.0, 20.0));
+                },
+                W {
+                    value,
+                    changes: Vec::new(),
+                    rect: Rect::NOTHING,
+                },
+            )
+    }
+
+    #[test]
+    fn dragging_changes_the_value_under_one_gesture() {
+        let mut h = harness(100.0);
+        h.run_steps(2);
+        let c = h.state().rect.center();
+        h.hover_at(c);
+        h.step();
+        h.drag_at(c);
+        h.step();
+        for k in 1..=5 {
+            h.hover_at(c + Vec2::new(8.0 * k as f32, 0.0));
+            h.step();
+        }
+        h.drop_at(c + Vec2::new(40.0, 0.0));
+        h.run_steps(2);
+        let w = h.state();
+        assert_eq!(w.value, 120.0, "40 points at 0.5 per point");
+        let gestures: std::collections::HashSet<_> = w.changes.iter().map(|c| c.gesture).collect();
+        assert_eq!(gestures.len(), 1);
+        assert!(gestures.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn typing_an_expression_sets_the_value() {
+        let mut h = harness(100.0);
+        h.run_steps(2);
+        let c = h.state().rect.center();
+        click(&mut h, c);
+        h.run_steps(2);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.event(egui::Event::Text("*3+1".into()));
+        h.step();
+        h.key_press(egui::Key::Enter);
+        h.run_steps(2);
+        let w = h.state();
+        assert_eq!(w.value, 301.0);
+        assert_eq!(w.changes.last().map(|c| c.gesture), Some(None));
+    }
+
+    #[test]
+    fn bad_text_is_kept_for_fixing_and_escape_cancels() {
+        let mut h = harness(5.0);
+        h.run_steps(2);
+        let c = h.state().rect.center();
+        click(&mut h, c);
+        h.run_steps(2);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.event(egui::Event::Text("2+".into()));
+        h.step();
+        h.key_press(egui::Key::Enter);
+        h.run_steps(2);
+        assert_eq!(h.state().value, 5.0);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        assert_eq!(h.state().value, 5.0);
+        assert!(h.state().changes.is_empty());
+    }
+}

@@ -18,9 +18,8 @@ use mish_core::command::{Command, LayerRef};
 use mish_core::history::Gesture;
 use mish_core::layer::{Switch, props};
 use mish_core::project::Comp;
-use mish_core::property::{Keyframe, Property, path};
+use mish_core::property::{Property, path};
 use mish_core::time::FrameRate;
-use mish_core::value::Value;
 use mish_core::{Id, Layer, Time};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -270,26 +269,6 @@ pub fn label_color(label: u8) -> Option<Color32> {
     match label {
         0 => None,
         n => Some(LABELS[(usize::from(n) - 1) % LABELS.len()]),
-    }
-}
-
-/// A property value as the list shows it.
-pub fn value_text(key: &str, v: &Value) -> String {
-    let n = |x: f64| {
-        if (x - x.round()).abs() < 0.05 {
-            format!("{x:.0}")
-        } else {
-            format!("{x:.1}")
-        }
-    };
-    match (key, v) {
-        ("prop-scale", Value::Vec3(a)) => format!("{} %, {} %", n(a[0]), n(a[1])),
-        ("prop-rotation", Value::Scalar(a)) => format!("{}°", n(*a)),
-        ("prop-opacity", Value::Scalar(a)) => format!("{} %", n(*a)),
-        (_, Value::Scalar(a)) => n(*a),
-        (_, Value::Vec2(a)) => format!("{}, {}", n(a[0]), n(a[1])),
-        (_, Value::Vec3(a)) => format!("{}, {}", n(a[0]), n(a[1])),
-        _ => String::new(),
     }
 }
 
@@ -974,22 +953,40 @@ fn row_ui(
             let Some(prop) = l.props.get(ppath) else {
                 return;
             };
-            painter.text(
-                pos2(list.left() + 136.0, cy),
-                Align2::LEFT_CENTER,
-                tr(key),
-                FontId::proportional(12.0),
-                p.text_dim,
-            );
+            // The value fields sit at the right; the name takes what is left of them.
+            let fw = 132.0;
+            let fields_left = list.right() - 36.0 - fw;
+            painter
+                .with_clip_rect(Rect::from_min_max(
+                    pos2(list.left(), r.top()),
+                    pos2(fields_left - 6.0, r.bottom()),
+                ))
+                .text(
+                    pos2(list.left() + 96.0, cy),
+                    Align2::LEFT_CENTER,
+                    tr(key),
+                    FontId::proportional(12.0),
+                    p.text_dim,
+                );
             let tau = layer_time(l, fr.frame_to_time(*cx.frame));
             let value = mish_anim::eval::value_at(prop, tau);
-            painter.text(
-                pos2(list.right() - 36.0, cy),
-                Align2::RIGHT_CENTER,
-                value_text(key, &value),
-                FontId::monospace(12.0),
-                if prop.is_animated() { LEMON } else { p.text },
+            // The value, editable: drag it or click and type.
+            let fr_rect = Rect::from_min_max(
+                pos2(list.right() - 36.0 - fw, r.top() + 2.0),
+                pos2(list.right() - 36.0, r.bottom() - 2.0),
             );
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr_rect));
+            if let Some((v, gesture)) = crate::properties::value_fields(
+                &mut child,
+                egui::Id::unique(("tl-val", cx.comp_id, row.layer, i)),
+                key,
+                &value,
+                prop.is_animated(),
+                fw,
+            ) {
+                let cmd = crate::properties::set_command(cx.at(row.layer), ppath, prop, tau, v);
+                cx.edits.push((cmd, gesture));
+            }
             // Stopwatch: start animating with a key here, or stop (keeping the value).
             let sw = Rect::from_center_size(pos2(list.right() - 18.0, cy), Vec2::splat(20.0));
             let resp = ui
@@ -1012,22 +1009,7 @@ fn row_ui(
                 },
             );
             if resp.clicked() {
-                let cmd = if prop.is_animated() {
-                    let mut still = prop.clone();
-                    still.keys.clear();
-                    still.value = value;
-                    Command::SetProperty {
-                        at: cx.at(row.layer),
-                        path: ppath.clone(),
-                        prop: still,
-                    }
-                } else {
-                    Command::SetKey {
-                        at: cx.at(row.layer),
-                        path: ppath.clone(),
-                        key: Keyframe::linear(tau, value, prop.temporal_dims()),
-                    }
-                };
+                let cmd = crate::properties::stopwatch(cx.at(row.layer), ppath, prop, tau, value);
                 cx.edits.push((cmd, None));
             }
             keys_ui(ui, st, geo, cx, row.layer, l, ppath, prop, time);
@@ -1414,23 +1396,6 @@ mod tests {
         assert_eq!(snap_to(11.2, &[0.0, 10.0, 12.0], 0.5), None);
         assert_eq!(short_time(25 * 61 + 3, FrameRate::FPS_25), "01:01:03");
     }
-
-    #[test]
-    fn values_read_well() {
-        assert_eq!(value_text("prop-opacity", &Value::Scalar(100.0)), "100 %");
-        assert_eq!(
-            value_text("prop-rotation", &Value::Scalar(-12.25)),
-            "-12.2°"
-        );
-        assert_eq!(
-            value_text("prop-position", &Value::Vec3([960.0, 540.5, 0.0])),
-            "960, 540.5"
-        );
-        assert_eq!(
-            value_text("prop-scale", &Value::Vec3([100.0, 50.0, 100.0])),
-            "100 %, 50 %"
-        );
-    }
 }
 
 /// The timeline driven by simulated pointer input, with its commands applied to a
@@ -1441,7 +1406,9 @@ mod ui_tests {
     use egui_kittest::Harness;
     use mish_core::layer::LayerKind;
     use mish_core::project::{CompSettings, MotionBlur};
+    use mish_core::property::Keyframe;
     use mish_core::time::FLICKS_PER_SECOND;
+    use mish_core::value::Value;
     use mish_core::{Doc, Project};
 
     const COMP: Id = Id(100);

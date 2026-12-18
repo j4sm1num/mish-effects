@@ -9,11 +9,13 @@
 mod actions;
 mod app;
 mod dialogs;
+mod fields;
 mod i18n;
 mod icons;
 mod panels;
 #[cfg(test)]
 mod perf;
+mod properties;
 mod session;
 mod settings;
 mod theme;
@@ -28,7 +30,7 @@ use std::process::ExitCode;
 use theme::Theme;
 
 const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black] [--lang en|ru] \
-                     [--comp <name>] [--frame <n>] \
+                     [--comp <name>] [--frame <n>] [--layer <name>] \
                      [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome]";
 /// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
 /// so it follows the macOS icon grid; elsewhere the rounded tile.
@@ -49,6 +51,7 @@ struct Args {
     show: Option<String>,
     comp: Option<String>,
     frame: Option<i64>,
+    layer: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -72,6 +75,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--screenshot" => a.screenshot = Some(value()?.into()),
             "--comp" => a.comp = Some(value()?),
+            "--layer" => a.layer = Some(value()?),
             "--frame" => {
                 let v = value()?;
                 a.frame = Some(v.parse().map_err(|_| format!("not a frame number: {v}"))?);
@@ -129,7 +133,7 @@ fn main() -> ExitCode {
         ..Default::default()
     };
     let (theme, lang, show) = (args.theme, args.lang, args.show);
-    let (comp, frame) = (args.comp, args.frame);
+    let (comp, frame, layer) = (args.comp, args.frame, args.layer);
     let res = eframe::run_native(
         APP_ID,
         options,
@@ -157,6 +161,7 @@ fn main() -> ExitCode {
                 show,
                 comp,
                 frame,
+                layer,
             };
             Ok(Box::new(MishApp::new(cc, launch)))
         }),
