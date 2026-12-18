@@ -50,6 +50,7 @@ fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 sys-locale = "0.3"
 egui_kittest = "0.38"
+rfd = "0.18"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

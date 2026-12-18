@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Project and file operations of the window: new, open, save, import, compositions,
+//! unsaved changes, dropped files and closing.
+
+use super::MishApp;
+use crate::dialogs::{After, CompForm, Dialog};
+use crate::files;
+use crate::i18n::{tr, trf};
+use crate::panels::Request;
+use crate::session::Session;
+use mish_core::command::Command;
+use mish_core::project::{CompSettings, ItemKind};
+use mish_core::time::FrameRate;
+use mish_core::{Id, Time};
+use std::path::PathBuf;
+
+impl MishApp {
+    /// Leave the current project for `after`, asking first if it has unsaved changes.
+    pub(super) fn leave(&mut self, after: After) {
+        if self.is_dirty() {
+            self.dialog = Dialog::Unsaved(after);
+        } else {
+            self.go(after);
+        }
+    }
+
+    /// Do what was waiting for the project to be closed.
+    pub(super) fn go(&mut self, after: After) {
+        match after {
+            After::New => self.replace_session(Session::untitled()),
+            After::Open(path) => {
+                self.notice = Some(trf(
+                    "status-opening",
+                    &[("path", path.display().to_string().into())],
+                ));
+                self.jobs.open(path);
+            }
+            After::Quit => {
+                self.allow_close = true;
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    pub(super) fn open_dialog(&mut self) {
+        if let Some(path) = files::pick_project() {
+            self.leave(After::Open(path));
+        }
+    }
+
+    /// Save; a project without a file asks where. False if nothing was saved.
+    pub(super) fn save(&mut self) -> bool {
+        let Some(s) = &mut self.session else {
+            return false;
+        };
+        if s.save() {
+            return true;
+        }
+        self.save_as()
+    }
+
+    pub(super) fn save_as(&mut self) -> bool {
+        let Some(s) = &mut self.session else {
+            return false;
+        };
+        match files::pick_save(s.path.as_deref()) {
+            Some(path) => {
+                s.save_as(&path);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn import_dialog(&mut self) {
+        let paths = files::pick_media();
+        self.import(paths);
+    }
+
+    pub(super) fn import(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let managed = self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.doc.project().settings.working_space.is_some());
+        self.notice = Some(trf(
+            "status-importing",
+            &[("n", (paths.len() as i64).into())],
+        ));
+        self.jobs.import(paths, managed);
+    }
+
+    /// A different project: views, times and selections start over.
+    pub(super) fn replace_session(&mut self, s: Session) {
+        let p = s.doc.project();
+        self.active_comp = p
+            .comps()
+            .max_by_key(|(id, _, c)| (c.layers.len(), std::cmp::Reverse(*id)))
+            .map(|(id, _, _)| id);
+        self.session = Some(s);
+        self.times.clear();
+        self.views.clear();
+        self.timelines.clear();
+        self.project_selected = None;
+        self.generation += 1;
+    }
+
+    /// Finished background work: an opened project, imported files.
+    pub(super) fn poll_jobs(&mut self) {
+        for done in self.jobs.poll() {
+            match done {
+                files::Done::Opened(_, Ok(s)) => {
+                    self.notice = None;
+                    self.replace_session(*s);
+                }
+                files::Done::Opened(path, Err(e)) => {
+                    self.notice = Some(trf(
+                        "status-open-failed",
+                        &[
+                            ("path", path.display().to_string().into()),
+                            ("why", e.into()),
+                        ],
+                    ));
+                }
+                files::Done::Imported(list) => self.add_imported(list),
+            }
+        }
+    }
+
+    fn add_imported(&mut self, list: Vec<files::Imported>) {
+        let Some(s) = &mut self.session else {
+            return;
+        };
+        let mut next = s.doc.project().peek_id().0;
+        let mut commands = Vec::new();
+        let mut failed = Vec::new();
+        let mut last = None;
+        for (path, r) in list {
+            match r {
+                Ok((name, footage)) => {
+                    let id = Id(next);
+                    next += 1;
+                    last = Some(id);
+                    commands.push(Command::AddFootage {
+                        id,
+                        name,
+                        parent: None,
+                        footage,
+                    });
+                }
+                Err(e) => failed.push(format!(
+                    "{}: {e}",
+                    path.file_name().map_or_else(
+                        || path.display().to_string(),
+                        |n| n.to_string_lossy().into_owned()
+                    )
+                )),
+            }
+        }
+        let added = commands.len();
+        if added > 0 {
+            s.apply_in(
+                Command::Batch {
+                    label: "cmd-import".into(),
+                    commands,
+                },
+                None,
+            );
+            self.project_selected = last;
+        }
+        self.notice = if failed.is_empty() {
+            Some(trf("status-imported", &[("n", (added as i64).into())]))
+        } else {
+            Some(trf(
+                "status-import-failed",
+                &[
+                    ("n", (failed.len() as i64).into()),
+                    ("why", failed.join("; ").into()),
+                ],
+            ))
+        };
+    }
+
+    /// A name for a new composition that no item has yet.
+    pub(super) fn new_comp_name(&self) -> String {
+        let taken = |n: &str| {
+            self.session
+                .as_ref()
+                .is_some_and(|s| s.doc.project().items.values().any(|i| i.name == n))
+        };
+        (1..)
+            .map(|k| trf("comp-default-name", &[("n", (k as i64).into())]))
+            .find(|n| !taken(n))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn comp_settings_dialog(&mut self, id: Id) {
+        let Some(p) = self.session.as_ref().map(|s| s.doc.project()) else {
+            return;
+        };
+        if let (Some(item), Some(c)) = (p.items.get(&id), p.comp(id)) {
+            self.dialog = Dialog::Comp(CompForm::from_settings(
+                Some(id),
+                item.name.clone(),
+                &c.settings,
+            ));
+        }
+    }
+
+    /// The composition window's OK: a new composition, or new settings for one.
+    pub(super) fn accept_comp(&mut self, f: &CompForm) {
+        let Some(s) = &mut self.session else {
+            return;
+        };
+        let settings = f.settings();
+        let name = f.name.trim().to_owned();
+        match f.editing {
+            Some(comp) => {
+                let mut commands = vec![Command::SetCompSettings { comp, settings }];
+                if s.doc
+                    .project()
+                    .items
+                    .get(&comp)
+                    .is_some_and(|i| i.name != name)
+                {
+                    commands.push(Command::RenameItem { id: comp, name });
+                }
+                s.apply_in(
+                    Command::Batch {
+                        label: "cmd-composition-settings".into(),
+                        commands,
+                    },
+                    None,
+                );
+            }
+            None => {
+                let id = s.doc.project().peek_id();
+                s.apply_in(
+                    Command::AddComp {
+                        id,
+                        name,
+                        parent: None,
+                        settings,
+                    },
+                    None,
+                );
+                if s.doc.project().comp(id).is_some() {
+                    self.active_comp = Some(id);
+                }
+            }
+        }
+    }
+
+    /// Requests from the panels that need the whole window.
+    pub(super) fn handle_request(&mut self, r: Request) {
+        match r {
+            Request::CompFromFootage(item) => self.comp_from_footage(item),
+            Request::AddToComp(item) => self.add_to_comp(item),
+            Request::CompSettings(id) => self.comp_settings_dialog(id),
+        }
+    }
+
+    /// A composition the size, rate and length of a footage item, with it as a layer.
+    fn comp_from_footage(&mut self, item: Id) {
+        let Some(s) = &mut self.session else {
+            return;
+        };
+        let p = s.doc.project();
+        let Some(it) = p.items.get(&item) else {
+            return;
+        };
+        let ItemKind::Footage(f) = &it.kind else {
+            return;
+        };
+        let Some(m) = f.meta.clone() else {
+            return;
+        };
+        let base = crate::dialogs::default_comp();
+        let rate = if m.has_video && !m.still {
+            f.frame_rate.unwrap_or(m.frame_rate)
+        } else {
+            base.frame_rate
+        };
+        let duration = if m.still || m.duration <= Time::ZERO {
+            base.duration
+        } else {
+            // Whole frames, at least the footage's length.
+            let frames = (m.duration.as_seconds_f64() * rate.as_f64())
+                .ceil()
+                .max(1.0) as i64;
+            rate.frame_to_time(frames)
+        };
+        let settings = CompSettings {
+            width: if m.width > 0 { m.width } else { base.width },
+            height: if m.height > 0 { m.height } else { base.height },
+            frame_rate: rate,
+            duration,
+            ..base
+        };
+        let comp = p.peek_id();
+        let layer = mish_media::source::footage_layer(&it.name, item, &m, &settings);
+        let name = it.name.clone();
+        s.apply_in(
+            Command::Batch {
+                label: "cmd-new-composition".into(),
+                commands: vec![
+                    Command::AddComp {
+                        id: comp,
+                        name,
+                        parent: None,
+                        settings,
+                    },
+                    Command::AddLayer {
+                        comp,
+                        id: Id(comp.0 + 1),
+                        index: 0,
+                        layer: Box::new(layer),
+                    },
+                ],
+            },
+            None,
+        );
+        if s.doc.project().comp(comp).is_some() {
+            self.active_comp = Some(comp);
+        }
+    }
+
+    /// The footage as the top layer of the active composition, from the current frame.
+    fn add_to_comp(&mut self, item: Id) {
+        let (Some(s), Some(comp)) = (&mut self.session, self.active_comp) else {
+            return;
+        };
+        let p = s.doc.project();
+        let (Some(it), Some(c)) = (p.items.get(&item), p.comp(comp)) else {
+            return;
+        };
+        let ItemKind::Footage(f) = &it.kind else {
+            return;
+        };
+        let Some(m) = f.meta.clone() else {
+            return;
+        };
+        let mut layer = mish_media::source::footage_layer(&it.name, item, &m, &c.settings);
+        // Start where the playhead is.
+        let fr: FrameRate = c.settings.frame_rate;
+        let at = fr.frame_to_time(self.times.get(&comp).copied().unwrap_or(0));
+        let len = Time(layer.out_point.0 - layer.in_point.0);
+        layer.start_time = at;
+        layer.in_point = at;
+        layer.out_point = Time(at.0.saturating_add(len.0)).min(c.settings.duration);
+        let id = p.peek_id();
+        s.apply_in(
+            Command::AddLayer {
+                comp,
+                id,
+                index: 0,
+                layer: Box::new(layer),
+            },
+            None,
+        );
+        let st = self.timelines.entry(comp).or_default();
+        st.selected.clear();
+        st.selected.insert(id);
+    }
+
+    /// Files dropped on the window: a project opens, anything else is imported.
+    pub(super) fn handle_drops(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        });
+        if dropped.is_empty() {
+            return;
+        }
+        let (projects, media): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("mish"))
+        });
+        if let Some(p) = projects.into_iter().next() {
+            self.leave(After::Open(p));
+        } else {
+            self.import(media);
+        }
+    }
+
+    /// Closing the window with unsaved changes asks first.
+    pub(super) fn handle_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.is_dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.dialog = Dialog::Unsaved(After::Quit);
+        }
+    }
+
+    /// The title of the window: project name, with a dot when it has unsaved changes.
+    pub(super) fn window_title(&self) -> String {
+        match &self.session {
+            Some(s) if s.is_dirty() => format!("{} • {}", s.title(), tr("app-name")),
+            Some(s) => format!("{} — {}", s.title(), tr("app-name")),
+            None => tr("app-name").to_owned(),
+        }
+    }
+}

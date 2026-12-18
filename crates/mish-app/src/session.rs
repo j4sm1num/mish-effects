@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! An open project: the document with its history, its file and its crash journal.
 
-use crate::i18n::{command_error, command_label, trf};
+use crate::i18n::{command_error, command_label, tr, trf};
 use mish_core::{Command, Doc};
 use mish_project::journal::{self, Journal};
 use std::path::{Path, PathBuf};
 
 pub struct Session {
-    pub path: PathBuf,
+    /// The project file; `None` until a new project is first saved.
+    pub path: Option<PathBuf>,
     pub doc: Doc,
     /// Created on the first change, so opening a file leaves nothing next to it.
     journal: Option<Journal>,
@@ -34,7 +35,7 @@ impl Session {
                     ],
                 );
                 return Ok(Session {
-                    path: path.to_path_buf(),
+                    path: Some(path.to_path_buf()),
                     doc: rec.doc,
                     journal: Some(journal),
                     saved_bytes: std::fs::read(path).ok(),
@@ -50,13 +51,35 @@ impl Session {
         let project = mish_project::from_bytes(&bytes, &mish_project::base_dir(path))
             .map_err(|e| format!("{shown}: {e}"))?;
         Ok(Session {
-            path: path.to_path_buf(),
+            path: Some(path.to_path_buf()),
             doc: Doc::new(project),
             journal: None,
             saved_bytes: Some(bytes),
             saved_revision: 0,
             status: String::new(),
         })
+    }
+
+    /// A new, empty project with no file yet. It has no crash journal until it is saved:
+    /// the journal lives next to the project file.
+    pub fn untitled() -> Session {
+        Session {
+            path: None,
+            doc: Doc::new(mish_core::Project::new()),
+            journal: None,
+            saved_bytes: None,
+            saved_revision: 0,
+            status: String::new(),
+        }
+    }
+
+    /// The file name, or "Untitled".
+    pub fn title(&self) -> String {
+        self.path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| tr("untitled").to_owned())
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -92,8 +115,11 @@ impl Session {
         if events.is_empty() {
             return;
         }
+        let Some(path) = &self.path else {
+            return;
+        };
         if self.journal.is_none() {
-            let jpath = journal::journal_path(&self.path);
+            let jpath = journal::journal_path(path);
             match Journal::create(&jpath, self.saved_bytes.as_deref()) {
                 Ok(j) => self.journal = Some(j),
                 Err(e) => {
@@ -109,9 +135,31 @@ impl Session {
         }
     }
 
-    pub fn save(&mut self) {
+    /// Save to the project's file. False when it has none yet: ask where, then
+    /// [`Session::save_as`].
+    pub fn save(&mut self) -> bool {
+        let Some(path) = self.path.clone() else {
+            return false;
+        };
         self.flush_journal();
-        match mish_project::save(self.doc.project(), &self.path) {
+        self.write(&path);
+        true
+    }
+
+    /// Save to a new file, which becomes the project's file.
+    pub fn save_as(&mut self, path: &Path) {
+        // The journal belongs to the old file; its changes are in the new one now.
+        if let Some(j) = self.journal.take()
+            && let Err(e) = j.discard()
+        {
+            eprintln!("warning: journal not removed: {e}");
+        }
+        self.path = Some(path.to_path_buf());
+        self.write(path);
+    }
+
+    fn write(&mut self, path: &Path) {
+        match mish_project::save(self.doc.project(), path) {
             Ok(bytes) => {
                 self.saved_revision = self.doc.revision();
                 self.saved_bytes = Some(bytes);
@@ -123,7 +171,7 @@ impl Session {
                 }
                 self.status = trf(
                     "status-saved",
-                    &[("path", self.path.display().to_string().into())],
+                    &[("path", path.display().to_string().into())],
                 );
             }
             Err(e) => self.status = trf("status-save-failed", &[("why", e.to_string().into())]),

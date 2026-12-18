@@ -5,11 +5,13 @@
 app-name = MISH Effects
 lang-en = English
 lang-ru = Русский
+untitled = Untitled
 
 ## Menus
 
 menu-file = File
 menu-edit = Edit
+menu-comp = Composition
 menu-view = View
 menu-time = Time
 menu-help = Help
@@ -17,6 +19,12 @@ menu-help = Help
 ## Actions
 
 action-save = Save
+action-new-project = New Project
+action-open = Open Project
+action-save-as = Save As
+action-import = Import
+action-new-comp = New Composition
+action-comp-settings = Composition Settings
 action-undo = Undo
 action-redo = Redo
 action-undo-what = Undo { $what }
@@ -101,6 +109,7 @@ panel-properties = Properties
 empty-no-project = No project open
 empty-open-hint = Open one with  mish --open project.mish
 empty-project = The project is empty
+empty-project-hint = Import files, or drop them on the window
 empty-no-comp = No composition selected
 empty-pick-comp = Choose one in the Project panel
 empty-no-layers = No layers
@@ -170,10 +179,57 @@ status-software-gpu = Software rendering, no hardware GPU found · { $adapter }
 status-no-gpu = No GPU renderer
 status-no-media = Footage cannot be shown: the media helper is missing
 status-version = v{ $version }  pre-alpha
+status-opening = Opening { $path }…
+status-open-failed = Could not open { $path }: { $why }
+status-importing = Reading { $n ->
+        [one] one file
+       *[other] { $n } files
+    }…
+status-imported = Imported { $n ->
+        [one] one file
+       *[other] { $n } files
+    }
+status-import-failed = { $n ->
+        [one] One file
+       *[other] { $n } files
+    } could not be imported: { $why }
+drop-hint = Drop to import, or to open a project
 
 ## Dialogs
 
 button-close = Close
+button-cancel = Cancel
+button-ok = OK
+unsaved-title = Save changes to { $name }?
+unsaved-body = Your changes will be lost if you do not save them.
+unsaved-save = Save
+unsaved-discard = Don't Save
+dialog-open-title = Open a project
+dialog-save-title = Save the project
+dialog-import-title = Import files
+dialog-filter-project = MISH project
+dialog-filter-media = Video, image and audio files
+dialog-filter-all = All files
+comp-title-new = New Composition
+comp-title-edit = Composition Settings
+comp-name = Name
+comp-size = Size
+comp-rate = Frame rate
+comp-duration = Duration
+unit-seconds = {" "}s
+comp-frames = { $n } frames
+comp-background = Background
+comp-default-name = Composition { $n }
+size-hd = Full HD
+size-uhd = 4K UHD
+size-720 = HD 720
+size-square = Square
+size-vertical = Vertical 9:16
+size-4-5 = Portrait 4:5
+size-custom = Custom
+project-open-comp = Open
+project-add-to-comp = Add to Composition
+project-comp-from-footage = New Composition from Footage
 
 palette-hint = Type a command
 palette-nothing = No matching commands

@@ -6,11 +6,13 @@
 app-name = MISH Effects
 lang-en = English
 lang-ru = Русский
+untitled = Без имени
 
 ## Меню
 
 menu-file = Файл
 menu-edit = Правка
+menu-comp = Композиция
 menu-view = Вид
 menu-time = Время
 menu-help = Справка
@@ -18,6 +20,12 @@ menu-help = Справка
 ## Действия
 
 action-save = Сохранить
+action-new-project = Новый проект
+action-open = Открыть проект
+action-save-as = Сохранить как
+action-import = Импорт
+action-new-comp = Новая композиция
+action-comp-settings = Настройки композиции
 action-undo = Отменить
 action-redo = Повторить
 action-undo-what = Отменить: { $what }
@@ -102,6 +110,7 @@ panel-properties = Свойства
 empty-no-project = Проект не открыт
 empty-open-hint = Откройте его командой  mish --open project.mish
 empty-project = Проект пуст
+empty-project-hint = Импортируйте файлы или перетащите их в окно
 empty-no-comp = Композиция не выбрана
 empty-pick-comp = Выберите её на панели «Проект»
 empty-no-layers = Нет слоёв
@@ -173,10 +182,63 @@ status-software-gpu = Программная отрисовка, аппарат�
 status-no-gpu = Нет отрисовки на GPU
 status-no-media = Футаж не показывается: нет помощника для медиафайлов
 status-version = v{ $version }  пре-альфа
+status-opening = Открытие { $path }…
+status-open-failed = Не удалось открыть { $path }: { $why }
+status-importing = Чтение { $n ->
+        [one] { $n } файла
+       *[other] { $n } файлов
+    }…
+status-imported = Импортировано: { $n ->
+        [one] { $n } файл
+        [few] { $n } файла
+       *[many] { $n } файлов
+    }
+status-import-failed = Не удалось импортировать { $n ->
+        [one] { $n } файл
+        [few] { $n } файла
+       *[many] { $n } файлов
+    }: { $why }
+drop-hint = Отпустите, чтобы импортировать файлы или открыть проект
 
 ## Окна
 
 button-close = Закрыть
+button-cancel = Отмена
+button-ok = ОК
+unsaved-title = Сохранить изменения в { $name }?
+unsaved-body = Если не сохранить, изменения пропадут.
+unsaved-save = Сохранить
+unsaved-discard = Не сохранять
+dialog-open-title = Открыть проект
+dialog-save-title = Сохранить проект
+dialog-import-title = Импорт файлов
+dialog-filter-project = Проект MISH
+dialog-filter-media = Видео, изображения и звук
+dialog-filter-all = Все файлы
+comp-title-new = Новая композиция
+comp-title-edit = Настройки композиции
+comp-name = Имя
+comp-size = Размер
+comp-rate = Частота кадров
+comp-duration = Длительность
+unit-seconds = {" "}с
+comp-frames = { $n ->
+        [one] { $n } кадр
+        [few] { $n } кадра
+       *[many] { $n } кадров
+    }
+comp-background = Фон
+comp-default-name = Композиция { $n }
+size-hd = Full HD
+size-uhd = 4K UHD
+size-720 = HD 720
+size-square = Квадрат
+size-vertical = Вертикальное 9:16
+size-4-5 = Портрет 4:5
+size-custom = Свой
+project-open-comp = Открыть
+project-add-to-comp = Добавить в композицию
+project-comp-from-footage = Новая композиция из футажа
 
 palette-hint = Введите команду
 palette-nothing = Подходящих команд нет

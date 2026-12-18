@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The window driven frame by frame: files dropped on it, a composition made from them,
+//! the project saved and opened again. Needs `ffmpeg` and the media helper; without them
+//! it skips, unless `MISH_REQUIRE_FFMPEG=1`.
+
+use super::{Launch, MishApp};
+use crate::panels::Request;
+use crate::session::Session;
+use mish_core::project::ItemKind;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+fn tools() -> bool {
+    let ff = std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    let helper = mish_media::client::HelperCommand::locate().is_ok();
+    if std::env::var("MISH_REQUIRE_FFMPEG").as_deref() == Ok("1") {
+        assert!(ff && helper, "ffmpeg {ff}, media helper {helper}");
+    }
+    ff && helper
+}
+
+struct Window {
+    ctx: egui::Context,
+    app: MishApp,
+    frame: eframe::Frame,
+}
+
+impl Window {
+    fn new(session: Session) -> Window {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let app = MishApp::new(
+            &cc,
+            Launch {
+                session: Some(session),
+                adapter: "test".into(),
+                ..Launch::default()
+            },
+        );
+        Window {
+            ctx,
+            app,
+            frame: eframe::Frame::_new_kittest(),
+        }
+    }
+
+    fn step(&mut self, input: egui::RawInput) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
+            ..input
+        };
+        let mut out = self.ctx.run_ui(input, |ui| {
+            eframe::App::ui(&mut self.app, ui, &mut self.frame)
+        });
+        out.textures_delta.clear();
+    }
+
+    /// Frames until background work is done (at most `limit`).
+    fn settle(&mut self, limit: Duration) {
+        let start = Instant::now();
+        while self.app.jobs.busy() && start.elapsed() < limit {
+            std::thread::sleep(Duration::from_millis(10));
+            self.step(egui::RawInput::default());
+        }
+        self.step(egui::RawInput::default());
+    }
+}
+
+#[test]
+fn dropped_footage_becomes_a_composition_that_saves_and_opens() {
+    if !tools() {
+        return;
+    }
+    let dir = std::env::temp_dir().join("mish-app-flow");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let clip = dir.join("drop clip.mp4");
+    let o = std::process::Command::new("ffmpeg")
+        .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc2=s=320x180:r=25:d=2")
+        .args(["-f", "lavfi", "-i", "sine=f=440:d=2"])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(&clip)
+        .output()
+        .expect("ffmpeg");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    let mut w = Window::new(Session::untitled());
+    w.step(egui::RawInput::default());
+    // Drop the file on the window: it is read in the background and imported.
+    w.step(egui::RawInput {
+        dropped_files: vec![std::sync::Arc::new(Dropped(clip.clone()))],
+        ..Default::default()
+    });
+    w.settle(Duration::from_secs(30));
+    let s = w.app.session.as_ref().expect("session");
+    let (item, it) = s
+        .doc
+        .project()
+        .items
+        .iter()
+        .next()
+        .map(|(id, it)| (*id, it.clone()))
+        .expect("the dropped file was imported");
+    assert_eq!(it.name, "drop clip.mp4");
+    let ItemKind::Footage(f) = &it.kind else {
+        panic!("not footage: {:?}", it.kind);
+    };
+    let m = f.meta.clone().expect("meta");
+    assert_eq!((m.width, m.height), (320, 180));
+    assert!(m.has_audio);
+    assert_eq!(w.app.project_selected, Some(item));
+    assert_eq!(s.doc.undo_labels().last(), Some("cmd-import"));
+
+    // A composition from it: its size, rate and length, with the clip as a layer.
+    w.app.handle_request(Request::CompFromFootage(item));
+    w.step(egui::RawInput::default());
+    let s = w.app.session.as_ref().expect("session");
+    let comp = w.app.active_comp.expect("the new composition is active");
+    let c = s.doc.project().comp(comp).expect("comp");
+    assert_eq!((c.settings.width, c.settings.height), (320, 180));
+    assert_eq!(c.settings.frame_rate, mish_core::time::FrameRate::FPS_25);
+    assert_eq!(c.settings.duration_frames(), 50);
+    assert_eq!(c.layers.len(), 1);
+    assert!(c.layers.values().all(|l| l.switches.audio));
+
+    // Save under a name, open it again in the background.
+    let file = dir.join("flow.mish");
+    let _ = std::fs::remove_file(&file);
+    w.app.session.as_mut().expect("session").save_as(&file);
+    assert!(file.is_file());
+    assert!(!w.app.is_dirty());
+    w.app.go(super::After::Open(file.clone()));
+    w.settle(Duration::from_secs(10));
+    let s = w.app.session.as_ref().expect("session");
+    assert_eq!(s.path.as_deref(), Some(file.as_path()));
+    assert_eq!(s.doc.project().comps().count(), 1);
+    assert_eq!(w.app.generation, 1, "a new project generation");
+}
+
+#[test]
+fn a_dirty_project_asks_before_it_is_replaced() {
+    let mut w = Window::new(Session::untitled());
+    w.step(egui::RawInput::default());
+    w.app.run(crate::actions::Action::NewComp);
+    let crate::dialogs::Dialog::Comp(form) = &w.app.dialog else {
+        panic!("the composition window opens");
+    };
+    let form = form.clone();
+    w.app.dialog = crate::dialogs::Dialog::None;
+    w.app.accept_comp(&form);
+    assert!(w.app.is_dirty());
+    w.app.run(crate::actions::Action::NewProject);
+    assert!(matches!(
+        w.app.dialog,
+        crate::dialogs::Dialog::Unsaved(super::After::New)
+    ));
+    // Not saving: a new, empty project.
+    w.app.dialog = crate::dialogs::Dialog::None;
+    w.app.go(super::After::New);
+    let s = w.app.session.as_ref().expect("session");
+    assert!(s.doc.project().items.is_empty());
+    assert!(s.path.is_none());
+}

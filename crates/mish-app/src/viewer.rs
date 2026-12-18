@@ -14,6 +14,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 /// What a frame on screen was made from. A new request is sent only when this changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameKey {
+    /// Which project of the window's life this is (ids repeat across projects).
+    pub generation: u64,
     pub comp: Id,
     pub frame: i64,
     pub downsample: u32,

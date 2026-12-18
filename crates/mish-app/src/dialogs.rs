@@ -11,6 +11,8 @@ use crate::widgets::{self, ROW};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Sense, Stroke, Ui, Vec2,
 };
+use mish_core::project::CompSettings;
+use mish_core::time::FrameRate;
 
 #[derive(Debug, Default)]
 pub enum Dialog {
@@ -20,6 +22,110 @@ pub enum Dialog {
     Settings,
     Shortcuts(ShortcutsState),
     Welcome,
+    /// The project has unsaved changes and is about to be closed.
+    Unsaved(After),
+    Comp(CompForm),
+}
+
+/// What to do once the unsaved changes are dealt with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum After {
+    New,
+    Open(std::path::PathBuf),
+    Quit,
+}
+
+/// Frame rates offered for compositions.
+pub const RATES: [(FrameRate, &str); 8] = [
+    (FrameRate::FPS_23_976, "23.976"),
+    (FrameRate::FPS_24, "24"),
+    (FrameRate::FPS_25, "25"),
+    (FrameRate::FPS_29_97, "29.97"),
+    (FrameRate::FPS_30, "30"),
+    (FrameRate::FPS_50, "50"),
+    (FrameRate::FPS_59_94, "59.94"),
+    (FrameRate::FPS_60, "60"),
+];
+
+/// Sizes offered for compositions: name key, width, height.
+pub const SIZES: [(&str, u32, u32); 6] = [
+    ("size-hd", 1920, 1080),
+    ("size-uhd", 3840, 2160),
+    ("size-720", 1280, 720),
+    ("size-square", 1080, 1080),
+    ("size-vertical", 1080, 1920),
+    ("size-4-5", 1080, 1350),
+];
+
+/// The fields of the composition settings window.
+#[derive(Clone, Debug)]
+pub struct CompForm {
+    /// The composition being changed; `None` makes a new one.
+    pub editing: Option<mish_core::Id>,
+    pub name: String,
+    pub width: f64,
+    pub height: f64,
+    pub rate: usize,
+    pub seconds: f64,
+    pub background: [f32; 3],
+    /// Keep other settings of an existing composition.
+    pub base: CompSettings,
+}
+
+impl CompForm {
+    pub fn new(name: String) -> CompForm {
+        CompForm::from_settings(None, name, &default_comp())
+    }
+
+    pub fn from_settings(
+        editing: Option<mish_core::Id>,
+        name: String,
+        c: &CompSettings,
+    ) -> CompForm {
+        let rate = RATES
+            .iter()
+            .position(|(r, _)| *r == c.frame_rate)
+            .unwrap_or(3);
+        CompForm {
+            editing,
+            name,
+            width: f64::from(c.width),
+            height: f64::from(c.height),
+            rate,
+            seconds: c.duration.as_seconds_f64(),
+            background: c.background.map(|v| v as f32),
+            base: c.clone(),
+        }
+    }
+
+    /// The settings the form describes.
+    pub fn settings(&self) -> CompSettings {
+        let fr = RATES[self.rate.min(RATES.len() - 1)].0;
+        // Whole frames: the duration rounds to the nearest frame of the rate.
+        let frames = (self.seconds * fr.as_f64()).round().max(1.0) as i64;
+        CompSettings {
+            width: self.width.round().clamp(1.0, 30_000.0) as u32,
+            height: self.height.round().clamp(1.0, 30_000.0) as u32,
+            frame_rate: fr,
+            duration: fr.frame_to_time(frames),
+            background: self.background.map(f64::from),
+            ..self.base.clone()
+        }
+    }
+}
+
+/// A new composition's settings: full HD, 29.97 fps, ten seconds, dark grey.
+pub fn default_comp() -> CompSettings {
+    CompSettings {
+        width: 1920,
+        height: 1080,
+        pixel_aspect: [1, 1],
+        frame_rate: FrameRate::FPS_29_97,
+        duration: FrameRate::FPS_29_97.frame_to_time(300),
+        start_time: mish_core::Time::ZERO,
+        background: [0.1, 0.1, 0.1],
+        motion_blur: Default::default(),
+    }
 }
 
 impl Dialog {
@@ -53,6 +159,12 @@ pub enum Outcome {
     Close,
     Run(Action),
     Open(Dialog),
+    /// Save, then go on.
+    Save,
+    /// Go on without saving.
+    Discard,
+    /// The form's OK button.
+    Accept,
 }
 
 impl PartialEq for Dialog {
@@ -632,6 +744,155 @@ pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle
             });
         });
     // The questions are answered with the button only, so the first choice is deliberate.
+    out
+}
+
+/// Unsaved changes: save, discard or stay.
+pub fn unsaved(ctx: &egui::Context, project: &str) -> Outcome {
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("unsaved"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(400.0);
+            title(ui, &trf("unsaved-title", &[("name", project.into())]));
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(tr("unsaved-body")).color(widgets::palette(ui).text_dim));
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let save = egui::Button::new(
+                    egui::RichText::new(tr("unsaved-save")).color(Color32::BLACK),
+                )
+                .fill(LEMON);
+                if ui.add(save).clicked() {
+                    out = Outcome::Save;
+                }
+                if ui.button(tr("button-cancel")).clicked() {
+                    out = Outcome::Close;
+                }
+                ui.add_space(24.0);
+                if ui.button(tr("unsaved-discard")).clicked() {
+                    out = Outcome::Discard;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// New composition or composition settings.
+pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
+    use crate::fields::{self, Format};
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("comp_settings"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(440.0);
+            title(
+                ui,
+                tr(if f.editing.is_some() {
+                    "comp-title-edit"
+                } else {
+                    "comp-title-new"
+                }),
+            );
+            ui.add_space(6.0);
+            section(ui, tr("comp-name"));
+            ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(f32::INFINITY));
+            section(ui, tr("comp-size"));
+            ui.horizontal(|ui| {
+                if let Some(c) = fields::number(
+                    ui,
+                    egui::Id::unique("comp_w"),
+                    f.width,
+                    Format::plain(4.0).range(1.0, 30_000.0),
+                    90.0,
+                    false,
+                ) {
+                    f.width = c.value.round();
+                }
+                ui.label("×");
+                if let Some(c) = fields::number(
+                    ui,
+                    egui::Id::unique("comp_h"),
+                    f.height,
+                    Format::plain(4.0).range(1.0, 30_000.0),
+                    90.0,
+                    false,
+                ) {
+                    f.height = c.value.round();
+                }
+                let current = SIZES
+                    .iter()
+                    .find(|(_, w, h)| f64::from(*w) == f.width && f64::from(*h) == f.height)
+                    .map_or(tr("size-custom"), |(k, _, _)| tr(k));
+                egui::ComboBox::from_id_salt("comp_size_presets")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for (k, w, h) in SIZES {
+                            let text = format!("{}  {w}×{h}", tr(k));
+                            if ui
+                                .selectable_label(
+                                    f.width == f64::from(w) && f.height == f64::from(h),
+                                    text,
+                                )
+                                .clicked()
+                            {
+                                f.width = f64::from(w);
+                                f.height = f64::from(h);
+                            }
+                        }
+                    });
+            });
+            section(ui, tr("comp-rate"));
+            ui.horizontal_wrapped(|ui| {
+                for (i, (_, label)) in RATES.iter().enumerate() {
+                    if ui.selectable_label(f.rate == i, *label).clicked() {
+                        f.rate = i;
+                    }
+                }
+            });
+            section(ui, tr("comp-duration"));
+            ui.horizontal(|ui| {
+                if let Some(c) = fields::number(
+                    ui,
+                    egui::Id::unique("comp_d"),
+                    f.seconds,
+                    Format::plain(0.1)
+                        .suffix(tr("unit-seconds"))
+                        .range(0.04, 86_400.0),
+                    110.0,
+                    false,
+                ) {
+                    f.seconds = c.value;
+                }
+                let fr = RATES[f.rate].0;
+                let frames = (f.seconds * fr.as_f64()).round().max(1.0) as i64;
+                ui.label(
+                    egui::RichText::new(trf("comp-frames", &[("n", frames.into())]))
+                        .color(widgets::palette(ui).text_dim),
+                );
+            });
+            section(ui, tr("comp-background"));
+            ui.color_edit_button_rgb(&mut f.background);
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let ok =
+                    egui::Button::new(egui::RichText::new(tr("button-ok")).color(Color32::BLACK))
+                        .fill(LEMON)
+                        .min_size(Vec2::new(80.0, 26.0));
+                if ui.add_enabled(!f.name.trim().is_empty(), ok).clicked() {
+                    out = Outcome::Accept;
+                }
+                if ui.button(tr("button-cancel")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
     out
 }
 

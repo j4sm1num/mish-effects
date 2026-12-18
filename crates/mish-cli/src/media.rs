@@ -3,11 +3,7 @@
 
 use mish_audio::{FootageAudio, Mixer, WavFormat, WavWriter};
 use mish_core::command::Command;
-use mish_core::layer::{Layer, LayerKind, props};
-use mish_core::project::Footage;
-use mish_core::property::path;
-use mish_core::time::Time;
-use mish_core::value::Value;
+use mish_core::layer::LayerKind;
 use mish_core::{Doc, Id, Project};
 use mish_media::client::{MediaClient, OpenOptions};
 use mish_media::proto::{
@@ -51,19 +47,12 @@ pub fn import(
 ) -> Result<(Project, Id), String> {
     let abs = std::fs::canonicalize(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let info = probe(&abs, sequence)?;
-    let mut footage = Footage::file(abs.to_string_lossy());
-    footage.sequence = sequence;
-    footage.meta = Some(mish_media::source::meta(&info));
-    if let Some(v) = &info.video {
-        footage.pixel_aspect = mish_media::source::pixel_aspect(v);
-        // In a colour-managed project, take the file's own colour tags.
-        if project.settings.working_space.is_some() {
-            footage.color_space = mish_media::source::suggest_color_space(v).map(str::to_owned);
-        }
-        if v.alpha {
-            footage.alpha = mish_core::project::AlphaMode::Straight;
-        }
-    }
+    let footage = mish_media::source::footage_for(
+        &abs.to_string_lossy(),
+        sequence,
+        &info,
+        project.settings.working_space.is_some(),
+    );
     let name = abs
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -88,26 +77,7 @@ pub fn import(
             .meta
             .clone()
             .unwrap_or_else(|| mish_media::source::meta(&info));
-        let len = if meta.still || meta.duration <= Time::ZERO {
-            c.duration
-        } else {
-            meta.duration.min(c.duration)
-        };
-        let mut layer = Layer::new(name, LayerKind::Footage { item }, Time::ZERO, len);
-        let t = |n: &str| path(&[props::TRANSFORM, n]);
-        if let Some(p) = layer.props.get_mut(&t(props::ANCHOR)) {
-            p.value = Value::Vec3([
-                f64::from(meta.width) / 2.0,
-                f64::from(meta.height) / 2.0,
-                0.0,
-            ]);
-        }
-        if let Some(p) = layer.props.get_mut(&t(props::POSITION)) {
-            p.value = Value::Vec3([f64::from(c.width) / 2.0, f64::from(c.height) / 2.0, 0.0]);
-        }
-        if meta.has_audio {
-            layer = layer.with_audio();
-        }
+        let layer = mish_media::source::footage_layer(&name, item, &meta, &c);
         let id = doc.project().peek_id();
         doc.apply(Command::AddLayer {
             comp,

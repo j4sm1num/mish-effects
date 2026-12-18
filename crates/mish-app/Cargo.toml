@@ -29,6 +29,7 @@ serde_json = { workspace = true }
 fluent-bundle = { workspace = true }
 fluent-syntax = { workspace = true }
 sys-locale = { workspace = true }
+rfd = { workspace = true }
 
 [dev-dependencies]
 egui_kittest = { workspace = true }

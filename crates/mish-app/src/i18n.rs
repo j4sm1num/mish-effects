@@ -265,6 +265,13 @@ pub(crate) mod tests {
     /// First words of message keys, so keys in tables are checked too.
     const KEY_PREFIXES: &[&str] = &[
         "action",
+        "comp",
+        "dialog",
+        "drop",
+        "project",
+        "size",
+        "unit",
+        "unsaved",
         "app",
         "button",
         "cmd",

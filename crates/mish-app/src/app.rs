@@ -3,7 +3,8 @@
 //! keyboard dispatch that turns key presses into actions.
 
 use crate::actions::{Action, Keymap};
-use crate::dialogs::{self, Dialog, Outcome};
+use crate::dialogs::{self, After, Dialog, Outcome};
+use crate::files::Jobs;
 use crate::i18n::{self, Lang, command_label, tr, trf};
 use crate::icons::{self, Icon};
 use crate::panels::{Panel, Panels};
@@ -42,7 +43,14 @@ pub struct Launch {
 }
 
 /// Windows `--show` can open.
-pub const SHOWABLE: &[&str] = &["palette", "settings", "shortcuts", "welcome"];
+pub const SHOWABLE: &[&str] = &[
+    "palette",
+    "settings",
+    "shortcuts",
+    "welcome",
+    "comp",
+    "unsaved",
+];
 
 pub struct MishApp {
     dock: DockState<Panel>,
@@ -72,7 +80,22 @@ pub struct MishApp {
     media_problem: Option<String>,
     /// Screen pixels per point, as of the last frame.
     ppp: f32,
+    /// Opening and importing in the background.
+    jobs: Jobs,
+    /// A message about files for the status bar (opening, import results).
+    notice: Option<String>,
+    /// The window may close: unsaved changes were dealt with.
+    allow_close: bool,
+    /// Counts projects opened in this window, so their frames are never mixed up.
+    generation: u64,
+    /// The item selected in the Project panel.
+    project_selected: Option<Id>,
+    ctx: egui::Context,
 }
+
+#[cfg(test)]
+mod flow_tests;
+mod ops;
 
 impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
@@ -80,6 +103,10 @@ impl MishApp {
         // Interface scale is a setting with its own control; egui's built-in Cmd+Plus zoom
         // would change it behind the settings' back.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        // A screenshot shows the finished state, not windows halfway through fading in.
+        if launch.screenshot.is_some() {
+            cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        }
         // Screenshots are reproducible: no stored settings are read or written.
         let settings = match cc.storage.filter(|_| launch.screenshot.is_none()) {
             Some(s) => Settings::load(s),
@@ -88,6 +115,8 @@ impl MishApp {
                 ..Settings::default()
             },
         };
+        // The language first: windows opened from the command line use it.
+        i18n::set_lang(launch.lang.unwrap_or_else(|| settings.effective_language()));
         let keymap = Keymap::with_overrides(&settings.shortcuts);
         let active_comp = launch.session.as_ref().and_then(|s| {
             let p = s.doc.project();
@@ -127,6 +156,11 @@ impl MishApp {
             Some("settings") => Dialog::Settings,
             Some("shortcuts") => Dialog::Shortcuts(Default::default()),
             Some("welcome") => Dialog::Welcome,
+            Some("comp") => Dialog::Comp(dialogs::CompForm::new(i18n::trf(
+                "comp-default-name",
+                &[("n", 1i64.into())],
+            ))),
+            Some("unsaved") => Dialog::Unsaved(After::Quit),
             _ if settings.welcomed => Dialog::None,
             _ => Dialog::Welcome,
         };
@@ -143,7 +177,7 @@ impl MishApp {
         });
         let mut app = MishApp {
             dock,
-            session: launch.session,
+            session: Some(launch.session.unwrap_or_else(Session::untitled)),
             active_comp,
             adapter: launch.adapter,
             screenshot: launch.screenshot,
@@ -162,6 +196,12 @@ impl MishApp {
             timelines,
             media_problem,
             ppp: cc.egui_ctx.pixels_per_point(),
+            jobs: Jobs::new(cc.egui_ctx.clone()),
+            notice: None,
+            allow_close: false,
+            generation: 0,
+            project_selected: None,
+            ctx: cc.egui_ctx.clone(),
         };
         app.apply_settings(&cc.egui_ctx);
         app
@@ -205,9 +245,21 @@ impl MishApp {
 
     fn run(&mut self, a: Action) {
         match a {
+            Action::NewProject => self.leave(After::New),
+            Action::OpenProject => self.open_dialog(),
             Action::Save => {
-                if let Some(s) = &mut self.session {
-                    s.save();
+                self.save();
+            }
+            Action::SaveAs => {
+                self.save_as();
+            }
+            Action::Import => self.import_dialog(),
+            Action::NewComp => {
+                self.dialog = Dialog::Comp(dialogs::CompForm::new(self.new_comp_name()));
+            }
+            Action::CompSettings => {
+                if let Some(id) = self.active_comp {
+                    self.comp_settings_dialog(id);
                 }
             }
             Action::Undo => {
@@ -353,7 +405,9 @@ impl MishApp {
     fn enabled(&self, a: Action) -> bool {
         let s = self.session.as_ref();
         match a {
-            Action::Save => s.is_some(),
+            Action::Save | Action::SaveAs | Action::Import | Action::NewComp => s.is_some(),
+            Action::NewProject | Action::OpenProject => !self.jobs.busy(),
+            Action::CompSettings => self.comp_info().is_some(),
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
             Action::Settings | Action::Palette | Action::Shortcuts => true,
@@ -387,9 +441,14 @@ impl MishApp {
                 Some(l) => trf("action-redo-what", &[("what", command_label(l).into())]),
                 None => tr(a.label_key()).to_owned(),
             },
-            Action::Settings | Action::Palette | Action::Shortcuts => {
-                format!("{}…", tr(a.label_key()))
-            }
+            Action::Settings
+            | Action::Palette
+            | Action::Shortcuts
+            | Action::OpenProject
+            | Action::SaveAs
+            | Action::Import
+            | Action::NewComp
+            | Action::CompSettings => format!("{}…", tr(a.label_key())),
             _ => tr(a.label_key()).to_owned(),
         }
     }
@@ -444,6 +503,39 @@ impl MishApp {
                 self.settings.shortcuts = self.keymap.overrides();
                 o
             }
+            Dialog::Unsaved(after) => {
+                let after = after.clone();
+                let name = self
+                    .session
+                    .as_ref()
+                    .map(Session::title)
+                    .unwrap_or_default();
+                match dialogs::unsaved(ctx, &name) {
+                    Outcome::Save => {
+                        self.dialog = Dialog::None;
+                        if self.save() {
+                            self.go(after);
+                        }
+                        return;
+                    }
+                    Outcome::Discard => {
+                        self.dialog = Dialog::None;
+                        self.go(after);
+                        return;
+                    }
+                    o => o,
+                }
+            }
+            Dialog::Comp(form) => {
+                let o = dialogs::comp(ctx, form);
+                if o == Outcome::Accept {
+                    let form = form.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_comp(&form);
+                    return;
+                }
+                o
+            }
             Dialog::Welcome => {
                 let logo = self.logo(ctx);
                 let o = dialogs::welcome(ctx, &mut self.settings, &logo);
@@ -455,7 +547,9 @@ impl MishApp {
         };
         match outcome {
             Outcome::Stay => {}
-            Outcome::Close => self.dialog = Dialog::None,
+            Outcome::Close | Outcome::Save | Outcome::Discard | Outcome::Accept => {
+                self.dialog = Dialog::None;
+            }
             Outcome::Open(d) => self.dialog = d,
             Outcome::Run(a) => {
                 self.dialog = Dialog::None;
@@ -520,7 +614,13 @@ impl MishApp {
             ui.add_space(12.0);
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button(tr("menu-file"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::NewProject));
+                    clicked = clicked.or(self.menu_item(ui, Action::OpenProject));
+                    ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Save));
+                    clicked = clicked.or(self.menu_item(ui, Action::SaveAs));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::Import));
                 });
                 ui.menu_button(tr("menu-edit"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Undo));
@@ -531,6 +631,10 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Deselect));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Settings));
+                });
+                ui.menu_button(tr("menu-comp"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::NewComp));
+                    clicked = clicked.or(self.menu_item(ui, Action::CompSettings));
                 });
                 ui.menu_button(tr("menu-view"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));
@@ -560,13 +664,10 @@ impl MishApp {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
                     ui.painter().rect_filled(r, CornerRadius::ZERO, p.line);
                     ui.add_space(12.0);
-                    let name = s
-                        .path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    ui.label(egui::RichText::new(name).color(p.text_dim))
-                        .on_hover_text(s.path.display().to_string());
+                    let r = ui.label(egui::RichText::new(s.title()).color(p.text_dim));
+                    if let Some(path) = &s.path {
+                        r.on_hover_text(path.display().to_string());
+                    }
                     if s.is_dirty() {
                         let (r, resp) =
                             ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
@@ -646,9 +747,14 @@ impl MishApp {
                 )
                 .on_hover_text(why);
             }
-            if let Some(s) = self.session.as_ref().filter(|s| !s.status.is_empty()) {
+            let status = self
+                .notice
+                .as_deref()
+                .or(self.session.as_ref().map(|s| s.status.as_str()))
+                .filter(|s| !s.is_empty());
+            if let Some(text) = status {
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(&s.status).size(11.0).color(p.text));
+                ui.label(egui::RichText::new(text).size(11.0).color(p.text));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let version = trf(
@@ -667,6 +773,12 @@ impl eframe::App for MishApp {
         self.ppp = ctx.pixels_per_point();
         if let Some(v) = &mut self.viewer {
             v.poll();
+        }
+        self.poll_jobs();
+        self.handle_drops(&ctx);
+        self.handle_close(&ctx);
+        if self.screenshot.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
         }
         self.keyboard(&ctx);
         let p = self.theme().palette();
@@ -706,6 +818,9 @@ impl eframe::App for MishApp {
             views: &mut self.views,
             times: &mut self.times,
             timelines: &mut self.timelines,
+            generation: self.generation,
+            project_selected: &mut self.project_selected,
+            requests: Vec::new(),
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)
@@ -714,11 +829,41 @@ impl eframe::App for MishApp {
             .show_leaf_collapse_buttons(false)
             .show_inside(ui, &mut viewer);
         let pending = std::mem::take(&mut viewer.pending);
+        let requests = std::mem::take(&mut viewer.requests);
         if let Some(s) = &mut self.session {
             for (cmd, gesture) in pending {
                 s.apply_in(cmd, gesture);
             }
             s.flush_journal();
+        }
+        for r in requests {
+            self.handle_request(r);
+        }
+        // Files held over the window: say what dropping them does.
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let screen = ctx.content_rect();
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("drop_overlay"),
+            ));
+            painter.rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                egui::Color32::from_black_alpha(160),
+            );
+            painter.rect_stroke(
+                screen.shrink(12.0),
+                CornerRadius::same(6),
+                Stroke::new(2.0, LEMON),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                screen.center(),
+                egui::Align2::CENTER_CENTER,
+                tr("drop-hint"),
+                FontId::new(16.0, FontFamily::Name(theme::SEMIBOLD.into())),
+                p.text,
+            );
         }
         self.dialogs(&ctx);
         if self.applied.as_ref() != Some(&self.settings) {

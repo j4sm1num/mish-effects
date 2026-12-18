@@ -43,7 +43,6 @@ impl Chord {
         self
     }
 
-    #[cfg(test)]
     pub const fn alt(mut self) -> Chord {
         self.alt = true;
         self
@@ -139,15 +138,17 @@ fn is_function_key(k: Key) -> bool {
 pub enum Group {
     File,
     Edit,
+    Comp,
     View,
     Time,
     Help,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
+    pub const ALL: [Group; 6] = [
         Group::File,
         Group::Edit,
+        Group::Comp,
         Group::View,
         Group::Time,
         Group::Help,
@@ -157,6 +158,7 @@ impl Group {
         match self {
             Group::File => "menu-file",
             Group::Edit => "menu-edit",
+            Group::Comp => "menu-comp",
             Group::View => "menu-view",
             Group::Time => "menu-time",
             Group::Help => "menu-help",
@@ -190,7 +192,13 @@ macro_rules! actions {
 }
 
 actions! {
+    NewProject = "file.new", File, "action-new-project";
+    OpenProject = "file.open", File, "action-open";
     Save = "file.save", File, "action-save";
+    SaveAs = "file.save-as", File, "action-save-as";
+    Import = "file.import", File, "action-import";
+    NewComp = "comp.new", Comp, "action-new-comp";
+    CompSettings = "comp.settings", Comp, "action-comp-settings";
     Undo = "edit.undo", Edit, "action-undo";
     Redo = "edit.redo", Edit, "action-redo";
     Delete = "edit.delete", Edit, "action-delete";
@@ -222,12 +230,19 @@ impl Action {
         // Constants, so the slices live in static memory.
         macro_rules! keys {
             ($($c:expr),*) => {{
-                const C: &[Chord] = &[$($c),*];
-                C
+                const KEYS: &[Chord] = &[$($c),*];
+                KEYS
             }};
         }
         match self {
+            Action::NewProject => keys![Chord::primary(N)],
+            Action::OpenProject => keys![Chord::primary(O)],
             Action::Save => keys![Chord::primary(S)],
+            Action::SaveAs => keys![Chord::primary(S).shift()],
+            Action::Import => keys![Chord::primary(I)],
+            // Compositions: the primary key and Alt, N for new, C for its settings.
+            Action::NewComp => keys![Chord::primary(N).alt()],
+            Action::CompSettings => keys![Chord::primary(C).alt()],
             Action::Undo => keys![Chord::primary(Z)],
             Action::Redo => keys![Chord::primary(Z).shift()],
             Action::Delete => keys![Chord::key(Delete), Chord::key(Backspace)],

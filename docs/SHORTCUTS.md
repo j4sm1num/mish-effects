@@ -25,7 +25,11 @@ fails when it is out of date.
 
 | Action | macOS | Windows, Linux |
 |---|---|---|
+| New Project | `⌘N` | `Ctrl+N` |
+| Open Project | `⌘O` | `Ctrl+O` |
 | Save | `⌘S` | `Ctrl+S` |
+| Save As | `⇧⌘S` | `Ctrl+Shift+S` |
+| Import | `⌘I` | `Ctrl+I` |
 
 ### Edit
 
@@ -37,6 +41,13 @@ fails when it is out of date.
 | Select All | `⌘A` | `Ctrl+A` |
 | Deselect All | `⇧⌘A` | `Ctrl+Shift+A` |
 | Settings | `⌘,` | `Ctrl+,` |
+
+### Composition
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| New Composition | `⌥⌘N` | `Ctrl+Alt+N` |
+| Composition Settings | `⌥⌘C` | `Ctrl+Alt+C` |
 
 ### View
 

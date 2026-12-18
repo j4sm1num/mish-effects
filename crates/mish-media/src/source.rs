@@ -14,8 +14,12 @@
 //! a statement about the pictures.
 
 use crate::proto::{MediaInfo, VideoInfo};
-use mish_core::project::{FieldMode, Footage, FootageMeta};
+use mish_core::Id;
+use mish_core::layer::{Layer, LayerKind, props};
+use mish_core::project::{AlphaMode, CompSettings, FieldMode, Footage, FootageMeta};
+use mish_core::property::path;
 use mish_core::time::{FLICKS_PER_SECOND, FrameRate, Time};
+use mish_core::value::Value;
 use std::path::{Path, PathBuf};
 
 /// Allowance for `f64` rounding of times that sit exactly on a frame boundary.
@@ -142,6 +146,55 @@ pub fn sequence_frame_path(path: &Path, number: u32) -> Option<PathBuf> {
         width = width
     );
     Some(path.with_file_name(new))
+}
+
+/// The footage item for a file just opened: its interpretation from what the file says.
+/// `managed` is true in a colour-managed project, where the file's colour tags are used.
+pub fn footage_for(
+    file: &str,
+    sequence: Option<[u32; 2]>,
+    info: &MediaInfo,
+    managed: bool,
+) -> Footage {
+    let mut footage = Footage::file(file);
+    footage.sequence = sequence;
+    footage.meta = Some(meta(info));
+    if let Some(v) = &info.video {
+        footage.pixel_aspect = pixel_aspect(v);
+        if managed {
+            footage.color_space = suggest_color_space(v).map(str::to_owned);
+        }
+        if v.alpha {
+            footage.alpha = AlphaMode::Straight;
+        }
+    }
+    footage
+}
+
+/// A layer showing footage `item` in a composition: centred, as long as the footage
+/// (or the composition, for stills and longer footage), with sound if it has any.
+pub fn footage_layer(name: &str, item: Id, m: &FootageMeta, comp: &CompSettings) -> Layer {
+    let len = if m.still || m.duration <= Time::ZERO {
+        comp.duration
+    } else {
+        m.duration.min(comp.duration)
+    };
+    let mut layer = Layer::new(name, LayerKind::Footage { item }, Time::ZERO, len);
+    let t = |n: &str| path(&[props::TRANSFORM, n]);
+    if let Some(p) = layer.props.get_mut(&t(props::ANCHOR)) {
+        p.value = Value::Vec3([f64::from(m.width) / 2.0, f64::from(m.height) / 2.0, 0.0]);
+    }
+    if let Some(p) = layer.props.get_mut(&t(props::POSITION)) {
+        p.value = Value::Vec3([
+            f64::from(comp.width) / 2.0,
+            f64::from(comp.height) / 2.0,
+            0.0,
+        ]);
+    }
+    if m.has_audio {
+        layer = layer.with_audio();
+    }
+    layer
 }
 
 /// What to record in the project about a file just imported.
