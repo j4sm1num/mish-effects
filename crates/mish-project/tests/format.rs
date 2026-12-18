@@ -233,19 +233,23 @@ fn schema_1_is_read_with_defaults() {
 #[test]
 fn schema_2_footage_gets_the_new_fields() {
     let bytes = include_bytes!("fixtures/schema2_footage.mish");
-    let p = from_bytes(bytes, Path::new("/proj")).expect("schema 2 loads");
+    // A project folder is always absolute; `/proj` is not on Windows (no drive), and a
+    // footage path under a non-absolute folder is stored as it is, not made relative.
+    let base = if cfg!(windows) {
+        Path::new(r"C:\proj")
+    } else {
+        Path::new("/proj")
+    };
+    let p = from_bytes(bytes, base).expect("schema 2 loads");
     let Some(mish_core::ItemKind::Footage(f)) = p.items.values().next().map(|i| &i.kind) else {
         panic!("footage item");
     };
     // Compared as paths: on Windows the separator is `\`.
-    assert_eq!(
-        Path::new(&f.path),
-        Path::new("/proj").join("media").join("plate.mov")
-    );
+    assert_eq!(Path::new(&f.path), base.join("media").join("plate.mov"));
     assert!(!f.use_proxy);
     assert_eq!(f.fields, mish_core::project::FieldMode::Off);
     assert!(f.meta.is_none());
-    let again = to_bytes(&p, Path::new("/proj")).expect("encode");
+    let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
     assert!(text.starts_with("{\n  \"schema\": 3,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
