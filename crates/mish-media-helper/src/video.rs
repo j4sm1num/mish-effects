@@ -331,6 +331,16 @@ fn timing(pts: &[i64], tb: ff::Rational, guess: ff::Rational) -> ([u32; 2], Opti
         }
     };
     let rate = if rate[0] == 0 { [30, 1] } else { rate };
+    // "29.97" written as 2997/100, "23.976" as 23976/1000: rounded ways of writing the NTSC
+    // rates n x 1000/1001, one part in a million away. Taken as written, frame n of a
+    // 29.97 composition lands a hair before frame n of the footage and shows frame n - 1.
+    const NTSC: [u32; 6] = [24_000, 30_000, 48_000, 60_000, 120_000, 240_000];
+    let r = f64::from(rate[0]) / f64::from(rate[1]);
+    let rate = NTSC
+        .iter()
+        .map(|n| [*n, 1001])
+        .find(|c| (f64::from(c[0]) / 1001.0 / r - 1.0).abs() <= 2e-6)
+        .unwrap_or(rate);
     if constant {
         (rate, None)
     } else {
@@ -1043,6 +1053,29 @@ mod tests {
         let last = (pts.len() - 1) as f64;
         let drift = last / rate(r) - pts[pts.len() - 1] as f64 / 90_000.0;
         assert!(drift.abs() < 1.0 / 90_000.0, "drift {drift} s");
+    }
+
+    /// "29.97" written as 2997/100 (as `ffmpeg -r 29.97` does) is the NTSC rate
+    /// 30000/1001: the two differ by one part in a million, which no file's timestamps
+    /// can show over minutes. Taking it as written put frame 12 of a 29.97 composition
+    /// on frame 11 of the footage.
+    #[test]
+    fn rates_written_rounded_are_the_ntsc_rate() {
+        let pts: Vec<i64> = (0..90).map(|i| i * 400).collect();
+        let (r, times) = timing(&pts, ff::Rational(1, 11_988), ff::Rational(2997, 100));
+        assert!(times.is_none());
+        assert_eq!(r, [30_000, 1001]);
+        let pts: Vec<i64> = (0..36_000).map(|i| i * 100).collect();
+        let (r, _) = timing(&pts, ff::Rational(1, 2997), ff::Rational(2997, 100));
+        assert_eq!(r, [30_000, 1001]);
+        // 23.976 and 59.94 likewise.
+        let pts: Vec<i64> = (0..240).map(|i| i * 1000).collect();
+        let (r, _) = timing(&pts, ff::Rational(1, 23_976), ff::Rational(23_976, 1000));
+        assert_eq!(r, [24_000, 1001]);
+        // A real 29.97 next to 30 is not snapped to anything.
+        let pts: Vec<i64> = (0..300).map(|i| i * 3000).collect();
+        let (r, _) = timing(&pts, ff::Rational(1, 90_000), ff::Rational(30, 1));
+        assert_eq!(r, [30, 1]);
     }
 
     #[test]
