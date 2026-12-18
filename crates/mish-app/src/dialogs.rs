@@ -1,0 +1,656 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Modal windows: the command palette, settings, the shortcut editor and the first-run
+//! questions. One is open at a time; Escape or a click outside closes it.
+
+use crate::actions::{Action, Chord, Group, Keymap};
+use crate::i18n::{self, Lang, tr, trf};
+use crate::icons::{self, Icon};
+use crate::settings::{SCALE_MAX, SCALE_MIN, Settings};
+use crate::theme::{LEMON, MEDIUM, SEMIBOLD, Theme, WARN};
+use crate::widgets::{self, ROW};
+use egui::{
+    Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Sense, Stroke, Ui, Vec2,
+};
+
+#[derive(Debug, Default)]
+pub enum Dialog {
+    #[default]
+    None,
+    Palette(PaletteState),
+    Settings,
+    Shortcuts(ShortcutsState),
+    Welcome,
+}
+
+impl Dialog {
+    pub fn is_open(&self) -> bool {
+        !matches!(self, Dialog::None)
+    }
+
+    /// While a shortcut is being recorded every key goes to the editor.
+    pub fn captures_keys(&self) -> bool {
+        matches!(self, Dialog::Shortcuts(s) if s.recording.is_some())
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct PaletteState {
+    query: String,
+    selected: usize,
+}
+
+#[derive(Debug, Default)]
+pub struct ShortcutsState {
+    query: String,
+    /// The action whose next key press becomes a new shortcut.
+    recording: Option<Action>,
+}
+
+/// What a dialog asks the application to do after it closed or changed something.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Stay,
+    Close,
+    Run(Action),
+    Open(Dialog),
+}
+
+impl PartialEq for Dialog {
+    fn eq(&self, other: &Dialog) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+}
+
+fn frame(ui_ctx: &egui::Context) -> Frame {
+    let p = widgets::palette_of(ui_ctx);
+    Frame::new()
+        .fill(p.panel)
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(16))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(140),
+        })
+}
+
+fn title(ui: &mut Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(FontId::new(15.0, FontFamily::Name(SEMIBOLD.into())))
+            .color(widgets::palette(ui).text),
+    );
+}
+
+fn section(ui: &mut Ui, text: &str) {
+    ui.add_space(8.0);
+    ui.label(
+        egui::RichText::new(text.to_uppercase())
+            .font(FontId::new(11.0, FontFamily::Name(MEDIUM.into())))
+            .color(widgets::palette(ui).text_faint),
+    );
+    ui.add_space(2.0);
+}
+
+/// A shortcut drawn as a key cap.
+fn keycap(ui: &mut Ui, c: Chord, warn: bool) -> egui::Response {
+    let p = widgets::palette(ui);
+    let w = widgets::shortcut_width(ui, c);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w + 12.0, 20.0), Sense::hover());
+    let stroke = if warn { WARN } else { p.line };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(3), p.raised);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(3),
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+    widgets::paint_shortcut(
+        ui,
+        egui::pos2(rect.left() + 6.0, rect.center().y),
+        c,
+        if warn { WARN } else { p.text },
+    );
+    resp
+}
+
+/// Score of `query` as a subsequence of `text`, higher is better; word starts and runs of
+/// matching letters count more. `None` if the letters do not all appear in order.
+pub fn fuzzy(query: &str, text: &str) -> Option<i32> {
+    let q: Vec<char> = query
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if q.is_empty() {
+        return Some(0);
+    }
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut qi, mut score, mut run, mut prev) = (0, 0, 0, ' ');
+    for &c in &t {
+        if qi < q.len() && c == q[qi] {
+            run += 1;
+            score += 1 + run * 2 + if !prev.is_alphanumeric() { 6 } else { 0 };
+            qi += 1;
+        } else {
+            run = 0;
+        }
+        prev = c;
+    }
+    (qi == q.len()).then_some(score - t.len() as i32 / 8)
+}
+
+/// The command palette: type to find any action, Enter runs it.
+pub fn palette(ctx: &egui::Context, st: &mut PaletteState, keymap: &Keymap) -> Outcome {
+    let mut matches: Vec<(i32, Action)> = Action::ALL
+        .iter()
+        .copied()
+        .filter(|a| *a != Action::Palette)
+        .filter_map(|a| {
+            let here = fuzzy(&st.query, tr(a.label_key()));
+            // English names work in every language, for people following English tutorials.
+            let en = fuzzy(&st.query, i18n::tr_in(Lang::En, a.label_key())).map(|s| s - 1);
+            here.max(en).map(|s| (s, a))
+        })
+        .collect();
+    matches.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    st.selected = st.selected.min(matches.len().saturating_sub(1));
+    let (up, down, enter) = ctx.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+        )
+    });
+    if up {
+        st.selected = st.selected.saturating_sub(1);
+    }
+    if down && st.selected + 1 < matches.len() {
+        st.selected += 1;
+    }
+    let mut out = Outcome::Stay;
+    if enter && let Some((_, a)) = matches.get(st.selected) {
+        return Outcome::Run(*a);
+    }
+    let area = egui::Modal::default_area(egui::Id::unique("palette"))
+        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 72.0));
+    let resp = egui::Modal::new(egui::Id::unique("palette"))
+        .area(area)
+        .frame(frame(ctx).inner_margin(Margin::same(8)))
+        .show(ctx, |ui| {
+            ui.set_width(520.0);
+            let p = widgets::palette(ui);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                icons::paint(ui, Icon::Search, r.shrink(2.0), p.text_dim);
+                let edit = egui::TextEdit::singleline(&mut st.query)
+                    .hint_text(tr("palette-hint"))
+                    .frame(egui::Frame::NONE)
+                    .desired_width(f32::INFINITY)
+                    .font(FontId::proportional(14.0));
+                let r = ui.add(edit);
+                if r.changed() {
+                    st.selected = 0;
+                }
+                r.request_focus();
+            });
+            ui.add_space(6.0);
+            let (line, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(line, CornerRadius::ZERO, p.line);
+            ui.add_space(4.0);
+            if matches.is_empty() {
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(tr("palette-nothing")).color(p.text_dim));
+                ui.add_space(8.0);
+                return;
+            }
+            egui::ScrollArea::vertical()
+                .max_height(360.0)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (n, (_, a)) in matches.iter().enumerate() {
+                        let (rect, r) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 28.0),
+                            Sense::click(),
+                        );
+                        let selected = n == st.selected;
+                        if r.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
+                            st.selected = n;
+                        }
+                        if selected {
+                            ui.painter()
+                                .rect_filled(rect, CornerRadius::same(4), p.selection());
+                            ui.scroll_to_rect(rect, None);
+                        }
+                        let cy = rect.center().y;
+                        ui.painter().text(
+                            egui::pos2(rect.left() + 10.0, cy),
+                            Align2::LEFT_CENTER,
+                            tr(a.label_key()),
+                            FontId::proportional(13.0),
+                            p.text,
+                        );
+                        let mut right = rect.right() - 10.0;
+                        if let Some(c) = keymap.first(*a) {
+                            right -= widgets::shortcut_width(ui, c);
+                            widgets::paint_shortcut(ui, egui::pos2(right, cy), c, p.text_dim);
+                            right -= 16.0;
+                        }
+                        ui.painter().text(
+                            egui::pos2(right, cy),
+                            Align2::RIGHT_CENTER,
+                            tr(a.group().label_key()),
+                            FontId::proportional(11.0),
+                            p.text_faint,
+                        );
+                        if r.clicked() {
+                            out = Outcome::Run(*a);
+                        }
+                    }
+                });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// Language, theme, interface scale; changes apply at once.
+pub fn settings(ctx: &egui::Context, s: &mut Settings) -> Outcome {
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("settings"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(440.0);
+            title(ui, tr("settings-title"));
+            ui.add_space(4.0);
+            section(ui, tr("settings-language"));
+            language_choice(ui, s, true);
+            section(ui, tr("settings-theme"));
+            theme_choice(ui, s);
+            section(ui, tr("settings-scale"));
+            ui.horizontal(|ui| {
+                let mut pct = (s.scale * 100.0).round();
+                let slider = egui::Slider::new(&mut pct, SCALE_MIN * 100.0..=SCALE_MAX * 100.0)
+                    .step_by(10.0)
+                    .suffix(" %");
+                if ui.add(slider).changed() {
+                    s.scale = pct / 100.0;
+                }
+                if (s.scale - 1.0).abs() > f32::EPSILON
+                    && ui.button(tr("settings-scale-reset")).clicked()
+                {
+                    s.scale = 1.0;
+                }
+            });
+            section(ui, tr("settings-keyboard"));
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                icons::paint(ui, Icon::Keyboard, r, widgets::palette(ui).text_dim);
+                if ui.button(tr("settings-edit-shortcuts")).clicked() {
+                    out = Outcome::Open(Dialog::Shortcuts(ShortcutsState::default()));
+                }
+            });
+            ui.add_space(12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(tr("button-close")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+fn language_choice(ui: &mut Ui, s: &mut Settings, offer_system: bool) {
+    ui.horizontal_wrapped(|ui| {
+        if offer_system {
+            let system = trf(
+                "settings-language-system",
+                &[("name", Lang::system().native_name().into())],
+            );
+            if ui.radio(s.language.is_none(), system).clicked() {
+                s.language = None;
+            }
+        }
+        for l in Lang::ALL {
+            let on = if offer_system {
+                s.language == Some(l)
+            } else {
+                s.effective_language() == l
+            };
+            if ui.radio(on, l.native_name()).clicked() {
+                s.language = Some(l);
+            }
+        }
+    });
+}
+
+fn theme_choice(ui: &mut Ui, s: &mut Settings) {
+    ui.horizontal(|ui| {
+        for t in Theme::ALL {
+            if theme_swatch(ui, t, s.theme == t).clicked() {
+                s.theme = t;
+            }
+        }
+    });
+}
+
+/// A small picture of a theme: its panel, a row and the accent.
+fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
+    let p = widgets::palette(ui);
+    let tp = t.palette();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(132.0, 76.0), Sense::click());
+    let pic = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 52.0));
+    let painter = ui.painter();
+    painter.rect_filled(pic, CornerRadius::same(4), tp.base);
+    let panel = pic.shrink2(Vec2::new(8.0, 8.0));
+    painter.rect_filled(panel, CornerRadius::same(2), tp.panel);
+    let row = Rect::from_min_size(
+        panel.min + Vec2::new(0.0, 8.0),
+        Vec2::new(panel.width(), 10.0),
+    );
+    painter.rect_filled(row, CornerRadius::ZERO, tp.selection());
+    painter.rect_filled(
+        Rect::from_min_size(row.min, Vec2::new(2.0, row.height())),
+        CornerRadius::ZERO,
+        LEMON,
+    );
+    painter.rect_filled(
+        Rect::from_min_size(row.min + Vec2::new(8.0, 3.5), Vec2::new(40.0, 3.0)),
+        CornerRadius::same(1),
+        tp.text,
+    );
+    painter.rect_filled(
+        Rect::from_min_size(row.min + Vec2::new(8.0, 17.5), Vec2::new(56.0, 3.0)),
+        CornerRadius::same(1),
+        tp.text_dim,
+    );
+    let outline = if selected {
+        Stroke::new(1.5, LEMON)
+    } else if resp.hovered() {
+        Stroke::new(1.0, p.text_faint)
+    } else {
+        Stroke::new(1.0, p.line)
+    };
+    painter.rect_stroke(
+        pic,
+        CornerRadius::same(4),
+        outline,
+        egui::StrokeKind::Outside,
+    );
+    painter.text(
+        egui::pos2(rect.left() + 2.0, rect.bottom() - 10.0),
+        Align2::LEFT_CENTER,
+        tr(t.name_key()),
+        FontId::proportional(12.0),
+        if selected { p.text } else { p.text_dim },
+    );
+    resp
+}
+
+/// Every action with its shortcuts: search, add, remove, reset, conflicts in amber.
+pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keymap) -> Outcome {
+    let mut out = Outcome::Stay;
+    if let Some(a) = st.recording {
+        let pressed = ctx.input_mut(|i| {
+            let mut got = None;
+            i.events.retain(|e| match e {
+                egui::Event::Key {
+                    key,
+                    physical_key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if got.is_none() => {
+                    got = Some((physical_key.unwrap_or(*key), *modifiers));
+                    false
+                }
+                _ => true,
+            });
+            got
+        });
+        match pressed {
+            Some((egui::Key::Escape, m)) if m.is_none() => st.recording = None,
+            Some((key, m)) => {
+                if let Some(c) = Chord::from_event(key, m) {
+                    let mut chords = keymap.chords(a).to_vec();
+                    if !chords.contains(&c) {
+                        chords.push(c);
+                    }
+                    keymap.set(a, chords);
+                }
+                st.recording = None;
+            }
+            None => {}
+        }
+    }
+    let conflicts = keymap.conflicts();
+    let conflict_of = |a: Action, c: Chord| -> Vec<Action> {
+        conflicts
+            .iter()
+            .find(|(cc, _)| *cc == c)
+            .map(|(_, v)| v.iter().copied().filter(|x| *x != a).collect())
+            .unwrap_or_default()
+    };
+    let resp = egui::Modal::new(egui::Id::unique("shortcuts"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(600.0);
+            let p = widgets::palette(ui);
+            ui.horizontal(|ui| {
+                title(ui, tr("shortcuts-title"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let modified = Action::ALL
+                        .iter()
+                        .any(|a| keymap.chords(*a) != a.defaults());
+                    if ui
+                        .add_enabled(modified, egui::Button::new(tr("shortcuts-reset-all")))
+                        .clicked()
+                    {
+                        *keymap = Keymap::default();
+                    }
+                });
+            });
+            ui.label(
+                egui::RichText::new(tr("shortcuts-physical-note"))
+                    .size(11.0)
+                    .color(p.text_dim),
+            );
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                icons::paint(ui, Icon::Search, r.shrink(2.0), p.text_dim);
+                ui.add(
+                    egui::TextEdit::singleline(&mut st.query)
+                        .hint_text(tr("shortcuts-search"))
+                        .desired_width(f32::INFINITY),
+                );
+            });
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .max_height(420.0)
+                .show(ui, |ui| {
+                    for g in Group::ALL {
+                        let rows: Vec<Action> = Action::ALL
+                            .iter()
+                            .copied()
+                            .filter(|a| a.group() == g)
+                            .filter(|a| {
+                                let keys: String = keymap
+                                    .chords(*a)
+                                    .iter()
+                                    .map(|c| c.text())
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                st.query.is_empty()
+                                    || fuzzy(&st.query, tr(a.label_key())).is_some()
+                                    || fuzzy(&st.query, i18n::tr_in(Lang::En, a.label_key()))
+                                        .is_some()
+                                    || keys.to_lowercase().contains(&st.query.to_lowercase())
+                            })
+                            .collect();
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        section(ui, tr(g.label_key()));
+                        for a in rows {
+                            ui.horizontal(|ui| {
+                                ui.set_min_height(ROW + 4.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(220.0, ROW),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_width(220.0);
+                                        ui.add(egui::Label::new(tr(a.label_key())).truncate());
+                                    },
+                                );
+                                let mut remove = None;
+                                for c in keymap.chords(a).to_vec() {
+                                    let others = conflict_of(a, c);
+                                    let r = keycap(ui, c, !others.is_empty());
+                                    if !others.is_empty() {
+                                        let names: Vec<&str> =
+                                            others.iter().map(|o| tr(o.label_key())).collect();
+                                        r.on_hover_text(trf(
+                                            "shortcuts-conflict",
+                                            &[("actions", names.join(", ").into())],
+                                        ));
+                                    }
+                                    if widgets::icon_button_small(
+                                        ui,
+                                        Icon::Close,
+                                        tr("shortcuts-remove"),
+                                    )
+                                    .clicked()
+                                    {
+                                        remove = Some(c);
+                                    }
+                                }
+                                if let Some(c) = remove {
+                                    let rest = keymap
+                                        .chords(a)
+                                        .iter()
+                                        .copied()
+                                        .filter(|x| *x != c)
+                                        .collect();
+                                    keymap.set(a, rest);
+                                }
+                                if st.recording == Some(a) {
+                                    ui.label(
+                                        egui::RichText::new(tr("shortcuts-press"))
+                                            .color(LEMON)
+                                            .font(FontId::new(
+                                                12.0,
+                                                FontFamily::Name(MEDIUM.into()),
+                                            )),
+                                    );
+                                } else if widgets::icon_button_small(
+                                    ui,
+                                    Icon::Plus,
+                                    tr("shortcuts-add"),
+                                )
+                                .clicked()
+                                {
+                                    st.recording = Some(a);
+                                }
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if keymap.chords(a) != a.defaults()
+                                            && widgets::icon_button_small(
+                                                ui,
+                                                Icon::Reset,
+                                                tr("shortcuts-reset"),
+                                            )
+                                            .clicked()
+                                        {
+                                            keymap.reset(a);
+                                        }
+                                    },
+                                );
+                            });
+                        }
+                    }
+                });
+            ui.add_space(12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(tr("button-close")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    // Escape while recording only cancels the recording.
+    if out == Outcome::Stay && st.recording.is_none() && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// First run: language and theme, before anything else.
+pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle) -> Outcome {
+    let mut out = Outcome::Stay;
+    egui::Modal::new(egui::Id::unique("welcome"))
+        .frame(frame(ctx).inner_margin(Margin::same(24)))
+        .show(ctx, |ui| {
+            ui.set_width(440.0);
+            let p = widgets::palette(ui);
+            ui.horizontal(|ui| {
+                ui.add(egui::Image::new(logo).fit_to_exact_size(Vec2::splat(40.0)));
+                ui.vertical(|ui| {
+                    title(ui, tr("welcome-title"));
+                    ui.label(egui::RichText::new(tr("welcome-subtitle")).color(p.text_dim));
+                });
+            });
+            ui.add_space(8.0);
+            section(ui, tr("settings-language"));
+            language_choice(ui, s, false);
+            section(ui, tr("settings-theme"));
+            theme_choice(ui, s);
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(tr("welcome-later"))
+                    .size(11.0)
+                    .color(p.text_faint),
+            );
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let start = egui::Button::new(
+                    egui::RichText::new(tr("welcome-start")).color(Color32::BLACK),
+                )
+                .fill(LEMON)
+                .min_size(Vec2::new(96.0, 28.0));
+                if ui.add(start).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    // The questions are answered with the button only, so the first choice is deliberate.
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fuzzy_prefers_word_starts_and_runs() {
+        assert!(fuzzy("", "Save").is_some());
+        assert!(fuzzy("sv", "Save").is_some());
+        assert!(fuzzy("vs", "Save").is_none());
+        let undo = fuzzy("un", "Undo").unwrap_or_default();
+        let sun = fuzzy("un", "Sun and moon").unwrap_or_default();
+        assert!(undo > sun);
+        assert!(
+            fuzzy("отм", "Отменить").is_some(),
+            "Cyrillic is matched case-blind"
+        );
+        assert!(fuzzy("ОТМ", "отменить").is_some());
+    }
+}

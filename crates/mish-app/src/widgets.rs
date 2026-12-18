@@ -2,6 +2,7 @@
 //! Small controls built on the theme palette and the icon set, so every panel shares the
 //! same row height, hover, selection and disabled looks.
 
+use crate::actions::Chord;
 use crate::icons::{self, Icon};
 use crate::theme::{LEMON, Palette, SEMIBOLD};
 use egui::{
@@ -14,15 +15,24 @@ const ICON: f32 = 16.0;
 
 /// The palette of the current theme, set by `theme::apply`.
 pub fn palette(ui: &Ui) -> Palette {
-    ui.ctx()
-        .data(|d| d.get_temp::<Palette>(egui::Id::unique(PALETTE)))
+    palette_of(ui.ctx())
+}
+
+pub fn palette_of(ctx: &egui::Context) -> Palette {
+    ctx.data(|d| d.get_temp::<Palette>(egui::Id::unique(PALETTE)))
         .unwrap_or_else(|| crate::theme::Theme::Graphite.palette())
 }
 
 pub const PALETTE: &str = "mish-palette";
 
 /// A square button showing an icon; it gets a background only under the pointer.
-pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
+/// An icon button whose tooltip is drawn by `tip` (text with a shortcut, for example).
+pub fn icon_button_with(
+    ui: &mut Ui,
+    icon: Icon,
+    enabled: bool,
+    tip: impl FnOnce(&mut Ui),
+) -> Response {
     let p = palette(ui);
     let sense = if enabled {
         Sense::click()
@@ -49,6 +59,33 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> Res
             ui,
             icon,
             Rect::from_center_size(rect.center(), Vec2::splat(ICON)),
+            tint,
+        );
+    }
+    resp.on_hover_ui(tip)
+}
+
+/// A 20 px icon button for rows in lists and dialogs.
+pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
+    let p = palette(ui);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let bg = if resp.is_pointer_button_down_on() {
+            p.pressed
+        } else if resp.hovered() {
+            p.hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
+        if resp.has_focus() {
+            focus_ring(ui, rect);
+        }
+        let tint = if resp.hovered() { p.text } else { p.text_dim };
+        icons::paint(
+            ui,
+            icon,
+            Rect::from_center_size(rect.center(), Vec2::splat(12.0)),
             tint,
         );
     }
@@ -160,7 +197,19 @@ impl Row<'_> {
             }
         }
         x += ICON + 8.0;
-        let detail_w = if self.detail.is_empty() {
+        // The name keeps at least this much room; details give way first.
+        const NAME_MIN: f32 = 120.0;
+        let detail_size = if self.detail.is_empty() {
+            0.0
+        } else {
+            painter
+                .layout_no_wrap(self.detail.to_owned(), FontId::monospace(11.0), p.text_dim)
+                .size()
+                .x
+        };
+        let show_detail =
+            detail_size > 0.0 && rect.right() - 8.0 - detail_size - 16.0 - x >= NAME_MIN;
+        let detail_w = if !show_detail {
             0.0
         } else {
             let g =
@@ -222,6 +271,130 @@ pub fn empty(ui: &mut Ui, icon: Icon, title: &str, hint: &str) {
             p.text_faint,
         );
     }
+}
+
+/// How a shortcut is drawn: macOS key symbols as icons, words elsewhere.
+enum KeyPart {
+    Icon(Icon),
+    Text(String),
+}
+
+fn key_parts(c: Chord) -> Vec<KeyPart> {
+    if cfg!(target_os = "macos") {
+        let mut v = Vec::new();
+        for (on, icon) in [
+            (c.alt, Icon::KeyOption),
+            (c.shift, Icon::KeyShift),
+            (c.primary, Icon::KeyCmd),
+        ] {
+            if on {
+                v.push(KeyPart::Icon(icon));
+            }
+        }
+        v.push(KeyPart::Text(c.key.symbol_or_name().to_owned()));
+        v
+    } else {
+        vec![KeyPart::Text(c.text())]
+    }
+}
+
+const KEY_ICON: f32 = 11.0;
+const KEY_GAP: f32 = 1.0;
+
+/// Width of a shortcut drawn by [`paint_shortcut`].
+pub fn shortcut_width(ui: &Ui, c: Chord) -> f32 {
+    key_parts(c)
+        .iter()
+        .map(|p| match p {
+            KeyPart::Icon(_) => KEY_ICON + KEY_GAP,
+            KeyPart::Text(t) => {
+                ui.painter()
+                    .layout_no_wrap(t.clone(), FontId::monospace(12.0), Color32::WHITE)
+                    .size()
+                    .x
+            }
+        })
+        .sum()
+}
+
+/// Draw a shortcut with its left edge at `left` (vertically centred on it).
+pub fn paint_shortcut(ui: &Ui, left: egui::Pos2, c: Chord, color: Color32) {
+    let mut x = left.x;
+    for part in key_parts(c) {
+        match part {
+            KeyPart::Icon(icon) => {
+                let r = Rect::from_min_size(
+                    egui::pos2(x, left.y - KEY_ICON / 2.0),
+                    Vec2::splat(KEY_ICON),
+                );
+                icons::paint(ui, icon, r, color);
+                x += KEY_ICON + KEY_GAP;
+            }
+            KeyPart::Text(t) => {
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(t, FontId::monospace(12.0), color);
+                let w = g.size().x;
+                ui.painter()
+                    .galley(egui::pos2(x, left.y - g.size().y / 2.0), g, color);
+                x += w;
+            }
+        }
+    }
+}
+
+/// A shortcut as an inline widget, for tooltips.
+pub fn shortcut(ui: &mut Ui, c: Chord, color: Color32) -> Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(shortcut_width(ui, c), 16.0), Sense::hover());
+    paint_shortcut(ui, rect.left_center(), c, color);
+    resp
+}
+
+/// A menu entry: text on the left, its shortcut on the right.
+pub fn menu_item(ui: &mut Ui, text: &str, keys: Option<Chord>, enabled: bool) -> Response {
+    let p = palette(ui);
+    let font = FontId::proportional(13.0);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, p.text);
+    let keys_w = keys.map_or(0.0, |c| shortcut_width(ui, c) + 32.0);
+    let width = (galley.size().x + keys_w + 16.0)
+        .max(ui.available_width())
+        .max(200.0);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW), sense);
+    if ui.is_rect_visible(rect) {
+        if enabled && resp.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), p.hover);
+        }
+        if resp.has_focus() {
+            focus_ring(ui, rect);
+        }
+        let (text_c, keys_c) = if enabled {
+            (p.text, p.text_dim)
+        } else {
+            (p.text_faint, p.text_faint)
+        };
+        ui.painter().galley(
+            egui::pos2(rect.left() + 8.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            text_c,
+        );
+        if let Some(c) = keys {
+            let w = shortcut_width(ui, c);
+            paint_shortcut(
+                ui,
+                egui::pos2(rect.right() - 8.0 - w, rect.center().y),
+                c,
+                keys_c,
+            );
+        }
+    }
+    resp
 }
 
 /// Keyboard focus: a thin accent outline, the same on every control.

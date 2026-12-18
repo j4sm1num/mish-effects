@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# MISH Effects interface text, English. Project Fluent syntax: https://projectfluent.org
+# Every key here must also be in ru.ftl (a test checks it).
+
+app-name = MISH Effects
+lang-en = English
+lang-ru = Русский
+
+## Menus
+
+menu-file = File
+menu-edit = Edit
+menu-view = View
+menu-help = Help
+
+## Actions
+
+action-save = Save
+action-undo = Undo
+action-redo = Redo
+action-undo-what = Undo { $what }
+action-redo-what = Redo { $what }
+action-settings = Settings
+action-palette = Command Palette
+action-shortcuts = Keyboard Shortcuts
+
+## Undo history: names of changes
+
+cmd-add-property = Add Property
+cmd-auto-orient = Auto-Orient
+cmd-batch = Several Changes
+cmd-blending-mode = Blending Mode
+cmd-change-value = Change Value
+cmd-composition-settings = Composition Settings
+cmd-delete-item = Delete Item
+cmd-delete-keyframe = Delete Keyframe
+cmd-delete-layer = Delete Layer
+cmd-find-missing-footage = Find Missing Footage
+cmd-import = Import
+cmd-interpret-footage = Interpret Footage
+cmd-keyframe = Keyframe
+cmd-label = Label
+cmd-layer-switch = Layer Switch
+cmd-layer-timing = Layer Timing
+cmd-markers = Markers
+cmd-move-item = Move Item
+cmd-new-composition = New Composition
+cmd-new-folder = New Folder
+cmd-new-layer = New Layer
+cmd-parent = Parent
+cmd-preserve-transparency = Preserve Transparency
+cmd-project-settings = Project Settings
+cmd-remove-property = Remove Property
+cmd-rename = Rename
+cmd-reorder-layers = Reorder Layers
+cmd-replace-source = Replace Source
+cmd-separate-dimensions = Separate Dimensions
+cmd-track-matte = Track Matte
+cmd-work-area = Work Area
+
+## Errors of changes
+
+err-no-item = No item { $id }
+err-not-comp = Item { $id } is not a composition
+err-not-folder = Item { $id } is not a folder
+err-not-footage = Item { $id } is not footage
+err-no-layer = No layer { $id } in composition { $comp }
+err-id-in-use = Id { $id } is already in use
+err-no-property = No property { $name }
+err-property-exists = Property { $name } already exists
+err-wrong-kind = The value has the wrong type for this property
+err-invalid = Invalid: { $why }
+err-cycle = This change would create a cycle
+err-in-use = Item { $id } is used by a layer
+err-folder-not-empty = Folder { $id } is not empty
+err-locked = Layer { $id } is locked
+
+## Panels
+
+panel-project = Project
+panel-composition = Composition
+panel-timeline = Timeline
+panel-effect-controls = Effect Controls
+
+empty-no-project = No project open
+empty-open-hint = Open one with  mish --open project.mish
+empty-project = The project is empty
+empty-no-comp = No composition selected
+empty-pick-comp = Choose one in the Project panel
+empty-no-layers = No layers
+empty-no-layer-selected = No layer selected
+
+footage-audio = audio
+fps = { $rate } fps
+layers-count =
+    { $n ->
+        [one] { $n } layer
+       *[other] { $n } layers
+    }
+
+timeline-layer-name = Layer name
+timeline-type = Type
+
+layer-solid = Solid
+layer-footage = Footage
+layer-comp = Composition
+layer-null = Null
+layer-shape = Shape
+layer-text = Text
+layer-camera = Camera
+layer-light = Light
+layer-model = 3D Model
+
+switch-video = Video
+switch-lock = Lock
+
+## Window
+
+tip-unsaved = Unsaved changes
+status-recovered =
+    Recovered { $n ->
+        [one] { $n } unsaved change
+       *[other] { $n } unsaved changes
+    } from the journal{ $skipped ->
+        [0] {""}
+       *[other] {" "}({ $skipped } could not be applied)
+    }
+status-undone = Undone: { $what }
+status-redone = Redone: { $what }
+status-saved = Saved { $path }
+status-save-failed = Could not save: { $why }
+status-journal-failed = Crash journal unavailable: { $why }
+status-software-gpu = Software rendering, no hardware GPU found · { $adapter }
+status-no-gpu = No GPU renderer
+status-version = v{ $version }  pre-alpha
+
+## Dialogs
+
+button-close = Close
+
+palette-hint = Type a command
+palette-nothing = No matching commands
+
+settings-title = Settings
+settings-language = Language
+settings-language-system = System ({ $name })
+settings-theme = Theme
+settings-scale = Interface scale
+settings-scale-reset = Reset
+settings-keyboard = Keyboard
+settings-edit-shortcuts = Edit shortcuts…
+
+theme-graphite = Graphite
+theme-black = Black
+
+shortcuts-title = Keyboard Shortcuts
+shortcuts-reset-all = Reset all
+shortcuts-physical-note = Shortcuts follow key positions, so they work the same on any keyboard layout.
+shortcuts-search = Search by name or key
+shortcuts-conflict = Also used by: { $actions }
+shortcuts-remove = Remove this shortcut
+shortcuts-press = Press a key… Esc cancels
+shortcuts-add = Add a shortcut
+shortcuts-reset = Restore the default
+
+welcome-title = Welcome to MISH Effects
+welcome-subtitle = Two questions before you start.
+welcome-later = Both can be changed later in Settings.
+welcome-start = Start

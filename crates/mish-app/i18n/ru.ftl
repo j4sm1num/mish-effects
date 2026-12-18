@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Текст интерфейса MISH Effects, русский. Синтаксис Project Fluent: https://projectfluent.org
+# Каждый ключ должен быть и в en.ftl (это проверяет тест).
+# Множественное число: [one] 1, 21, 31…; [few] 2-4, 22-24…; [many] 0, 5-20, 25…
+
+app-name = MISH Effects
+lang-en = English
+lang-ru = Русский
+
+## Меню
+
+menu-file = Файл
+menu-edit = Правка
+menu-view = Вид
+menu-help = Справка
+
+## Действия
+
+action-save = Сохранить
+action-undo = Отменить
+action-redo = Повторить
+action-undo-what = Отменить: { $what }
+action-redo-what = Повторить: { $what }
+action-settings = Настройки
+action-palette = Палитра команд
+action-shortcuts = Горячие клавиши
+
+## История отмены: названия изменений
+
+cmd-add-property = Добавление свойства
+cmd-auto-orient = Автоориентация
+cmd-batch = Несколько изменений
+cmd-blending-mode = Режим наложения
+cmd-change-value = Изменение значения
+cmd-composition-settings = Настройки композиции
+cmd-delete-item = Удаление элемента
+cmd-delete-keyframe = Удаление ключа
+cmd-delete-layer = Удаление слоя
+cmd-find-missing-footage = Поиск потерянных файлов
+cmd-import = Импорт
+cmd-interpret-footage = Интерпретация футажа
+cmd-keyframe = Ключ
+cmd-label = Метка
+cmd-layer-switch = Переключатель слоя
+cmd-layer-timing = Тайминг слоя
+cmd-markers = Маркеры
+cmd-move-item = Перемещение элемента
+cmd-new-composition = Новая композиция
+cmd-new-folder = Новая папка
+cmd-new-layer = Новый слой
+cmd-parent = Родитель
+cmd-preserve-transparency = Сохранение прозрачности
+cmd-project-settings = Настройки проекта
+cmd-remove-property = Удаление свойства
+cmd-rename = Переименование
+cmd-reorder-layers = Порядок слоёв
+cmd-replace-source = Замена источника
+cmd-separate-dimensions = Разделение измерений
+cmd-track-matte = Матте слоя
+cmd-work-area = Рабочая область
+
+## Ошибки изменений
+
+err-no-item = Нет элемента { $id }
+err-not-comp = Элемент { $id } не композиция
+err-not-folder = Элемент { $id } не папка
+err-not-footage = Элемент { $id } не футаж
+err-no-layer = В композиции { $comp } нет слоя { $id }
+err-id-in-use = Номер { $id } уже занят
+err-no-property = Нет свойства { $name }
+err-property-exists = Свойство { $name } уже есть
+err-wrong-kind = Значение не подходит этому свойству по типу
+err-invalid = Недопустимо: { $why }
+err-cycle = Это изменение создало бы цикл
+err-in-use = Элемент { $id } используется слоем
+err-folder-not-empty = Папка { $id } не пуста
+err-locked = Слой { $id } заблокирован
+
+## Панели
+
+panel-project = Проект
+panel-composition = Композиция
+panel-timeline = Таймлайн
+panel-effect-controls = Параметры эффектов
+
+empty-no-project = Проект не открыт
+empty-open-hint = Откройте его командой  mish --open project.mish
+empty-project = Проект пуст
+empty-no-comp = Композиция не выбрана
+empty-pick-comp = Выберите её на панели «Проект»
+empty-no-layers = Нет слоёв
+empty-no-layer-selected = Слой не выбран
+
+footage-audio = звук
+fps = { $rate } к/с
+layers-count =
+    { $n ->
+        [one] { $n } слой
+        [few] { $n } слоя
+       *[many] { $n } слоёв
+    }
+
+timeline-layer-name = Имя слоя
+timeline-type = Тип
+
+layer-solid = Сплошной
+layer-footage = Футаж
+layer-comp = Композиция
+layer-null = Пустой
+layer-shape = Фигура
+layer-text = Текст
+layer-camera = Камера
+layer-light = Свет
+layer-model = 3D-модель
+
+switch-video = Видео
+switch-lock = Блокировка
+
+## Окно
+
+tip-unsaved = Есть несохранённые изменения
+status-recovered =
+    Восстановлено из журнала: { $n } { $n ->
+        [one] несохранённое изменение
+        [few] несохранённых изменения
+       *[many] несохранённых изменений
+    }{ $skipped ->
+        [0] {""}
+       *[other] {" "}(не удалось применить: { $skipped })
+    }
+status-undone = Отменено: { $what }
+status-redone = Повторено: { $what }
+status-saved = Сохранено: { $path }
+status-save-failed = Не удалось сохранить: { $why }
+status-journal-failed = Журнал восстановления недоступен: { $why }
+status-software-gpu = Программная отрисовка, аппаратный GPU не найден · { $adapter }
+status-no-gpu = Нет отрисовки на GPU
+status-version = v{ $version }  пре-альфа
+
+## Окна
+
+button-close = Закрыть
+
+palette-hint = Введите команду
+palette-nothing = Подходящих команд нет
+
+settings-title = Настройки
+settings-language = Язык
+settings-language-system = Как в системе ({ $name })
+settings-theme = Тема
+settings-scale = Масштаб интерфейса
+settings-scale-reset = Сбросить
+settings-keyboard = Клавиатура
+settings-edit-shortcuts = Изменить горячие клавиши…
+
+theme-graphite = Графит
+theme-black = Чёрная
+
+shortcuts-title = Горячие клавиши
+shortcuts-reset-all = Сбросить все
+shortcuts-physical-note = Сочетания привязаны к положению клавиш и одинаково работают на любой раскладке.
+shortcuts-search = Поиск по названию или клавише
+shortcuts-conflict = Это же сочетание у: { $actions }
+shortcuts-remove = Убрать сочетание
+shortcuts-press = Нажмите клавишу… Esc для отмены
+shortcuts-add = Добавить сочетание
+shortcuts-reset = Вернуть по умолчанию
+
+welcome-title = Добро пожаловать в MISH Effects
+welcome-subtitle = Два вопроса перед началом.
+welcome-later = Оба можно поменять позже в настройках.
+welcome-start = Начать

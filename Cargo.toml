@@ -46,6 +46,9 @@ rquickjs = "0.15"
 ocio = "0.3"
 memmap2 = "0.9"
 proptest = "1"
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+sys-locale = "0.3"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The application window: menu bar, dock with the panels, status bar, dialogs, and the
+//! keyboard dispatch that turns key presses into actions.
+
+use crate::actions::{Action, Keymap};
+use crate::dialogs::{self, Dialog, Outcome};
+use crate::i18n::{self, Lang, command_label, tr, trf};
+use crate::icons::{self, Icon};
+use crate::panels::{Panel, Panels};
+use crate::session::Session;
+use crate::settings::Settings;
+use crate::theme::{self, LEMON, Theme};
+use crate::widgets;
+use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Vec2};
+use egui_dock::{DockArea, DockState, NodeIndex};
+use mish_core::Id;
+use std::path::PathBuf;
+use std::sync::mpsc;
+
+/// What the command line asked for.
+#[derive(Default)]
+pub struct Launch {
+    pub session: Option<Session>,
+    /// The GPU line of the status bar.
+    pub adapter: String,
+    pub screenshot: Option<PathBuf>,
+    /// `--theme`: for this run only, the settings keep the user's choice.
+    pub theme: Option<Theme>,
+    /// `--lang`: for this run only.
+    pub lang: Option<Lang>,
+    /// `--show`: open a window at start, for screenshots of it.
+    pub show: Option<String>,
+}
+
+/// Windows `--show` can open.
+pub const SHOWABLE: &[&str] = &["palette", "settings", "shortcuts", "welcome"];
+
+pub struct MishApp {
+    dock: DockState<Panel>,
+    session: Option<Session>,
+    active_comp: Option<Id>,
+    adapter: String,
+    screenshot: Option<PathBuf>,
+    shot_rx: Option<mpsc::Receiver<std::sync::Arc<egui::ColorImage>>>,
+    frames: u32,
+    logo: Option<egui::TextureHandle>,
+    settings: Settings,
+    /// Settings as last applied, to notice what a dialog changed.
+    applied: Option<Settings>,
+    theme_override: Option<Theme>,
+    lang_override: Option<Lang>,
+    keymap: Keymap,
+    dialog: Dialog,
+}
+
+impl MishApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
+        theme::install_fonts(&cc.egui_ctx);
+        // Interface scale is a setting with its own control; egui's built-in Cmd+Plus zoom
+        // would change it behind the settings' back.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        // Screenshots are reproducible: no stored settings are read or written.
+        let settings = match cc.storage.filter(|_| launch.screenshot.is_none()) {
+            Some(s) => Settings::load(s),
+            None => Settings {
+                welcomed: true,
+                ..Settings::default()
+            },
+        };
+        let keymap = Keymap::with_overrides(&settings.shortcuts);
+        let active_comp = launch.session.as_ref().and_then(|s| {
+            s.doc
+                .project()
+                .comps()
+                .max_by_key(|(id, _, c)| (c.layers.len(), std::cmp::Reverse(*id)))
+                .map(|(id, _, _)| id)
+        });
+        // Start on the composition with the most layers (the first one on a tie).
+        let mut dock = DockState::new(vec![Panel::Composition]);
+        let surface = dock.main_surface_mut();
+        let [center, _left] = surface.split_left(NodeIndex::root(), 0.22, vec![Panel::Project]);
+        let [center, _bottom] = surface.split_below(center, 0.6, vec![Panel::Timeline]);
+        let [_center, _right] = surface.split_right(center, 0.72, vec![Panel::EffectControls]);
+        let dialog = match launch.show.as_deref() {
+            Some("palette") => Dialog::Palette(Default::default()),
+            Some("settings") => Dialog::Settings,
+            Some("shortcuts") => Dialog::Shortcuts(Default::default()),
+            Some("welcome") => Dialog::Welcome,
+            _ if settings.welcomed => Dialog::None,
+            _ => Dialog::Welcome,
+        };
+        let mut app = MishApp {
+            dock,
+            session: launch.session,
+            active_comp,
+            adapter: launch.adapter,
+            screenshot: launch.screenshot,
+            shot_rx: None,
+            frames: 0,
+            logo: None,
+            settings,
+            applied: None,
+            theme_override: launch.theme,
+            lang_override: launch.lang,
+            keymap,
+            dialog,
+        };
+        app.apply_settings(&cc.egui_ctx);
+        app
+    }
+
+    fn theme(&self) -> Theme {
+        self.theme_override.unwrap_or(self.settings.theme)
+    }
+
+    /// Bring language, theme, scale and shortcuts in line with the settings.
+    fn apply_settings(&mut self, ctx: &egui::Context) {
+        let old = self.applied.take();
+        let s = &self.settings;
+        if old.as_ref().is_some_and(|o| o.theme != s.theme) {
+            // Choosing a theme in the settings ends a `--theme` override.
+            self.theme_override = None;
+        }
+        if old.as_ref().is_some_and(|o| o.language != s.language) {
+            self.lang_override = None;
+        }
+        i18n::set_lang(self.lang_override.unwrap_or_else(|| s.effective_language()));
+        theme::apply(ctx, self.theme_override.unwrap_or(s.theme));
+        if old.as_ref().is_none_or(|o| o.scale != s.scale) {
+            ctx.set_zoom_factor(s.scale);
+        }
+        if old.as_ref().is_some_and(|o| o.shortcuts != s.shortcuts) {
+            self.keymap = Keymap::with_overrides(&s.shortcuts);
+        }
+        self.applied = Some(self.settings.clone());
+    }
+
+    fn run(&mut self, a: Action) {
+        match a {
+            Action::Save => {
+                if let Some(s) = &mut self.session {
+                    s.save();
+                }
+            }
+            Action::Undo => {
+                if let Some(s) = &mut self.session {
+                    s.undo();
+                }
+            }
+            Action::Redo => {
+                if let Some(s) = &mut self.session {
+                    s.redo();
+                }
+            }
+            Action::Settings => self.dialog = Dialog::Settings,
+            Action::Palette => self.dialog = Dialog::Palette(Default::default()),
+            Action::Shortcuts => self.dialog = Dialog::Shortcuts(Default::default()),
+        }
+    }
+
+    /// Whether an action can run now; menus grey out the others.
+    fn enabled(&self, a: Action) -> bool {
+        let s = self.session.as_ref();
+        match a {
+            Action::Save => s.is_some(),
+            Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
+            Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
+            Action::Settings | Action::Palette | Action::Shortcuts => true,
+        }
+    }
+
+    /// The menu or tooltip text of an action, with the step it would undo or redo.
+    fn action_text(&self, a: Action) -> String {
+        let doc = self.session.as_ref().map(|s| &s.doc);
+        match a {
+            Action::Undo => match doc.and_then(|d| d.undo_label()) {
+                Some(l) => trf("action-undo-what", &[("what", command_label(l).into())]),
+                None => tr(a.label_key()).to_owned(),
+            },
+            Action::Redo => match doc.and_then(|d| d.redo_label()) {
+                Some(l) => trf("action-redo-what", &[("what", command_label(l).into())]),
+                None => tr(a.label_key()).to_owned(),
+            },
+            Action::Settings | Action::Palette | Action::Shortcuts => {
+                format!("{}…", tr(a.label_key()))
+            }
+            _ => tr(a.label_key()).to_owned(),
+        }
+    }
+
+    /// One menu entry for an action. Returns the action if it was clicked.
+    fn menu_item(&self, ui: &mut egui::Ui, a: Action) -> Option<Action> {
+        let r = widgets::menu_item(
+            ui,
+            &self.action_text(a),
+            self.keymap.first(a),
+            self.enabled(a),
+        );
+        r.clicked().then(|| {
+            ui.close();
+            a
+        })
+    }
+
+    fn keyboard(&mut self, ctx: &egui::Context) {
+        if self.dialog.captures_keys() {
+            return;
+        }
+        let typing = ctx.egui_wants_keyboard_input();
+        let fired = ctx.input_mut(|i| self.keymap.take_triggered(i, typing));
+        for a in fired {
+            // In a dialog only the shortcut that opened it works, and closes it again.
+            if self.dialog.is_open() {
+                let same = matches!(
+                    (&self.dialog, a),
+                    (Dialog::Palette(_), Action::Palette)
+                        | (Dialog::Settings, Action::Settings)
+                        | (Dialog::Shortcuts(_), Action::Shortcuts)
+                );
+                if same {
+                    self.dialog = Dialog::None;
+                }
+                continue;
+            }
+            if self.enabled(a) {
+                self.run(a);
+            }
+        }
+    }
+
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        let outcome = match &mut self.dialog {
+            Dialog::None => return,
+            Dialog::Palette(st) => dialogs::palette(ctx, st, &self.keymap),
+            Dialog::Settings => dialogs::settings(ctx, &mut self.settings),
+            Dialog::Shortcuts(st) => {
+                let o = dialogs::shortcuts(ctx, st, &mut self.keymap);
+                self.settings.shortcuts = self.keymap.overrides();
+                o
+            }
+            Dialog::Welcome => {
+                let logo = self.logo(ctx);
+                let o = dialogs::welcome(ctx, &mut self.settings, &logo);
+                if o == Outcome::Close {
+                    self.settings.welcomed = true;
+                }
+                o
+            }
+        };
+        match outcome {
+            Outcome::Stay => {}
+            Outcome::Close => self.dialog = Dialog::None,
+            Outcome::Open(d) => self.dialog = d,
+            Outcome::Run(a) => {
+                self.dialog = Dialog::None;
+                if self.enabled(a) {
+                    self.run(a);
+                }
+            }
+        }
+        if self.applied.as_ref() != Some(&self.settings) {
+            self.apply_settings(ctx);
+        }
+    }
+
+    fn logo(&mut self, ctx: &egui::Context) -> egui::TextureHandle {
+        self.logo.get_or_insert_with(|| load_logo(ctx)).clone()
+    }
+
+    /// Screenshot mode: wait a few frames for layout to settle, capture, save, quit.
+    fn drive_screenshot(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.screenshot.clone() else {
+            return;
+        };
+        self.frames += 1;
+        ctx.request_repaint();
+        if self.shot_rx.is_none() && self.frames >= 5 {
+            let (tx, rx) = mpsc::channel();
+            let cb = egui::ScreenshotCallback::new(move |img| {
+                let _ = tx.send(img);
+            });
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(cb));
+            self.shot_rx = Some(rx);
+        }
+        if let Some(img) = self.shot_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            let [w, h] = img.resolution();
+            let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
+            match image::save_buffer(&path, &rgba, w as u32, h as u32, image::ColorType::Rgba8) {
+                Ok(()) => eprintln!("screenshot: wrote {} ({w}x{h})", path.display()),
+                Err(e) => eprintln!("error: screenshot {}: {e}", path.display()),
+            }
+            self.screenshot = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// Brand, menus, the open file and the undo, redo and save buttons.
+    fn title_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let p = self.theme().palette();
+        let logo = self.logo(&ctx);
+        let mut clicked = None;
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(20.0)));
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(tr("app-name"))
+                    .font(FontId::new(13.0, FontFamily::Name(theme::SEMIBOLD.into())))
+                    .color(p.text),
+            );
+            ui.add_space(12.0);
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button(tr("menu-file"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::Save));
+                });
+                ui.menu_button(tr("menu-edit"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::Undo));
+                    clicked = clicked.or(self.menu_item(ui, Action::Redo));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::Settings));
+                });
+                ui.menu_button(tr("menu-view"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::Palette));
+                    ui.separator();
+                    ui.menu_button(tr("settings-theme"), |ui| {
+                        for t in Theme::ALL {
+                            if ui.radio(self.theme() == t, tr(t.name_key())).clicked() {
+                                self.settings.theme = t;
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.menu_button(tr("settings-language"), |ui| {
+                        for l in Lang::ALL {
+                            if ui.radio(i18n::lang() == l, l.native_name()).clicked() {
+                                self.settings.language = Some(l);
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                ui.menu_button(tr("menu-help"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::Shortcuts));
+                });
+                if let Some(s) = &self.session {
+                    ui.add_space(12.0);
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::ZERO, p.line);
+                    ui.add_space(12.0);
+                    let name = s
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    ui.label(egui::RichText::new(name).color(p.text_dim))
+                        .on_hover_text(s.path.display().to_string());
+                    if s.is_dirty() {
+                        let (r, resp) =
+                            ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                        ui.painter().circle_filled(r.center(), 3.0, LEMON);
+                        resp.on_hover_text(tr("tip-unsaved"));
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if self.session.is_none() {
+                        return;
+                    }
+                    for (a, icon) in [
+                        (Action::Save, Icon::Save),
+                        (Action::Redo, Icon::Redo),
+                        (Action::Undo, Icon::Undo),
+                    ] {
+                        let enabled = self.enabled(a) && (a != Action::Save || self.is_dirty());
+                        let tip = self.action_text(a);
+                        let keys = self.keymap.first(a);
+                        let r = widgets::icon_button_with(ui, icon, enabled, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(&tip);
+                                if let Some(c) = keys {
+                                    ui.add_space(8.0);
+                                    widgets::shortcut(ui, c, widgets::palette(ui).text_dim);
+                                }
+                            });
+                        });
+                        if r.clicked() {
+                            clicked = Some(a);
+                        }
+                    }
+                });
+            });
+        });
+        if let Some(a) = clicked {
+            self.run(a);
+        }
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.session.as_ref().is_some_and(Session::is_dirty)
+    }
+
+    fn status_bar(&self, ui: &mut egui::Ui) {
+        let p = self.theme().palette();
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let software = self.adapter.is_empty() || self.adapter.starts_with('!');
+            let (icon, color) = if software {
+                (Icon::Warning, theme::WARN)
+            } else {
+                (Icon::Gpu, p.text_faint)
+            };
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+            icons::paint(ui, icon, r, color);
+            let text = match self.adapter.strip_prefix('!') {
+                // Rendering on the CPU is never silent (docs/ROADMAP.md, phase 2).
+                Some(name) => trf("status-software-gpu", &[("adapter", name.into())]),
+                None if self.adapter.is_empty() => tr("status-no-gpu").to_owned(),
+                None => self.adapter.clone(),
+            };
+            ui.label(egui::RichText::new(text).size(11.0).color(if software {
+                theme::WARN
+            } else {
+                p.text_dim
+            }));
+            if let Some(s) = self.session.as_ref().filter(|s| !s.status.is_empty()) {
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(&s.status).size(11.0).color(p.text));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let version = trf(
+                    "status-version",
+                    &[("version", env!("CARGO_PKG_VERSION").into())],
+                );
+                ui.label(egui::RichText::new(version).size(11.0).color(p.text_faint));
+            });
+        });
+    }
+}
+
+impl eframe::App for MishApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.keyboard(&ctx);
+        let p = self.theme().palette();
+        let bar = |bottom: bool| {
+            Frame::new()
+                .fill(p.base)
+                .inner_margin(Margin::symmetric(10, 0))
+                .stroke(Stroke::NONE)
+                .outer_margin(if bottom {
+                    Margin {
+                        top: 1,
+                        ..Margin::ZERO
+                    }
+                } else {
+                    Margin {
+                        bottom: 1,
+                        ..Margin::ZERO
+                    }
+                })
+        };
+        egui::Panel::top("title")
+            .exact_size(40.0)
+            .frame(bar(false))
+            .show_separator_line(false)
+            .show(ui, |ui| self.title_bar(ui));
+        egui::Panel::bottom("status")
+            .exact_size(24.0)
+            .frame(bar(true))
+            .show_separator_line(false)
+            .show(ui, |ui| self.status_bar(ui));
+        let dock_style = theme::dock_style(&ctx, self.theme());
+        let mut viewer = Panels {
+            session: self.session.as_ref(),
+            active_comp: &mut self.active_comp,
+            pending: Vec::new(),
+        };
+        DockArea::new(&mut self.dock)
+            .style(dock_style)
+            .show_close_buttons(false)
+            .show_leaf_close_all_buttons(false)
+            .show_leaf_collapse_buttons(false)
+            .show_inside(ui, &mut viewer);
+        let pending = std::mem::take(&mut viewer.pending);
+        if let Some(s) = &mut self.session {
+            for cmd in pending {
+                s.apply(cmd);
+            }
+            s.flush_journal();
+        }
+        self.dialogs(&ctx);
+        if self.applied.as_ref() != Some(&self.settings) {
+            self.apply_settings(&ctx);
+        }
+        self.drive_screenshot(&ctx);
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.theme().palette().base.to_normalized_gamma_f32()
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if self.screenshot.is_none() {
+            self.settings.store(storage);
+        }
+    }
+
+    /// Only the settings above are kept, not egui's internal state.
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+}
+
+/// The brand mark for the title bar, so the icon is visible in screenshots too.
+fn load_logo(ctx: &egui::Context) -> egui::TextureHandle {
+    const LOGO_PNG: &[u8] = include_bytes!("../../../assets/brand/png/icon-64.png");
+    let img = match image::load_from_memory(LOGO_PNG) {
+        Ok(i) => i.into_rgba8(),
+        Err(_) => image::RgbaImage::new(1, 1),
+    };
+    let size = [img.width() as usize, img.height() as usize];
+    ctx.load_texture(
+        "mish-logo",
+        egui::ColorImage::from_rgba_unmultiplied(size, &img),
+        egui::TextureOptions::LINEAR,
+    )
+}

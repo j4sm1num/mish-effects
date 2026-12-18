@@ -1,0 +1,554 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Actions and their keyboard shortcuts.
+//!
+//! Every user action the menus, the command palette and the keyboard can trigger is one
+//! [`Action`]. Shortcuts follow the MISH scheme in `docs/SHORTCUTS.md` (generated from
+//! [`Action::defaults`]) and can be changed in the shortcut editor.
+//!
+//! Shortcuts are bound to **physical key positions**, not to the characters a layout puts
+//! on them: Ctrl+Z is the key right of Left Shift whether the layout types "z", "я" or "y".
+//! So every shortcut works the same on Russian and other non-Latin layouts.
+
+use egui::{Key, Modifiers};
+use std::collections::{BTreeMap, HashMap};
+
+/// A key with modifiers. `primary` is Cmd on macOS and Ctrl elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Chord {
+    pub primary: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub key: Key,
+}
+
+impl Chord {
+    pub const fn key(key: Key) -> Chord {
+        Chord {
+            primary: false,
+            shift: false,
+            alt: false,
+            key,
+        }
+    }
+
+    pub const fn primary(key: Key) -> Chord {
+        Chord {
+            primary: true,
+            ..Chord::key(key)
+        }
+    }
+
+    pub const fn shift(mut self) -> Chord {
+        self.shift = true;
+        self
+    }
+
+    #[cfg(test)]
+    pub const fn alt(mut self) -> Chord {
+        self.alt = true;
+        self
+    }
+
+    /// The chord a key event makes, or `None` with modifiers the scheme does not use
+    /// (the Control key on macOS, which the system keeps for itself).
+    pub fn from_event(key: Key, m: Modifiers) -> Option<Chord> {
+        if m.mac_cmd && m.ctrl {
+            return None;
+        }
+        if !m.mac_cmd && cfg!(target_os = "macos") && m.ctrl {
+            return None;
+        }
+        Some(Chord {
+            primary: m.command,
+            shift: m.shift,
+            alt: m.alt,
+            key,
+        })
+    }
+
+    /// Stable text for the settings file: `Primary+Shift+Z`.
+    pub fn to_config(self) -> String {
+        let mut s = String::new();
+        for (on, name) in [
+            (self.primary, "Primary"),
+            (self.shift, "Shift"),
+            (self.alt, "Alt"),
+        ] {
+            if on {
+                s.push_str(name);
+                s.push('+');
+            }
+        }
+        s.push_str(self.key.name());
+        s
+    }
+
+    pub fn from_config(text: &str) -> Option<Chord> {
+        let mut parts: Vec<&str> = text.split('+').collect();
+        let key = Key::from_name(parts.pop()?)?;
+        let mut c = Chord::key(key);
+        for p in parts {
+            match p {
+                "Primary" => c.primary = true,
+                "Shift" => c.shift = true,
+                "Alt" => c.alt = true,
+                _ => return None,
+            }
+        }
+        Some(c)
+    }
+
+    /// In words, for search: `Shift+Cmd+Z` on macOS, `Ctrl+Shift+Z` elsewhere. On screen
+    /// macOS shortcuts are drawn with the key symbols (`widgets::shortcut`).
+    pub fn text(self) -> String {
+        let mods: &[(bool, &str)] = if cfg!(target_os = "macos") {
+            &[
+                (self.alt, "Option+"),
+                (self.shift, "Shift+"),
+                (self.primary, "Cmd+"),
+            ]
+        } else {
+            &[
+                (self.primary, "Ctrl+"),
+                (self.shift, "Shift+"),
+                (self.alt, "Alt+"),
+            ]
+        };
+        let mut s: String = mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
+        s.push_str(self.key.symbol_or_name());
+        s
+    }
+
+    /// Single keys and Shift chords type text: they do nothing while a text field is
+    /// being edited.
+    pub fn types_text(self) -> bool {
+        !self.primary && !self.alt && !is_function_key(self.key) && self.key != Key::Escape
+    }
+}
+
+fn is_function_key(k: Key) -> bool {
+    use Key::*;
+    matches!(
+        k,
+        F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 | F11 | F12
+    )
+}
+
+/// The groups in menus, the palette and the shortcut editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Group {
+    File,
+    Edit,
+    View,
+    Help,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [Group::File, Group::Edit, Group::View, Group::Help];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Group::File => "menu-file",
+            Group::Edit => "menu-edit",
+            Group::View => "menu-view",
+            Group::Help => "menu-help",
+        }
+    }
+}
+
+macro_rules! actions {
+    ($($name:ident = $id:literal, $group:ident, $label:literal;)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum Action { $($name,)* }
+
+        impl Action {
+            pub const ALL: &[Action] = &[$(Action::$name,)*];
+
+            /// Stable id for the settings file.
+            pub fn id(self) -> &'static str {
+                match self { $(Action::$name => $id,)* }
+            }
+
+            pub fn group(self) -> Group {
+                match self { $(Action::$name => Group::$group,)* }
+            }
+
+            /// Translation key of the action's name.
+            pub fn label_key(self) -> &'static str {
+                match self { $(Action::$name => $label,)* }
+            }
+        }
+    };
+}
+
+actions! {
+    Save = "file.save", File, "action-save";
+    Undo = "edit.undo", Edit, "action-undo";
+    Redo = "edit.redo", Edit, "action-redo";
+    Settings = "app.settings", Edit, "action-settings";
+    Palette = "app.palette", View, "action-palette";
+    Shortcuts = "app.shortcuts", Help, "action-shortcuts";
+}
+
+impl Action {
+    pub fn from_id(id: &str) -> Option<Action> {
+        Action::ALL.iter().copied().find(|a| a.id() == id)
+    }
+
+    /// The MISH scheme (docs/SHORTCUTS.md).
+    pub fn defaults(self) -> &'static [Chord] {
+        use Key::*;
+        // Constants, so the slices live in static memory.
+        macro_rules! keys {
+            ($($c:expr),*) => {{
+                const C: &[Chord] = &[$($c),*];
+                C
+            }};
+        }
+        match self {
+            Action::Save => keys![Chord::primary(S)],
+            Action::Undo => keys![Chord::primary(Z)],
+            Action::Redo => keys![Chord::primary(Z).shift()],
+            Action::Settings => keys![Chord::primary(Comma)],
+            Action::Palette => keys![Chord::primary(K)],
+            Action::Shortcuts => keys![Chord::primary(Slash)],
+        }
+    }
+
+    /// Whether holding the key repeats the action.
+    pub fn repeats(self) -> bool {
+        matches!(self, Action::Undo | Action::Redo)
+    }
+}
+
+/// The shortcuts in effect: the defaults with the user's changes on top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Keymap {
+    bound: HashMap<Action, Vec<Chord>>,
+}
+
+impl Default for Keymap {
+    fn default() -> Keymap {
+        Keymap {
+            bound: Action::ALL
+                .iter()
+                .map(|a| (*a, a.defaults().to_vec()))
+                .collect(),
+        }
+    }
+}
+
+impl Keymap {
+    /// Defaults plus overrides from the settings file. Unknown actions and unreadable
+    /// chords are skipped, so an old or hand-edited file never breaks the keyboard.
+    pub fn with_overrides(overrides: &BTreeMap<String, Vec<String>>) -> Keymap {
+        let mut k = Keymap::default();
+        for (id, chords) in overrides {
+            if let Some(a) = Action::from_id(id) {
+                k.bound.insert(
+                    a,
+                    chords
+                        .iter()
+                        .filter_map(|c| Chord::from_config(c))
+                        .collect(),
+                );
+            }
+        }
+        k
+    }
+
+    /// Only what differs from the defaults, for the settings file.
+    pub fn overrides(&self) -> BTreeMap<String, Vec<String>> {
+        Action::ALL
+            .iter()
+            .filter(|a| self.chords(**a) != a.defaults())
+            .map(|a| {
+                (
+                    a.id().to_owned(),
+                    self.chords(*a).iter().map(|c| c.to_config()).collect(),
+                )
+            })
+            .collect()
+    }
+
+    pub fn chords(&self, a: Action) -> &[Chord] {
+        self.bound.get(&a).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The first shortcut of an action, the one menus show.
+    pub fn first(&self, a: Action) -> Option<Chord> {
+        self.chords(a).first().copied()
+    }
+
+    pub fn set(&mut self, a: Action, chords: Vec<Chord>) {
+        self.bound.insert(a, chords);
+    }
+
+    pub fn reset(&mut self, a: Action) {
+        self.bound.insert(a, a.defaults().to_vec());
+    }
+
+    pub fn lookup(&self, c: Chord) -> Option<Action> {
+        Action::ALL
+            .iter()
+            .copied()
+            .find(|a| self.chords(*a).contains(&c))
+    }
+
+    /// Chords bound to more than one action.
+    pub fn conflicts(&self) -> Vec<(Chord, Vec<Action>)> {
+        let mut by_chord: BTreeMap<Chord, Vec<Action>> = BTreeMap::new();
+        for a in Action::ALL {
+            for c in self.chords(*a) {
+                by_chord.entry(*c).or_default().push(*a);
+            }
+        }
+        by_chord.into_iter().filter(|(_, v)| v.len() > 1).collect()
+    }
+
+    /// Actions triggered by this frame's key presses, in order. `typing` is true while a
+    /// text field has focus. Matched presses are removed so widgets do not see them too.
+    pub fn take_triggered(&self, input: &mut egui::InputState, typing: bool) -> Vec<Action> {
+        let mut fired = Vec::new();
+        input.events.retain(|e| {
+            let egui::Event::Key {
+                key,
+                physical_key,
+                pressed: true,
+                repeat,
+                modifiers,
+            } = e
+            else {
+                return true;
+            };
+            // The physical position decides; the logical key is only a fallback for
+            // platforms that do not report positions.
+            let Some(chord) = Chord::from_event(physical_key.unwrap_or(*key), *modifiers) else {
+                return true;
+            };
+            if typing && chord.types_text() {
+                return true;
+            }
+            match self.lookup(chord) {
+                Some(a) if !*repeat || a.repeats() => {
+                    fired.push(a);
+                    false
+                }
+                Some(_) => false,
+                None => true,
+            }
+        });
+        fired
+    }
+}
+
+/// The shortcut table of `docs/SHORTCUTS.md` (English names).
+#[cfg(test)]
+pub fn shortcuts_markdown() -> String {
+    use std::fmt::Write as _;
+    let mut s = String::new();
+    for g in Group::ALL {
+        let _ = writeln!(
+            s,
+            "\n### {}\n",
+            crate::i18n::tr_in(crate::i18n::Lang::En, g.label_key())
+        );
+        let _ = writeln!(s, "| Action | macOS | Windows, Linux |");
+        let _ = writeln!(s, "|---|---|---|");
+        for a in Action::ALL.iter().filter(|a| a.group() == g) {
+            let mac: Vec<String> = a.defaults().iter().map(|c| mac_text(*c)).collect();
+            let pc: Vec<String> = a.defaults().iter().map(|c| pc_text(*c)).collect();
+            let _ = writeln!(
+                s,
+                "| {} | {} | {} |",
+                crate::i18n::tr_in(crate::i18n::Lang::En, a.label_key()),
+                mac.join(", "),
+                pc.join(", ")
+            );
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+fn mac_text(c: Chord) -> String {
+    let mut s = String::new();
+    for (on, m) in [(c.alt, "⌥"), (c.shift, "⇧"), (c.primary, "⌘")] {
+        if on {
+            s.push_str(m);
+        }
+    }
+    format!("`{s}{}`", c.key.symbol_or_name())
+}
+
+#[cfg(test)]
+fn pc_text(c: Chord) -> String {
+    let mut s = String::new();
+    for (on, m) in [(c.primary, "Ctrl+"), (c.shift, "Shift+"), (c.alt, "Alt+")] {
+        if on {
+            s.push_str(m);
+        }
+    }
+    format!("`{s}{}`", c.key.symbol_or_name())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: Key, physical: Option<Key>, modifiers: Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: physical,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    fn fire(events: Vec<egui::Event>, typing: bool) -> (Vec<Action>, usize) {
+        let mut input = egui::InputState::default();
+        input.events = events;
+        let fired = Keymap::default().take_triggered(&mut input, typing);
+        (fired, input.events.len())
+    }
+
+    #[test]
+    fn ids_and_labels_are_unique_and_translated() {
+        let mut ids = std::collections::HashSet::new();
+        for a in Action::ALL {
+            assert!(ids.insert(a.id()), "duplicate id {}", a.id());
+            assert_eq!(Action::from_id(a.id()), Some(*a));
+            for lang in crate::i18n::Lang::ALL {
+                assert_ne!(
+                    crate::i18n::tr_in(lang, a.label_key()),
+                    a.label_key(),
+                    "{lang:?} has no {}",
+                    a.label_key()
+                );
+            }
+        }
+        for g in Group::ALL {
+            assert_ne!(
+                crate::i18n::tr_in(crate::i18n::Lang::Ru, g.label_key()),
+                g.label_key()
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_scheme_has_no_conflicts() {
+        assert_eq!(Keymap::default().conflicts(), vec![]);
+    }
+
+    /// Russian layout: the Z key types "я", which has no egui key of its own, so egui
+    /// reports the physical key as both. Undo must fire and the event must be consumed.
+    #[test]
+    fn undo_works_on_the_russian_layout() {
+        let (fired, left) = fire(vec![press(Key::Z, Some(Key::Z), Modifiers::COMMAND)], false);
+        assert_eq!(fired, vec![Action::Undo]);
+        assert_eq!(left, 0);
+        let redo = Modifiers::COMMAND | Modifiers::SHIFT;
+        let (fired, _) = fire(vec![press(Key::Z, Some(Key::Z), redo)], false);
+        assert_eq!(fired, vec![Action::Redo]);
+    }
+
+    /// Where a layout puts a different character on a key (the Russian layout types "." on
+    /// the key that is "/" in US English), the position decides, not the character.
+    #[test]
+    fn the_physical_position_wins_over_the_character() {
+        // Physical "/" typing "." on the Russian layout: the shortcuts window opens.
+        let (fired, _) = fire(
+            vec![press(Key::Period, Some(Key::Slash), Modifiers::COMMAND)],
+            false,
+        );
+        assert_eq!(fired, vec![Action::Shortcuts]);
+        // Physical "." typing "ю" is not the shortcut for "/".
+        let (fired, left) = fire(
+            vec![press(Key::Period, Some(Key::Period), Modifiers::COMMAND)],
+            false,
+        );
+        assert_eq!(fired, vec![]);
+        assert_eq!(left, 1);
+    }
+
+    #[test]
+    fn typing_keeps_single_keys_but_not_primary_chords() {
+        let (fired, _) = fire(vec![press(Key::S, Some(Key::S), Modifiers::COMMAND)], true);
+        assert_eq!(fired, vec![Action::Save]);
+        let (fired, left) = fire(vec![press(Key::S, Some(Key::S), Modifiers::NONE)], true);
+        assert_eq!(fired, vec![]);
+        assert_eq!(left, 1);
+    }
+
+    #[test]
+    fn held_keys_repeat_only_where_it_makes_sense() {
+        let mut held = press(Key::S, Some(Key::S), Modifiers::COMMAND);
+        if let egui::Event::Key { repeat, .. } = &mut held {
+            *repeat = true;
+        }
+        let (fired, left) = fire(vec![held], false);
+        assert_eq!(fired, vec![]);
+        assert_eq!(left, 0, "a held shortcut is still not passed on to widgets");
+    }
+
+    #[test]
+    fn overrides_round_trip_and_conflicts_are_found() {
+        let mut k = Keymap::default();
+        k.set(Action::Palette, vec![Chord::primary(Key::S)]);
+        let saved = k.overrides();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved["app.palette"], vec!["Primary+S".to_owned()]);
+        let back = Keymap::with_overrides(&saved);
+        assert_eq!(back, k);
+        assert_eq!(
+            back.conflicts(),
+            vec![(Chord::primary(Key::S), vec![Action::Save, Action::Palette])]
+        );
+        let mut back = back;
+        back.reset(Action::Palette);
+        assert!(back.overrides().is_empty());
+        // Junk in the file is ignored.
+        let junk: BTreeMap<_, _> = [
+            ("no.such".to_owned(), vec!["Primary+S".to_owned()]),
+            (
+                "file.save".to_owned(),
+                vec!["Hyper+Q".to_owned(), "Alt+F5".to_owned()],
+            ),
+        ]
+        .into();
+        let k = Keymap::with_overrides(&junk);
+        assert_eq!(k.chords(Action::Save), &[Chord::key(Key::F5).alt()]);
+    }
+
+    #[test]
+    fn chords_read_back() {
+        for a in Action::ALL {
+            for c in a.defaults() {
+                assert_eq!(Chord::from_config(&c.to_config()), Some(*c));
+            }
+        }
+    }
+
+    /// `docs/SHORTCUTS.md` lists the defaults. `MISH_UPDATE_DOCS=1` rewrites it.
+    #[test]
+    fn the_shortcut_document_is_current() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/SHORTCUTS.md");
+        let doc = std::fs::read_to_string(&path).unwrap_or_default();
+        let (start, end) = ("<!-- table:begin -->", "<!-- table:end -->");
+        let table = shortcuts_markdown();
+        let (Some(a), Some(b)) = (doc.find(start), doc.find(end)) else {
+            panic!("{} needs the {start} and {end} markers", path.display());
+        };
+        let current = &doc[a + start.len()..b];
+        let wanted = format!("{table}\n");
+        if current != wanted {
+            if std::env::var_os("MISH_UPDATE_DOCS").is_some() {
+                let new = format!("{}{start}{wanted}{}", &doc[..a], &doc[b..]);
+                std::fs::write(&path, new).expect("write SHORTCUTS.md");
+            } else {
+                panic!("docs/SHORTCUTS.md is out of date: run with MISH_UPDATE_DOCS=1");
+            }
+        }
+    }
+}

@@ -1,0 +1,50 @@
+# Keyboard shortcuts
+
+MISH Effects has its own shortcut scheme. It is not a copy of another program's layout:
+shortcuts are grouped by what they do, and every one can be changed in
+**Help → Keyboard Shortcuts** (or **Settings → Keyboard**), with search, conflict warnings
+and reset.
+
+**Key positions, not letters.** Shortcuts are bound to the physical position of a key. The
+shortcut written as Ctrl+Z is the key to the right of Left Shift on any layout, so it works
+the same with Russian, Greek, AZERTY or Dvorak input. Key names below are those of a US
+English keyboard.
+
+**Primary key.** ⌘ Command on macOS, Ctrl on Windows and Linux.
+
+**Typing.** Shortcuts made of a single key or Shift and a key do nothing while a text field
+is being edited; shortcuts with the primary key or Alt always work.
+
+The scheme grows with the program: an action appears here when it works.
+
+The table below is generated from the code (`crates/mish-app/src/actions.rs`); a test
+fails when it is out of date.
+
+<!-- table:begin -->
+### File
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Save | `⌘S` | `Ctrl+S` |
+
+### Edit
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Undo | `⌘Z` | `Ctrl+Z` |
+| Redo | `⇧⌘Z` | `Ctrl+Shift+Z` |
+| Settings | `⌘,` | `Ctrl+,` |
+
+### View
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Command Palette | `⌘K` | `Ctrl+K` |
+
+### Help
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Keyboard Shortcuts | `⌘/` | `Ctrl+/` |
+
+<!-- table:end -->

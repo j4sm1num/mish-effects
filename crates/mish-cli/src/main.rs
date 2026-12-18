@@ -260,7 +260,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             let mut doc = mish_core::Doc::new(project);
             if !cmds.is_empty() {
                 doc.apply(mish_core::Command::Batch {
-                    label: "Find Missing Footage".into(),
+                    label: "cmd-find-missing-footage".into(),
                     commands: cmds,
                 })
                 .map_err(err)?;

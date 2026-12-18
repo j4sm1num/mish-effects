@@ -19,7 +19,8 @@ pub const SEMIBOLD: &str = "semibold";
 /// Font family of the medium face, for menu bar entries and buttons.
 pub const MEDIUM: &str = "medium";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Theme {
     /// Neutral dark grey, the default.
     Graphite,
@@ -30,10 +31,11 @@ pub enum Theme {
 impl Theme {
     pub const ALL: [Theme; 2] = [Theme::Graphite, Theme::Black];
 
-    pub fn name(self) -> &'static str {
+    /// Translation key of the theme's name.
+    pub fn name_key(self) -> &'static str {
         match self {
-            Theme::Graphite => "Graphite",
-            Theme::Black => "Black",
+            Theme::Graphite => "theme-graphite",
+            Theme::Black => "theme-black",
         }
     }
 
@@ -149,9 +151,11 @@ pub fn install_fonts(ctx: &egui::Context) {
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
+    // Hack (egui's monospace face) carries the key symbols ⌘ ⇧ ⌥ that Plex lacks.
     let family = |first: &str| {
         let mut v = vec![first.to_owned()];
         v.extend(fallback.iter().cloned());
+        v.push("Hack".to_owned());
         v
     };
     fonts

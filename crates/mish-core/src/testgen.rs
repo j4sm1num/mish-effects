@@ -556,7 +556,7 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
                 let n = 1 + rng.below(3);
                 let commands = (0..n).map(|_| command(p, rng)).collect();
                 Command::Batch {
-                    label: "Batch".into(),
+                    label: "cmd-batch".into(),
                     commands,
                 }
             }

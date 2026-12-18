@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! An open project: the document with its history, its file and its crash journal.
 
+use crate::i18n::{command_error, command_label, trf};
 use mish_core::{Command, Doc};
 use mish_project::journal::{self, Journal};
 use std::path::{Path, PathBuf};
@@ -25,13 +26,13 @@ impl Session {
             Ok(Some(rec)) if rec.replayed > 0 => {
                 let journal = Journal::open_append(&jpath)
                     .map_err(|e| format!("{}: {e}", jpath.display()))?;
-                let mut status = format!(
-                    "Recovered {} unsaved changes from the journal",
-                    rec.replayed
+                let status = trf(
+                    "status-recovered",
+                    &[
+                        ("n", (rec.replayed as i64).into()),
+                        ("skipped", (rec.skipped as i64).into()),
+                    ],
                 );
-                if rec.skipped > 0 {
-                    status.push_str(&format!(" ({} could not be applied)", rec.skipped));
-                }
                 return Ok(Session {
                     path: path.to_path_buf(),
                     doc: rec.doc,
@@ -64,21 +65,23 @@ impl Session {
 
     pub fn apply(&mut self, cmd: Command) {
         if let Err(e) = self.doc.apply(cmd) {
-            self.status = e.to_string();
+            self.status = command_error(&e);
         }
     }
 
     pub fn undo(&mut self) {
         let label = self.doc.undo_label().map(str::to_owned);
         if self.doc.undo() {
-            self.status = format!("Undo {}", label.unwrap_or_default());
+            let what = command_label(label.as_deref().unwrap_or_default());
+            self.status = trf("status-undone", &[("what", what.into())]);
         }
     }
 
     pub fn redo(&mut self) {
         let label = self.doc.redo_label().map(str::to_owned);
         if self.doc.redo() {
-            self.status = format!("Redo {}", label.unwrap_or_default());
+            let what = command_label(label.as_deref().unwrap_or_default());
+            self.status = trf("status-redone", &[("what", what.into())]);
         }
     }
 
@@ -93,7 +96,7 @@ impl Session {
             match Journal::create(&jpath, self.saved_bytes.as_deref()) {
                 Ok(j) => self.journal = Some(j),
                 Err(e) => {
-                    self.status = format!("journal: {e}");
+                    self.status = trf("status-journal-failed", &[("why", e.to_string().into())]);
                     return;
                 }
             }
@@ -101,7 +104,7 @@ impl Session {
         if let Some(j) = &mut self.journal
             && let Err(e) = j.append(&events)
         {
-            self.status = format!("journal: {e}");
+            self.status = trf("status-journal-failed", &[("why", e.to_string().into())]);
         }
     }
 
@@ -117,9 +120,12 @@ impl Session {
                 {
                     eprintln!("warning: journal not removed: {e}");
                 }
-                self.status = format!("Saved {}", self.path.display());
+                self.status = trf(
+                    "status-saved",
+                    &[("path", self.path.display().to_string().into())],
+                );
             }
-            Err(e) => self.status = format!("Save failed: {e}"),
+            Err(e) => self.status = trf("status-save-failed", &[("why", e.to_string().into())]),
         }
     }
 }

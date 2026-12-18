@@ -19,6 +19,11 @@ egui = { workspace = true }
 egui_dock = { workspace = true }
 image = { workspace = true }
 resvg = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+fluent-bundle = { workspace = true }
+fluent-syntax = { workspace = true }
+sys-locale = { workspace = true }
 
 [lints]
 workspace = true
