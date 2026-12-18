@@ -52,6 +52,8 @@ pub const SHOWABLE: &[&str] = &[
     "welcome",
     "comp",
     "unsaved",
+    "graph",
+    "speed",
 ];
 
 pub struct MishApp {
@@ -148,6 +150,13 @@ impl MishApp {
             st.selected.insert(*lid);
             st.expanded.insert(*lid);
         }
+        // `--show graph` or `speed`: the timeline as the value or speed graph.
+        if let (Some(id), Some(show @ ("graph" | "speed"))) = (active_comp, launch.show.as_deref())
+        {
+            let st = timelines.entry(id).or_default();
+            st.graph.on = true;
+            st.graph.speed = show == "speed";
+        }
         let mut times = HashMap::new();
         if let (Some(id), Some(f)) = (active_comp, launch.frame) {
             times.insert(id, f);
@@ -170,6 +179,7 @@ impl MishApp {
                 &[("n", 1i64.into())],
             ))),
             Some("unsaved") => Dialog::Unsaved(After::Quit),
+            Some("graph" | "speed") => Dialog::None,
             _ if settings.welcomed => Dialog::None,
             _ => Dialog::Welcome,
         };
@@ -279,8 +289,16 @@ impl MishApp {
             Action::KeyEase
             | Action::KeyEaseIn
             | Action::KeyEaseOut
+            | Action::KeyEaseStrong
             | Action::KeyLinear
+            | Action::KeyAuto
             | Action::KeyHold => self.interpolate(a),
+            Action::GraphEditor => {
+                if let Some(id) = self.active_comp {
+                    let st = self.timelines.entry(id).or_default();
+                    st.graph.on = !st.graph.on;
+                }
+            }
             Action::Undo => {
                 if let Some(s) = &mut self.session {
                     s.undo();
@@ -310,6 +328,7 @@ impl MishApp {
                     .unwrap_or_default();
                 let st = self.timelines.entry(id).or_default();
                 st.keys.clear();
+                st.props.clear();
                 st.selected = if a == Action::SelectAll {
                     all.into_iter().collect()
                 } else {
@@ -417,7 +436,9 @@ impl MishApp {
             Action::KeyEase => Interpolation::Ease,
             Action::KeyEaseIn => Interpolation::EaseIn,
             Action::KeyEaseOut => Interpolation::EaseOut,
+            Action::KeyEaseStrong => Interpolation::EaseStrong,
             Action::KeyLinear => Interpolation::Linear,
+            Action::KeyAuto => Interpolation::Auto,
             _ => Interpolation::Hold,
         };
         let Some(st) = self.timelines.get(&id) else {
@@ -519,7 +540,9 @@ impl MishApp {
             Action::KeyEase
             | Action::KeyEaseIn
             | Action::KeyEaseOut
+            | Action::KeyEaseStrong
             | Action::KeyLinear
+            | Action::KeyAuto
             | Action::KeyHold => self
                 .active_comp
                 .and_then(|id| self.timelines.get(&id))
@@ -528,6 +551,7 @@ impl MishApp {
             | Action::ZoomOut
             | Action::ZoomFit
             | Action::Zoom100
+            | Action::GraphEditor
             | Action::Play
             | Action::PrevFrame
             | Action::NextFrame
@@ -755,11 +779,15 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEase));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEaseIn));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEaseOut));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyEaseStrong));
+                    ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::KeyLinear));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyAuto));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyHold));
                 });
                 ui.menu_button(tr("menu-view"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));
+                    clicked = clicked.or(self.menu_item(ui, Action::GraphEditor));
                     ui.separator();
                     ui.menu_button(tr("settings-theme"), |ui| {
                         for t in Theme::ALL {

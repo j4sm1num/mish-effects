@@ -64,7 +64,9 @@ fails when it is out of date.
 | Ease In and Out | `E` | `E` |
 | Ease In | `⇧E` | `Shift+E` |
 | Ease Out | `⌥E` | `Alt+E` |
+| Strong Ease | `⌥⇧E` | `Shift+Alt+E` |
 | Linear | `L` | `L` |
+| Auto Bezier | `⌥L` | `Alt+L` |
 | Hold | `H` | `H` |
 
 ### View
@@ -72,6 +74,7 @@ fails when it is out of date.
 | Action | macOS | Windows, Linux |
 |---|---|---|
 | Command Palette | `⌘K` | `Ctrl+K` |
+| Graph Editor | `G` | `G` |
 | Zoom In | `⌘=` | `Ctrl+=` |
 | Zoom Out | `⌘−` | `Ctrl+−` |
 | Fit in View | `⌘0` | `Ctrl+0` |

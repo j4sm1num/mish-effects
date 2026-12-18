@@ -50,6 +50,7 @@ impl Window {
             Launch {
                 session: Some(session),
                 adapter: "test".into(),
+                lang: Some(crate::i18n::Lang::En),
                 ..Launch::default()
             },
         );

@@ -95,6 +95,42 @@ pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
     resp.on_hover_text(tooltip)
 }
 
+/// An icon button that stays pressed while `on`, its icon in the accent colour.
+pub fn toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response {
+    let p = palette(ui);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(ROW + 4.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let bg = if resp.is_pointer_button_down_on() {
+            p.pressed
+        } else if on {
+            p.raised
+        } else if resp.hovered() {
+            p.hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
+        if resp.has_focus() {
+            focus_ring(ui, rect);
+        }
+        let tint = if on {
+            crate::theme::LEMON
+        } else if resp.hovered() {
+            p.text
+        } else {
+            p.text_dim
+        };
+        icons::paint(
+            ui,
+            icon,
+            Rect::from_center_size(rect.center(), Vec2::splat(ICON)),
+            tint,
+        );
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, tooltip));
+    resp.on_hover_text(tooltip)
+}
+
 /// A layer switch: the `on` icon in full text colour, the `off` icon faint.
 pub fn switch(ui: &mut Ui, on_icon: Icon, off_icon: Icon, on: bool, tooltip: &str) -> Response {
     let p = palette(ui);

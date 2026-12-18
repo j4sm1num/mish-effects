@@ -219,7 +219,9 @@ actions! {
     KeyEase = "key.ease", Anim, "action-key-ease";
     KeyEaseIn = "key.ease-in", Anim, "action-key-ease-in";
     KeyEaseOut = "key.ease-out", Anim, "action-key-ease-out";
+    KeyEaseStrong = "key.ease-strong", Anim, "action-key-ease-strong";
     KeyLinear = "key.linear", Anim, "action-key-linear";
+    KeyAuto = "key.auto", Anim, "action-key-auto";
     KeyHold = "key.hold", Anim, "action-key-hold";
     Undo = "edit.undo", Edit, "action-undo";
     Redo = "edit.redo", Edit, "action-redo";
@@ -228,6 +230,7 @@ actions! {
     Deselect = "edit.deselect", Edit, "action-deselect";
     Settings = "app.settings", Edit, "action-settings";
     Palette = "app.palette", View, "action-palette";
+    GraphEditor = "view.graph", View, "action-graph-editor";
     ZoomIn = "view.zoom-in", View, "action-zoom-in";
     ZoomOut = "view.zoom-out", View, "action-zoom-out";
     ZoomFit = "view.zoom-fit", View, "action-zoom-fit";
@@ -270,11 +273,14 @@ impl Action {
             // Layers: the primary key and Alt with the first letter, T for text, S for solid.
             Action::NewText => keys![Chord::primary(T).alt()],
             Action::NewSolid => keys![Chord::primary(S).alt()],
-            // Keyframes: E eases (Shift into the key, Alt out of it); L linear, H hold.
+            // Keyframes: E eases (Shift into the key, Alt out of it, both for a strong
+            // ease); L linear, with Alt auto; H hold.
             Action::KeyEase => keys![Chord::key(E)],
             Action::KeyEaseIn => keys![Chord::key(E).shift()],
             Action::KeyEaseOut => keys![Chord::key(E).alt()],
+            Action::KeyEaseStrong => keys![Chord::key(E).shift().alt()],
             Action::KeyLinear => keys![Chord::key(L)],
+            Action::KeyAuto => keys![Chord::key(L).alt()],
             Action::KeyHold => keys![Chord::key(H)],
             Action::Undo => keys![Chord::primary(Z)],
             Action::Redo => keys![Chord::primary(Z).shift()],
@@ -283,6 +289,8 @@ impl Action {
             Action::Deselect => keys![Chord::primary(A).shift()],
             Action::Settings => keys![Chord::primary(Comma)],
             Action::Palette => keys![Chord::primary(K)],
+            // G for the graph editor in the timeline.
+            Action::GraphEditor => keys![Chord::key(G)],
             Action::Shortcuts => keys![Chord::primary(Slash)],
             // The view: zoom with the primary key and = - 0 1, as in documents.
             Action::ZoomIn => keys![Chord::primary(Equals)],

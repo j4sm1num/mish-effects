@@ -24,6 +24,9 @@ use mish_core::{Id, Layer, Time};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod graph;
+pub use graph::GraphState;
+
 /// Height of the ruler with the work area and markers.
 const RULER: f32 = 36.0;
 /// Height of the navigator under the rows.
@@ -116,8 +119,11 @@ pub struct TimelineState {
     pub expanded: HashSet<Id>,
     pub selected: BTreeSet<Id>,
     pub keys: BTreeSet<KeyRef>,
+    /// Selected property rows: layer and path.
+    pub props: BTreeSet<(Id, Vec<String>)>,
     pub search: String,
     pub snap: bool,
+    pub graph: GraphState,
     /// The row a Shift-click extends from.
     anchor: Option<Id>,
     drag: Option<Drag>,
@@ -132,8 +138,10 @@ impl Default for TimelineState {
             expanded: HashSet::new(),
             selected: BTreeSet::new(),
             keys: BTreeSet::new(),
+            props: BTreeSet::new(),
             search: String::new(),
             snap: true,
+            graph: GraphState::default(),
             anchor: None,
             drag: None,
         }
@@ -368,7 +376,10 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             st.px_per_frame = (st.px_per_frame * zoom).clamp(0.005, 64.0);
             st.start = f - f64::from((at - time.left()) / st.px_per_frame);
         } else {
-            st.scroll -= scroll.y;
+            // Over the graph the wheel moves the values, not the rows.
+            if !(st.graph.on && ui.rect_contains_pointer(time)) {
+                st.scroll -= scroll.y;
+            }
             st.start -= f64::from(scroll.x / st.px_per_frame);
         }
     }
@@ -425,6 +436,9 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         }
     }
     drags(ui, st, &geo, &mut cx, len);
+    if st.graph.on {
+        graph::show(ui, st, &geo, &mut cx, time);
+    }
 
     // Playhead over the ruler and the rows.
     let x = geo.x_of(*cx.frame as f64);
@@ -433,8 +447,14 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             pos2(time.left(), header.top()),
             time.max,
         ));
+        // In the graph editor it stops above the tool bar.
+        let bottom = if st.graph.on {
+            time.bottom() - graph::BAR
+        } else {
+            time.bottom()
+        };
         pp.line_segment(
-            [pos2(x, ruler.top() + 14.0), pos2(x, time.bottom())],
+            [pos2(x, ruler.top() + 14.0), pos2(x, bottom)],
             Stroke::new(1.0, LEMON),
         );
         let head = vec![
@@ -448,13 +468,18 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     }
     navigator(ui, st, &geo, comp, len);
 
-    // Clicking below the last row clears the selection.
+    // Clicking below the last row clears the selection; the graph has its own.
+    let right = if st.graph.on {
+        list.right()
+    } else {
+        body.right()
+    };
     let empty = Rect::from_min_max(
         pos2(
             full.left(),
             (body.top() + content_h - st.scroll).max(body.top()),
         ),
-        body.max,
+        pos2(right, body.bottom()),
     );
     if empty.height() > 1.0
         && ui
@@ -467,6 +492,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     {
         st.selected.clear();
         st.keys.clear();
+        st.props.clear();
     }
 }
 
@@ -482,7 +508,7 @@ fn header_list(ui: &mut Ui, st: &mut TimelineState, rect: Rect) {
     child.add(
         egui::TextEdit::singleline(&mut st.search)
             .hint_text(tr("timeline-search"))
-            .desired_width((rect.width() - 84.0).max(40.0)),
+            .desired_width((rect.width() - 116.0).max(40.0)),
     );
     let (icon, tip) = if st.snap {
         (Icon::Magnet, tr("timeline-snap-on"))
@@ -495,6 +521,14 @@ fn header_list(ui: &mut Ui, st: &mut TimelineState, rect: Rect) {
     .clicked()
     {
         st.snap = !st.snap;
+    }
+    let tip = if st.graph.on {
+        tr("timeline-graph-off")
+    } else {
+        tr("timeline-graph-on")
+    };
+    if widgets::toggle(&mut child, Icon::Graph, st.graph.on, tip).clicked() {
+        st.graph.on = !st.graph.on;
     }
 }
 
@@ -807,8 +841,12 @@ fn key_name(p: &[String]) -> &'static str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interpolation {
     Linear,
+    /// Bezier with speeds taken from the neighbours, smooth through the key.
+    Auto,
     /// Slow in and out: Bezier with zero speed and a third of the segment's influence.
     Ease,
+    /// Slow in and out over three quarters of the segment.
+    EaseStrong,
     EaseIn,
     EaseOut,
     Hold,
@@ -823,6 +861,7 @@ pub fn interpolation_command(
 ) -> Option<Command> {
     use mish_core::property::{Ease, Interp};
     let ease = Ease::new(0.0, 1.0 / 3.0);
+    let strong = Ease::new(0.0, 0.75);
     let mut commands = Vec::new();
     for k in keys {
         let Some(prop) = comp.layers.get(&k.layer).and_then(|l| l.props.get(&k.path)) else {
@@ -844,11 +883,23 @@ pub fn interpolation_command(
                 key.in_ease = flat.clone();
                 key.out_ease = flat;
             }
+            Interpolation::Auto => {
+                key.in_interp = Interp::Bezier;
+                key.out_interp = Interp::Bezier;
+                key.auto_bezier = true;
+                key.continuous = true;
+            }
             Interpolation::Ease => {
                 key.in_interp = Interp::Bezier;
                 key.out_interp = Interp::Bezier;
                 key.in_ease = eased.clone();
                 key.out_ease = eased;
+            }
+            Interpolation::EaseStrong => {
+                key.in_interp = Interp::Bezier;
+                key.out_interp = Interp::Bezier;
+                key.in_ease = vec![strong; dims];
+                key.out_ease = vec![strong; dims];
             }
             Interpolation::EaseIn => {
                 key.in_interp = Interp::Bezier;
@@ -904,7 +955,13 @@ fn row_ui(
         pos2(geo.time.right(), r.bottom()),
     );
     let painter = ui.painter().clone();
-    let bg = if selected && row.kind == RowKind::Layer {
+    let prop_selected = match row.kind {
+        RowKind::Prop(i) => transform_props(l)
+            .get(i)
+            .is_some_and(|(_, pp)| st.props.contains(&(row.layer, pp.clone()))),
+        RowKind::Layer => false,
+    };
+    let bg = if (selected && row.kind == RowKind::Layer) || prop_selected {
         p.selection()
     } else if row.index % 2 == 1 {
         p.row_alt
@@ -912,10 +969,11 @@ fn row_ui(
         p.panel
     };
     painter.rect_filled(list, CornerRadius::ZERO, bg);
+    let line_end = if st.graph.on { list.right() } else { r.right() };
     painter.line_segment(
         [
             pos2(r.left(), r.bottom() - 0.5),
-            pos2(r.right(), r.bottom() - 0.5),
+            pos2(line_end, r.bottom() - 0.5),
         ],
         Stroke::new(1.0, p.line.gamma_multiply(0.5)),
     );
@@ -1043,7 +1101,9 @@ fn row_ui(
             if resp.clicked() {
                 select(st, row.layer, rows, ui.input(|i| i.modifiers));
             }
-            bar_ui(ui, st, geo, cx, row.layer, l, time, selected);
+            if !st.graph.on {
+                bar_ui(ui, st, geo, cx, row.layer, l, time, selected);
+            }
         }
         RowKind::Prop(i) => {
             let props = transform_props(l);
@@ -1056,6 +1116,24 @@ fn row_ui(
             // The value fields sit at the right; the name takes what is left of them.
             let fw = 132.0;
             let fields_left = list.right() - 36.0 - fw;
+            // Selecting the property shows its curves in the graph editor.
+            let name_area = Rect::from_min_max(
+                pos2(list.left() + 92.0, r.top()),
+                pos2(fields_left - 4.0, r.bottom()),
+            );
+            if name_area.width() > 0.0 {
+                let resp = ui.interact(
+                    name_area,
+                    egui::Id::unique(("tl-prop", cx.comp_id, row.layer, i)),
+                    Sense::click(),
+                );
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Row, true, prop_selected, tr(key))
+                });
+                if resp.clicked() {
+                    select_prop(st, row.layer, ppath, ui.input(|i| i.modifiers));
+                }
+            }
             painter
                 .with_clip_rect(Rect::from_min_max(
                     pos2(list.left(), r.top()),
@@ -1120,9 +1198,26 @@ fn row_ui(
                 let cmd = crate::properties::stopwatch(cx.at(row.layer), ppath, prop, tau, value);
                 cx.edits.push((cmd, None));
             }
-            keys_ui(ui, st, geo, cx, row.layer, l, ppath, prop, time);
+            if !st.graph.on {
+                keys_ui(ui, st, geo, cx, row.layer, l, ppath, prop, time);
+            }
         }
     }
+}
+
+fn select_prop(st: &mut TimelineState, layer: Id, path: &[String], m: egui::Modifiers) {
+    let item = (layer, path.to_vec());
+    if m.shift || m.command {
+        if !st.props.remove(&item) {
+            st.props.insert(item);
+        }
+    } else {
+        st.props.clear();
+        st.props.insert(item);
+        st.selected.clear();
+    }
+    st.selected.insert(layer);
+    st.anchor = Some(layer);
 }
 
 fn select(st: &mut TimelineState, id: Id, rows: &[RowItem], m: egui::Modifiers) {
@@ -1151,6 +1246,7 @@ fn select(st: &mut TimelineState, id: Id, rows: &[RowItem], m: egui::Modifiers) 
         st.selected.clear();
         st.selected.insert(id);
         st.keys.clear();
+        st.props.clear();
     }
     st.anchor = Some(id);
 }
@@ -1352,13 +1448,7 @@ fn keys_ui(
                 st.keys.clear();
                 st.keys.insert(r.clone());
             }
-            for (how, key) in [
-                (Interpolation::Linear, "action-key-linear"),
-                (Interpolation::Ease, "action-key-ease"),
-                (Interpolation::EaseIn, "action-key-ease-in"),
-                (Interpolation::EaseOut, "action-key-ease-out"),
-                (Interpolation::Hold, "action-key-hold"),
-            ] {
+            for (how, key) in graph::PRESETS {
                 if ui.button(tr(key)).clicked() {
                     if let Some(c) = interpolation_command(cx.comp_id, cx.comp, &st.keys, how) {
                         cx.edits.push((c, None));
@@ -1599,6 +1689,7 @@ mod tests {
 mod ui_tests {
     use super::*;
     use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use mish_core::layer::LayerKind;
     use mish_core::project::{CompSettings, MotionBlur};
     use mish_core::property::Keyframe;
@@ -1872,5 +1963,163 @@ mod ui_tests {
         click(&mut h, 2, egui::Modifiers::COMMAND);
         let sel: Vec<Id> = h.state().st.selected.iter().copied().collect();
         assert_eq!(sel, vec![Id(2), Id(4)]);
+    }
+
+    /// Opacity keys at frames 10 (0) and 20 (100) on the selected layer, the first eased
+    /// out, with the graph editor on.
+    fn graph_world() -> World {
+        use mish_core::property::{Ease, Interp};
+        let mut w = world(1);
+        let fr = FrameRate::FPS_25;
+        let mut a = Keyframe::linear(fr.frame_to_time(10), Value::Scalar(0.0), 1);
+        a.out_interp = Interp::Bezier;
+        a.out_ease = vec![Ease::new(0.0, 0.25)];
+        let b = Keyframe::linear(fr.frame_to_time(20), Value::Scalar(100.0), 1);
+        for key in [a, b] {
+            w.doc
+                .apply(Command::SetKey {
+                    at: LayerRef {
+                        comp: COMP,
+                        layer: Id(1),
+                    },
+                    path: opacity(),
+                    key,
+                })
+                .expect("key");
+        }
+        w.st.selected.insert(Id(1));
+        w.st.graph.on = true;
+        w
+    }
+
+    fn opacity() -> Vec<String> {
+        path(&[props::TRANSFORM, props::OPACITY])
+    }
+
+    fn key_at(frame: i64) -> KeyRef {
+        KeyRef {
+            layer: Id(1),
+            path: opacity(),
+            time: FrameRate::FPS_25.frame_to_time(frame),
+        }
+    }
+
+    fn opacity_keys(w: &World) -> Vec<Keyframe> {
+        let l = &w.doc.project().comp(COMP).expect("comp").layers[&Id(1)];
+        l.props
+            .get(&opacity())
+            .expect("opacity")
+            .keys
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn the_graph_pulls_a_handle_into_an_ease() {
+        let mut w = graph_world();
+        w.st.keys.insert(key_at(10));
+        let mut h = harness(w);
+        h.run_steps(3);
+        let steps_before = h.state().doc.undo_labels().count();
+        let from = h
+            .get_by_label("Outgoing handle of Opacity at frame 10")
+            .rect()
+            .center();
+        // Further along and higher: more influence, and the key leaves rising.
+        drag(&mut h, from, from + Vec2::new(30.0, -40.0));
+        let keys = opacity_keys(h.state());
+        let out = keys[0].out_ease[0];
+        assert_eq!(keys[0].out_interp, mish_core::property::Interp::Bezier);
+        assert!(out.influence > 0.4, "influence {}", out.influence);
+        assert!(out.speed > 0.0, "speed {}", out.speed);
+        assert_eq!(keys[1].value, Value::Scalar(100.0), "the other key stays");
+        assert_eq!(h.state().doc.undo_labels().count(), steps_before + 1);
+    }
+
+    #[test]
+    fn graph_keys_move_in_time_and_value() {
+        let mut h = harness(graph_world());
+        h.run_steps(3);
+        let ppf = h.state().st.px_per_frame;
+        let from = h
+            .get_by_label("Opacity keyframe at frame 20")
+            .rect()
+            .center();
+        drag(&mut h, from, from + Vec2::new(-2.0 * ppf, 30.0));
+        let keys = opacity_keys(h.state());
+        let fr = FrameRate::FPS_25;
+        assert_eq!(fr.time_to_frame(keys[1].time), 18);
+        let Value::Scalar(v) = keys[1].value else {
+            panic!("scalar");
+        };
+        assert!(v < 100.0 && v > 50.0, "value {v}");
+        assert_eq!(fr.time_to_frame(keys[0].time), 10, "the other key stays");
+        assert_eq!(
+            h.state().st.keys.iter().cloned().collect::<Vec<_>>(),
+            vec![key_at(18)]
+        );
+    }
+
+    #[test]
+    fn the_box_scales_the_selected_keys_in_time() {
+        let mut w = graph_world();
+        w.st.keys.extend([key_at(10), key_at(20)]);
+        let mut h = harness(w);
+        h.run_steps(3);
+        let ppf = h.state().st.px_per_frame;
+        let a = h
+            .get_by_label("Opacity keyframe at frame 10")
+            .rect()
+            .center();
+        let b = h
+            .get_by_label("Opacity keyframe at frame 20")
+            .rect()
+            .center();
+        // The right side of the box, halfway up: twice as long around the first key.
+        let from = pos2(b.x + 5.0, (a.y + b.y) * 0.5);
+        drag(&mut h, from, from + Vec2::new(10.0 * ppf, 0.0));
+        let fr = FrameRate::FPS_25;
+        let frames: Vec<i64> = opacity_keys(h.state())
+            .iter()
+            .map(|k| fr.time_to_frame(k.time))
+            .collect();
+        assert_eq!(frames, vec![10, 30]);
+        assert_eq!(h.state().st.keys.len(), 2, "both stay selected");
+    }
+
+    #[test]
+    fn a_rectangle_in_the_graph_selects_keys() {
+        let mut h = harness(graph_world());
+        h.run_steps(3);
+        let a = h
+            .get_by_label("Opacity keyframe at frame 10")
+            .rect()
+            .center();
+        drag(&mut h, a - Vec2::splat(15.0), a + Vec2::splat(15.0));
+        assert_eq!(
+            h.state().st.keys.iter().cloned().collect::<Vec<_>>(),
+            vec![key_at(10)]
+        );
+    }
+
+    #[test]
+    fn the_graph_shows_selected_properties_or_animated_ones() {
+        let w = graph_world();
+        let comp = w.doc.project().comp(COMP).expect("comp").clone();
+        let names = |st: &TimelineState| -> Vec<&'static str> {
+            graph::shown(&comp, st)
+                .into_iter()
+                .map(|(_, _, k)| k)
+                .collect()
+        };
+        assert_eq!(names(&w.st), vec!["prop-opacity"], "the animated one");
+        let mut st = w.st.clone();
+        st.props
+            .insert((Id(1), path(&[props::TRANSFORM, props::ROTATION_Z])));
+        assert_eq!(names(&st), vec!["prop-rotation"], "a picked row wins");
+        st.props.clear();
+        st.selected.clear();
+        assert!(names(&st).is_empty());
     }
 }

@@ -35,7 +35,7 @@ use theme::Theme;
 
 const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
-                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved]";
+                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed]";
 /// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
 /// so it follows the macOS icon grid; elsewhere the rounded tile.
 #[cfg(target_os = "macos")]

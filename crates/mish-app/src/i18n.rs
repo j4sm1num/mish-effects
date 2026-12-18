@@ -280,6 +280,7 @@ pub(crate) mod tests {
         "empty",
         "err",
         "footage",
+        "graph",
         "justify",
         "lang",
         "layer",

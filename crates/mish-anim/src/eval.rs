@@ -303,10 +303,96 @@ pub fn key_times(prop: &Property) -> Vec<Time> {
     out
 }
 
+/// The temporal sides of the segment from key `i` to key `i + 1`, auto Bezier resolved:
+/// of dimension `d` for ordinary properties, along the path for spatial ones (where the
+/// segment is taken on its own, as when neither key roves).
+pub fn segment_sides(prop: &Property, i: usize, d: usize) -> (Side, Side) {
+    if prop.spatial {
+        span_sides(prop, i, i + 1)
+    } else {
+        sides(prop, i, d)
+    }
+}
+
+/// Rate of change at layer time `t`, in value units per second of layer time: of
+/// dimension `d`, or along the motion path for spatial properties. On a key, `after`
+/// picks the segment that starts there, otherwise the one that ends there. Before the
+/// first key and after the last nothing changes.
+pub fn speed_at(prop: &Property, t: Time, d: usize, after: bool) -> f64 {
+    let keys = &prop.keys;
+    let n = keys.len();
+    if n < 2 {
+        return 0.0;
+    }
+    let i = if after {
+        keys.iter().rposition(|k| k.time <= t)
+    } else {
+        keys.iter().rposition(|k| k.time < t)
+    };
+    let Some(i) = i.filter(|i| *i + 1 < n) else {
+        return 0.0;
+    };
+    if prop.spatial && matches!(prop.kind, ValueKind::Vec2 | ValueKind::Vec3) {
+        let a = (0..=i).rev().find(|j| is_anchor(prop, *j)).unwrap_or(0);
+        let b = (i + 1..n).find(|j| is_anchor(prop, *j)).unwrap_or(n - 1);
+        let path = path_between(prop, a, b);
+        let (out, inn) = span_sides(prop, a, b);
+        let dur = secs(keys[b].time.0 - keys[a].time.0);
+        return curve::segment_speed(0.0, path.total(), dur, secs(t.0 - keys[a].time.0), out, inn);
+    }
+    let comp = |k: &Keyframe| k.value.components().get(d).copied().unwrap_or(0.0);
+    let (out, inn) = sides(prop, i, d);
+    let dur = secs(keys[i + 1].time.0 - keys[i].time.0);
+    curve::segment_speed(
+        comp(&keys[i]),
+        comp(&keys[i + 1]),
+        dur,
+        secs(t.0 - keys[i].time.0),
+        out,
+        inn,
+    )
+}
+
+/// Length of the motion path between spatial keys `i` and `i + 1`.
+pub fn segment_length(prop: &Property, i: usize) -> f64 {
+    if i + 1 >= prop.keys.len() {
+        return 0.0;
+    }
+    path_between(prop, i, i + 1).total()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use mish_core::Keyframe;
+
+    #[test]
+    fn speed_follows_the_segments() {
+        // Linear: the slope; eased into the second key: slows to zero there.
+        let mut p = Property::new(Value::Scalar(0.0));
+        p.set_key(key(0, Value::Scalar(0.0)));
+        p.set_key(key(2 * S, Value::Scalar(100.0)));
+        p.set_key(key(3 * S, Value::Scalar(100.0)));
+        assert!((speed_at(&p, Time(S), 0, true) - 50.0).abs() < 1e-6);
+        assert_eq!(speed_at(&p, Time(-S), 0, true), 0.0);
+        assert_eq!(speed_at(&p, Time(9 * S), 0, true), 0.0);
+        // On the middle key: 50 coming in, 0 going out.
+        assert!((speed_at(&p, Time(2 * S), 0, false) - 50.0).abs() < 1e-3);
+        assert!(speed_at(&p, Time(2 * S), 0, true).abs() < 1e-3);
+        let mut k = p.keys[1].clone();
+        k.in_interp = Interp::Bezier;
+        k.in_ease = vec![Ease::new(0.0, 1.0 / 3.0)];
+        p.set_key(k);
+        assert!(speed_at(&p, Time(2 * S), 0, false).abs() < 1e-3);
+        let (_, inn) = segment_sides(&p, 0, 0);
+        assert_eq!(inn.ease, Ease::new(0.0, 1.0 / 3.0));
+        // Spatial: speed along the path, 100 px in 2 s.
+        let mut q = Property::spatial(Value::Vec2([0.0, 0.0]));
+        q.set_key(key(0, Value::Vec2([0.0, 0.0])));
+        q.set_key(key(2 * S, Value::Vec2([60.0, 80.0])));
+        assert!((speed_at(&q, Time(S), 0, true) - 50.0).abs() < 1e-3);
+        assert!((segment_length(&q, 0) - 100.0).abs() < 1e-6);
+    }
 
     const S: i64 = mish_core::time::FLICKS_PER_SECOND;
 
