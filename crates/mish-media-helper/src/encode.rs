@@ -469,6 +469,12 @@ fn drain_video(out: &mut ff::format::context::Output, v: &mut VEnc) -> Result<()
         match v.enc.receive_packet(&mut pkt) {
             Ok(()) => {
                 pkt.set_stream(v.stream);
+                // Every picture lasts one frame (the encoder's time base). Encoders that
+                // leave the duration out make the muxer cut the last frame from the
+                // movie's length: 30 frames written, 29 played.
+                if pkt.duration() <= 0 {
+                    pkt.set_duration(1);
+                }
                 pkt.rescale_ts(v.enc.time_base(), v.tb);
                 pkt.write_interleaved(out)?;
             }

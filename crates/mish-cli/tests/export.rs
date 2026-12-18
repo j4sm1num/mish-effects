@@ -46,6 +46,21 @@ fn cli(args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Frames a decoder gets from a movie, edit lists applied (as players show it).
+fn decoded_frames(file: &Path) -> u64 {
+    let o = Proc::new("ffprobe")
+        .args(["-v", "error", "-count_frames", "-select_streams", "v:0"])
+        .args(["-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"])
+        .arg(file)
+        .output()
+        .expect("ffprobe");
+    String::from_utf8_lossy(&o.stdout)
+        .trim()
+        .trim_end_matches(',')
+        .parse()
+        .unwrap_or(0)
+}
+
 fn ffmpeg_raw(args: &[&str]) -> Vec<u8> {
     let o = Proc::new("ffmpeg")
         .args(["-v", "error", "-nostdin"])
@@ -183,6 +198,8 @@ fn export_round_trip() {
     ])
     .expect("mp4");
     println!("mp4: {}", log.lines().last().unwrap_or(""));
+    // Every frame of the composition is in the movie and plays: the 2 s at 25 fps.
+    assert_eq!(decoded_frames(&mp4), 50, "frames that decode");
     let frame_of = |n: u32| {
         let sel = format!("select=eq(n\\,{n})");
         ffmpeg_raw(&[
@@ -264,6 +281,8 @@ fn export_round_trip() {
         "14",
     ])
     .expect("mov");
+    // Frames 10 to 13: four, all of them playable.
+    assert_eq!(decoded_frames(&mov), 4, "ProRes frames that decode");
     let raw = ffmpeg_raw(&[
         "-i",
         mov.to_str().unwrap(),
