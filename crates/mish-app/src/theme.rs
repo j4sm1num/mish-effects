@@ -1,52 +1,352 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Brand theme (assets/brand/BRAND.md): petrol #0E2A2B, lemon #E6FF5C, warm white #FFF6E5.
+//! The interface theme (docs/adr/010-interface-design.md).
+//!
+//! Work panels are neutral grey, never tinted: a tinted or pure black frame around the image
+//! shifts how its colour and contrast are judged. The brand lemon is the only accent and
+//! marks selection, focus and the active state, nothing else. Spacing sits on a 4 px grid.
+//! Type is IBM Plex Sans for the interface and IBM Plex Mono for numbers and timecode.
 
-use egui::Color32;
+use egui::epaint::Shadow;
+use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke};
+use egui::{TextStyle, Vec2};
+use std::sync::Arc;
 
-pub const PETROL: Color32 = Color32::from_rgb(0x0E, 0x2A, 0x2B);
+/// The brand accent (assets/brand/BRAND.md).
 pub const LEMON: Color32 = Color32::from_rgb(0xE6, 0xFF, 0x5C);
-pub const WARM_WHITE: Color32 = Color32::from_rgb(0xFF, 0xF6, 0xE5);
 
-/// Darker and lighter steps of the petrol, for panel depth.
-const PETROL_DEEP: Color32 = Color32::from_rgb(0x09, 0x1C, 0x1D);
-const PETROL_RAISED: Color32 = Color32::from_rgb(0x15, 0x3A, 0x3B);
-const PETROL_HOVER: Color32 = Color32::from_rgb(0x1E, 0x4A, 0x4B);
+/// Font family of the semibold face, for panel titles and names that lead a row.
+pub const SEMIBOLD: &str = "semibold";
+/// Font family of the medium face, for menu bar entries and buttons.
+pub const MEDIUM: &str = "medium";
 
-pub fn apply(ctx: &egui::Context) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Theme {
+    /// Neutral dark grey, the default.
+    Graphite,
+    /// Near-black panels for OLED screens and dark rooms.
+    Black,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 2] = [Theme::Graphite, Theme::Black];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Graphite => "Graphite",
+            Theme::Black => "Black",
+        }
+    }
+
+    /// Stable key for the settings file and the `--theme` flag.
+    pub fn key(self) -> &'static str {
+        match self {
+            Theme::Graphite => "graphite",
+            Theme::Black => "black",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Theme> {
+        Theme::ALL.into_iter().find(|t| t.key() == key)
+    }
+
+    pub fn palette(self) -> Palette {
+        match self {
+            Theme::Graphite => Palette {
+                base: gray(0x17),
+                panel: gray(0x1E),
+                raised: gray(0x27),
+                hover: gray(0x2F),
+                pressed: gray(0x38),
+                line: gray(0x2B),
+                text: gray(0xE4),
+                text_dim: gray(0x9C),
+                text_faint: gray(0x6A),
+                row_alt: gray(0x21),
+            },
+            Theme::Black => Palette {
+                base: gray(0x00),
+                panel: gray(0x0A),
+                raised: gray(0x16),
+                hover: gray(0x1D),
+                pressed: gray(0x26),
+                line: gray(0x1A),
+                text: gray(0xE0),
+                text_dim: gray(0x94),
+                text_faint: gray(0x62),
+                row_alt: gray(0x0E),
+            },
+        }
+    }
+}
+
+const fn gray(v: u8) -> Color32 {
+    Color32::from_rgb(v, v, v)
+}
+
+/// Every colour the interface uses. Panels draw only from here.
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    /// Behind the panels: menu bar, status bar, tab strip, gaps.
+    pub base: Color32,
+    /// Panel bodies.
+    pub panel: Color32,
+    /// Fields and idle buttons.
+    pub raised: Color32,
+    pub hover: Color32,
+    pub pressed: Color32,
+    /// Hairlines between areas.
+    pub line: Color32,
+    pub text: Color32,
+    /// Secondary text: kinds, sizes, hints.
+    pub text_dim: Color32,
+    /// Disabled text and placeholder icons.
+    pub text_faint: Color32,
+    /// Every other row in lists.
+    pub row_alt: Color32,
+}
+
+impl Palette {
+    /// Background of a selected row: the accent, faint enough to read text on.
+    pub fn selection(&self) -> Color32 {
+        LEMON.gamma_multiply(0.16)
+    }
+}
+
+pub const WARN: Color32 = Color32::from_rgb(0xF0, 0xB4, 0x4C);
+pub const ERROR: Color32 = Color32::from_rgb(0xF0, 0x6A, 0x5E);
+
+/// Load the interface fonts. Plex covers Latin, Cyrillic and Greek; the default egui fonts
+/// stay behind them as a fallback for other scripts until the text engine brings system fonts.
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    let face = |bytes: &'static [u8]| Arc::new(FontData::from_static(bytes));
+    fonts.font_data.insert(
+        "plex-sans".into(),
+        face(include_bytes!(
+            "../../../assets/fonts/IBMPlexSans-Regular.ttf"
+        )),
+    );
+    fonts.font_data.insert(
+        "plex-sans-medium".into(),
+        face(include_bytes!(
+            "../../../assets/fonts/IBMPlexSans-Medium.ttf"
+        )),
+    );
+    fonts.font_data.insert(
+        "plex-sans-semibold".into(),
+        face(include_bytes!(
+            "../../../assets/fonts/IBMPlexSans-SemiBold.ttf"
+        )),
+    );
+    fonts.font_data.insert(
+        "plex-mono".into(),
+        face(include_bytes!(
+            "../../../assets/fonts/IBMPlexMono-Regular.ttf"
+        )),
+    );
+    let fallback: Vec<String> = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let family = |first: &str| {
+        let mut v = vec![first.to_owned()];
+        v.extend(fallback.iter().cloned());
+        v
+    };
+    fonts
+        .families
+        .insert(FontFamily::Proportional, family("plex-sans"));
+    fonts
+        .families
+        .insert(FontFamily::Monospace, family("plex-mono"));
+    fonts
+        .families
+        .insert(FontFamily::Name(MEDIUM.into()), family("plex-sans-medium"));
+    fonts.families.insert(
+        FontFamily::Name(SEMIBOLD.into()),
+        family("plex-sans-semibold"),
+    );
+    ctx.set_fonts(fonts);
+}
+
+pub fn apply(ctx: &egui::Context, theme: Theme) {
+    let p = theme.palette();
     let mut v = egui::Visuals::dark();
-    v.panel_fill = PETROL;
-    v.window_fill = PETROL;
-    v.extreme_bg_color = PETROL_DEEP;
-    v.faint_bg_color = PETROL_RAISED;
-    v.override_text_color = Some(WARM_WHITE);
+    v.panel_fill = p.panel;
+    v.window_fill = p.raised;
+    v.window_stroke = Stroke::new(1.0, p.line);
+    v.window_corner_radius = CornerRadius::same(6);
+    v.menu_corner_radius = CornerRadius::same(6);
+    let shadow = Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_black_alpha(110),
+    };
+    v.window_shadow = shadow;
+    v.popup_shadow = shadow;
+    v.extreme_bg_color = p.base;
+    v.faint_bg_color = p.row_alt;
+    v.text_edit_bg_color = Some(p.base);
+    v.override_text_color = None;
+    v.weak_text_color = Some(p.text_dim);
     v.hyperlink_color = LEMON;
-    v.selection.bg_fill = LEMON.gamma_multiply(0.35);
-    v.selection.stroke.color = LEMON;
-    v.widgets.noninteractive.bg_fill = PETROL;
-    v.widgets.noninteractive.bg_stroke.color = PETROL_HOVER;
-    v.widgets.inactive.bg_fill = PETROL_RAISED;
-    v.widgets.inactive.weak_bg_fill = PETROL_RAISED;
-    v.widgets.hovered.bg_fill = PETROL_HOVER;
-    v.widgets.hovered.weak_bg_fill = PETROL_HOVER;
-    v.widgets.active.bg_fill = PETROL_HOVER;
-    v.widgets.active.bg_stroke.color = LEMON;
+    v.warn_fg_color = WARN;
+    v.error_fg_color = ERROR;
+    v.selection.bg_fill = p.selection();
+    v.selection.stroke = Stroke::new(1.0, LEMON);
+    v.indent_has_left_vline = false;
+    v.collapsing_header_frame = false;
+    v.button_frame = true;
+    v.resize_corner_size = 10.0;
+
+    let radius = CornerRadius::same(4);
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = p.panel;
+    w.noninteractive.weak_bg_fill = p.panel;
+    w.noninteractive.bg_stroke = Stroke::new(1.0, p.line);
+    w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
+    w.noninteractive.corner_radius = radius;
+    w.inactive.bg_fill = p.raised;
+    w.inactive.weak_bg_fill = p.raised;
+    w.inactive.bg_stroke = Stroke::NONE;
+    w.inactive.fg_stroke = Stroke::new(1.0, p.text);
+    w.inactive.corner_radius = radius;
+    w.hovered.bg_fill = p.hover;
+    w.hovered.weak_bg_fill = p.hover;
+    w.hovered.bg_stroke = Stroke::NONE;
+    w.hovered.fg_stroke = Stroke::new(1.5, p.text);
+    w.hovered.corner_radius = radius;
+    w.hovered.expansion = 0.0;
+    w.active.bg_fill = p.pressed;
+    w.active.weak_bg_fill = p.pressed;
+    w.active.bg_stroke = Stroke::new(1.0, LEMON);
+    w.active.fg_stroke = Stroke::new(1.5, p.text);
+    w.active.corner_radius = radius;
+    w.active.expansion = 0.0;
+    w.open.bg_fill = p.pressed;
+    w.open.weak_bg_fill = p.pressed;
+    w.open.bg_stroke = Stroke::NONE;
+    w.open.fg_stroke = Stroke::new(1.0, p.text);
+    w.open.corner_radius = radius;
+
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::widgets::PALETTE), p));
     ctx.set_visuals_of(egui::Theme::Dark, v);
+    ctx.style_mut_of(egui::Theme::Dark, |s| {
+        s.text_styles = [
+            (TextStyle::Small, FontId::proportional(11.0)),
+            (TextStyle::Body, FontId::proportional(13.0)),
+            (TextStyle::Button, FontId::proportional(13.0)),
+            (
+                TextStyle::Heading,
+                FontId::new(15.0, FontFamily::Name(SEMIBOLD.into())),
+            ),
+            (TextStyle::Monospace, FontId::monospace(12.0)),
+        ]
+        .into();
+        let sp = &mut s.spacing;
+        sp.item_spacing = Vec2::new(8.0, 4.0);
+        sp.button_padding = Vec2::new(8.0, 4.0);
+        sp.interact_size = Vec2::new(24.0, 24.0);
+        sp.indent = 16.0;
+        sp.icon_width = 14.0;
+        sp.icon_width_inner = 8.0;
+        sp.icon_spacing = 6.0;
+        sp.menu_margin = Margin::same(4);
+        sp.window_margin = Margin::same(8);
+        sp.menu_spacing = 2.0;
+        sp.scroll.bar_width = 6.0;
+        sp.scroll.floating = true;
+    });
     ctx.set_theme(egui::Theme::Dark);
 }
 
-pub fn dock_style(ctx: &egui::Context) -> egui_dock::Style {
+/// Tab strip and splitters around the panels.
+pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
+    let p = theme.palette();
     let mut s = egui_dock::Style::from_egui(&ctx.global_style());
-    s.main_surface_border_stroke.color = PETROL_DEEP;
-    s.separator.color_idle = PETROL_DEEP;
-    s.separator.color_hovered = LEMON.gamma_multiply(0.6);
+    s.dock_area_padding = Some(Margin::same(0));
+    s.main_surface_border_stroke = Stroke::NONE;
+    s.main_surface_border_rounding = CornerRadius::ZERO;
+    s.separator.width = 1.0;
+    s.separator.extra_interact_width = 4.0;
+    s.separator.color_idle = p.base;
+    s.separator.color_hovered = LEMON.gamma_multiply(0.5);
     s.separator.color_dragged = LEMON;
-    s.tab_bar.bg_fill = PETROL_DEEP;
-    s.tab.active.bg_fill = PETROL;
-    s.tab.active.text_color = WARM_WHITE;
-    s.tab.focused.bg_fill = PETROL;
-    s.tab.focused.text_color = LEMON;
-    s.tab.inactive.bg_fill = PETROL_DEEP;
-    s.tab.inactive.text_color = WARM_WHITE.gamma_multiply(0.6);
-    s.tab.tab_body.bg_fill = PETROL;
+
+    s.tab_bar.bg_fill = p.base;
+    s.tab_bar.height = 30.0;
+    s.tab_bar.hline_color = p.base;
+    s.tab_bar.corner_radius = CornerRadius::ZERO;
+    s.tab_bar.inner_margin = Margin::symmetric(4, 0);
+
+    let tab = |bg: Color32, text: Color32| egui_dock::TabInteractionStyle {
+        outline_color: Color32::TRANSPARENT,
+        corner_radius: CornerRadius {
+            nw: 4,
+            ne: 4,
+            sw: 0,
+            se: 0,
+        },
+        bg_fill: bg,
+        text_color: text,
+    };
+    s.tab.active = tab(p.panel, p.text);
+    s.tab.focused = tab(p.panel, p.text);
+    s.tab.hovered = tab(p.raised, p.text);
+    s.tab.inactive = tab(p.base, p.text_dim);
+    s.tab.active_with_kb_focus = tab(p.panel, LEMON);
+    s.tab.focused_with_kb_focus = tab(p.panel, LEMON);
+    s.tab.inactive_with_kb_focus = tab(p.base, LEMON);
+    s.tab.tab_body.bg_fill = p.panel;
+    s.tab.tab_body.stroke = Stroke::NONE;
+    s.tab.tab_body.corner_radius = CornerRadius::ZERO;
+    s.tab.tab_body.inner_margin = Margin::symmetric(8, 8);
+    s.tab.hline_below_active_tab_name = true;
+    s.tab.minimum_width = Some(96.0);
+    s.overlay.selection_color = LEMON.gamma_multiply(0.25);
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_keys_round_trip() {
+        for t in Theme::ALL {
+            assert_eq!(Theme::from_key(t.key()), Some(t));
+        }
+        assert_eq!(Theme::from_key("petrol"), None);
+    }
+
+    /// Text must stay readable on every surface it is drawn on (WCAG AA: 4.5 for text,
+    /// 3 for secondary text and icons).
+    #[test]
+    fn text_contrast() {
+        fn lum(c: Color32) -> f64 {
+            let ch = |v: u8| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        }
+        fn ratio(a: Color32, b: Color32) -> f64 {
+            let (x, y) = (lum(a), lum(b));
+            (x.max(y) + 0.05) / (x.min(y) + 0.05)
+        }
+        for t in Theme::ALL {
+            let p = t.palette();
+            for bg in [p.base, p.panel, p.raised, p.hover, p.row_alt] {
+                assert!(ratio(p.text, bg) >= 7.0, "{t:?} text on {bg:?}");
+                assert!(ratio(p.text_dim, bg) >= 4.5, "{t:?} dim text on {bg:?}");
+            }
+            assert!(ratio(p.text_faint, p.panel) >= 3.0, "{t:?} faint");
+        }
+    }
 }

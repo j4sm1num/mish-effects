@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The interface's own icon set: `assets/icons/*.svg`, drawn on a 16-unit grid with 1.5
+//! strokes in white. Each icon is rasterised with resvg at the screen's pixel density the
+//! first time it is drawn at a size, kept as a texture, and tinted by the caller.
+
+use egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions};
+use std::collections::HashMap;
+
+macro_rules! icons {
+    ($($name:ident => $file:literal,)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Icon {
+            $($name,)*
+        }
+
+        impl Icon {
+            #[cfg(test)]
+            pub const ALL: &[Icon] = &[$(Icon::$name,)*];
+
+            fn svg(self) -> &'static str {
+                match self {
+                    $(Icon::$name => include_str!(concat!("../../../assets/icons/", $file, ".svg")),)*
+                }
+            }
+        }
+    };
+}
+
+icons! {
+    Camera => "camera",
+    ChevronDown => "chevron-down",
+    ChevronRight => "chevron-right",
+    Comp => "comp",
+    Eye => "eye",
+    EyeOff => "eye-off",
+    Folder => "folder",
+    FolderOpen => "folder-open",
+    Footage => "footage",
+    Gpu => "gpu",
+    Layers => "layers",
+    Light => "light",
+    Lock => "lock",
+    Model => "model",
+    Null => "null",
+    Redo => "redo",
+    Save => "save",
+    Shape => "shape",
+    Sliders => "sliders",
+    Text => "text",
+    Undo => "undo",
+    Unlock => "unlock",
+    Warning => "warning",
+}
+
+/// Textures per icon and pixel size, kept in egui's temporary memory.
+#[derive(Clone, Default)]
+struct Cache(HashMap<(Icon, u32), TextureHandle>);
+
+/// Draw `icon` filling `rect`, tinted with `tint`.
+pub fn paint(ui: &egui::Ui, icon: Icon, rect: Rect, tint: Color32) {
+    let px = (rect.width() * ui.pixels_per_point()).round().max(1.0) as u32;
+    let ctx = ui.ctx();
+    let key = egui::Id::unique("mish-icons");
+    let cached = ctx.memory_mut(|m| {
+        m.data
+            .get_temp_mut_or_default::<Cache>(key)
+            .0
+            .get(&(icon, px))
+            .map(TextureHandle::id)
+    });
+    // Not inside `memory_mut`: loading a texture locks the context again.
+    let texture = cached.unwrap_or_else(|| {
+        let handle = ctx.load_texture(
+            format!("icon-{icon:?}-{px}"),
+            rasterize(icon, px),
+            TextureOptions::LINEAR,
+        );
+        let id = handle.id();
+        ctx.memory_mut(|m| {
+            m.data
+                .get_temp_mut_or_default::<Cache>(key)
+                .0
+                .insert((icon, px), handle);
+        });
+        id
+    });
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    ui.painter().image(texture, rect, uv, tint);
+}
+
+/// White icon on transparent, premultiplied, `px` square.
+fn rasterize(icon: Icon, px: u32) -> ColorImage {
+    let tree = resvg::usvg::Tree::from_str(
+        icon.svg(),
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .expect("icons are checked by a test");
+    let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(px, px) else {
+        return ColorImage::filled([1, 1], Color32::TRANSPARENT);
+    };
+    let scale = px as f32 / tree.size().width();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    ColorImage::from_rgba_premultiplied([px as usize, px as usize], pixmap.data())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every icon parses, has the 16-unit grid and draws something at 16 px.
+    #[test]
+    fn every_icon_renders() {
+        for &icon in Icon::ALL {
+            let tree = resvg::usvg::Tree::from_str(
+                icon.svg(),
+                &resvg::usvg::Options::default(),
+                &resvg::usvg::Resolvers::default(),
+            )
+            .unwrap_or_else(|e| panic!("{icon:?}: {e}"));
+            assert_eq!(tree.size().width(), 16.0, "{icon:?}");
+            let img = rasterize(icon, 16);
+            let ink = img.pixels().iter().filter(|p| p.a() > 0).count();
+            assert!(ink > 12, "{icon:?} draws {ink} pixels");
+        }
+    }
+}

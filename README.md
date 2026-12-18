@@ -14,9 +14,11 @@
   <img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-E6FF5C">
 </p>
 
-> **Status: pre-alpha, phase 0 of 16.** There is a window with empty panels and a command-line renderer that draws a composition background. Nothing here is usable for real work yet. This README describes the goal; the [parity table](docs/PARITY.md) says what exists.
+> **Status: pre-alpha.** The engine works from the command line: it composites on the GPU, decodes and exports video and sound. The window shows the project and its layers but has no viewer yet; that comes with version 0.1 (phase 4). Nothing here is usable for real work yet. This README describes the goal; the [parity table](docs/PARITY.md) says what exists.
 
-![The MISH Effects window in phase 0](docs/screenshots/phase0-window.png)
+![The MISH Effects window: Graphite theme, project panel and timeline](docs/screenshots/window.png)
+
+<sub>Graphite theme. A black theme is in View → Theme ([screenshot](docs/screenshots/window-black.png)).</sub>
 
 ## What it is
 
