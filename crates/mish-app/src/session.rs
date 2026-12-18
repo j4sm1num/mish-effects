@@ -63,8 +63,9 @@ impl Session {
         self.doc.revision() != self.saved_revision
     }
 
-    pub fn apply(&mut self, cmd: Command) {
-        if let Err(e) = self.doc.apply(cmd) {
+    /// Apply as part of a drag: commands of one gesture make one undo step.
+    pub fn apply_in(&mut self, cmd: Command, gesture: Option<mish_core::history::Gesture>) {
+        if let Err(e) = self.doc.apply_in(cmd, gesture) {
             self.status = command_error(&e);
         }
     }

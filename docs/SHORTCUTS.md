@@ -33,6 +33,9 @@ fails when it is out of date.
 |---|---|---|
 | Undo | `⌘Z` | `Ctrl+Z` |
 | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` |
+| Delete | `Delete`, `Backspace` | `Delete`, `Backspace` |
+| Select All | `⌘A` | `Ctrl+A` |
+| Deselect All | `⇧⌘A` | `Ctrl+Shift+A` |
 | Settings | `⌘,` | `Ctrl+,` |
 
 ### View

@@ -2,14 +2,14 @@
 //! The dockable panels.
 
 use crate::i18n::{tr, trf};
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::session::Session;
 use crate::theme;
+use crate::timeline::{self, TimelineState};
 use crate::viewer::{self, FrameKey, View, Viewer};
-use crate::widgets::{self, Lead, ROW, Row};
+use crate::widgets::{self, Lead, Row};
 use egui::{Align2, CornerRadius, FontFamily, FontId, Rect, Stroke, Vec2};
 use egui_dock::TabViewer;
-use mish_core::layer::Switch;
 use mish_core::project::ItemKind;
 use mish_core::{Id, Project};
 use std::collections::HashMap;
@@ -45,13 +45,14 @@ pub struct Panels<'a> {
     pub session: Option<&'a Session>,
     pub active_comp: &'a mut Option<Id>,
     /// Commands from panel widgets, applied after the panels are drawn.
-    pub pending: Vec<mish_core::Command>,
+    pub pending: Vec<timeline::Edit>,
+    pub timelines: &'a mut HashMap<Id, TimelineState>,
     pub viewer: Option<&'a mut Viewer>,
     pub views: &'a mut HashMap<Id, View>,
     pub times: &'a mut HashMap<Id, i64>,
 }
 
-fn kind_key(kind: &mish_core::LayerKind) -> &'static str {
+pub fn kind_key(kind: &mish_core::LayerKind) -> &'static str {
     use mish_core::LayerKind::*;
     match kind {
         Solid { .. } => "layer-solid",
@@ -66,7 +67,7 @@ fn kind_key(kind: &mish_core::LayerKind) -> &'static str {
     }
 }
 
-fn kind_lead(kind: &mish_core::LayerKind) -> Lead {
+pub fn kind_lead(kind: &mish_core::LayerKind) -> Lead {
     use mish_core::LayerKind::*;
     match kind {
         Solid { color, .. } => Lead::Swatch(swatch(*color)),
@@ -195,49 +196,6 @@ fn item_tree(
     }
 }
 
-/// Column header of the timeline layer list.
-fn timeline_header(ui: &mut egui::Ui) {
-    let p = widgets::palette(ui);
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), egui::Sense::hover());
-    let painter = ui.painter();
-    painter.line_segment(
-        [rect.left_bottom(), rect.right_bottom()],
-        Stroke::new(1.0, p.line),
-    );
-    let small = FontId::proportional(11.0);
-    let cy = rect.center().y;
-    for (x, icon) in [(12.0, Icon::Eye), (36.0, Icon::Lock)] {
-        icons::paint(
-            ui,
-            icon,
-            Rect::from_center_size(egui::pos2(rect.left() + x, cy), Vec2::splat(12.0)),
-            p.text_faint,
-        );
-    }
-    painter.text(
-        egui::pos2(rect.left() + 76.0, cy),
-        Align2::RIGHT_CENTER,
-        "#",
-        small.clone(),
-        p.text_faint,
-    );
-    painter.text(
-        egui::pos2(rect.left() + 108.0, cy),
-        Align2::LEFT_CENTER,
-        tr("timeline-layer-name"),
-        small.clone(),
-        p.text_faint,
-    );
-    painter.text(
-        egui::pos2(rect.right() - 8.0, cy),
-        Align2::RIGHT_CENTER,
-        tr("timeline-type"),
-        small,
-        p.text_faint,
-    );
-}
-
 impl TabViewer for Panels<'_> {
     type Tab = Panel;
 
@@ -311,17 +269,19 @@ impl TabViewer for Panels<'_> {
                 let p = s.doc.project();
                 match self.active_comp.and_then(|id| p.comp(id)) {
                     Some(c) if !c.order.is_empty() => {
-                        let comp = self.active_comp.unwrap_or(Id(0));
-                        timeline_header(ui);
-                        egui::ScrollArea::vertical()
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                                for (n, (id, l)) in c.layers_in_order().enumerate() {
-                                    let at = mish_core::LayerRef { comp, layer: id };
-                                    self.layer_row(ui, n, at, l);
-                                }
-                            });
+                        let id = self.active_comp.unwrap_or(Id(0));
+                        let st = self.timelines.entry(id).or_default();
+                        let frame = self.times.entry(id).or_insert(0);
+                        timeline::show(
+                            ui,
+                            st,
+                            timeline::Ctx {
+                                comp_id: id,
+                                comp: c,
+                                frame,
+                                edits: &mut self.pending,
+                            },
+                        );
                     }
                     Some(_) => widgets::empty(ui, Icon::Layers, tr("empty-no-layers"), ""),
                     None => widgets::empty(ui, Icon::Layers, no_comp, pick_comp),
@@ -479,95 +439,6 @@ impl Panels<'_> {
                 p.text_faint,
             );
         }
-    }
-
-    /// One layer: switches, number, kind, name. The switches issue commands.
-    fn layer_row(
-        &mut self,
-        ui: &mut egui::Ui,
-        n: usize,
-        at: mish_core::LayerRef,
-        l: &mish_core::Layer,
-    ) {
-        let p = widgets::palette(ui);
-        let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, ROW), egui::Sense::hover());
-        if !n.is_multiple_of(2) {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::ZERO, p.row_alt);
-        }
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        child.spacing_mut().item_spacing = Vec2::ZERO;
-        let dim = !l.switches.visible;
-        for (switch, on, on_icon, off_icon, tip) in [
-            (
-                Switch::Visible,
-                l.switches.visible,
-                Icon::Eye,
-                Icon::EyeOff,
-                tr("switch-video"),
-            ),
-            (
-                Switch::Lock,
-                l.switches.lock,
-                Icon::Lock,
-                Icon::Unlock,
-                tr("switch-lock"),
-            ),
-        ] {
-            let r = widgets::switch(&mut child, on_icon, off_icon, on, tip);
-            if r.clicked() {
-                self.pending.push(mish_core::Command::SetSwitch {
-                    at,
-                    switch,
-                    on: !on,
-                });
-            }
-        }
-        let painter = ui.painter();
-        let cy = rect.center().y;
-        painter.text(
-            egui::pos2(rect.left() + 76.0, cy),
-            Align2::RIGHT_CENTER,
-            format!("{}", n + 1),
-            FontId::monospace(12.0),
-            p.text_dim,
-        );
-        let lead = Rect::from_center_size(egui::pos2(rect.left() + 92.0, cy), Vec2::splat(16.0));
-        match kind_lead(&l.kind) {
-            Lead::Icon(icon) => icons::paint(ui, icon, lead, p.text_dim),
-            Lead::Swatch(c) => {
-                let r = lead.shrink(2.5);
-                painter.rect_filled(r, CornerRadius::same(2), c);
-                painter.rect_stroke(
-                    r,
-                    CornerRadius::same(2),
-                    Stroke::new(1.0, egui::Color32::from_white_alpha(40)),
-                    egui::StrokeKind::Inside,
-                );
-            }
-        }
-        let text = if dim { p.text_faint } else { p.text };
-        painter
-            .with_clip_rect(rect.with_max_x(rect.right() - 96.0))
-            .text(
-                egui::pos2(rect.left() + 108.0, cy),
-                Align2::LEFT_CENTER,
-                &l.name,
-                FontId::proportional(13.0),
-                text,
-            );
-        painter.text(
-            egui::pos2(rect.right() - 8.0, cy),
-            Align2::RIGHT_CENTER,
-            tr(kind_key(&l.kind)),
-            FontId::proportional(11.0),
-            p.text_dim,
-        );
     }
 }
 

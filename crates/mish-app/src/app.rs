@@ -10,6 +10,7 @@ use crate::panels::{Panel, Panels};
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{self, LEMON, Theme};
+use crate::timeline::TimelineState;
 use crate::viewer::{View, Viewer};
 use crate::widgets;
 use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Vec2};
@@ -63,6 +64,8 @@ pub struct MishApp {
     views: HashMap<Id, View>,
     /// The current frame of each composition.
     times: HashMap<Id, i64>,
+    /// Timeline view and selection of each composition.
+    timelines: HashMap<Id, TimelineState>,
     /// Why footage cannot be shown, when the media helper is missing.
     media_problem: Option<String>,
     /// Screen pixels per point, as of the last frame.
@@ -144,11 +147,22 @@ impl MishApp {
             viewer,
             views: HashMap::new(),
             times,
+            timelines: HashMap::new(),
             media_problem,
             ppp: cc.egui_ctx.pixels_per_point(),
         };
         app.apply_settings(&cc.egui_ctx);
         app
+    }
+
+    /// The active composition's timeline scroll and current frame, for tests.
+    #[cfg(test)]
+    pub fn timeline_probe(&self) -> Option<(f32, i64)> {
+        let id = self.active_comp?;
+        Some((
+            self.timelines.get(&id)?.scroll,
+            self.times.get(&id).copied().unwrap_or(0),
+        ))
     }
 
     fn theme(&self) -> Theme {
@@ -200,6 +214,25 @@ impl MishApp {
             Action::ZoomIn | Action::ZoomOut | Action::ZoomFit | Action::Zoom100 => {
                 self.zoom(a);
             }
+            Action::Delete => self.delete_selection(),
+            Action::SelectAll | Action::Deselect => {
+                let Some((id, _, _)) = self.comp_info() else {
+                    return;
+                };
+                let all: Vec<Id> = self
+                    .session
+                    .as_ref()
+                    .and_then(|s| s.doc.project().comp(id))
+                    .map(|c| c.order.iter().copied().collect())
+                    .unwrap_or_default();
+                let st = self.timelines.entry(id).or_default();
+                st.keys.clear();
+                st.selected = if a == Action::SelectAll {
+                    all.into_iter().collect()
+                } else {
+                    Default::default()
+                };
+            }
             Action::PrevFrame
             | Action::NextFrame
             | Action::Back10
@@ -242,6 +275,51 @@ impl MishApp {
         }
     }
 
+    /// Delete the selected keyframes, or else the selected layers, as one undo step.
+    fn delete_selection(&mut self) {
+        let Some((id, _, _)) = self.comp_info() else {
+            return;
+        };
+        let Some(s) = &mut self.session else {
+            return;
+        };
+        let st = self.timelines.entry(id).or_default();
+        let at = |layer| mish_core::LayerRef { comp: id, layer };
+        let (label, commands): (&str, Vec<mish_core::Command>) = if !st.keys.is_empty() {
+            (
+                "cmd-delete-keyframe",
+                st.keys
+                    .iter()
+                    .map(|k| mish_core::Command::RemoveKey {
+                        at: at(k.layer),
+                        path: k.path.clone(),
+                        time: k.time,
+                    })
+                    .collect(),
+            )
+        } else {
+            (
+                "cmd-delete-layer",
+                st.selected
+                    .iter()
+                    .map(|l| mish_core::Command::RemoveLayer { at: at(*l) })
+                    .collect(),
+            )
+        };
+        if commands.is_empty() {
+            return;
+        }
+        s.apply_in(
+            mish_core::Command::Batch {
+                label: label.into(),
+                commands,
+            },
+            None,
+        );
+        st.keys.clear();
+        st.selected.clear();
+    }
+
     fn step_time(&mut self, a: Action) {
         let Some((id, _, len)) = self.comp_info() else {
             return;
@@ -267,6 +345,11 @@ impl MishApp {
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
             Action::Settings | Action::Palette | Action::Shortcuts => true,
+            Action::Delete => self
+                .active_comp
+                .and_then(|id| self.timelines.get(&id))
+                .is_some_and(|t| !t.selected.is_empty() || !t.keys.is_empty()),
+            Action::SelectAll | Action::Deselect => self.comp_info().is_some(),
             Action::ZoomIn
             | Action::ZoomOut
             | Action::ZoomFit
@@ -430,6 +513,10 @@ impl MishApp {
                 ui.menu_button(tr("menu-edit"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Undo));
                     clicked = clicked.or(self.menu_item(ui, Action::Redo));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::Delete));
+                    clicked = clicked.or(self.menu_item(ui, Action::SelectAll));
+                    clicked = clicked.or(self.menu_item(ui, Action::Deselect));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Settings));
                 });
@@ -606,6 +693,7 @@ impl eframe::App for MishApp {
             viewer: self.viewer.as_mut(),
             views: &mut self.views,
             times: &mut self.times,
+            timelines: &mut self.timelines,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)
@@ -615,8 +703,8 @@ impl eframe::App for MishApp {
             .show_inside(ui, &mut viewer);
         let pending = std::mem::take(&mut viewer.pending);
         if let Some(s) = &mut self.session {
-            for cmd in pending {
-                s.apply(cmd);
+            for (cmd, gesture) in pending {
+                s.apply_in(cmd, gesture);
             }
             s.flush_journal();
         }

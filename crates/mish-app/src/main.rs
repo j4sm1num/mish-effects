@@ -12,9 +12,12 @@ mod dialogs;
 mod i18n;
 mod icons;
 mod panels;
+#[cfg(test)]
+mod perf;
 mod session;
 mod settings;
 mod theme;
+mod timeline;
 mod viewer;
 mod widgets;
 

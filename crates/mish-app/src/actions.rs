@@ -193,6 +193,9 @@ actions! {
     Save = "file.save", File, "action-save";
     Undo = "edit.undo", Edit, "action-undo";
     Redo = "edit.redo", Edit, "action-redo";
+    Delete = "edit.delete", Edit, "action-delete";
+    SelectAll = "edit.select-all", Edit, "action-select-all";
+    Deselect = "edit.deselect", Edit, "action-deselect";
     Settings = "app.settings", Edit, "action-settings";
     Palette = "app.palette", View, "action-palette";
     ZoomIn = "view.zoom-in", View, "action-zoom-in";
@@ -227,6 +230,9 @@ impl Action {
             Action::Save => keys![Chord::primary(S)],
             Action::Undo => keys![Chord::primary(Z)],
             Action::Redo => keys![Chord::primary(Z).shift()],
+            Action::Delete => keys![Chord::key(Delete), Chord::key(Backspace)],
+            Action::SelectAll => keys![Chord::primary(A)],
+            Action::Deselect => keys![Chord::primary(A).shift()],
             Action::Settings => keys![Chord::primary(Comma)],
             Action::Palette => keys![Chord::primary(K)],
             Action::Shortcuts => keys![Chord::primary(Slash)],
