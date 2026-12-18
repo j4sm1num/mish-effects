@@ -180,3 +180,57 @@ fn a_dirty_project_asks_before_it_is_replaced() {
     assert!(s.doc.project().items.is_empty());
     assert!(s.path.is_none());
 }
+
+#[test]
+fn space_plays_and_the_playhead_follows() {
+    let mut w = Window::new(Session::untitled());
+    w.step(egui::RawInput::default());
+    w.app.run(crate::actions::Action::NewComp);
+    let crate::dialogs::Dialog::Comp(form) = &w.app.dialog else {
+        panic!("the composition window opens");
+    };
+    let form = form.clone();
+    w.app.dialog = crate::dialogs::Dialog::None;
+    w.app.accept_comp(&form);
+    let comp = w.app.active_comp.expect("comp");
+    // A press and a release, as a keyboard sends them.
+    let space = |w: &mut Window| {
+        for pressed in [true, false] {
+            w.step(egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Space,
+                    physical_key: Some(egui::Key::Space),
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            });
+        }
+    };
+    space(&mut w);
+    assert!(w.app.playback.is_some(), "Space starts playback");
+    // With a sound card the clock starts with the first buffer; without one, at once.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3)
+        && w.app.times.get(&comp).copied().unwrap_or(0) < 3
+    {
+        std::thread::sleep(Duration::from_millis(20));
+        w.step(egui::RawInput::default());
+    }
+    let frame = w.app.times.get(&comp).copied().unwrap_or(0);
+    assert!(
+        frame >= 3,
+        "the playhead moved with playback: frame {frame}"
+    );
+    space(&mut w);
+    assert!(w.app.playback.is_none(), "Space again stops");
+    let stopped = w.app.times.get(&comp).copied();
+    std::thread::sleep(Duration::from_millis(80));
+    w.step(egui::RawInput::default());
+    assert_eq!(
+        w.app.times.get(&comp).copied(),
+        stopped,
+        "stopped means stopped"
+    );
+}

@@ -8,6 +8,7 @@ use crate::files::Jobs;
 use crate::i18n::{self, Lang, command_label, tr, trf};
 use crate::icons::{self, Icon};
 use crate::panels::{Panel, Panels};
+use crate::playback::Playback;
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{self, LEMON, Theme};
@@ -91,6 +92,9 @@ pub struct MishApp {
     /// The item selected in the Project panel.
     project_selected: Option<Id>,
     ctx: egui::Context,
+    playback: Option<Playback>,
+    /// Project revision the playback was last given.
+    played_revision: u64,
 }
 
 #[cfg(test)]
@@ -202,6 +206,8 @@ impl MishApp {
             generation: 0,
             project_selected: None,
             ctx: cc.egui_ctx.clone(),
+            playback: None,
+            played_revision: 0,
         };
         app.apply_settings(&cc.egui_ctx);
         app
@@ -297,12 +303,16 @@ impl MishApp {
                     Default::default()
                 };
             }
+            Action::Play => self.toggle_play(),
             Action::PrevFrame
             | Action::NextFrame
             | Action::Back10
             | Action::Forward10
             | Action::FirstFrame
-            | Action::LastFrame => self.step_time(a),
+            | Action::LastFrame => {
+                self.playback = None;
+                self.step_time(a);
+            }
         }
     }
 
@@ -384,6 +394,58 @@ impl MishApp {
         st.selected.clear();
     }
 
+    fn toggle_play(&mut self) {
+        if self.playback.take().is_some() {
+            return;
+        }
+        let (Some(s), Some(id)) = (&self.session, self.active_comp) else {
+            return;
+        };
+        let p = s.doc.project();
+        let Some(c) = p.comp(id) else {
+            return;
+        };
+        let fr = c.settings.frame_rate;
+        let from = fr.frame_to_time(self.times.get(&id).copied().unwrap_or(0));
+        let pb = Playback::start(p, id, from, c.work_area);
+        if let Some(why) = &pb.silent_because {
+            self.notice = Some(trf("status-no-sound", &[("why", why.clone().into())]));
+        }
+        self.played_revision = s.doc.revision();
+        self.playback = Some(pb);
+    }
+
+    /// Move the playhead with the sound; start over at the end of the work area.
+    fn follow_playback(&mut self, ctx: &egui::Context) {
+        let Some(pb) = &self.playback else {
+            return;
+        };
+        let (Some(s), Some(id)) = (&self.session, self.active_comp) else {
+            self.playback = None;
+            return;
+        };
+        let Some(c) = s.doc.project().comp(id).filter(|_| id == pb.comp) else {
+            self.playback = None;
+            return;
+        };
+        let fr = c.settings.frame_rate;
+        if s.doc.revision() != self.played_revision {
+            pb.update(s.doc.project());
+            self.played_revision = s.doc.revision();
+        }
+        match pb.now() {
+            Some(Some(t)) => {
+                self.times.insert(id, fr.time_to_frame(t));
+            }
+            Some(None) => {
+                let range = pb.range();
+                self.playback = Some(Playback::start(s.doc.project(), id, range[0], range));
+            }
+            None => {}
+        }
+        ctx.request_repaint();
+    }
+
     fn step_time(&mut self, a: Action) {
         let Some((id, _, len)) = self.comp_info() else {
             return;
@@ -420,6 +482,7 @@ impl MishApp {
             | Action::ZoomOut
             | Action::ZoomFit
             | Action::Zoom100
+            | Action::Play
             | Action::PrevFrame
             | Action::NextFrame
             | Action::Back10
@@ -775,6 +838,7 @@ impl eframe::App for MishApp {
             v.poll();
         }
         self.poll_jobs();
+        self.follow_playback(&ctx);
         self.handle_drops(&ctx);
         self.handle_close(&ctx);
         if self.screenshot.is_none() {
@@ -821,6 +885,7 @@ impl eframe::App for MishApp {
             generation: self.generation,
             project_selected: &mut self.project_selected,
             requests: Vec::new(),
+            playing: self.playback.is_some(),
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)

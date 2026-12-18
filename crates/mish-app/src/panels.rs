@@ -57,11 +57,14 @@ pub struct Panels<'a> {
     pub project_selected: &'a mut Option<Id>,
     /// What the panels ask of the window.
     pub requests: Vec<Request>,
+    /// Playback is running.
+    pub playing: bool,
 }
 
 /// Work a panel asks the window to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
+    Run(crate::actions::Action),
     CompFromFootage(Id),
     AddToComp(Id),
     CompSettings(Id),
@@ -497,7 +500,7 @@ impl Panels<'_> {
             egui::pos2(full.right(), full.bottom()),
         );
         ui.allocate_rect(bar, egui::Sense::hover());
-        let painter = ui.painter();
+        let painter = ui.painter().clone();
         painter.line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, p.line));
         let cy = bar.center().y;
         let rate = cs.frame_rate.as_f64();
@@ -515,6 +518,34 @@ impl Panels<'_> {
             FontId::proportional(11.0),
             p.text_dim,
         );
+        // Transport, in the middle of the bar.
+        {
+            use crate::actions::Action;
+            let buttons = [
+                (Icon::ToStart, Action::FirstFrame),
+                (Icon::StepBack, Action::PrevFrame),
+                (
+                    if self.playing { Icon::Stop } else { Icon::Play },
+                    Action::Play,
+                ),
+                (Icon::StepForward, Action::NextFrame),
+                (Icon::ToEnd, Action::LastFrame),
+            ];
+            let w = 24.0 * buttons.len() as f32;
+            let r = Rect::from_center_size(bar.center(), Vec2::new(w, 22.0));
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(r)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.spacing_mut().item_spacing.x = 0.0;
+            for (icon, action) in buttons {
+                let tip = tr(action.label_key());
+                if widgets::icon_button_small(&mut child, icon, tip).clicked() {
+                    self.requests.push(Request::Run(action));
+                }
+            }
+        }
         let res = match downsample {
             1 => tr("viewer-res-full").to_owned(),
             d => trf("viewer-res-part", &[("d", i64::from(d).into())]),
@@ -528,7 +559,7 @@ impl Panels<'_> {
         );
         if busy {
             painter.text(
-                egui::pos2(bar.center().x, cy),
+                egui::pos2(bar.right() - 140.0, cy),
                 Align2::CENTER_CENTER,
                 tr("viewer-rendering"),
                 FontId::proportional(11.0),

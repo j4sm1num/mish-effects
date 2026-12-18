@@ -104,6 +104,7 @@ impl MishApp {
         self.views.clear();
         self.timelines.clear();
         self.project_selected = None;
+        self.playback = None;
         self.generation += 1;
     }
 
@@ -256,6 +257,11 @@ impl MishApp {
     /// Requests from the panels that need the whole window.
     pub(super) fn handle_request(&mut self, r: Request) {
         match r {
+            Request::Run(a) => {
+                if self.enabled(a) {
+                    self.run(a);
+                }
+            }
             Request::CompFromFootage(item) => self.comp_from_footage(item),
             Request::AddToComp(item) => self.add_to_comp(item),
             Request::CompSettings(id) => self.comp_settings_dialog(id),

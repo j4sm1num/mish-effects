@@ -16,6 +16,7 @@ mod icons;
 mod panels;
 #[cfg(test)]
 mod perf;
+mod playback;
 mod properties;
 mod session;
 mod settings;

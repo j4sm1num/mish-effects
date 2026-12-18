@@ -63,6 +63,7 @@ fails when it is out of date.
 
 | Action | macOS | Windows, Linux |
 |---|---|---|
+| Play or Stop | `Space` | `Space` |
 | Previous Frame | `⏴` | `⏴` |
 | Next Frame | `⏵` | `⏵` |
 | Back 10 Frames | `⇧⏴` | `Shift+⏴` |

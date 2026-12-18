@@ -210,6 +210,7 @@ actions! {
     ZoomOut = "view.zoom-out", View, "action-zoom-out";
     ZoomFit = "view.zoom-fit", View, "action-zoom-fit";
     Zoom100 = "view.zoom-100", View, "action-zoom-100";
+    Play = "time.play", Time, "action-play";
     PrevFrame = "time.prev-frame", Time, "action-prev-frame";
     NextFrame = "time.next-frame", Time, "action-next-frame";
     Back10 = "time.back-10", Time, "action-back-10";
@@ -257,6 +258,7 @@ impl Action {
             Action::ZoomFit => keys![Chord::primary(Num0)],
             Action::Zoom100 => keys![Chord::primary(Num1)],
             // Time: arrows step a frame, with Shift ten; Home and End go to the ends.
+            Action::Play => keys![Chord::key(Space)],
             Action::PrevFrame => keys![Chord::key(ArrowLeft)],
             Action::NextFrame => keys![Chord::key(ArrowRight)],
             Action::Back10 => keys![Chord::key(ArrowLeft).shift()],

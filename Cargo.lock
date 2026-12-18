@@ -2317,6 +2317,7 @@ dependencies = [
  "fluent-syntax",
  "image",
  "mish-anim",
+ "mish-audio",
  "mish-color",
  "mish-core",
  "mish-gpu",
