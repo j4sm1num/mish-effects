@@ -27,6 +27,9 @@ macro_rules! icons {
 }
 
 icons! {
+    AlignCenter => "align-center",
+    AlignLeft => "align-left",
+    AlignRight => "align-right",
     Camera => "camera",
     Close => "close",
     ChevronDown => "chevron-down",

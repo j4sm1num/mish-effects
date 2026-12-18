@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 mish-core = { workspace = true }
 mish-anim = { workspace = true }
+mish-text = { workspace = true }
 mish-color = { workspace = true }
 mish-gpu = { workspace = true }
 mish-media = { workspace = true }

@@ -268,6 +268,7 @@ impl MishApp {
                     self.comp_settings_dialog(id);
                 }
             }
+            Action::NewText | Action::NewSolid => self.new_layer(a),
             Action::Undo => {
                 if let Some(s) = &mut self.session {
                     s.undo();
@@ -469,7 +470,7 @@ impl MishApp {
         match a {
             Action::Save | Action::SaveAs | Action::Import | Action::NewComp => s.is_some(),
             Action::NewProject | Action::OpenProject => !self.jobs.busy(),
-            Action::CompSettings => self.comp_info().is_some(),
+            Action::CompSettings | Action::NewText | Action::NewSolid => self.comp_info().is_some(),
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
             Action::Settings | Action::Palette | Action::Shortcuts => true,
@@ -698,6 +699,10 @@ impl MishApp {
                 ui.menu_button(tr("menu-comp"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::NewComp));
                     clicked = clicked.or(self.menu_item(ui, Action::CompSettings));
+                });
+                ui.menu_button(tr("menu-layer"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::NewText));
+                    clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
                 });
                 ui.menu_button(tr("menu-view"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));

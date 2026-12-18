@@ -234,3 +234,51 @@ fn space_plays_and_the_playhead_follows() {
         "stopped means stopped"
     );
 }
+
+#[test]
+fn a_new_text_layer_is_centred_selected_and_editable() {
+    use mish_core::layer::props;
+    use mish_core::property::path;
+    let mut w = Window::new(Session::untitled());
+    w.step(egui::RawInput::default());
+    w.app.run(crate::actions::Action::NewComp);
+    let crate::dialogs::Dialog::Comp(form) = &w.app.dialog else {
+        panic!("the composition window opens");
+    };
+    let form = form.clone();
+    w.app.dialog = crate::dialogs::Dialog::None;
+    w.app.accept_comp(&form);
+    let comp = w.app.active_comp.expect("comp");
+    w.app.run(crate::actions::Action::NewText);
+    w.step(egui::RawInput::default());
+    let s = w.app.session.as_ref().expect("session");
+    let c = s.doc.project().comp(comp).expect("comp");
+    let (id, l) = c.layers_in_order().next().expect("a layer");
+    assert!(matches!(l.kind, mish_core::LayerKind::Text { .. }));
+    assert_eq!(
+        l.props
+            .get(&path(&[props::TRANSFORM, props::POSITION]))
+            .map(|p| p.value.clone()),
+        Some(mish_core::value::Value::Vec3([960.0, 540.0, 0.0]))
+    );
+    assert_eq!(
+        l.props
+            .get(&path(&[props::TEXT, props::JUSTIFY]))
+            .map(|p| p.value.clone()),
+        Some(mish_core::value::Value::Enum(1))
+    );
+    assert!(w.app.timelines[&comp].selected.contains(&id));
+    // A solid as well: the size of the composition.
+    w.app.run(crate::actions::Action::NewSolid);
+    let s = w.app.session.as_ref().expect("session");
+    let c = s.doc.project().comp(comp).expect("comp");
+    let (_, l) = c.layers_in_order().next().expect("a layer");
+    assert!(matches!(
+        l.kind,
+        mish_core::LayerKind::Solid {
+            width: 1920,
+            height: 1080,
+            ..
+        }
+    ));
+}

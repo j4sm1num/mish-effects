@@ -49,6 +49,13 @@ fails when it is out of date.
 | New Composition | `⌥⌘N` | `Ctrl+Alt+N` |
 | Composition Settings | `⌥⌘C` | `Ctrl+Alt+C` |
 
+### Layer
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| New Text Layer | `⌥⌘T` | `Ctrl+Alt+T` |
+| New Solid Layer | `⌥⌘S` | `Ctrl+Alt+S` |
+
 ### View
 
 | Action | macOS | Windows, Linux |

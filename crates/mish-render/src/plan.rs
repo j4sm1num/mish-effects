@@ -10,7 +10,7 @@ use crate::blend::{BlendMode, BlendParams};
 use mish_anim::time::{is_active, layer_time, source_seconds};
 use mish_anim::transform::{Mat4, transform_at, world_matrix};
 use mish_color::Conversion;
-use mish_core::layer::{LayerKind, MatteMode};
+use mish_core::layer::{LayerKind, MatteMode, props};
 use mish_core::project::{AlphaMode, BitDepth, ItemKind};
 use mish_core::{Comp, Id, Layer, Project, Time};
 
@@ -107,6 +107,23 @@ pub enum SourcePlan {
     Footage(FootagePlan),
     /// A collapsed composition whose layers are drawn in this composition's space.
     Group(Vec<LayerPlan>),
+    /// A text layer, rasterised by the engine.
+    Text(TextPlan),
+}
+
+/// What a text layer draws: its text and style at this time, and the colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextPlan {
+    pub text: String,
+    pub font: usize,
+    pub size: f64,
+    pub tracking: f64,
+    pub justify: u32,
+    /// Fill colour, premultiplied, in working space.
+    pub color: [f64; 4],
+    /// Mask pixels per layer pixel: the layer's largest scale on screen, in quarter
+    /// octaves, so a scale animation does not rasterise every frame.
+    pub scale: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -568,8 +585,60 @@ fn plan_layer_body(
                 1.0,
             )
         }
-        // Nulls, cameras and lights never draw. Text, shapes and 3D models arrive with
-        // their phases (docs/PARITY.md).
+        LayerKind::Text { text } => {
+            let tau = layer_time(layer, center);
+            let get = |n: &str| {
+                layer
+                    .props
+                    .get(&mish_core::property::path(&[props::TEXT, n]))
+                    .map(|p| mish_anim::eval::value_at(p, tau))
+            };
+            let num = |n: &str, d: f64| match get(n) {
+                Some(mish_core::value::Value::Scalar(v)) => v,
+                _ => d,
+            };
+            let size = num(props::FONT_SIZE, 96.0).max(0.0);
+            let rgba = match get(props::FILL_COLOR) {
+                Some(mish_core::value::Value::Color(c)) => c,
+                _ => [1.0; 4],
+            };
+            let [r, g, b] = working_color(ctx, [rgba[0], rgba[1], rgba[2]]);
+            let a = rgba[3].clamp(0.0, 1.0);
+            let justify = match get(props::JUSTIFY) {
+                Some(mish_core::value::Value::Enum(j)) => j,
+                _ => 0,
+            };
+            let font = match get(props::FONT) {
+                Some(mish_core::value::Value::Text(f)) => mish_text::font_index(&f),
+                _ => 0,
+            };
+            // The largest scale any sample draws the layer at, in render pixels per
+            // layer pixel.
+            let largest = per
+                .iter()
+                .map(|(m, _, _)| m[0].hypot(m[3]).max(m[1].hypot(m[4])))
+                .fold(0.0f64, f64::max);
+            if size <= 0.0 || text.trim().is_empty() || largest <= 0.0 {
+                return Ok(Vec::new());
+            }
+            let scale = 2f64
+                .powf((largest.log2() * 4.0).ceil() / 4.0)
+                .clamp(1.0 / 64.0, 16.0);
+            (
+                SourcePlan::Text(TextPlan {
+                    text: text.clone(),
+                    font,
+                    size,
+                    tracking: num(props::TRACKING, 0.0),
+                    justify,
+                    color: [r * a, g * a, b * a, a],
+                    scale,
+                }),
+                1.0 / scale,
+            )
+        }
+        // Nulls, cameras and lights never draw. Shapes and 3D models arrive with their
+        // phases (docs/PARITY.md).
         _ => return Ok(Vec::new()),
     };
     let samples: Vec<Sample> = if src_scale == 0.0 {
@@ -668,6 +737,14 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
             for o in ops {
                 k.u64(o.key);
             }
+        }
+        SourcePlan::Text(t) => {
+            k.u64(5);
+            k.str(&t.text);
+            k.u64(t.font as u64);
+            k.u64(u64::from(t.justify));
+            k.f64s(&[t.size, t.tracking, t.scale]);
+            k.f64s(&t.color);
         }
     }
 }

@@ -15,6 +15,7 @@ path = "src/main.rs"
 mish-core = { workspace = true }
 mish-anim = { workspace = true }
 mish-audio = { workspace = true }
+mish-text = { workspace = true }
 mish-project = { workspace = true }
 mish-render = { workspace = true }
 mish-gpu = { workspace = true }

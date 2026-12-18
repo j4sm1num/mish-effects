@@ -320,6 +320,17 @@ pub mod props {
     pub const AUDIO: &str = "audio";
     /// Left and right gain in decibels; 0 is unchanged.
     pub const AUDIO_LEVELS: &str = "audio_levels";
+    /// Text layers: the group of their character properties.
+    pub const TEXT: &str = "text";
+    /// Size of the em in pixels.
+    pub const FONT_SIZE: &str = "font_size";
+    pub const FILL_COLOR: &str = "fill_color";
+    /// Extra space between characters, thousandths of an em.
+    pub const TRACKING: &str = "tracking";
+    /// 0 left, 1 centre, 2 right.
+    pub const JUSTIFY: &str = "justify";
+    /// The font by name.
+    pub const FONT: &str = "font";
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -352,6 +363,38 @@ pub struct Layer {
 }
 
 impl Layer {
+    /// A new text layer: the text, set in `font` at `size` pixels, white, left aligned,
+    /// with its character properties ready to animate.
+    pub fn text(
+        name: impl Into<String>,
+        text: &str,
+        font: &str,
+        size: f64,
+        in_point: Time,
+        out_point: Time,
+    ) -> Layer {
+        let mut l = Layer::new(
+            name,
+            LayerKind::Text {
+                text: text.to_owned(),
+            },
+            in_point,
+            out_point,
+        );
+        let t = |n: &str| path(&[props::TEXT, n]);
+        l.props
+            .insert(&t(props::FONT_SIZE), Property::new(Value::Scalar(size)));
+        l.props
+            .insert(&t(props::FILL_COLOR), Property::new(Value::Color([1.0; 4])));
+        l.props
+            .insert(&t(props::TRACKING), Property::new(Value::Scalar(0.0)));
+        l.props
+            .insert(&t(props::JUSTIFY), Property::new(Value::Enum(0)));
+        l.props
+            .insert(&t(props::FONT), Property::new(Value::Text(font.to_owned())));
+        l
+    }
+
     /// A new layer with the standard transform properties, spanning `in_point..out_point`.
     pub fn new(name: impl Into<String>, kind: LayerKind, in_point: Time, out_point: Time) -> Layer {
         let mut props = PropGroup::default();

@@ -8,7 +8,7 @@
 //! render that shares a prefix of layers starts from the cached composite.
 
 use crate::blend::BlendParams;
-use crate::plan::{CompPlan, Depth, FootagePlan, LayerPlan, MAX_SAMPLES, SourcePlan};
+use crate::plan::{CompPlan, Depth, FootagePlan, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
 use mish_color::{ColorEngine, Conversion, LutFormat};
 use mish_core::Id;
 use mish_core::project::AlphaMode;
@@ -333,6 +333,8 @@ pub struct Engine {
     pool: Pool,
     cache: Cache,
     dummy: wgpu::Texture,
+    /// Text masks by text, style and scale, most recently used last.
+    texts: Vec<(u64, Arc<mish_text::Raster>)>,
     /// Keep every intermediate composite in the cache (on by default).
     pub cache_prefixes: bool,
     pub stats: Stats,
@@ -555,6 +557,7 @@ impl Engine {
                 budget: DEFAULT_CACHE_BYTES,
             },
             dummy,
+            texts: Vec::new(),
             cache_prefixes: true,
             stats: Stats::default(),
         }
@@ -1028,6 +1031,9 @@ impl Engine {
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Result<Held, RenderError> {
+        // A text mask's place and scale: the samples map to layer pixels at the plan's
+        // scale and are moved onto the mask.
+        let mut text_fix: Option<([f64; 2], f64, f64)> = None;
         let (kind, src, solid, size) = match &op.source {
             SourcePlan::Solid {
                 color,
@@ -1046,6 +1052,13 @@ impl Engine {
                     self.stats.missing_media += 1;
                     (0, None, [0.0; 4], [0.0; 4])
                 }
+            },
+            SourcePlan::Text(t) => match self.text_source(t, format, run)? {
+                Some((tex, raster)) => {
+                    text_fix = Some((raster.origin, raster.scale, t.scale));
+                    (1, Some(tex), [0.0; 4], [0.0; 4])
+                }
+                None => (0, None, [0.0; 4], [0.0; 4]),
             },
             SourcePlan::Group(ops) => {
                 let group = CompPlan {
@@ -1076,9 +1089,21 @@ impl Engine {
             r1: [0.0; 4],
         }; MAX_SAMPLES];
         for (dst, s) in samples.iter_mut().zip(&op.samples) {
-            let m = s.inv.map(|v| v as f32);
+            let mut inv = s.inv;
+            let mut lod = s.lod;
+            if let Some((origin, actual, planned)) = text_fix {
+                // A mask drawn at a lower scale than planned (huge text) has fewer texels.
+                let k = actual / planned;
+                for v in &mut inv {
+                    *v *= k;
+                }
+                inv[2] -= origin[0] * actual;
+                inv[5] -= origin[1] * actual;
+                lod = (lod + k.log2()).max(0.0);
+            }
+            let m = inv.map(|v| v as f32);
             dst.r0 = [m[0], m[1], m[2], s.opacity as f32];
-            dst.r1 = [m[3], m[4], m[5], s.lod as f32];
+            dst.r1 = [m[3], m[4], m[5], lod as f32];
         }
         let d = &self.gpu.device;
         let ubuf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1242,6 +1267,86 @@ impl Engine {
         self.convert_into(&raw, &level_view(&t, 0), &f.conversion, flags, format, run)?;
         self.gen_mips(&t, format, run);
         Ok(Some(Held::Pooled(t)))
+    }
+
+    /// A text layer's mask, coloured, in the working format with mip levels. `None` for
+    /// text without visible glyphs.
+    fn text_source(
+        &mut self,
+        t: &TextPlan,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Result<Option<(Held, Arc<mish_text::Raster>)>, RenderError> {
+        const KEEP: usize = 64;
+        let key = {
+            let mut k = crate::plan::Key::new();
+            k.str(&t.text);
+            k.u64(t.font as u64);
+            k.u64(u64::from(t.justify));
+            k.f64s(&[t.size, t.tracking, t.scale]);
+            k.finish()
+        };
+        let raster = match self.texts.iter().position(|(k, _)| *k == key) {
+            Some(i) => {
+                let hit = self.texts.remove(i);
+                let r = hit.1.clone();
+                self.texts.push(hit);
+                r
+            }
+            None => {
+                let style = mish_text::Style {
+                    font: t.font,
+                    size: t.size,
+                    tracking: t.tracking,
+                    justify: mish_text::Justify::from_index(t.justify),
+                    leading: 0.0,
+                };
+                let r = Arc::new(mish_text::rasterize(&t.text, &style, t.scale));
+                self.texts.push((key, r.clone()));
+                if self.texts.len() > KEEP {
+                    self.texts.remove(0);
+                }
+                r
+            }
+        };
+        if raster.width == 0 || raster.height == 0 {
+            return Ok(None);
+        }
+        let c = t.color.map(|v| v as f32);
+        let pixels: Vec<f32> = raster
+            .alpha
+            .iter()
+            .flat_map(|a| {
+                let k = f32::from(*a) / 255.0;
+                [c[0] * k, c[1] * k, c[2] * k, c[3] * k]
+            })
+            .collect();
+        let d = &self.gpu.device;
+        let raw = d.create_texture_with_data(
+            &self.gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("text"),
+                size: wgpu::Extent3d {
+                    width: raster.width,
+                    height: raster.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(&pixels),
+        );
+        let levels = mip_levels(raster.width, raster.height);
+        let tex = self.acquire(raster.width, raster.height, format, levels);
+        // Already premultiplied and in working space.
+        self.convert_into(&raw, &level_view(&tex, 0), &None, 0, format, run)?;
+        self.gen_mips(&tex, format, run);
+        Ok(Some((Held::Pooled(tex), raster)))
     }
 
     fn convert_into(

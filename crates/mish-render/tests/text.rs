@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Text layers on the GPU against the text engine's own coverage mask.
+
+mod common;
+
+use common::*;
+use mish_core::layer::props;
+use mish_core::property::path;
+use mish_core::{Command, Layer, Time, Value};
+
+fn add_text(
+    b: &mut B,
+    comp: mish_core::Id,
+    text: &str,
+    size: f64,
+    pos: [f64; 2],
+) -> mish_core::LayerRef {
+    let id = b.p().peek_id();
+    let mut l = Layer::text("t", text, "IBM Plex Sans", size, Time::ZERO, Time(2 * S));
+    l.props
+        .get_mut(&path(&[props::TRANSFORM, props::POSITION]))
+        .expect("position")
+        .value = Value::Vec3([pos[0], pos[1], 0.0]);
+    b.ap(Command::AddLayer {
+        comp,
+        id,
+        index: 0,
+        layer: Box::new(l),
+    });
+    mish_core::LayerRef { comp, layer: id }
+}
+
+/// White text on black at 100 %: the mask's texels sit on the pixel grid, so every pixel
+/// is the mask's coverage.
+#[test]
+fn text_draws_its_mask_where_the_layer_is() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    add_text(&mut b, comp, "Hi there", 64.0, [40.0, 120.0]);
+    let (w, px) = render(&mut e, b.p(), comp, 0);
+    let mask = mish_text::rasterize(
+        "Hi there",
+        &mish_text::Style {
+            size: 64.0,
+            ..mish_text::Style::default()
+        },
+        1.0,
+    );
+    let (ox, oy) = (40 + mask.origin[0] as i64, 120 + mask.origin[1] as i64);
+    let mut worst = 0.0f32;
+    let mut lit = 0;
+    for y in 0..200i64 {
+        for x in 0..400i64 {
+            let (mx, my) = (x - ox, y - oy);
+            let want = if mx >= 0
+                && my >= 0
+                && mx < i64::from(mask.width)
+                && my < i64::from(mask.height)
+            {
+                f32::from(mask.alpha[(my as u32 * mask.width + mx as u32) as usize]) / 255.0
+            } else {
+                0.0
+            };
+            let got = at(&px, w, x as u32, y as u32);
+            worst = worst.max((got[0] - want).abs()).max((got[3] - 1.0).abs());
+            if got[0] > 0.5 {
+                lit += 1;
+            }
+        }
+    }
+    assert!(lit > 1500, "text drawn: {lit} pixels");
+    assert!(worst <= 1.0 / 255.0 + 1e-4, "worst difference {worst}");
+}
+
+/// Colour, size and scale: a red text at twice the size scaled to 50 % covers the same
+/// pixels as the text at its size, within edge antialiasing.
+#[test]
+fn colour_and_scale_apply() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let t = add_text(&mut b, comp, "Ab", 120.0, [50.0, 150.0]);
+    b.ap(Command::SetValue {
+        at: t,
+        path: path(&[props::TEXT, props::FILL_COLOR]),
+        value: Value::Color([1.0, 0.0, 0.0, 1.0]),
+    });
+    b.ap(Command::SetValue {
+        at: t,
+        path: path(&[props::TRANSFORM, props::SCALE]),
+        value: Value::Vec3([50.0, 50.0, 100.0]),
+    });
+    let mut b2 = B::new();
+    let comp2 = b2.comp(400, 200, [0.0; 3]);
+    let t2 = add_text(&mut b2, comp2, "Ab", 60.0, [50.0, 150.0]);
+    b2.ap(Command::SetValue {
+        at: t2,
+        path: path(&[props::TEXT, props::FILL_COLOR]),
+        value: Value::Color([1.0, 0.0, 0.0, 1.0]),
+    });
+    let (w, a) = render(&mut e, b.p(), comp, 0);
+    let (_, c) = render(&mut e, b2.p(), comp2, 0);
+    let (mut same, mut lit, mut green) = (0, 0, 0.0f32);
+    for y in 0..200 {
+        for x in 0..400 {
+            let (p, q) = (at(&a, w, x, y), at(&c, w, x, y));
+            green = green.max(p[1]).max(p[2]);
+            if q[0] > 0.5 {
+                lit += 1;
+                if p[0] > 0.25 {
+                    same += 1;
+                }
+            }
+        }
+    }
+    assert!(green < 1e-3, "red stays red");
+    assert!(lit > 800);
+    assert!(same as f64 / lit as f64 > 0.97, "{same} of {lit}");
+}

@@ -139,16 +139,18 @@ pub enum Group {
     File,
     Edit,
     Comp,
+    Layer,
     View,
     Time,
     Help,
 }
 
 impl Group {
-    pub const ALL: [Group; 6] = [
+    pub const ALL: [Group; 7] = [
         Group::File,
         Group::Edit,
         Group::Comp,
+        Group::Layer,
         Group::View,
         Group::Time,
         Group::Help,
@@ -159,6 +161,7 @@ impl Group {
             Group::File => "menu-file",
             Group::Edit => "menu-edit",
             Group::Comp => "menu-comp",
+            Group::Layer => "menu-layer",
             Group::View => "menu-view",
             Group::Time => "menu-time",
             Group::Help => "menu-help",
@@ -199,6 +202,8 @@ actions! {
     Import = "file.import", File, "action-import";
     NewComp = "comp.new", Comp, "action-new-comp";
     CompSettings = "comp.settings", Comp, "action-comp-settings";
+    NewText = "layer.new-text", Layer, "action-new-text";
+    NewSolid = "layer.new-solid", Layer, "action-new-solid";
     Undo = "edit.undo", Edit, "action-undo";
     Redo = "edit.redo", Edit, "action-redo";
     Delete = "edit.delete", Edit, "action-delete";
@@ -244,6 +249,9 @@ impl Action {
             // Compositions: the primary key and Alt, N for new, C for its settings.
             Action::NewComp => keys![Chord::primary(N).alt()],
             Action::CompSettings => keys![Chord::primary(C).alt()],
+            // Layers: the primary key and Alt with the first letter, T for text, S for solid.
+            Action::NewText => keys![Chord::primary(T).alt()],
+            Action::NewSolid => keys![Chord::primary(S).alt()],
             Action::Undo => keys![Chord::primary(Z)],
             Action::Redo => keys![Chord::primary(Z).shift()],
             Action::Delete => keys![Chord::key(Delete), Chord::key(Backspace)],

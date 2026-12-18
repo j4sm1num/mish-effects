@@ -51,6 +51,9 @@ fluent-syntax = "0.12"
 sys-locale = "0.3"
 egui_kittest = "0.38"
 rfd = "0.18"
+harfrust = "0.16"
+skrifa = "0.50"
+tiny-skia = "0.12"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

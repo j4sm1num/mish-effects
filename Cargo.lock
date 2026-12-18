@@ -2324,6 +2324,7 @@ dependencies = [
  "mish-media",
  "mish-project",
  "mish-render",
+ "mish-text",
  "resvg",
  "rfd",
  "serde",
@@ -2450,6 +2451,7 @@ dependencies = [
  "mish-gpu",
  "mish-media",
  "mish-project",
+ "mish-text",
  "proptest",
  "thiserror 2.0.21",
  "wgpu",
@@ -2462,6 +2464,11 @@ version = "0.0.0"
 [[package]]
 name = "mish-text"
 version = "0.0.0"
+dependencies = [
+ "harfrust 0.16.2",
+ "skrifa 0.50.0",
+ "tiny-skia 0.12.0",
+]
 
 [[package]]
 name = "mish-track"

@@ -254,6 +254,87 @@ impl MishApp {
         }
     }
 
+    /// A new text or solid layer on top of the active composition, the length of the
+    /// composition, centred, and selected.
+    pub(super) fn new_layer(&mut self, a: crate::actions::Action) {
+        use mish_core::layer::{Layer, LayerKind, props};
+        use mish_core::property::path;
+        use mish_core::value::Value;
+        let (Some(s), Some(comp)) = (&mut self.session, self.active_comp) else {
+            return;
+        };
+        let p = s.doc.project();
+        let Some(c) = p.comp(comp) else {
+            return;
+        };
+        let cs = c.settings.clone();
+        let (w, h) = (f64::from(cs.width), f64::from(cs.height));
+        let mut layer = if a == crate::actions::Action::NewText {
+            let text = tr("text-default");
+            let mut l = Layer::text(
+                text,
+                text,
+                mish_text::DEFAULT_FONT,
+                (h / 8.0).round().max(8.0),
+                Time::ZERO,
+                cs.duration,
+            );
+            // Titles are centred: the origin on the baseline's middle.
+            if let Some(j) = l.props.get_mut(&path(&[props::TEXT, props::JUSTIFY])) {
+                j.value = Value::Enum(1);
+            }
+            l
+        } else {
+            let n = c
+                .layers
+                .values()
+                .filter(|l| matches!(l.kind, LayerKind::Solid { .. }))
+                .count()
+                + 1;
+            const COLORS: [[f64; 4]; 6] = [
+                [0.85, 0.32, 0.27, 1.0],
+                [0.92, 0.62, 0.22, 1.0],
+                [0.30, 0.62, 0.58, 1.0],
+                [0.30, 0.45, 0.78, 1.0],
+                [0.55, 0.42, 0.76, 1.0],
+                [0.90, 0.90, 0.88, 1.0],
+            ];
+            let mut l = Layer::new(
+                trf("solid-default-name", &[("n", (n as i64).into())]),
+                LayerKind::Solid {
+                    color: COLORS[(n - 1) % COLORS.len()],
+                    width: cs.width,
+                    height: cs.height,
+                },
+                Time::ZERO,
+                cs.duration,
+            );
+            if let Some(a) = l.props.get_mut(&path(&[props::TRANSFORM, props::ANCHOR])) {
+                a.value = Value::Vec3([w / 2.0, h / 2.0, 0.0]);
+            }
+            l
+        };
+        if let Some(pos) = layer
+            .props
+            .get_mut(&path(&[props::TRANSFORM, props::POSITION]))
+        {
+            pos.value = Value::Vec3([w / 2.0, h / 2.0, 0.0]);
+        }
+        let id = p.peek_id();
+        s.apply_in(
+            Command::AddLayer {
+                comp,
+                id,
+                index: 0,
+                layer: Box::new(layer),
+            },
+            None,
+        );
+        let st = self.timelines.entry(comp).or_default();
+        st.selected.clear();
+        st.selected.insert(id);
+    }
+
     /// Requests from the panels that need the whole window.
     pub(super) fn handle_request(&mut self, r: Request) {
         match r {
