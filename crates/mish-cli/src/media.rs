@@ -4,7 +4,7 @@
 use mish_audio::{FootageAudio, Mixer, WavFormat, WavWriter};
 use mish_core::command::Command;
 use mish_core::layer::{Layer, LayerKind, props};
-use mish_core::project::{Footage, ItemKind};
+use mish_core::project::Footage;
 use mish_core::property::path;
 use mish_core::time::Time;
 use mish_core::value::Value;
@@ -35,6 +35,9 @@ pub fn probe(file: &Path, sequence: Option<[u32; 2]>) -> Result<MediaInfo, Strin
         t.truncate(8);
     }
     eprintln!("helper: {}", c.ffmpeg_version().unwrap_or("?"));
+    for w in &info.warnings {
+        eprintln!("warning: {}: {w}", file.display());
+    }
     Ok(info)
 }
 
@@ -160,6 +163,39 @@ fn numbered(out: &Path, frame: i64) -> PathBuf {
     out.with_file_name(format!("{stem}_{frame:05}.{ext}"))
 }
 
+/// Footage items used by `comp`, nested compositions included.
+fn used_footage(project: &Project, comp: Id, depth: u32, out: &mut Vec<Id>) {
+    let Some(c) = project.comp(comp) else {
+        return;
+    };
+    if depth >= 32 {
+        return;
+    }
+    for l in c.layers.values() {
+        match l.kind {
+            LayerKind::Footage { item } if !out.contains(&item) => out.push(item),
+            LayerKind::Comp { item } => used_footage(project, item, depth + 1, out),
+            _ => {}
+        }
+    }
+}
+
+/// Every footage the composition uses that cannot be read, with the reason.
+fn unreadable(project: &Project, comp: Id, media: &FootageMedia) -> Vec<String> {
+    let mut items = Vec::new();
+    used_footage(project, comp, 0, &mut items);
+    items
+        .into_iter()
+        .filter_map(|id| {
+            media.info(id);
+            media.error(id).map(|e| {
+                let name = project.items.get(&id).map_or("?", |i| i.name.as_str());
+                format!("{name}: {e}")
+            })
+        })
+        .collect()
+}
+
 /// True when any footage under `comp` (nested compositions included) has sound.
 fn has_audio(project: &Project, comp: Id, media: &FootageMedia, depth: u32) -> bool {
     let Some(c) = project.comp(comp) else {
@@ -185,6 +221,8 @@ pub struct Export {
     pub hardware: bool,
     /// For movies: `None` decides from the composition.
     pub audio: Option<Option<AudioCodec>>,
+    /// Render even when some footage cannot be read: those layers come out empty.
+    pub allow_missing: bool,
 }
 
 const RATE: u32 = 48_000;
@@ -204,6 +242,17 @@ pub fn export(
     let mixer = Mixer::new(RATE).map_err(|e| e.to_string())?;
     let audio_src = FootageAudio::new(MediaClient::new().map_err(|e| e.to_string())?, RATE);
     audio_src.sync(project);
+    // A render with holes where footage should be is not a result: stop, unless asked.
+    let missing = unreadable(project, comp, &media);
+    if !missing.is_empty() {
+        let list = missing.join("\n  ");
+        if !x.allow_missing {
+            return Err(format!(
+                "footage cannot be read (use --allow-missing to render without it):\n  {list}"
+            ));
+        }
+        eprintln!("warning: rendering without footage that cannot be read:\n  {list}");
+    }
     let samples_of = |frame: i64| mixer.sample_at(fr.frame_to_time(frame));
     let mix_range = |a: i64, b: i64| {
         let mut buf = vec![0.0f32; 2 * (b - a).max(0) as usize];
@@ -331,14 +380,6 @@ pub fn export(
                 }
             }
             client.encode_finish(enc).map_err(|e| e.to_string())?;
-            if let Some(err) = project
-                .items
-                .iter()
-                .filter(|(_, i)| matches!(i.kind, ItemKind::Footage(_)))
-                .find_map(|(id, _)| media.error(*id))
-            {
-                eprintln!("warning: {err}");
-            }
             Ok(format!("{frames} frames with {used}"))
         }
     }

@@ -125,9 +125,14 @@ pub fn sequence_frame_path(path: &Path, number: u32) -> Option<PathBuf> {
     let stem_end = name.rfind('.').unwrap_or(name.len());
     let stem = &name[..stem_end];
     let end = stem.rfind(|c: char| c.is_ascii_digit())? + 1;
-    let start = stem[..end]
-        .rfind(|c: char| !c.is_ascii_digit())
-        .map_or(0, |i| i + 1);
+    // Digits are one byte each, so counting them back from `end` stays on character
+    // boundaries whatever the letters before them are.
+    let digits = stem[..end]
+        .bytes()
+        .rev()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    let start = end - digits;
     let width = end - start;
     let new = format!(
         "{}{:0width$}{}",
@@ -376,6 +381,15 @@ mod tests {
             Path::new("f10.png")
         );
         assert!(sequence_frame_path(Path::new("still.png"), 1).is_none());
+        // Letters of more than one byte before the number.
+        assert_eq!(
+            sequence_frame_path(Path::new("/кадры/кадр0001.png"), 12).unwrap(),
+            Path::new("/кадры/кадр0012.png")
+        );
+        assert_eq!(
+            sequence_frame_path(Path::new("場面_07.exr"), 8).unwrap(),
+            Path::new("場面_08.exr")
+        );
     }
 
     #[test]

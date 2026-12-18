@@ -342,3 +342,89 @@ fn export_round_trip() {
         assert!((g - w).abs() < 0.001, "wav beep at {g}, want {w}");
     }
 }
+
+/// Export does not quietly render holes where footage should be.
+#[test]
+fn export_stops_when_footage_is_missing() {
+    if !have_tools() {
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli-export-missing");
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("gone.mp4");
+    let o = Proc::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x48:r=25:d=1",
+        ])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .arg(&clip)
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let mut doc = mish_core::Doc::new(Project::new());
+    doc.apply(Command::AddComp {
+        id: mish_core::Id(1),
+        name: "Main".into(),
+        parent: None,
+        settings: CompSettings {
+            width: 64,
+            height: 48,
+            pixel_aspect: [1, 1],
+            frame_rate: FrameRate::FPS_25,
+            duration: Time(FLICKS_PER_SECOND),
+            start_time: Time::ZERO,
+            background: [0.0, 0.0, 0.0],
+            motion_blur: MotionBlur::default(),
+        },
+    })
+    .unwrap();
+    let proj = dir.join("p.mish");
+    mish_project::save(doc.project(), &proj).unwrap();
+    let p = proj.to_str().unwrap();
+    cli(&[
+        "import",
+        "--project",
+        p,
+        "--file",
+        clip.to_str().unwrap(),
+        "--comp",
+        "Main",
+    ])
+    .expect("import");
+    std::fs::remove_file(&clip).unwrap();
+    let out = dir.join("f.png");
+    let args = [
+        "export",
+        "--project",
+        p,
+        "--comp",
+        "Main",
+        "--out",
+        out.to_str().unwrap(),
+        "--codec",
+        "png",
+        "--from",
+        "0",
+        "--to",
+        "2",
+    ];
+    let e = cli(&args).expect_err("export with missing footage fails");
+    assert!(e.contains("cannot be read") && e.contains("gone"), "{e}");
+    let mut allowed = args.to_vec();
+    allowed.push("--allow-missing");
+    match cli(&allowed) {
+        Ok(log) => assert!(log.contains("without footage"), "{log}"),
+        // No GPU here: the render itself cannot run, which is not what this tests.
+        Err(e) => assert!(
+            std::env::var("MISH_REQUIRE_GPU").as_deref() != Ok("1")
+                && !e.contains("cannot be read"),
+            "{e}"
+        ),
+    }
+}

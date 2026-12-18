@@ -133,6 +133,10 @@ pub struct MediaInfo {
     pub duration: f64,
     pub video: Option<VideoInfo>,
     pub audio: Option<AudioInfo>,
+    /// What could not be used, for the user: a sound track that does not decode, tracks
+    /// that are ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

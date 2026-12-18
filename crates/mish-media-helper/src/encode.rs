@@ -187,6 +187,14 @@ impl Movie {
         for y in 0..height as usize {
             data[y * stride..y * stride + row].copy_from_slice(&rgba[y * row..(y + 1) * row]);
         }
+        // An encoder may keep a reference to the last frame instead of copying it (Intel
+        // QSV does for some sizes) and read it later: give it a buffer of its own.
+        // SAFETY: `dst` is a valid frame with allocated buffers.
+        #[allow(unsafe_code)]
+        let r = unsafe { ffi::av_frame_make_writable(v.dst.as_mut_ptr()) };
+        if r < 0 {
+            return Err(Fail::new("could not get a writable frame for the encoder"));
+        }
         v.scaler.run(&v.src, &mut v.dst)?;
         v.dst.set_pts(Some(v.next_pts));
         v.next_pts += 1;

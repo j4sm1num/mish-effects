@@ -23,8 +23,9 @@ use std::sync::Arc;
 
 /// Decoders kept open per movie: two playheads can read without seeking each other away.
 const POOL: usize = 2;
-/// Frame cache per movie.
-const CACHE_BYTES: usize = 512 << 20;
+/// Decoded frames kept for all open movies together: one helper serves every file, so
+/// the budget is the process's, not each movie's.
+const CACHE_BYTES: usize = 1 << 30;
 /// Decode forward instead of seeking when the target is at most this many frames ahead
 /// and no keyframe lies in between.
 const MAX_FORWARD: u64 = 600;
@@ -52,38 +53,32 @@ impl From<ff::Error> for Fail {
 
 type Frame = Arc<Canonical>;
 
+/// Least recently used frames of every movie, keyed by movie and frame number.
 struct Cache {
-    map: HashMap<u64, Frame>,
-    order: VecDeque<u64>,
+    map: HashMap<(u32, u64), Frame>,
+    order: VecDeque<(u32, u64)>,
     bytes: usize,
+    budget: usize,
 }
 
 impl Cache {
-    fn new() -> Cache {
-        Cache {
-            map: HashMap::new(),
-            order: VecDeque::new(),
-            bytes: 0,
-        }
-    }
-
-    fn get(&mut self, n: u64) -> Option<Frame> {
-        let f = self.map.get(&n)?.clone();
-        if let Some(i) = self.order.iter().position(|k| *k == n) {
+    fn get(&mut self, key: (u32, u64)) -> Option<Frame> {
+        let f = self.map.get(&key)?.clone();
+        if let Some(i) = self.order.iter().position(|k| *k == key) {
             self.order.remove(i);
         }
-        self.order.push_back(n);
+        self.order.push_back(key);
         Some(f)
     }
 
-    fn put(&mut self, n: u64, f: Frame) {
-        if self.map.contains_key(&n) {
+    fn put(&mut self, key: (u32, u64), f: Frame) {
+        if self.map.contains_key(&key) {
             return;
         }
         self.bytes += f.data.len();
-        self.map.insert(n, f);
-        self.order.push_back(n);
-        while self.bytes > CACHE_BYTES && self.order.len() > 1 {
+        self.map.insert(key, f);
+        self.order.push_back(key);
+        while self.bytes > self.budget && self.order.len() > 1 {
             if let Some(old) = self.order.pop_front()
                 && let Some(f) = self.map.remove(&old)
             {
@@ -91,6 +86,38 @@ impl Cache {
             }
         }
     }
+
+    fn forget(&mut self, movie: u32) {
+        self.order.retain(|k| k.0 != movie);
+        let bytes = &mut self.bytes;
+        self.map.retain(|k, f| {
+            let keep = k.0 != movie;
+            if !keep {
+                *bytes -= f.data.len();
+            }
+            keep
+        });
+    }
+}
+
+fn cache() -> std::sync::MutexGuard<'static, Cache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            std::sync::Mutex::new(Cache {
+                map: HashMap::new(),
+                order: VecDeque::new(),
+                bytes: 0,
+                budget: CACHE_BYTES,
+            })
+        })
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn next_movie_id() -> u32 {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Presentation times (stream time base) and keyframes of a stream.
@@ -235,31 +262,75 @@ fn reduce(n: i64, d: i64) -> [u32; 2] {
     }
 }
 
+/// The closest fraction to `x` with a denominator up to `max_den` (continued fractions).
+fn approx_fraction(x: f64, max_den: u64) -> [u32; 2] {
+    if !x.is_finite() || x <= 0.0 {
+        return [0, 0];
+    }
+    let (mut h0, mut h1, mut k0, mut k1) = (0u64, 1u64, 1u64, 0u64);
+    let mut v = x;
+    for _ in 0..64 {
+        let a = v.floor();
+        if a > u32::MAX as f64 {
+            break;
+        }
+        let a = a as u64;
+        let (h2, k2) = (a * h1 + h0, a * k1 + k0);
+        if k2 > max_den || h2 > u64::from(u32::MAX) {
+            break;
+        }
+        (h0, h1, k0, k1) = (h1, h2, k1, k2);
+        let frac = v - a as f64;
+        if frac < 1e-12 {
+            break;
+        }
+        v = 1.0 / frac;
+    }
+    if k1 == 0 {
+        [0, 0]
+    } else {
+        [h1 as u32, k1 as u32]
+    }
+}
+
 /// Nominal rate and variable-rate times from sorted presentation times.
+///
+/// The container's own rate is used when it agrees with the measured one as closely as
+/// the timestamps can tell (a tick at either end of the span); otherwise the measured
+/// average rate is used, so constant-rate frames placed at `n / rate` never drift from
+/// their timestamps (and from the sound).
 fn timing(pts: &[i64], tb: ff::Rational, guess: ff::Rational) -> ([u32; 2], Option<Vec<f64>>) {
     let tbf = f64::from(tb);
     let guess_rate = (guess.numerator() > 0 && guess.denominator() > 0)
-        .then(|| reduce(i64::from(guess.numerator()), i64::from(guess.denominator())));
+        .then(|| reduce(i64::from(guess.numerator()), i64::from(guess.denominator())))
+        .filter(|g| g[0] > 0);
     if pts.len() < 2 {
         return (guess_rate.unwrap_or([30, 1]), None);
     }
     let span = (pts[pts.len() - 1] - pts[0]) as f64;
-    let avg = span / (pts.len() - 1) as f64;
+    let steps = (pts.len() - 1) as f64;
+    let avg = span / steps;
     let constant = pts
         .windows(2)
         .all(|w| ((w[1] - w[0]) as f64 - avg).abs() <= 1.0f64.max(avg * 0.005));
     let measured = 1.0 / (avg * tbf);
+    let slack = 2.0 / span.max(1.0) + 1e-9;
     let rate = match guess_rate {
-        Some(g) if (f64::from(g[0]) / f64::from(g[1]) / measured - 1.0).abs() < 1e-3 => g,
+        Some(g) if (f64::from(g[0]) / f64::from(g[1]) / measured - 1.0).abs() <= slack => g,
         _ => {
-            // Exact when the step is a whole number of ticks.
-            let step = (avg.round() as i64).max(1);
-            reduce(
-                i64::from(tb.denominator()),
-                i64::from(tb.numerator()) * step,
-            )
+            // The exact average: (frames - 1) steps over the span.
+            let exact = reduce(
+                (pts.len() as i64 - 1) * i64::from(tb.denominator()),
+                pts[pts.len() - 1].wrapping_sub(pts[0]) * i64::from(tb.numerator()),
+            );
+            if exact[0] > 0 {
+                exact
+            } else {
+                approx_fraction(measured, 1_000_000)
+            }
         }
     };
+    let rate = if rate[0] == 0 { [30, 1] } else { rate };
     if constant {
         (rate, None)
     } else {
@@ -272,12 +343,13 @@ fn timing(pts: &[i64], tb: ff::Rational, guess: ff::Rational) -> ([u32; 2], Opti
 }
 
 pub struct Movie {
+    /// Key of this movie's frames in the shared cache.
+    id: u32,
     path: PathBuf,
     stream: usize,
     hardware: bool,
     index: Index,
     decs: Vec<Dec>,
-    cache: Cache,
     clock: u64,
     last_request: Option<u64>,
     /// A picture really came from the hardware decoder.
@@ -307,39 +379,15 @@ impl Movie {
         };
         let rotation = rotation_of(&input, stream);
         discard_others(&mut input, stream);
-        let mut pts = Vec::new();
-        let mut keys = Vec::new();
-        let mut pkt = ff::Packet::empty();
-        loop {
-            match pkt.read(&mut input) {
-                Ok(()) => {}
-                Err(ff::Error::Eof) => break,
-                Err(e) => return Err(Fail::new(format!("reading packets: {e}"))),
-            }
-            if pkt.stream() != stream || packet_discarded(&pkt) {
-                continue;
-            }
-            let Some(ts) = pkt.pts().or(pkt.dts()) else {
-                continue;
-            };
-            pts.push(ts);
-            if pkt.is_key() {
-                keys.push(ts);
-            }
-        }
-        pts.sort_unstable();
-        pts.dedup();
-        keys.sort_unstable();
-        keys.dedup();
+        let container = input.format().name().to_owned();
+        let (mut pts, mut keys) = match index_from_demuxer(&mut input, stream, codec) {
+            Some(ix) => ix,
+            None => scan_packets(&mut input, stream)?,
+        };
         if pts.is_empty() {
             return Err(Fail::new("the video stream has no pictures"));
         }
         let guess = if guess.numerator() > 0 { guess } else { rguess };
-        let (rate, times) = timing(&pts, tb, guess);
-        let container = input.format().name().to_owned();
-        let still = pts.len() == 1
-            && (container.ends_with("_pipe") || container == "image2" || container == "gif");
-        let origin = pts[0] as f64 * f64::from(tb);
         let info = VideoInfo {
             codec: codec_name(codec),
             width: width.max(0) as u32,
@@ -349,10 +397,10 @@ impl Movie {
             } else {
                 [1, 1]
             },
-            frames: pts.len() as u64,
-            rate: if still { [0, 0] } else { rate },
-            times: if still { None } else { times },
-            still,
+            frames: 0,
+            rate: [0, 0],
+            times: None,
+            still: false,
             pix_fmt: String::new(),
             bits: 8,
             alpha: false,
@@ -370,41 +418,86 @@ impl Movie {
             rotation,
             hardware: None,
         };
+        let first_pts = pts[0];
         let mut m = Movie {
+            id: next_movie_id(),
             path: path.to_owned(),
             stream,
             hardware,
-            index: Index { pts, keys },
+            index: Index {
+                pts: std::mem::take(&mut pts),
+                keys: std::mem::take(&mut keys),
+            },
             decs: Vec::new(),
-            cache: Cache::new(),
             clock: 0,
             last_request: None,
             hw_used: false,
             info,
-            origin,
+            origin: 0.0,
         };
-        // Decode the first picture: proves the file decodes and tells its real format.
-        let first = match m.frame(0) {
-            Ok(f) => f,
-            Err(e) if m.hardware => {
-                m.hardware = false;
-                m.decs.clear();
-                m.frame(0).map_err(|_| e)?
+        // Pictures before the first one the decoder can produce do not exist for anyone:
+        // a recording cut in the middle of a group of pictures, or leading pictures of an
+        // open-GOP keyframe that the decoder drops. Frame 0 is the first real picture.
+        let first = m.first_decodable()?;
+        if first > first_pts {
+            m.index.pts.retain(|p| *p >= first);
+            m.index.keys.retain(|k| *k >= first);
+            if m.index.pts.first() != Some(&first) {
+                m.index.pts.insert(0, first);
             }
-            Err(e) => return Err(e),
-        };
+        }
+        let (rate, times) = timing(&m.index.pts, tb, guess);
+        let still = m.index.pts.len() == 1
+            && (container.ends_with("_pipe") || container == "image2" || container == "gif");
+        m.origin = m.index.pts[0] as f64 * f64::from(tb);
+        m.info.frames = m.index.pts.len() as u64;
+        m.info.rate = if still { [0, 0] } else { rate };
+        m.info.times = if still { None } else { times };
+        m.info.still = still;
+        // Decode the first picture: proves the file decodes and tells its real format.
+        let first = m.frame(0)?;
         m.info.pix_fmt = first.desc.pix_fmt.clone();
         m.info.bits = first.desc.bits;
         m.info.alpha = first.desc.alpha;
         m.info.color = first.desc.color;
         // Report the device only when it decoded: FFmpeg falls back to software by
         // itself when the device cannot start.
-        m.info.hardware = if m.hw_used {
+        m.info.hardware = if m.hw_used && m.hardware {
             m.decs.first().and_then(|d| d.hw).map(str::to_owned)
         } else {
             None
         };
         Ok(Some(m))
+    }
+
+    /// Timestamp of the first picture decoding from the start produces. Falls back to
+    /// software decoding if the hardware decoder produces nothing.
+    fn first_decodable(&mut self) -> Result<i64, Fail> {
+        for _ in 0..2 {
+            let mut d = self.new_dec()?;
+            d.used = self.clock;
+            self.decs.push(d);
+            let di = self.decs.len() - 1;
+            let mut pic = ff::frame::Video::empty();
+            let mut found = None;
+            while self.next_picture(di, &mut pic).unwrap_or(false) {
+                if let Some(ts) = pic.timestamp().or(pic.pts()) {
+                    found = Some(ts);
+                    break;
+                }
+            }
+            // The decoder's position is past the first picture now: start over later.
+            self.decs.clear();
+            match found {
+                Some(ts) => return Ok(ts),
+                None if self.hardware => self.hardware = false,
+                None => break,
+            }
+        }
+        Err(Fail::new(format!(
+            "no picture of {} can be decoded",
+            self.path.display()
+        )))
     }
 
     fn new_dec(&mut self) -> Result<Dec, Fail> {
@@ -429,9 +522,37 @@ impl Movie {
                 self.index.pts.len() - 1
             )));
         }
+        match self.frame_once(n) {
+            // A hardware decoder can fail at any frame (surface pool, download, driver):
+            // this movie goes on in software.
+            Err(e) if self.hardware => {
+                eprintln!(
+                    "media helper: hardware decoding of {} failed ({}), using software",
+                    self.path.display(),
+                    e.message
+                );
+                self.hardware = false;
+                self.decs.clear();
+                self.frame_once(n).map_err(|_| e)
+            }
+            r => r,
+        }
+    }
+
+    fn frame_once(&mut self, n: u64) -> Result<Frame, Fail> {
+        #[cfg(debug_assertions)]
+        if self.hardware
+            && let Some(from) = std::env::var("MISH_MEDIA_HELPER_HW_FAIL_FROM")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+            && n >= from
+        {
+            // Test hook: a hardware decoder that stops working in the middle of a file.
+            return Err(Fail::new("hardware decoder failed (test hook)"));
+        }
         let backward = self.last_request.is_some_and(|r| n < r);
         self.last_request = Some(n);
-        if let Some(f) = self.cache.get(n) {
+        if let Some(f) = cache().get((self.id, n)) {
             return Ok(f);
         }
         let target = self.index.pts[n as usize];
@@ -468,7 +589,7 @@ impl Movie {
                 Step::Overshot | Step::Ended => self.seek_decode(di, n, target, backward)?,
             }
         };
-        self.cache.put(n, f.clone());
+        cache().put((self.id, n), f.clone());
         Ok(f)
     }
 
@@ -590,13 +711,13 @@ impl Movie {
                 };
                 if let Some(i) = self.index.frame_of(ts) {
                     let c = self.finish(di, &cur)?;
-                    self.cache.put(i, c);
+                    cache().put((self.id, i), c);
                 }
                 return Ok(Step::Found(self.finish(di, &p)?));
             }
             if keep && let Some(i) = self.index.frame_of(ts) {
                 let c = self.finish(di, &cur)?;
-                self.cache.put(i, c);
+                cache().put((self.id, i), c);
             }
             prev = Some(std::mem::replace(&mut cur, ff::frame::Video::empty()));
         }
@@ -625,6 +746,126 @@ impl Movie {
         c.desc.time = (ts - self.index.pts[0]) as f64 * tb;
         Ok(Arc::new(c))
     }
+}
+
+impl Drop for Movie {
+    fn drop(&mut self) {
+        cache().forget(self.id);
+    }
+}
+
+impl Drop for Sequence {
+    fn drop(&mut self) {
+        cache().forget(self.id);
+    }
+}
+
+/// Every presentation time and keyframe, from reading every packet once.
+fn scan_packets(input: &mut Input, stream: usize) -> Result<(Vec<i64>, Vec<i64>), Fail> {
+    let mut pts = Vec::new();
+    let mut keys = Vec::new();
+    let mut pkt = ff::Packet::empty();
+    loop {
+        match pkt.read(input) {
+            Ok(()) => {}
+            Err(ff::Error::Eof) => break,
+            Err(e) => return Err(Fail::new(format!("reading packets: {e}"))),
+        }
+        if pkt.stream() != stream || packet_discarded(&pkt) {
+            continue;
+        }
+        let Some(ts) = pkt.pts().or(pkt.dts()) else {
+            continue;
+        };
+        pts.push(ts);
+        if pkt.is_key() {
+            keys.push(ts);
+        }
+    }
+    pts.sort_unstable();
+    pts.dedup();
+    keys.sort_unstable();
+    keys.dedup();
+    Ok((pts, keys))
+}
+
+/// Presentation times from the container's own index, without reading the pictures.
+///
+/// Only for QuickTime and MP4 files whose codec has no reordering (ProRes, DNxHR, MJPEG,
+/// PNG and other intra-only codecs): their index lists every picture with its time, and
+/// these are the files that run to hundreds of gigabytes, where reading every packet
+/// would take minutes. The first packets are read to confirm the index agrees with them;
+/// any doubt falls back to reading every packet.
+fn index_from_demuxer(
+    input: &mut Input,
+    stream: usize,
+    codec: ff::codec::Id,
+) -> Option<(Vec<i64>, Vec<i64>)> {
+    if !input.format().name().contains("mov") {
+        return None;
+    }
+    // SAFETY: the descriptor table is static; a null result is handled.
+    #[allow(unsafe_code)]
+    let intra = unsafe {
+        let d = ffi::avcodec_descriptor_get(codec.into());
+        !d.is_null() && (*d).props & ffi::AV_CODEC_PROP_INTRA_ONLY != 0
+    };
+    if !intra {
+        return None;
+    }
+    let mut pts = Vec::new();
+    // SAFETY: the stream index is valid; entries are read within the reported count.
+    #[allow(unsafe_code)]
+    unsafe {
+        let c = input.as_mut_ptr();
+        let st = *(*c).streams.add(stream);
+        let n = ffi::avformat_index_get_entries_count(st);
+        for i in 0..n {
+            let e = ffi::avformat_index_get_entry(st, i);
+            if e.is_null() {
+                return None;
+            }
+            if (*e).flags() as i32 & ffi::AVINDEX_DISCARD_FRAME != 0 {
+                continue;
+            }
+            pts.push((*e).timestamp);
+        }
+    }
+    if pts.len() < 2 {
+        return None;
+    }
+    pts.sort_unstable();
+    pts.dedup();
+    // The first packets must sit where the index says.
+    let mut pkt = ff::Packet::empty();
+    let mut seen = Vec::new();
+    while seen.len() < 16.min(pts.len()) {
+        match pkt.read(input) {
+            Ok(()) if pkt.stream() == stream && !packet_discarded(&pkt) => {
+                seen.push(pkt.pts().or(pkt.dts())?);
+            }
+            Ok(()) => {}
+            Err(_) => break,
+        }
+    }
+    // SAFETY: valid context; back to the start for whoever reads next.
+    #[allow(unsafe_code)]
+    unsafe {
+        ffi::avformat_seek_file(
+            input.as_mut_ptr(),
+            stream as i32,
+            i64::MIN,
+            i64::MIN,
+            i64::MIN,
+            ffi::AVSEEK_FLAG_BACKWARD,
+        );
+    }
+    seen.sort_unstable();
+    if seen.is_empty() || seen[..] != pts[..seen.len()] {
+        return None;
+    }
+    let keys = pts.clone();
+    Some((pts, keys))
 }
 
 enum Step {
@@ -682,7 +923,7 @@ pub fn decode_image(path: &Path) -> Result<Frame, Fail> {
 pub struct Sequence {
     first_path: PathBuf,
     first: u32,
-    cache: Cache,
+    id: u32,
     pub info: VideoInfo,
 }
 
@@ -699,12 +940,12 @@ impl Sequence {
         info.still = false;
         info.frames = u64::from(b - a) + 1;
         info.rate = [30, 1];
-        let mut cache = Cache::new();
-        cache.put(0, f0);
+        let id = next_movie_id();
+        cache().put((id, 0), f0);
         Ok(Sequence {
             first_path: path.to_owned(),
             first: a,
-            cache,
+            id,
             info,
         })
     }
@@ -713,7 +954,7 @@ impl Sequence {
         if n >= self.info.frames {
             return Err(Fail::new(format!("frame {n} is past the sequence end")));
         }
-        if let Some(f) = self.cache.get(n) {
+        if let Some(f) = cache().get((self.id, n)) {
             return Ok(f);
         }
         let num = self.first + n as u32;
@@ -723,7 +964,7 @@ impl Sequence {
         if let Some(c) = Arc::get_mut(&mut f) {
             c.desc.index = n;
         }
-        self.cache.put(n, f.clone());
+        cache().put((self.id, n), f.clone());
         Ok(f)
     }
 }
@@ -771,5 +1012,59 @@ mod tests {
         let pts = [0, 512, 1024, 2048, 2560];
         let (_, times) = timing(&pts, ff::Rational(1, 12800), ff::Rational(25, 1));
         assert_eq!(times.unwrap()[3], 0.16);
+    }
+
+    fn rate(r: [u32; 2]) -> f64 {
+        f64::from(r[0]) / f64::from(r[1])
+    }
+
+    /// Frames at `fps`, stamped in `tb_den` ticks per second, rounded like a muxer does.
+    fn stamps(fps: f64, tb_den: i64, frames: usize) -> Vec<i64> {
+        (0..frames)
+            .map(|i| (i as f64 / fps * tb_den as f64).round() as i64)
+            .collect()
+    }
+
+    #[test]
+    fn the_container_rate_is_used_only_when_the_stamps_agree() {
+        let ntsc = ff::Rational(60_000, 1001);
+        // Exact 59.94 in a 1/60000 time base: the container's rate.
+        let pts: Vec<i64> = (0..36_000).map(|i| i * 1001).collect();
+        assert_eq!(
+            timing(&pts, ff::Rational(1, 60_000), ntsc).0,
+            [60_000, 1001]
+        );
+        // Really 59.97 while the container says 59.94: ten minutes of frames would drift
+        // 0.3 s from their timestamps. The measured rate wins.
+        let pts = stamps(59.97, 90_000, 36_000);
+        let (r, times) = timing(&pts, ff::Rational(1, 90_000), ntsc);
+        assert!(times.is_none());
+        assert!((rate(r) - 59.97).abs() < 1e-4, "{r:?}");
+        let last = (pts.len() - 1) as f64;
+        let drift = last / rate(r) - pts[pts.len() - 1] as f64 / 90_000.0;
+        assert!(drift.abs() < 1.0 / 90_000.0, "drift {drift} s");
+    }
+
+    #[test]
+    fn millisecond_stamps_give_the_true_rate() {
+        // 29.97 fps in Matroska: steps of 33 and 34 ms. Rounding the mean step made this
+        // 30.30 fps.
+        let pts = stamps(30_000.0 / 1001.0, 1000, 18_000);
+        let (r, times) = timing(&pts, ff::Rational(1, 1000), ff::Rational(0, 1));
+        assert!(times.is_none());
+        assert!((rate(r) - 29.97).abs() < 1e-3, "{r:?} = {}", rate(r));
+        // With the container's 30000/1001 the stamps agree to the millisecond.
+        let (r, _) = timing(&pts, ff::Rational(1, 1000), ff::Rational(30_000, 1001));
+        assert_eq!(r, [30_000, 1001]);
+    }
+
+    #[test]
+    fn fractions_are_found() {
+        assert_eq!(
+            approx_fraction(30_000.0 / 1001.0, 1_000_000),
+            [30_000, 1001]
+        );
+        assert_eq!(approx_fraction(25.0, 1_000_000), [25, 1]);
+        assert_eq!(approx_fraction(f64::NAN, 10), [0, 0]);
     }
 }

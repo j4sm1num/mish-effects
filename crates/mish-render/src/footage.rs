@@ -25,6 +25,8 @@ struct Entry {
     footage: Footage,
     opened: Option<(Handle, MediaInfo)>,
     error: Option<String>,
+    /// The error was a missing file: it is tried again once the file is there.
+    missing: bool,
 }
 
 struct Inner {
@@ -119,6 +121,7 @@ impl FootageMedia {
                         footage: f.clone(),
                         opened: None,
                         error: None,
+                        missing: false,
                     },
                 );
             }
@@ -169,10 +172,19 @@ fn open(inner: &mut Inner, item: Id) {
     let Some(e) = inner.items.get_mut(&item) else {
         return;
     };
-    if e.opened.is_some() || e.error.is_some() {
+    let path = source_path(&e.footage).to_owned();
+    if e.opened.is_some() {
         return;
     }
-    let path = source_path(&e.footage).to_owned();
+    if e.error.is_some() {
+        // A file that was missing and has appeared since (copied in, drive mounted)
+        // is opened again; other failures stay until the footage changes.
+        if !(e.missing && Path::new(&path).exists()) {
+            return;
+        }
+        e.error = None;
+        e.missing = false;
+    }
     let opts = OpenOptions {
         sequence: e.footage.sequence,
         hardware,
@@ -180,7 +192,10 @@ fn open(inner: &mut Inner, item: Id) {
     match inner.client.open(Path::new(&path), opts) {
         Ok(o) if o.1.video.is_some() => e.opened = Some(o),
         Ok(_) => e.error = Some(format!("{path} has no pictures")),
-        Err(err) => e.error = Some(err.to_string()),
+        Err(err) => {
+            e.error = Some(err.to_string());
+            e.missing = !Path::new(&path).exists();
+        }
     }
 }
 

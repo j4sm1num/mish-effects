@@ -188,3 +188,123 @@ fn lossless_audio_matches_reference_ffmpeg() {
     assert_eq!(reference.len(), ours.len());
     assert_eq!(reference, ours);
 }
+
+/// A continuous 440 Hz tone, 3 s.
+fn tone(name: &str, rate: u32, args: &[&str]) -> PathBuf {
+    let out = dir("media-audio").join(name);
+    if !out.is_file() {
+        let mut a = s(&["-f", "lavfi", "-i"]);
+        a.push(format!(
+            "aevalsrc='0.5*sin(2*PI*440*t)|0.5*sin(2*PI*440*t)':s={rate}:d=3"
+        ));
+        a.extend(s(args));
+        a.push(out.to_string_lossy().into_owned());
+        ffmpeg(&a);
+    }
+    out
+}
+
+/// Matroska and WebM stamp audio blocks to the millisecond, coarser than a sample. The
+/// blocks must still join without gaps or overlaps: a lossless file decodes exactly as
+/// the reference does, and lossy ones have no jumps a 440 Hz tone cannot make.
+#[test]
+fn matroska_audio_is_continuous() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let mut c = client();
+    // Lossless: exact against the reference decoder, read in uneven pieces.
+    let f = tone("tone_flac.mkv", 48_000, &["-c:a", "flac"]);
+    let (h, _) = c.open(&f, OpenOptions::default()).expect("open");
+    let mut ours = vec![0.0f32; 2 * 48_000 * 3];
+    let mut pos = 0usize;
+    for piece in [1000usize, 4096, 333, 48_000, 17_777].iter().cycle() {
+        if pos >= ours.len() / 2 {
+            break;
+        }
+        let n = (*piece).min(ours.len() / 2 - pos);
+        c.audio(h, pos as i64, 48_000, &mut ours[2 * pos..2 * (pos + n)])
+            .expect("audio");
+        pos += n;
+    }
+    let mut a = s(&["-i"]);
+    a.push(f.to_string_lossy().into_owned());
+    a.extend(s(&["-f", "f32le", "-"]));
+    let reference: Vec<f32> = ffmpeg_out(&a)
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+    let n = reference.len().min(ours.len());
+    let worst = ours[..n]
+        .iter()
+        .zip(&reference[..n])
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f32::max);
+    assert_eq!(
+        worst, 0.0,
+        "FLAC in Matroska differs from ffmpeg by {worst}"
+    );
+
+    // Lossy codecs, native and resampled (44.1 kHz read at 48 kHz).
+    let enc = encoders();
+    let mut lossy = vec![
+        tone("tone_aac.mkv", 48_000, &["-c:a", "aac", "-b:a", "192k"]),
+        tone("tone_aac_44k.mkv", 44_100, &["-c:a", "aac", "-b:a", "192k"]),
+    ];
+    if has_encoder(&enc, "libmp3lame") {
+        lossy.push(tone("tone_mp3.mkv", 44_100, &["-c:a", "libmp3lame"]));
+    }
+    if has_encoder(&enc, "libvorbis") {
+        lossy.push(tone("tone_vorbis.webm", 48_000, &["-c:a", "libvorbis"]));
+    } else if has_encoder(&enc, "vorbis") {
+        lossy.push(tone(
+            "tone_vorbis.webm",
+            48_000,
+            &["-c:a", "vorbis", "-strict", "-2", "-ac", "2"],
+        ));
+    }
+    for f in lossy {
+        let (h, _) = c.open(&f, OpenOptions::default()).expect("open");
+        let mut buf = vec![0.0f32; 2 * 48_000 * 3];
+        let mut pos = 0usize;
+        for piece in [1024usize, 4800, 700, 24_000].iter().cycle() {
+            if pos >= buf.len() / 2 {
+                break;
+            }
+            let n = (*piece).min(buf.len() / 2 - pos);
+            c.audio(h, pos as i64, 48_000, &mut buf[2 * pos..2 * (pos + n)])
+                .expect("audio");
+            pos += n;
+        }
+        // Skip the codec's fade-in at the very start and the end.
+        let left: Vec<f32> = buf.iter().step_by(2).copied().collect();
+        let (from, to) = (4800, left.len() - 4800);
+        let jump = left[from..to]
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        // A 440 Hz tone of amplitude 0.5 moves at most 0.029 per sample at 48 kHz.
+        // Random access lands every sample where reading in order put it.
+        let mut again = vec![0.0f32; 2 * 2000];
+        c.audio(h, 63_000, 48_000, &mut again).expect("seek");
+        let same = again
+            .iter()
+            .zip(&buf[2 * 63_000..2 * 65_000])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        println!(
+            "{}: largest step {jump:.4}, random access differs by {same:.6}",
+            f.display()
+        );
+        assert!(
+            jump < 0.06,
+            "{}: step of {jump} between samples",
+            f.display()
+        );
+        assert!(
+            same < 1e-4,
+            "{}: random access differs by {same}",
+            f.display()
+        );
+    }
+}

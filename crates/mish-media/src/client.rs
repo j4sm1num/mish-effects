@@ -36,6 +36,10 @@ pub enum MediaError {
     Spawn(io::Error),
     #[error("media helper stopped: {0}")]
     HelperDied(String),
+    /// The helper did not answer in time. It is stopped, but the file and hardware
+    /// decoding are not blamed: a slow disk is not a crash.
+    #[error("the media helper took longer than {secs} s and was stopped")]
+    TimedOut { secs: u64 },
     #[error("{path} keeps crashing the media helper and is skipped")]
     Broken { path: String },
     #[error("{message}")]
@@ -334,10 +338,9 @@ impl MediaClient {
                     Err(MediaError::Protocol(e.to_string()))
                 }
                 Ok(Err(e)) => Err(MediaError::HelperDied(e.to_string())),
-                Err(RecvTimeoutError::Timeout) => Err(MediaError::HelperDied(format!(
-                    "no answer in {} s",
-                    timeout.as_secs()
-                ))),
+                Err(RecvTimeoutError::Timeout) => Err(MediaError::TimedOut {
+                    secs: timeout.as_secs(),
+                }),
                 Err(RecvTimeoutError::Disconnected) => Err(MediaError::HelperDied("exited".into())),
             },
         };
@@ -365,7 +368,7 @@ impl MediaClient {
             sequence: slot.opts.sequence,
             hardware: slot.opts.hardware,
         };
-        let t = self.timeouts.open;
+        let t = self.open_timeout(Path::new(&slot.path));
         match self.exchange(&req, t)? {
             Response::Opened { file, info } => {
                 self.files[h.0 as usize].remote = Some(file);
@@ -373,6 +376,13 @@ impl MediaClient {
             }
             other => Err(self.unexpected(other)),
         }
+    }
+
+    /// Opening reads through the file once (or its index): big files on slow disks get
+    /// more time, at 20 MB/s on top of the base timeout.
+    fn open_timeout(&self, path: &Path) -> Duration {
+        let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
+        self.timeouts.open + Duration::from_secs(bytes / (20 << 20))
     }
 
     /// Runs `f` against the live helper; restarts it and retries once if it dies.
@@ -400,6 +410,11 @@ impl MediaClient {
             attempt += 1;
             let r = self.ensure_running().and_then(|()| f(self));
             match r {
+                // Doing it again would take as long again: report it, blame nothing.
+                Err(e @ MediaError::TimedOut { .. }) => {
+                    self.proc = None;
+                    return Err(e);
+                }
                 Err(e) if e.is_crash() => {
                     self.proc = None;
                     // Hardware decoders and their drivers are the usual suspects. One

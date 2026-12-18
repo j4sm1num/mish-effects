@@ -20,6 +20,8 @@ struct Entry {
     footage: Footage,
     opened: Option<(Handle, MediaInfo)>,
     error: Option<String>,
+    /// The error was a missing file: it is tried again once the file is there.
+    missing: bool,
 }
 
 struct Inner {
@@ -107,6 +109,7 @@ impl FootageAudio {
                             footage: f.clone(),
                             opened: None,
                             error: None,
+                            missing: false,
                         },
                     );
                 }
@@ -123,15 +126,23 @@ impl FootageAudio {
         let Some(e) = inner.items.get_mut(&item) else {
             return;
         };
+        let path = source_path(&e.footage).to_owned();
+        // A file that was missing and has appeared since is opened again.
+        if e.error.is_some() && e.missing && Path::new(&path).exists() {
+            e.error = None;
+            e.missing = false;
+        }
         if e.opened.is_none() && e.error.is_none() {
-            let path = source_path(&e.footage).to_owned();
             let opts = OpenOptions {
                 sequence: None,
                 hardware: false,
             };
             match inner.client.open(Path::new(&path), opts) {
                 Ok(o) => e.opened = Some(o),
-                Err(err) => e.error = Some(err.to_string()),
+                Err(err) => {
+                    e.error = Some(err.to_string());
+                    e.missing = !Path::new(&path).exists();
+                }
             }
         }
     }

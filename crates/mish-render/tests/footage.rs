@@ -148,3 +148,51 @@ fn rendering_survives_a_killed_decoder() {
         rough.helper_restarts()
     );
 }
+
+/// Footage whose file is missing is opened once the file is there, without reloading
+/// the project: a drive mounted late, a file copied in.
+#[test]
+fn missing_footage_opens_once_it_appears() {
+    let Some(helper) = helper() else { return };
+    if !Proc::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("render-footage-late");
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("late.mp4");
+    let _ = std::fs::remove_file(&clip);
+    let mut d = Doc::new(Project::new());
+    d.apply(Command::AddFootage {
+        id: Id(1),
+        name: "late".into(),
+        parent: None,
+        footage: Footage::file(clip.to_string_lossy()),
+    })
+    .unwrap();
+    let media = FootageMedia::new(MediaClient::with_command(HelperCommand::new(&helper)));
+    media.sync(d.project());
+    assert!(media.info(Id(1)).is_none());
+    assert!(media.error(Id(1)).is_some(), "the missing file is reported");
+    let o = Proc::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x48:r=25:d=1",
+        ])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .arg(&clip)
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let info = media.info(Id(1)).expect("opens once the file exists");
+    assert_eq!(info.video.expect("video").width, 64);
+    assert!(media.error(Id(1)).is_none());
+}

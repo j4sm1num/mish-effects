@@ -163,6 +163,13 @@ impl State {
             std::process::abort();
         }
         #[cfg(debug_assertions)]
+        if let Some(slow) = std::env::var_os("MISH_MEDIA_HELPER_HANG_ON")
+            && path.to_string_lossy().contains(&*slow.to_string_lossy())
+        {
+            // Test hook: behave like a file on a disk too slow to answer in time.
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        }
+        #[cfg(debug_assertions)]
         if hardware && std::env::var_os("MISH_MEDIA_HELPER_CRASH_ON_HARDWARE").is_some() {
             // Test hook: behave like a hardware decoder whose driver takes the process down.
             std::process::abort();
@@ -175,6 +182,7 @@ impl State {
                 duration: v.frames as f64 * f64::from(v.rate[1]) / f64::from(v.rate[0]),
                 video: Some(v),
                 audio: None,
+                warnings: Vec::new(),
             };
             (
                 OpenFile {
@@ -187,7 +195,22 @@ impl State {
         } else {
             let movie = video::Movie::open(path, hardware)?;
             let origin = movie.as_ref().map(|m| m.origin);
-            let audio = audio::Track::open(path, origin)?;
+            let mut warnings = Vec::new();
+            // A sound track that cannot be decoded does not take the pictures with it.
+            let audio = match audio::Track::open(path, origin) {
+                Ok(a) => a,
+                Err(e) if movie.is_some() => {
+                    warnings.push(format!("the sound cannot be decoded: {}", e.message));
+                    None
+                }
+                Err(e) => return Err(e),
+            };
+            if let Some(a) = audio.as_ref().filter(|a| a.other_tracks > 0) {
+                warnings.push(format!(
+                    "the file has {} sound tracks; only one is used",
+                    a.other_tracks + 1
+                ));
+            }
             if movie.is_none() && audio.is_none() {
                 return Err(Fail::new("the file has no pictures and no sound"));
             }
@@ -213,6 +236,7 @@ impl State {
                 duration: vdur.max(adur),
                 video: movie.as_ref().map(|m| m.info.clone()),
                 audio: audio.as_ref().map(|a| a.info.clone()),
+                warnings,
             };
             (
                 OpenFile {

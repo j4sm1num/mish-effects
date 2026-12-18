@@ -227,3 +227,82 @@ fn a_hardware_crash_falls_back_to_software() {
     let (_, _) = c.open(&file, OpenOptions::default()).expect("second open");
     assert_eq!(c.restarts(), before);
 }
+
+#[test]
+fn a_slow_file_times_out_without_blame() {
+    if !have_ffmpeg() || !cfg!(debug_assertions) {
+        return;
+    }
+    let slow = clip("slow-disk.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let fine = clip("fine.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
+    cmd.env
+        .push(("MISH_MEDIA_HELPER_HANG_ON".into(), "slow-disk".into()));
+    let mut c = MediaClient::with_command(cmd);
+    c.timeouts.open = std::time::Duration::from_secs(1);
+    let started = std::time::Instant::now();
+    let e = c
+        .open(&slow, OpenOptions::default())
+        .expect_err("times out");
+    assert!(
+        matches!(e, mish_media::client::MediaError::TimedOut { .. }),
+        "{e}"
+    );
+    // One wait, no retries: doing it again would take as long again.
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert!(!c.hardware_off(), "a timeout is not a hardware crash");
+    // Other files still open, and the slow one is tried again, not set aside as broken.
+    c.open(&fine, OpenOptions::default())
+        .expect("other files open");
+    let e = c
+        .open(&slow, OpenOptions::default())
+        .expect_err("still slow");
+    assert!(matches!(e, mish_media::client::MediaError::TimedOut { .. }));
+}
+
+#[test]
+fn a_hardware_failure_mid_file_goes_on_in_software() {
+    if !have_ffmpeg() || !cfg!(debug_assertions) {
+        return;
+    }
+    let file = clip(
+        "hwmid.mp4",
+        &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "15"],
+    );
+    let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
+    cmd.env
+        .push(("MISH_MEDIA_HELPER_HW_FAIL_FROM".into(), "40".into()));
+    let mut hw = MediaClient::with_command(cmd);
+    let (h, _) = hw
+        .open(
+            &file,
+            OpenOptions {
+                hardware: true,
+                ..OpenOptions::default()
+            },
+        )
+        .expect("open");
+    let mut sw = client();
+    let (s, _) = sw
+        .open(
+            &file,
+            OpenOptions {
+                hardware: false,
+                ..OpenOptions::default()
+            },
+        )
+        .expect("open");
+    for n in [10u64, 39, 40, 41, 70, 5] {
+        let a = hw
+            .video(h, n, |_, p| p.to_vec())
+            .expect("frame after the failure");
+        let b = sw.video(s, n, |_, p| p.to_vec()).expect("software frame");
+        assert_eq!(a.len(), b.len(), "frame {n}");
+        // Before the failure the pictures may come from a hardware decoder, which is
+        // close to software but not always bit-exact; after it they are software's own.
+        if n >= 40 {
+            assert_eq!(a, b, "frame {n} after the hardware decoder failed");
+        }
+    }
+    assert_eq!(hw.restarts(), 0, "no crash, no restart");
+}

@@ -21,6 +21,15 @@ use std::path::Path;
 const PREROLL: f64 = 0.25;
 /// Continue decoding instead of seeking when the wanted sample is at most this far ahead.
 const MAX_GAP: f64 = 2.0;
+/// Decoded audio kept behind the end of the last request, in seconds.
+const HISTORY: f64 = 1.0;
+
+#[derive(Clone, Copy, Debug)]
+struct Grid {
+    first: i64,
+    origin: i64,
+    step: i64,
+}
 
 pub struct Track {
     input: Input,
@@ -31,26 +40,57 @@ pub struct Track {
     origin: f64,
     /// Native sample just after the last decoded block, while decoding can continue.
     next: Option<i64>,
-    /// Decoded stereo samples not used yet, starting at native sample `tail_start`.
-    tail: Vec<f32>,
-    tail_start: i64,
+    /// Decoded stereo samples from native sample `buf_start` up to `next`. Keeps a short
+    /// history behind the last request, so a resampler that reaches back a few samples
+    /// does not cause a seek.
+    buf: Vec<f32>,
+    buf_start: i64,
+    /// Two timestamps closer than this many samples cannot be told apart by the
+    /// container (1 ms in Matroska is 48 samples at 48 kHz).
+    stamp_slack: i64,
+    /// Where blocks start when read from the beginning, for codecs with blocks of one
+    /// size: the first block's position, then a grid from the end of the first block in
+    /// steps of the block size. A block found after a seek snaps to it, so random access
+    /// puts every sample where reading in order does, even when the container's
+    /// timestamps are coarser than a sample.
+    grid: Option<Grid>,
+    /// The last block had another size than the grid's.
+    odd_block: bool,
     eof: bool,
+    /// Seeks so far, for tests.
+    pub seeks: u64,
     resamplers: Vec<Resampler>,
     pub info: AudioInfo,
+    /// Audio streams of the file besides the one played.
+    pub other_tracks: usize,
 }
 
-fn find_stream(input: &Input) -> Option<usize> {
-    input
+/// The audio stream to play: FFmpeg's pick if this build can decode it, else the first
+/// one it can. Also the number of audio streams in the file.
+fn find_stream(input: &Input) -> (Option<usize>, usize) {
+    let decodable =
+        |s: &ff::format::stream::Stream<'_>| ff::decoder::find(s.parameters().id()).is_some();
+    let audio: Vec<_> = input
+        .streams()
+        .filter(|s| s.parameters().medium() == ff::media::Type::Audio)
+        .collect();
+    let best = input
         .streams()
         .best(ff::media::Type::Audio)
-        .map(|s| s.index())
+        .filter(|s| decodable(s))
+        .map(|s| s.index());
+    let pick = best.or_else(|| audio.iter().find(|s| decodable(s)).map(|s| s.index()));
+    (
+        pick.or_else(|| audio.first().map(|s| s.index())),
+        audio.len(),
+    )
 }
 
 impl Track {
     /// `None` when the file has no audio. `origin` is the video's first frame in seconds.
     pub fn open(path: &Path, origin: Option<f64>) -> Result<Option<Track>, Fail> {
         let mut input = ff::format::input(path).map_err(|e| Fail::new(e.to_string()))?;
-        let Some(stream) = find_stream(&input) else {
+        let (Some(stream), tracks) = find_stream(&input) else {
             return Ok(None);
         };
         let st = input.stream(stream).ok_or_else(|| Fail::new("no stream"))?;
@@ -74,9 +114,13 @@ impl Track {
         let mut decoder = decoder;
         // Audio-only files start where their first decoded sample is: MP3 encoder delay
         // and similar show up as a start time that the decoder already trims.
+        let blocks = first_blocks(&mut input, &mut decoder, stream);
         let origin = match origin {
             Some(o) => o,
-            None => first_pts(&mut input, &mut decoder, stream)?.map_or(0.0, |p| p as f64 * tb),
+            None => blocks
+                .first()
+                .and_then(|b| b.0)
+                .map_or(0.0, |p| p as f64 * tb),
         };
         let end = if st_dur > 0 {
             (st_start.max(0) + st_dur) as f64 * tb
@@ -101,6 +145,9 @@ impl Track {
                 }
             }
         }
+        // One timestamp tick in samples, rounded up, plus the rounding of the stamp itself.
+        let stamp_slack = ((tb * f64::from(rate)).ceil() as i64 + 1).max(2);
+        let grid = grid_of(&blocks, tb, origin, rate, stamp_slack);
         Ok(Some(Track {
             input,
             decoder,
@@ -109,11 +156,16 @@ impl Track {
             rate,
             origin,
             next: None,
-            tail: Vec::new(),
-            tail_start: 0,
+            buf: Vec::new(),
+            buf_start: 0,
+            stamp_slack,
+            grid,
+            odd_block: false,
             eof: false,
+            seeks: 0,
             resamplers: Vec::new(),
             info,
+            other_tracks: tracks.saturating_sub(1),
         }))
     }
 
@@ -174,8 +226,58 @@ impl Track {
         }
         self.decoder.flush();
         self.next = None;
-        self.tail.clear();
+        self.buf.clear();
         self.eof = false;
+        self.odd_block = false;
+        self.seeks += 1;
+    }
+
+    /// The position a block of `n` samples stamped at sample `p` has when read in order:
+    /// its start on the grid, or else its end (after a seek to the start some decoders
+    /// return the first block untrimmed, longer than when the file was opened).
+    fn snap(&self, p: i64, n: i64) -> i64 {
+        let Some(g) = self.grid else {
+            return p;
+        };
+        let slack = self.stamp_slack;
+        let on_grid = |x: i64| {
+            if (x - g.first).abs() <= slack {
+                return Some(g.first);
+            }
+            let k = ((x - g.origin) as f64 / g.step as f64).round() as i64;
+            let q = g.origin + k * g.step;
+            (k >= 0 && (q - x).abs() <= slack).then_some(q)
+        };
+        match (on_grid(p), on_grid(p + n)) {
+            (Some(q), _) => q,
+            (None, Some(e)) => e - n,
+            (None, None) => p,
+        }
+    }
+
+    fn buf_end(&self) -> i64 {
+        self.buf_start + (self.buf.len() / 2) as i64
+    }
+
+    /// Add a decoded block at native sample `pos` to the buffer.
+    fn push_block(&mut self, block: &[f32], pos: i64) {
+        if self.buf.is_empty() {
+            self.buf_start = pos;
+        }
+        let end = self.buf_end();
+        if pos > end {
+            // A real gap in the stream: silence.
+            self.buf
+                .resize(self.buf.len() + 2 * (pos - end) as usize, 0.0);
+        } else if pos < end {
+            // The block starts earlier than the last one ended: it replaces the overlap.
+            let keep = (pos - self.buf_start).max(0) as usize;
+            self.buf.truncate(2 * keep);
+            if pos < self.buf_start {
+                self.buf_start = pos;
+            }
+        }
+        self.buf.extend_from_slice(block);
     }
 
     /// Native stereo samples `[start, start + out.len()/2)`; silence where the file has
@@ -183,47 +285,46 @@ impl Track {
     fn read_native(&mut self, start: i64, out: &mut [f32]) -> Result<(), Fail> {
         out.fill(0.0);
         let end = start + (out.len() / 2) as i64;
-        let tail_end = self.tail_start + (self.tail.len() / 2) as i64;
         let rate = f64::from(self.rate);
+        let buf_end = self.buf_end();
         let can_continue = self.next.is_some()
-            && start >= self.tail_start
-            && start <= tail_end + (MAX_GAP * rate) as i64;
-        if !can_continue && !(self.eof && start >= tail_end) {
+            && start >= self.buf_start
+            && start <= buf_end + (MAX_GAP * rate) as i64;
+        if !can_continue && !(self.eof && start >= self.buf_start) {
             self.seek(start);
         }
-        // What is already decoded.
-        place(&self.tail, self.tail_start, out, start);
         let mut frame = ff::frame::Audio::empty();
         let mut pkt = ff::Packet::empty();
         let mut bad = 0;
-        let mut last_end = tail_end;
         while self.next.is_none_or(|n| n < end) && !self.eof {
             match self.decoder.receive_frame(&mut frame) {
                 Ok(()) => {
-                    let n = frame.samples();
+                    let n = frame.samples() as i64;
                     let stamp = frame
                         .timestamp()
                         .or(frame.pts())
                         .map(|p| ((p as f64 * self.tb - self.origin) * rate).round() as i64);
+                    // Blocks that follow each other stay contiguous: a timestamp within the
+                    // container's resolution of where the last block ended is that place.
+                    // Only a larger jump (a real gap or overlap) moves the block.
                     let pos = match (self.next, stamp) {
-                        (Some(nx), Some(p)) if (p - nx).abs() <= 2 => nx,
-                        (_, Some(p)) => p,
+                        (Some(nx), Some(p)) if (p - nx).abs() <= self.stamp_slack => nx,
+                        (_, Some(p)) => self.snap(p, n),
                         (Some(nx), None) => nx,
                         (None, None) => continue,
                     };
-                    let block = stereo(&frame);
-                    place(&block, pos, out, start);
-                    self.next = Some(pos + n as i64);
-                    last_end = pos + n as i64;
-                    // Keep what reaches past the request for the next one.
-                    if last_end > end {
-                        let from = (end - pos).max(0) as usize;
-                        self.tail = block[2 * from..].to_vec();
-                        self.tail_start = pos + from as i64;
-                    } else {
-                        self.tail.clear();
-                        self.tail_start = last_end;
+                    // A block of another size than the grid's followed by more blocks:
+                    // the codec varies its block size (Vorbis does), so the grid says
+                    // nothing. The last block of a file may be short.
+                    if let Some(g) = self.grid {
+                        if self.odd_block && self.next.is_some() {
+                            self.grid = None;
+                        }
+                        self.odd_block = pos > g.first && n != g.step;
                     }
+                    let block = stereo(&frame);
+                    self.push_block(&block, pos);
+                    self.next = Some(pos + n);
                     continue;
                 }
                 Err(ff::Error::Eof) => {
@@ -249,25 +350,38 @@ impl Track {
                 return Err(Fail::new("too many broken audio packets"));
             }
         }
-        if self.eof {
-            self.tail_start = last_end.max(self.tail_start);
+        place(&self.buf, self.buf_start, out, start);
+        // Forget what lies more than the history behind this request.
+        let keep_from = end - (HISTORY * rate) as i64;
+        if keep_from > self.buf_start {
+            let drop = ((keep_from - self.buf_start) as usize).min(self.buf.len() / 2);
+            self.buf.drain(..2 * drop);
+            self.buf_start += drop as i64;
         }
         Ok(())
     }
 }
 
-/// Timestamp of the first decoded block, then rewinds to the start.
-fn first_pts(
+/// Timestamps and sizes of the first few decoded blocks, then rewinds to the start.
+fn first_blocks(
     input: &mut Input,
     decoder: &mut ff::decoder::Audio,
     stream: usize,
-) -> Result<Option<i64>, Fail> {
+) -> Vec<(Option<i64>, i64)> {
+    const BLOCKS: usize = 12;
     let mut frame = ff::frame::Audio::empty();
     let mut pkt = ff::Packet::empty();
-    let mut found = None;
-    for _ in 0..10_000 {
+    let mut out = Vec::new();
+    let mut ended = false;
+    for _ in 0..20_000 {
+        if out.len() >= BLOCKS {
+            break;
+        }
         if decoder.receive_frame(&mut frame).is_ok() {
-            found = frame.timestamp().or(frame.pts());
+            out.push((frame.timestamp().or(frame.pts()), frame.samples() as i64));
+            continue;
+        }
+        if ended {
             break;
         }
         match pkt.read(input) {
@@ -277,10 +391,7 @@ fn first_pts(
             Ok(()) => {}
             Err(_) => {
                 let _ = decoder.send_eof();
-                if decoder.receive_frame(&mut frame).is_ok() {
-                    found = frame.timestamp().or(frame.pts());
-                }
-                break;
+                ended = true;
             }
         }
     }
@@ -297,7 +408,38 @@ fn first_pts(
         );
     }
     decoder.flush();
-    Ok(found)
+    out
+}
+
+/// The block grid, when the blocks after the first have one size and follow each other.
+fn grid_of(
+    blocks: &[(Option<i64>, i64)],
+    tb: f64,
+    origin: f64,
+    rate: u32,
+    slack: i64,
+) -> Option<Grid> {
+    let at = |p: i64| ((p as f64 * tb - origin) * f64::from(rate)).round() as i64;
+    let first = at(blocks.first()?.0?);
+    let n0 = blocks.first()?.1;
+    // The last block of a short file may be shorter: leave it out.
+    let rest = &blocks[1..blocks.len().saturating_sub(1).max(1)];
+    let step = rest.first()?.1;
+    if step <= 0 || rest.len() < 2 || rest.iter().any(|b| b.1 != step) {
+        return None;
+    }
+    let origin = first + n0;
+    for (i, b) in rest.iter().enumerate() {
+        let expected = origin + i as i64 * step;
+        if (at(b.0?) - expected).abs() > slack {
+            return None;
+        }
+    }
+    Some(Grid {
+        first,
+        origin,
+        step,
+    })
 }
 
 /// Copies the overlap of a block at `pos` into `out`, which starts at `start`.
@@ -352,41 +494,190 @@ fn sample(frame: &ff::frame::Audio, c: usize, i: usize) -> f32 {
     v.unwrap_or(0.0)
 }
 
-/// Interleaved stereo from any channel count. Three or more channels follow FFmpeg's
-/// order (L, R, C, LFE, then surround pairs); the centre and surrounds fold in at -3 dB
-/// and LFE is dropped.
+/// Left and right gains of each channel of a block. With a known layout every channel
+/// goes by its position: front left and right as they are, the centre and the other
+/// left or right channels (sides, backs, wides, heights) at -3 dB to their side, centre
+/// channels to both, LFE dropped. Without a layout the count decides, in FFmpeg's
+/// default order.
+fn gains(frame: &ff::frame::Audio) -> Vec<(f32, f32)> {
+    use ffi::AVChannel::*;
+    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let ch = usize::from(frame.channels());
+    match ch {
+        0 => return Vec::new(),
+        1 => return vec![(1.0, 1.0)],
+        _ => {}
+    }
+    // SAFETY: the frame is valid; its layout is read, not changed.
+    #[allow(unsafe_code)]
+    let layout = unsafe { &(*frame.as_ptr()).ch_layout };
+    let known = layout.order != ffi::AVChannelOrder::AV_CHANNEL_ORDER_UNSPEC
+        && layout.nb_channels as usize == ch;
+    if !known {
+        return (0..ch)
+            .map(|c| match (ch, c) {
+                (2, 0) => (1.0, 0.0),
+                (2, 1) => (0.0, 1.0),
+                (3 | 4, 0) => (1.0, 0.0),
+                (3 | 4, 1) => (0.0, 1.0),
+                (3 | 4, _) => (K, K),
+                (_, 0) => (1.0, 0.0),
+                (_, 1) => (0.0, 1.0),
+                (_, 2) => (K, K),
+                (_, 3) => (0.0, 0.0),
+                (_, c) if c % 2 == 0 => (K, 0.0),
+                _ => (0.0, K),
+            })
+            .collect();
+    }
+    (0..ch)
+        .map(|i| {
+            // SAFETY: `i` is below the layout's channel count.
+            #[allow(unsafe_code)]
+            let c = unsafe { ffi::av_channel_layout_channel_from_index(layout, i as u32) };
+            match c {
+                AV_CHAN_FRONT_LEFT | AV_CHAN_STEREO_LEFT => (1.0, 0.0),
+                AV_CHAN_FRONT_RIGHT | AV_CHAN_STEREO_RIGHT => (0.0, 1.0),
+                AV_CHAN_LOW_FREQUENCY | AV_CHAN_LOW_FREQUENCY_2 => (0.0, 0.0),
+                AV_CHAN_FRONT_LEFT_OF_CENTER
+                | AV_CHAN_BACK_LEFT
+                | AV_CHAN_SIDE_LEFT
+                | AV_CHAN_TOP_FRONT_LEFT
+                | AV_CHAN_TOP_BACK_LEFT
+                | AV_CHAN_WIDE_LEFT
+                | AV_CHAN_SURROUND_DIRECT_LEFT
+                | AV_CHAN_TOP_SIDE_LEFT
+                | AV_CHAN_BOTTOM_FRONT_LEFT => (K, 0.0),
+                AV_CHAN_FRONT_RIGHT_OF_CENTER
+                | AV_CHAN_BACK_RIGHT
+                | AV_CHAN_SIDE_RIGHT
+                | AV_CHAN_TOP_FRONT_RIGHT
+                | AV_CHAN_TOP_BACK_RIGHT
+                | AV_CHAN_WIDE_RIGHT
+                | AV_CHAN_SURROUND_DIRECT_RIGHT
+                | AV_CHAN_TOP_SIDE_RIGHT
+                | AV_CHAN_BOTTOM_FRONT_RIGHT => (0.0, K),
+                _ => (K, K),
+            }
+        })
+        .collect()
+}
+
+/// Interleaved stereo from any channel layout (see [`gains`]).
 fn stereo(frame: &ff::frame::Audio) -> Vec<f32> {
     let n = frame.samples();
-    let ch = usize::from(frame.channels());
+    let g = gains(frame);
     let mut out = vec![0.0f32; 2 * n];
-    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
     for i in 0..n {
-        let (l, r) = match ch {
-            0 => (0.0, 0.0),
-            1 => {
-                let v = sample(frame, 0, i);
-                (v, v)
+        let (mut l, mut r) = (0.0, 0.0);
+        for (c, (gl, gr)) in g.iter().enumerate() {
+            if *gl == 0.0 && *gr == 0.0 {
+                continue;
             }
-            2 => (sample(frame, 0, i), sample(frame, 1, i)),
-            3 | 4 => {
-                let c: f32 = (2..ch).map(|c| sample(frame, c, i)).sum::<f32>() * K;
-                (sample(frame, 0, i) + c, sample(frame, 1, i) + c)
-            }
-            _ => {
-                let c = sample(frame, 2, i) * K;
-                let mut l = sample(frame, 0, i) + c;
-                let mut r = sample(frame, 1, i) + c;
-                for pair in (4..ch).step_by(2) {
-                    l += sample(frame, pair, i) * K;
-                    if pair + 1 < ch {
-                        r += sample(frame, pair + 1, i) * K;
-                    }
-                }
-                (l, r)
-            }
-        };
+            let v = sample(frame, c, i);
+            l += v * gl;
+            r += v * gr;
+        }
         out[2 * i] = l;
         out[2 * i + 1] = r;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reading a 44.1 kHz file at 48 kHz in playback-sized pieces decodes it once: the
+    /// resampler reaches a few samples back before each piece, which the history covers.
+    #[test]
+    fn resampled_reading_does_not_seek() {
+        let ok = std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            assert!(
+                std::env::var("MISH_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+                "MISH_REQUIRE_FFMPEG=1 but ffmpeg is not on PATH"
+            );
+            return;
+        }
+        let dir = std::env::temp_dir().join("mish-media-unit");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let f = dir.join("tone44k.m4a");
+        if !f.is_file() {
+            let o = std::process::Command::new("ffmpeg")
+                .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+                .arg("sine=f=440:r=44100:d=4")
+                .args(["-c:a", "aac"])
+                .arg(&f)
+                .output()
+                .expect("ffmpeg");
+            assert!(o.status.success());
+        }
+        ff::init().expect("ffmpeg init");
+        let mut t = Track::open(&f, None).expect("open").expect("audio");
+        let mut out = vec![0.0f32; 2 * 1024];
+        for i in 0..150 {
+            t.read(i * 1024, 48_000, &mut out).expect("read");
+        }
+        assert_eq!(t.seeks, 1, "seeks while reading in order");
+    }
+
+    /// A block with a layout and one sample per channel equal to the channel number + 1.
+    fn block(layout: &str) -> ff::frame::Audio {
+        let c = std::ffi::CString::new(layout).expect("name");
+        // SAFETY: a zeroed layout is the documented empty state; `from_string` fills it.
+        #[allow(unsafe_code)]
+        let mut l: ffi::AVChannelLayout = unsafe { std::mem::zeroed() };
+        // SAFETY: `l` is a valid empty layout and `c` a NUL-terminated name.
+        #[allow(unsafe_code)]
+        let r = unsafe { ffi::av_channel_layout_from_string(&mut l, c.as_ptr()) };
+        assert_eq!(r, 0, "{layout}");
+        let ch = l.nb_channels as usize;
+        let mut f = ff::frame::Audio::empty();
+        // SAFETY: the frame is fresh; fields are set before its buffer is allocated.
+        #[allow(unsafe_code)]
+        unsafe {
+            let p = f.as_mut_ptr();
+            (*p).format = ffi::AVSampleFormat::AV_SAMPLE_FMT_FLTP as i32;
+            (*p).nb_samples = 1;
+            ffi::av_channel_layout_copy(&mut (*p).ch_layout, &l);
+            assert_eq!(ffi::av_frame_get_buffer(p, 0), 0);
+            for c in 0..ch {
+                let plane = *(*p).extended_data.add(c) as *mut f32;
+                *plane = (c + 1) as f32;
+            }
+            ffi::av_channel_layout_uninit(&mut l);
+        }
+        f
+    }
+
+    #[test]
+    fn surround_folds_by_position() {
+        const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+        // 5.0 is FL FR FC BL BR: the backs go to their own side.
+        let s = stereo(&block("5.0"));
+        assert!((s[0] - (1.0 + 3.0 * K + 4.0 * K)).abs() < 1e-5, "{s:?}");
+        assert!((s[1] - (2.0 + 3.0 * K + 5.0 * K)).abs() < 1e-5, "{s:?}");
+        // 5.1 is FL FR FC LFE BL BR (or sides): LFE is dropped.
+        let s = stereo(&block("5.1"));
+        assert!((s[0] - (1.0 + 3.0 * K + 5.0 * K)).abs() < 1e-5, "{s:?}");
+        assert!((s[1] - (2.0 + 3.0 * K + 6.0 * K)).abs() < 1e-5, "{s:?}");
+        // 6.1 is FL FR FC LFE BC SL SR: the back centre goes to both sides.
+        let s = stereo(&block("6.1"));
+        assert!(
+            (s[0] - (1.0 + 3.0 * K + 5.0 * K + 6.0 * K)).abs() < 1e-5,
+            "{s:?}"
+        );
+        assert!(
+            (s[1] - (2.0 + 3.0 * K + 5.0 * K + 7.0 * K)).abs() < 1e-5,
+            "{s:?}"
+        );
+        let s = stereo(&block("mono"));
+        assert_eq!(s, vec![1.0, 1.0]);
+        let s = stereo(&block("stereo"));
+        assert_eq!(s, vec![1.0, 2.0]);
+    }
 }

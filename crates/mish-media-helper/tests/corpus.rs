@@ -283,6 +283,34 @@ fn specs(enc: &str) -> Vec<Spec> {
         ),
     );
 
+    // A recording cut in the middle of a group of pictures: the first pictures refer to
+    // a keyframe (and parameter sets) that are not in the file, and never decode.
+    {
+        let mut first = src(sz, "24", "2");
+        first.extend(cat(
+            &x264,
+            &["-pix_fmt", "yuv420p", "-g", "12", "-bf", "0", "{tmp}"],
+        ));
+        let second = s(&[
+            "-i",
+            "{tmp}",
+            "-ss",
+            "0.3",
+            "-c",
+            "copy",
+            "-copyinkf",
+            "-f",
+            "mpegts",
+            "{out}",
+        ]);
+        add(
+            "h264 ts cut mid-GOP",
+            "h264_cut.ts",
+            None,
+            vec![first, second],
+        );
+    }
+
     // HEVC
     let x265 = [
         "-c:v",
@@ -325,6 +353,24 @@ fn specs(enc: &str) -> Vec<Spec> {
         None,
         one_s(src(sz, "24", "1.5"), cat(&x265, &["-pix_fmt", "yuv444p"])),
     );
+    // Starts at an open-GOP keyframe (CRA): the leading pictures that refer back past it
+    // are dropped by the decoder.
+    {
+        let mut first = src(sz, "24", "3");
+        first.extend(cat(
+            &[
+                "-c:v",
+                "libx265",
+                "-preset",
+                "ultrafast",
+                "-x265-params",
+                "log-level=error:open-gop=1:keyint=12:min-keyint=12:bframes=3:scenecut=0",
+            ],
+            &["-pix_fmt", "yuv420p", "{tmp}"],
+        ));
+        let second = s(&["-ss", "1.1", "-i", "{tmp}", "-c", "copy", "{out}"]);
+        add("hevc from a CRA", "hevc_cra.mkv", None, vec![first, second]);
+    }
     add(
         "hevc VFR",
         "hevc_vfr.mov",

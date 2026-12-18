@@ -18,13 +18,15 @@ usage:
   mish-cli import --project <file.mish> --file <media> [--sequence a..b] [--comp <id|name>] [--out <file.mish>]
   mish-cli export --project <file.mish> --comp <id|name> --out <file> --codec <codec>
                   [--from <frame>] [--to <frame>] [--audio aac|pcm16|pcm24|none] [--no-hardware]
+                  [--allow-missing]
   mish-cli gpu-info [--software]
   mish-cli fidelity --scenes <scenes.json> [--renders <dir>] --out <dir> [--software]
 
 resave reads a project of any supported schema and writes it in the current one.
 export codecs: h264, hevc (hardware encoder when available), prores422, prores422hq,
 prores4444 (alpha), png, png16, exr (one file per frame: name_####.png), wav. The
-frame range defaults to the work area; --to is exclusive.
+frame range defaults to the work area; --to is exclusive. Export stops if footage the
+composition uses cannot be read, unless --allow-missing.
 fidelity renders the test scenes and compares them with After Effects renders (EXR) in
 --renders, if given; the report is <out>/report.html. See docs/FIDELITY.md.
 
@@ -70,6 +72,7 @@ struct Opts {
     to: Option<i64>,
     audio: Option<String>,
     no_hardware: bool,
+    allow_missing: bool,
 }
 
 fn int(v: &str) -> Result<i64, Failure> {
@@ -113,6 +116,7 @@ fn parse(args: &[String]) -> Result<Opts, Failure> {
             "--to" => o.to = Some(int(&value()?)?),
             "--audio" => o.audio = Some(value()?),
             "--no-hardware" => o.no_hardware = true,
+            "--allow-missing" => o.allow_missing = true,
             other => return Err(Failure::Usage(format!("unknown argument {other}"))),
         }
     }
@@ -347,6 +351,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 to,
                 hardware: !o.no_hardware,
                 audio,
+                allow_missing: o.allow_missing,
             };
             let what = media::export(&mut engine, &project, id, &out, &x).map_err(err)?;
             eprintln!(
