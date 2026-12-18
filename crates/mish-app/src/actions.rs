@@ -140,17 +140,25 @@ pub enum Group {
     File,
     Edit,
     View,
+    Time,
     Help,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [Group::File, Group::Edit, Group::View, Group::Help];
+    pub const ALL: [Group; 5] = [
+        Group::File,
+        Group::Edit,
+        Group::View,
+        Group::Time,
+        Group::Help,
+    ];
 
     pub fn label_key(self) -> &'static str {
         match self {
             Group::File => "menu-file",
             Group::Edit => "menu-edit",
             Group::View => "menu-view",
+            Group::Time => "menu-time",
             Group::Help => "menu-help",
         }
     }
@@ -187,6 +195,16 @@ actions! {
     Redo = "edit.redo", Edit, "action-redo";
     Settings = "app.settings", Edit, "action-settings";
     Palette = "app.palette", View, "action-palette";
+    ZoomIn = "view.zoom-in", View, "action-zoom-in";
+    ZoomOut = "view.zoom-out", View, "action-zoom-out";
+    ZoomFit = "view.zoom-fit", View, "action-zoom-fit";
+    Zoom100 = "view.zoom-100", View, "action-zoom-100";
+    PrevFrame = "time.prev-frame", Time, "action-prev-frame";
+    NextFrame = "time.next-frame", Time, "action-next-frame";
+    Back10 = "time.back-10", Time, "action-back-10";
+    Forward10 = "time.forward-10", Time, "action-forward-10";
+    FirstFrame = "time.first-frame", Time, "action-first-frame";
+    LastFrame = "time.last-frame", Time, "action-last-frame";
     Shortcuts = "app.shortcuts", Help, "action-shortcuts";
 }
 
@@ -212,12 +230,34 @@ impl Action {
             Action::Settings => keys![Chord::primary(Comma)],
             Action::Palette => keys![Chord::primary(K)],
             Action::Shortcuts => keys![Chord::primary(Slash)],
+            // The view: zoom with the primary key and = - 0 1, as in documents.
+            Action::ZoomIn => keys![Chord::primary(Equals)],
+            Action::ZoomOut => keys![Chord::primary(Minus)],
+            Action::ZoomFit => keys![Chord::primary(Num0)],
+            Action::Zoom100 => keys![Chord::primary(Num1)],
+            // Time: arrows step a frame, with Shift ten; Home and End go to the ends.
+            Action::PrevFrame => keys![Chord::key(ArrowLeft)],
+            Action::NextFrame => keys![Chord::key(ArrowRight)],
+            Action::Back10 => keys![Chord::key(ArrowLeft).shift()],
+            Action::Forward10 => keys![Chord::key(ArrowRight).shift()],
+            Action::FirstFrame => keys![Chord::key(Home)],
+            Action::LastFrame => keys![Chord::key(End)],
         }
     }
 
     /// Whether holding the key repeats the action.
     pub fn repeats(self) -> bool {
-        matches!(self, Action::Undo | Action::Redo)
+        matches!(
+            self,
+            Action::Undo
+                | Action::Redo
+                | Action::ZoomIn
+                | Action::ZoomOut
+                | Action::PrevFrame
+                | Action::NextFrame
+                | Action::Back10
+                | Action::Forward10
+        )
     }
 }
 

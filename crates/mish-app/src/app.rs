@@ -10,10 +10,12 @@ use crate::panels::{Panel, Panels};
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{self, LEMON, Theme};
+use crate::viewer::{View, Viewer};
 use crate::widgets;
 use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex};
 use mish_core::Id;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -30,6 +32,10 @@ pub struct Launch {
     pub lang: Option<Lang>,
     /// `--show`: open a window at start, for screenshots of it.
     pub show: Option<String>,
+    /// `--comp`: the composition to show, by name.
+    pub comp: Option<String>,
+    /// `--frame`: its current frame.
+    pub frame: Option<i64>,
 }
 
 /// Windows `--show` can open.
@@ -51,6 +57,16 @@ pub struct MishApp {
     lang_override: Option<Lang>,
     keymap: Keymap,
     dialog: Dialog,
+    /// Renders compositions for the Composition panel; `None` without a GPU renderer.
+    viewer: Option<Viewer>,
+    /// Zoom and pan of each composition's view.
+    views: HashMap<Id, View>,
+    /// The current frame of each composition.
+    times: HashMap<Id, i64>,
+    /// Why footage cannot be shown, when the media helper is missing.
+    media_problem: Option<String>,
+    /// Screen pixels per point, as of the last frame.
+    ppp: f32,
 }
 
 impl MishApp {
@@ -69,12 +85,22 @@ impl MishApp {
         };
         let keymap = Keymap::with_overrides(&settings.shortcuts);
         let active_comp = launch.session.as_ref().and_then(|s| {
-            s.doc
-                .project()
-                .comps()
-                .max_by_key(|(id, _, c)| (c.layers.len(), std::cmp::Reverse(*id)))
-                .map(|(id, _, _)| id)
+            let p = s.doc.project();
+            let named = launch.comp.as_ref().and_then(|name| {
+                p.comps()
+                    .find(|(id, _, _)| p.items.get(id).is_some_and(|i| &i.name == name))
+                    .map(|(id, _, _)| id)
+            });
+            named.or_else(|| {
+                p.comps()
+                    .max_by_key(|(id, _, c)| (c.layers.len(), std::cmp::Reverse(*id)))
+                    .map(|(id, _, _)| id)
+            })
         });
+        let mut times = HashMap::new();
+        if let (Some(id), Some(f)) = (active_comp, launch.frame) {
+            times.insert(id, f);
+        }
         // Start on the composition with the most layers (the first one on a tie).
         let mut dock = DockState::new(vec![Panel::Composition]);
         let surface = dock.main_surface_mut();
@@ -89,6 +115,17 @@ impl MishApp {
             _ if settings.welcomed => Dialog::None,
             _ => Dialog::Welcome,
         };
+        let mut media_problem = None;
+        let viewer = cc.wgpu_render_state.clone().map(|rs| {
+            let media = match mish_media::client::MediaClient::new() {
+                Ok(c) => Some(mish_render::FootageMedia::new(c)),
+                Err(e) => {
+                    media_problem = Some(e.to_string());
+                    None
+                }
+            };
+            Viewer::new(cc.egui_ctx.clone(), rs, media)
+        });
         let mut app = MishApp {
             dock,
             session: launch.session,
@@ -104,6 +141,11 @@ impl MishApp {
             lang_override: launch.lang,
             keymap,
             dialog,
+            viewer,
+            views: HashMap::new(),
+            times,
+            media_problem,
+            ppp: cc.egui_ctx.pixels_per_point(),
         };
         app.apply_settings(&cc.egui_ctx);
         app
@@ -155,7 +197,66 @@ impl MishApp {
             Action::Settings => self.dialog = Dialog::Settings,
             Action::Palette => self.dialog = Dialog::Palette(Default::default()),
             Action::Shortcuts => self.dialog = Dialog::Shortcuts(Default::default()),
+            Action::ZoomIn | Action::ZoomOut | Action::ZoomFit | Action::Zoom100 => {
+                self.zoom(a);
+            }
+            Action::PrevFrame
+            | Action::NextFrame
+            | Action::Back10
+            | Action::Forward10
+            | Action::FirstFrame
+            | Action::LastFrame => self.step_time(a),
         }
+    }
+
+    /// The active composition: its id, size in pixels and length in frames.
+    fn comp_info(&self) -> Option<(Id, [u32; 2], i64)> {
+        let id = self.active_comp?;
+        let c = self.session.as_ref()?.doc.project().comp(id)?;
+        Some((
+            id,
+            [c.settings.width, c.settings.height],
+            c.settings.duration_frames(),
+        ))
+    }
+
+    fn zoom(&mut self, a: Action) {
+        let Some((id, size, _)) = self.comp_info() else {
+            return;
+        };
+        let ppp = self.ppp;
+        let v = self.views.entry(id).or_default();
+        let current = v.zoom_of(size, v.panel, ppp);
+        match a {
+            Action::ZoomFit => {
+                *v = View {
+                    panel: v.panel,
+                    ..View::default()
+                }
+            }
+            Action::Zoom100 => v.zoom_at(current, 1.0, egui::Vec2::ZERO, ppp),
+            _ => {
+                let to = v.step(current, a == Action::ZoomIn);
+                v.zoom_at(current, to, egui::Vec2::ZERO, ppp);
+            }
+        }
+    }
+
+    fn step_time(&mut self, a: Action) {
+        let Some((id, _, len)) = self.comp_info() else {
+            return;
+        };
+        let last = (len - 1).max(0);
+        let t = self.times.entry(id).or_insert(0);
+        *t = match a {
+            Action::PrevFrame => *t - 1,
+            Action::NextFrame => *t + 1,
+            Action::Back10 => *t - 10,
+            Action::Forward10 => *t + 10,
+            Action::FirstFrame => 0,
+            _ => last,
+        }
+        .clamp(0, last);
     }
 
     /// Whether an action can run now; menus grey out the others.
@@ -166,6 +267,16 @@ impl MishApp {
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
             Action::Settings | Action::Palette | Action::Shortcuts => true,
+            Action::ZoomIn
+            | Action::ZoomOut
+            | Action::ZoomFit
+            | Action::Zoom100
+            | Action::PrevFrame
+            | Action::NextFrame
+            | Action::Back10
+            | Action::Forward10
+            | Action::FirstFrame
+            | Action::LastFrame => self.comp_info().is_some(),
         }
     }
 
@@ -274,7 +385,9 @@ impl MishApp {
         };
         self.frames += 1;
         ctx.request_repaint();
-        if self.shot_rx.is_none() && self.frames >= 5 {
+        // Wait for the composition frame, but never forever.
+        let rendering = self.viewer.as_ref().is_some_and(Viewer::busy) && self.frames < 600;
+        if self.shot_rx.is_none() && self.frames >= 5 && !rendering {
             let (tx, rx) = mpsc::channel();
             let cb = egui::ScreenshotCallback::new(move |img| {
                 let _ = tx.send(img);
@@ -423,6 +536,17 @@ impl MishApp {
             } else {
                 p.text_dim
             }));
+            if let Some(why) = &self.media_problem {
+                ui.add_space(8.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+                icons::paint(ui, Icon::Warning, r, theme::WARN);
+                ui.label(
+                    egui::RichText::new(tr("status-no-media"))
+                        .size(11.0)
+                        .color(theme::WARN),
+                )
+                .on_hover_text(why);
+            }
             if let Some(s) = self.session.as_ref().filter(|s| !s.status.is_empty()) {
                 ui.add_space(8.0);
                 ui.label(egui::RichText::new(&s.status).size(11.0).color(p.text));
@@ -441,6 +565,10 @@ impl MishApp {
 impl eframe::App for MishApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.ppp = ctx.pixels_per_point();
+        if let Some(v) = &mut self.viewer {
+            v.poll();
+        }
         self.keyboard(&ctx);
         let p = self.theme().palette();
         let bar = |bottom: bool| {
@@ -475,6 +603,9 @@ impl eframe::App for MishApp {
             session: self.session.as_ref(),
             active_comp: &mut self.active_comp,
             pending: Vec::new(),
+            viewer: self.viewer.as_mut(),
+            views: &mut self.views,
+            times: &mut self.times,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)

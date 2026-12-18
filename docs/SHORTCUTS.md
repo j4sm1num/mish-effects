@@ -40,6 +40,21 @@ fails when it is out of date.
 | Action | macOS | Windows, Linux |
 |---|---|---|
 | Command Palette | `⌘K` | `Ctrl+K` |
+| Zoom In | `⌘=` | `Ctrl+=` |
+| Zoom Out | `⌘−` | `Ctrl+−` |
+| Fit in View | `⌘0` | `Ctrl+0` |
+| Actual Pixels | `⌘1` | `Ctrl+1` |
+
+### Time
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Previous Frame | `⏴` | `⏴` |
+| Next Frame | `⏵` | `⏵` |
+| Back 10 Frames | `⇧⏴` | `Shift+⏴` |
+| Forward 10 Frames | `⇧⏵` | `Shift+⏵` |
+| First Frame | `Home` | `Home` |
+| Last Frame | `End` | `End` |
 
 ### Help
 

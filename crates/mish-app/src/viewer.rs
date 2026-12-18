@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The composition viewer: frames are rendered on a worker thread with the window's own
+//! GPU device and shown as a texture. Nothing is read back to the CPU, and the interface
+//! thread never waits for a render: it asks for the frame it wants and shows the newest
+//! one that is ready.
+
+use eframe::egui_wgpu;
+use eframe::wgpu;
+use mish_core::{Id, Project};
+use mish_render::{CancelToken, Engine, FootageMedia, Latest, NoMedia, Output, RenderSettings};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+
+/// What a frame on screen was made from. A new request is sent only when this changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameKey {
+    pub comp: Id,
+    pub frame: i64,
+    pub downsample: u32,
+    /// Project revision the frame shows.
+    pub revision: u64,
+}
+
+struct Job {
+    key: FrameKey,
+    project: Project,
+    cancel: CancelToken,
+}
+
+struct Done {
+    key: FrameKey,
+    result: Result<(wgpu::Texture, u32, u32), String>,
+}
+
+/// A rendered frame registered with the window's renderer.
+struct Shown {
+    key: FrameKey,
+    id: egui::TextureId,
+    /// Kept alive while egui draws from it.
+    _texture: wgpu::Texture,
+    size: [u32; 2],
+}
+
+pub struct Viewer {
+    jobs: Sender<Job>,
+    done: Receiver<Done>,
+    latest: Arc<Latest>,
+    render_state: egui_wgpu::RenderState,
+    shown: Option<Shown>,
+    /// The last request sent.
+    asked: Option<FrameKey>,
+    pub error: Option<String>,
+}
+
+impl Viewer {
+    /// Starts the render thread on the window's device. `media` decodes footage; only the
+    /// render thread uses it, so the interface never waits for a decoder.
+    pub fn new(
+        ctx: egui::Context,
+        render_state: egui_wgpu::RenderState,
+        media: Option<FootageMedia>,
+    ) -> Viewer {
+        let (jobs, rx) = mpsc::channel::<Job>();
+        let (tx, done) = mpsc::channel::<Done>();
+        let info = render_state.adapter.get_info();
+        let software = info.device_type == wgpu::DeviceType::Cpu;
+        let gpu = mish_gpu::Gpu::from_parts(
+            render_state.device.clone(),
+            render_state.queue.clone(),
+            info,
+            software,
+        );
+        let spawned = std::thread::Builder::new()
+            .name("mish-viewer-render".into())
+            .spawn(move || {
+                // The window's device cannot be recreated from here: if it is lost, the
+                // window is gone too, and the engine reports it.
+                let mut engine = Engine::with_gpu(
+                    gpu,
+                    Box::new(|| Err(mish_gpu::GpuError::Lost)),
+                    Arc::new(mish_color::Ocio::new()),
+                );
+                while let Ok(mut job) = rx.recv() {
+                    // Only the newest request matters.
+                    while let Ok(newer) = rx.try_recv() {
+                        job = newer;
+                    }
+                    if job.cancel.is_cancelled() {
+                        continue;
+                    }
+                    let result = render(&mut engine, &job, media.as_ref());
+                    if job.cancel.is_cancelled() {
+                        continue;
+                    }
+                    if tx
+                        .send(Done {
+                            key: job.key,
+                            result,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+        let error = spawned.err().map(|e| e.to_string());
+        Viewer {
+            jobs,
+            done,
+            latest: Arc::new(Latest::default()),
+            render_state,
+            shown: None,
+            asked: None,
+            error,
+        }
+    }
+
+    /// Ask for a frame. Does nothing if it is the one already shown or asked for.
+    pub fn request(&mut self, project: &Project, key: FrameKey) {
+        if self.asked == Some(key) {
+            return;
+        }
+        self.asked = Some(key);
+        let cancel = self.latest.begin();
+        let _ = self.jobs.send(Job {
+            key,
+            project: project.clone(),
+            cancel,
+        });
+    }
+
+    /// Take finished frames; the newest replaces what is shown.
+    pub fn poll(&mut self) {
+        let mut newest = None;
+        while let Ok(d) = self.done.try_recv() {
+            newest = Some(d);
+        }
+        let Some(d) = newest else {
+            return;
+        };
+        match d.result {
+            Ok((texture, w, h)) => {
+                // The output holds display values, and egui draws its textures as they
+                // are stored (blending in gamma space): no conversion on the way.
+                let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                let mut renderer = self.render_state.renderer.write();
+                let id = match &self.shown {
+                    Some(s) => {
+                        renderer.update_egui_texture_from_wgpu_texture(
+                            &self.render_state.device,
+                            &view,
+                            wgpu::FilterMode::Linear,
+                            s.id,
+                        );
+                        s.id
+                    }
+                    None => renderer.register_native_texture(
+                        &self.render_state.device,
+                        &view,
+                        wgpu::FilterMode::Linear,
+                    ),
+                };
+                drop(renderer);
+                self.shown = Some(Shown {
+                    key: d.key,
+                    id,
+                    _texture: texture,
+                    size: [w, h],
+                });
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// The frame on screen: texture, its key and size in pixels.
+    pub fn shown(&self) -> Option<(egui::TextureId, FrameKey, [u32; 2])> {
+        self.shown.as_ref().map(|s| (s.id, s.key, s.size))
+    }
+
+    /// True while the frame on screen is not the one last asked for.
+    pub fn busy(&self) -> bool {
+        self.asked.is_some() && self.shown.as_ref().map(|s| s.key) != self.asked
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        if let Some(s) = self.shown.take() {
+            self.render_state.renderer.write().free_texture(&s.id);
+        }
+    }
+}
+
+fn render(
+    engine: &mut Engine,
+    job: &Job,
+    media: Option<&FootageMedia>,
+) -> Result<(wgpu::Texture, u32, u32), String> {
+    let p = &job.project;
+    let c = p.comp(job.key.comp).ok_or("no such composition")?;
+    let t = c.settings.frame_rate.frame_to_time(job.key.frame);
+    let settings = RenderSettings {
+        downsample: job.key.downsample.max(1),
+        motion_blur: true,
+        guides: true,
+    };
+    let frame = match media {
+        Some(m) => {
+            m.sync(p);
+            engine.render(p, job.key.comp, t, &settings, m, &job.cancel)
+        }
+        None => engine.render(p, job.key.comp, t, &settings, &NoMedia, &job.cancel),
+    }
+    .map_err(|e| e.to_string())?;
+    let mut out = Output::for_project(p, engine.color(), wgpu::TextureFormat::Rgba8Unorm)
+        .map_err(|e| e.to_string())?;
+    // Premultiplied, as egui blends.
+    out.straight_alpha = false;
+    let tex = engine.output(&frame, &out).map_err(|e| e.to_string())?;
+    Ok((tex, frame.width, frame.height))
+}
+
+/// Zoom and pan of the viewer, in screen points per composition pixel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// `None` fits the composition to the panel.
+    pub zoom: Option<f32>,
+    /// Offset of the composition's centre from the panel's centre, in points.
+    pub pan: egui::Vec2,
+    /// Size of the viewing area when last drawn, for zoom commands from the keyboard.
+    pub panel: egui::Vec2,
+}
+
+impl Default for View {
+    fn default() -> View {
+        View {
+            zoom: None,
+            pan: egui::Vec2::ZERO,
+            panel: egui::vec2(800.0, 600.0),
+        }
+    }
+}
+
+pub const ZOOM_STEPS: [f32; 13] = [
+    0.03125, 0.0625, 0.125, 0.25, 0.333, 0.5, 0.666, 1.0, 1.5, 2.0, 4.0, 8.0, 16.0,
+];
+
+impl View {
+    /// Points per composition pixel for a panel of `avail` points, where `ppp` is the
+    /// screen's pixels per point. A zoom of 1.0 shows one composition pixel per screen
+    /// pixel.
+    pub fn scale(&self, comp: [u32; 2], avail: egui::Vec2, ppp: f32) -> f32 {
+        match self.zoom {
+            Some(z) => z / ppp,
+            None => {
+                let margin = 24.0;
+                let sx = (avail.x - margin).max(16.0) / comp[0].max(1) as f32;
+                let sy = (avail.y - margin).max(16.0) / comp[1].max(1) as f32;
+                sx.min(sy)
+            }
+        }
+    }
+
+    /// The zoom on screen, as a fraction of 100 %.
+    pub fn zoom_of(&self, comp: [u32; 2], avail: egui::Vec2, ppp: f32) -> f32 {
+        self.scale(comp, avail, ppp) * ppp
+    }
+
+    /// Next zoom step in or out from the current zoom.
+    pub fn step(&self, current: f32, inward: bool) -> f32 {
+        if inward {
+            ZOOM_STEPS
+                .iter()
+                .copied()
+                .find(|z| *z > current * 1.001)
+                .unwrap_or(ZOOM_STEPS[ZOOM_STEPS.len() - 1])
+        } else {
+            ZOOM_STEPS
+                .iter()
+                .rev()
+                .copied()
+                .find(|z| *z < current * 0.999)
+                .unwrap_or(ZOOM_STEPS[0])
+        }
+    }
+
+    /// Change the zoom keeping the composition point under `anchor` (relative to the
+    /// panel's centre, in points) where it is.
+    pub fn zoom_at(&mut self, from: f32, to: f32, anchor: egui::Vec2, ppp: f32) {
+        let (s0, s1) = (from / ppp, to / ppp);
+        // The composition point under the anchor: (anchor - pan) / s0.
+        self.pan = anchor - (anchor - self.pan) * (s1 / s0);
+        self.zoom = Some(to);
+    }
+}
+
+/// Render resolution for a zoom: the largest power of two not finer than the screen,
+/// up to 1/8 (fewer pixels while zoomed out, full detail at 100 % and above).
+pub fn auto_downsample(zoom: f32) -> u32 {
+    let mut d = 1;
+    while d < 8 && zoom * (d * 2) as f32 <= 1.0 + 1e-4 {
+        d *= 2;
+    }
+    d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_keeps_the_point_under_the_cursor() {
+        let mut v = View {
+            zoom: Some(0.5),
+            pan: egui::vec2(10.0, -4.0),
+            ..View::default()
+        };
+        let ppp = 2.0;
+        let anchor = egui::vec2(120.0, 40.0);
+        let before = (anchor - v.pan) / (0.5 / ppp);
+        v.zoom_at(0.5, 2.0, anchor, ppp);
+        let after = (anchor - v.pan) / (2.0 / ppp);
+        assert!((before - after).length() < 1e-3, "{before:?} {after:?}");
+    }
+
+    #[test]
+    fn zoom_steps_and_resolution() {
+        let v = View::default();
+        assert_eq!(v.step(1.0, true), 1.5);
+        assert_eq!(v.step(1.0, false), 0.666);
+        assert_eq!(v.step(0.7, false), 0.666);
+        assert_eq!(v.step(16.0, true), 16.0);
+        assert_eq!(auto_downsample(1.0), 1);
+        assert_eq!(auto_downsample(2.0), 1);
+        assert_eq!(auto_downsample(0.5), 2);
+        assert_eq!(auto_downsample(0.4), 2);
+        assert_eq!(auto_downsample(0.25), 4);
+        assert_eq!(auto_downsample(0.01), 8);
+    }
+
+    #[test]
+    fn fit_fills_the_panel() {
+        let v = View::default();
+        let s = v.scale([1920, 1080], egui::vec2(984.0, 600.0), 2.0);
+        assert!((s - 0.5).abs() < 1e-3, "{s}");
+    }
+}

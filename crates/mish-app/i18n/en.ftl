@@ -11,6 +11,7 @@ lang-ru = Русский
 menu-file = File
 menu-edit = Edit
 menu-view = View
+menu-time = Time
 menu-help = Help
 
 ## Actions
@@ -23,6 +24,16 @@ action-redo-what = Redo { $what }
 action-settings = Settings
 action-palette = Command Palette
 action-shortcuts = Keyboard Shortcuts
+action-zoom-in = Zoom In
+action-zoom-out = Zoom Out
+action-zoom-fit = Fit in View
+action-zoom-100 = Actual Pixels
+action-prev-frame = Previous Frame
+action-next-frame = Next Frame
+action-back-10 = Back 10 Frames
+action-forward-10 = Forward 10 Frames
+action-first-frame = First Frame
+action-last-frame = Last Frame
 
 ## Undo history: names of changes
 
@@ -89,6 +100,11 @@ empty-no-comp = No composition selected
 empty-pick-comp = Choose one in the Project panel
 empty-no-layers = No layers
 empty-no-layer-selected = No layer selected
+viewer-error = Cannot render: { $why }
+viewer-frame = frame { $n }
+viewer-res-full = Full
+viewer-res-part = 1/{ $d }
+viewer-rendering = Rendering…
 
 footage-audio = audio
 fps = { $rate } fps
@@ -132,6 +148,7 @@ status-save-failed = Could not save: { $why }
 status-journal-failed = Crash journal unavailable: { $why }
 status-software-gpu = Software rendering, no hardware GPU found · { $adapter }
 status-no-gpu = No GPU renderer
+status-no-media = Footage cannot be shown: the media helper is missing
 status-version = v{ $version }  pre-alpha
 
 ## Dialogs

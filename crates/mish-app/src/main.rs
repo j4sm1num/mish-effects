@@ -15,6 +15,7 @@ mod panels;
 mod session;
 mod settings;
 mod theme;
+mod viewer;
 mod widgets;
 
 use app::{Launch, MishApp};
@@ -24,6 +25,7 @@ use std::process::ExitCode;
 use theme::Theme;
 
 const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black] [--lang en|ru] \
+                     [--comp <name>] [--frame <n>] \
                      [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome]";
 /// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
 /// so it follows the macOS icon grid; elsewhere the rounded tile.
@@ -42,6 +44,8 @@ struct Args {
     lang: Option<Lang>,
     screenshot: Option<std::path::PathBuf>,
     show: Option<String>,
+    comp: Option<String>,
+    frame: Option<i64>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -64,6 +68,11 @@ fn parse_args() -> Result<Args, String> {
                 });
             }
             "--screenshot" => a.screenshot = Some(value()?.into()),
+            "--comp" => a.comp = Some(value()?),
+            "--frame" => {
+                let v = value()?;
+                a.frame = Some(v.parse().map_err(|_| format!("not a frame number: {v}"))?);
+            }
             "--show" => {
                 let v = value()?;
                 if !app::SHOWABLE.contains(&v.as_str()) {
@@ -113,9 +122,11 @@ fn main() -> ExitCode {
     let options = eframe::NativeOptions {
         viewport,
         persist_window: screenshot.is_none(),
+        wgpu_options: wgpu_options(),
         ..Default::default()
     };
     let (theme, lang, show) = (args.theme, args.lang, args.show);
+    let (comp, frame) = (args.comp, args.frame);
     let res = eframe::run_native(
         APP_ID,
         options,
@@ -141,6 +152,8 @@ fn main() -> ExitCode {
                 theme,
                 lang,
                 show,
+                comp,
+                frame,
             };
             Ok(Box::new(MishApp::new(cc, launch)))
         }),
@@ -151,6 +164,33 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The window's GPU device also renders compositions, which go up to 30000 px a side:
+/// ask for the largest textures the adapter has instead of eframe's 8192.
+fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
+    use eframe::wgpu;
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup.device_descriptor = std::sync::Arc::new(|adapter: &wgpu::Adapter| {
+        let base = if adapter.get_info().backend == wgpu::Backend::Gl {
+            wgpu::Limits::downlevel_webgl2_defaults()
+        } else {
+            wgpu::Limits::default()
+        };
+        wgpu::DeviceDescriptor {
+            label: Some("mish window"),
+            required_limits: wgpu::Limits {
+                max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
+                ..base
+            },
+            ..Default::default()
+        }
+    });
+    WgpuConfiguration {
+        wgpu_setup: WgpuSetup::CreateNew(setup),
+        ..Default::default()
     }
 }
 

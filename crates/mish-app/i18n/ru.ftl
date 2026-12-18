@@ -12,6 +12,7 @@ lang-ru = Русский
 menu-file = Файл
 menu-edit = Правка
 menu-view = Вид
+menu-time = Время
 menu-help = Справка
 
 ## Действия
@@ -24,6 +25,16 @@ action-redo-what = Повторить: { $what }
 action-settings = Настройки
 action-palette = Палитра команд
 action-shortcuts = Горячие клавиши
+action-zoom-in = Увеличить
+action-zoom-out = Уменьшить
+action-zoom-fit = Вписать в окно
+action-zoom-100 = Реальный размер
+action-prev-frame = Предыдущий кадр
+action-next-frame = Следующий кадр
+action-back-10 = На 10 кадров назад
+action-forward-10 = На 10 кадров вперёд
+action-first-frame = Первый кадр
+action-last-frame = Последний кадр
 
 ## История отмены: названия изменений
 
@@ -90,6 +101,11 @@ empty-no-comp = Композиция не выбрана
 empty-pick-comp = Выберите её на панели «Проект»
 empty-no-layers = Нет слоёв
 empty-no-layer-selected = Слой не выбран
+viewer-error = Не удалось отрисовать: { $why }
+viewer-frame = кадр { $n }
+viewer-res-full = Полное
+viewer-res-part = 1/{ $d }
+viewer-rendering = Отрисовка…
 
 footage-audio = звук
 fps = { $rate } к/с
@@ -135,6 +151,7 @@ status-save-failed = Не удалось сохранить: { $why }
 status-journal-failed = Журнал восстановления недоступен: { $why }
 status-software-gpu = Программная отрисовка, аппаратный GPU не найден · { $adapter }
 status-no-gpu = Нет отрисовки на GPU
+status-no-media = Футаж не показывается: нет помощника для медиафайлов
 status-version = v{ $version }  пре-альфа
 
 ## Окна

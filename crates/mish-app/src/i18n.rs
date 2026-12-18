@@ -283,6 +283,7 @@ pub(crate) mod tests {
         "theme",
         "timeline",
         "tip",
+        "viewer",
         "welcome",
     ];
 

@@ -5,12 +5,14 @@ use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::session::Session;
 use crate::theme;
+use crate::viewer::{self, FrameKey, View, Viewer};
 use crate::widgets::{self, Lead, ROW, Row};
 use egui::{Align2, CornerRadius, FontFamily, FontId, Rect, Stroke, Vec2};
 use egui_dock::TabViewer;
 use mish_core::layer::Switch;
 use mish_core::project::ItemKind;
 use mish_core::{Id, Project};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Panel {
@@ -44,6 +46,9 @@ pub struct Panels<'a> {
     pub active_comp: &'a mut Option<Id>,
     /// Commands from panel widgets, applied after the panels are drawn.
     pub pending: Vec<mish_core::Command>,
+    pub viewer: Option<&'a mut Viewer>,
+    pub views: &'a mut HashMap<Id, View>,
+    pub times: &'a mut HashMap<Id, i64>,
 }
 
 fn kind_key(kind: &mish_core::LayerKind) -> &'static str {
@@ -279,6 +284,12 @@ impl TabViewer for Panels<'_> {
                     Some((p.items.get(&id)?.name.clone(), p.comp(id)?.settings.clone()))
                 });
                 match comp {
+                    Some((_, cs)) if self.viewer.is_some() => {
+                        let (Some(s), Some(id)) = (s, *self.active_comp) else {
+                            return;
+                        };
+                        self.composition(ui, s, id, &cs);
+                    }
                     Some((name, cs)) => {
                         let rate = cs.frame_rate.as_f64();
                         let hint = format!(
@@ -325,6 +336,151 @@ impl TabViewer for Panels<'_> {
 }
 
 impl Panels<'_> {
+    /// The composition on screen, with zoom and pan.
+    fn composition(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: &Session,
+        id: Id,
+        cs: &mish_core::project::CompSettings,
+    ) {
+        let p = widgets::palette(ui);
+        let ppp = ui.ctx().pixels_per_point();
+        let size = [cs.width, cs.height];
+        let frame = self
+            .times
+            .get(&id)
+            .copied()
+            .unwrap_or(0)
+            .clamp(0, (cs.duration_frames() - 1).max(0));
+        let bar_h = 24.0;
+        let full = ui.available_rect_before_wrap();
+        let area = full.with_max_y(full.bottom() - bar_h);
+        let resp = ui.allocate_rect(area, egui::Sense::click_and_drag());
+        let view = self.views.entry(id).or_default();
+        view.panel = area.size();
+
+        // Zoom: pinch, or the wheel with the primary key, keeps the point under the
+        // pointer still. Pan: two-finger scroll or the wheel, middle-button drag.
+        if resp.hovered() {
+            let (zoom_delta, scroll, pointer) =
+                ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.pointer.hover_pos()));
+            if (zoom_delta - 1.0).abs() > 1e-4 {
+                let from = view.zoom_of(size, area.size(), ppp);
+                let to = (from * zoom_delta).clamp(viewer::ZOOM_STEPS[0], 16.0);
+                let anchor = pointer.map_or(Vec2::ZERO, |q| q - area.center());
+                view.zoom_at(from, to, anchor, ppp);
+            } else if scroll != Vec2::ZERO {
+                view.pan += scroll;
+            }
+        }
+        if resp.dragged_by(egui::PointerButton::Middle) {
+            view.pan += resp.drag_delta();
+        }
+        if resp.double_clicked() {
+            *view = View {
+                panel: view.panel,
+                ..View::default()
+            };
+        }
+        let scale = view.scale(size, area.size(), ppp);
+        let zoom = scale * ppp;
+        let img = Rect::from_center_size(
+            area.center() + view.pan,
+            Vec2::new(size[0] as f32, size[1] as f32) * scale,
+        );
+        let downsample = viewer::auto_downsample(zoom);
+
+        let painter = ui.painter().with_clip_rect(area);
+        painter.rect_filled(area, CornerRadius::ZERO, p.base);
+        let mut busy = false;
+        let mut error = None;
+        if let Some(v) = self.viewer.as_deref_mut() {
+            v.request(
+                s.doc.project(),
+                FrameKey {
+                    comp: id,
+                    frame,
+                    downsample,
+                    revision: s.doc.revision(),
+                },
+            );
+            busy = v.busy();
+            error = v.error.clone();
+            // The newest finished frame stays up while the next one renders.
+            if let Some((tex, key, _)) = v.shown()
+                && key.comp == id
+            {
+                painter.image(
+                    tex,
+                    img,
+                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
+        }
+        painter.rect_stroke(
+            img.expand(0.5),
+            CornerRadius::ZERO,
+            Stroke::new(1.0, p.line),
+            egui::StrokeKind::Outside,
+        );
+        if let Some(e) = &error {
+            painter.text(
+                area.center_bottom() - Vec2::new(0.0, 16.0),
+                Align2::CENTER_BOTTOM,
+                trf("viewer-error", &[("why", e.clone().into())]),
+                FontId::proportional(12.0),
+                theme::ERROR,
+            );
+        }
+
+        // The viewer's bar: time on the left, resolution and zoom on the right.
+        let bar = Rect::from_min_max(
+            egui::pos2(full.left(), area.bottom()),
+            egui::pos2(full.right(), full.bottom()),
+        );
+        ui.allocate_rect(bar, egui::Sense::hover());
+        let painter = ui.painter();
+        painter.line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, p.line));
+        let cy = bar.center().y;
+        let rate = cs.frame_rate.as_f64();
+        painter.text(
+            egui::pos2(bar.left() + 8.0, cy),
+            Align2::LEFT_CENTER,
+            timecode(frame, rate),
+            FontId::monospace(12.0),
+            p.text,
+        );
+        painter.text(
+            egui::pos2(bar.left() + 96.0, cy),
+            Align2::LEFT_CENTER,
+            trf("viewer-frame", &[("n", frame.into())]),
+            FontId::proportional(11.0),
+            p.text_dim,
+        );
+        let res = match downsample {
+            1 => tr("viewer-res-full").to_owned(),
+            d => trf("viewer-res-part", &[("d", i64::from(d).into())]),
+        };
+        painter.text(
+            egui::pos2(bar.right() - 8.0, cy),
+            Align2::RIGHT_CENTER,
+            format!("{res}   {:.0} %", zoom * 100.0),
+            FontId::proportional(11.0),
+            p.text_dim,
+        );
+        if busy {
+            painter.text(
+                egui::pos2(bar.center().x, cy),
+                Align2::CENTER_CENTER,
+                tr("viewer-rendering"),
+                FontId::proportional(11.0),
+                p.text_faint,
+            );
+        }
+    }
+
     /// One layer: switches, number, kind, name. The switches issue commands.
     fn layer_row(
         &mut self,
