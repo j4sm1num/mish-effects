@@ -274,6 +274,11 @@ impl MishApp {
                 }
             }
             Action::NewText | Action::NewSolid => self.new_layer(a),
+            Action::KeyEase
+            | Action::KeyEaseIn
+            | Action::KeyEaseOut
+            | Action::KeyLinear
+            | Action::KeyHold => self.interpolate(a),
             Action::Undo => {
                 if let Some(s) = &mut self.session {
                     s.undo();
@@ -400,6 +405,30 @@ impl MishApp {
         st.selected.clear();
     }
 
+    /// Set the interpolation of the selected keyframes.
+    fn interpolate(&mut self, a: Action) {
+        use crate::timeline::{Interpolation, interpolation_command};
+        let (Some(s), Some(id)) = (&mut self.session, self.active_comp) else {
+            return;
+        };
+        let how = match a {
+            Action::KeyEase => Interpolation::Ease,
+            Action::KeyEaseIn => Interpolation::EaseIn,
+            Action::KeyEaseOut => Interpolation::EaseOut,
+            Action::KeyLinear => Interpolation::Linear,
+            _ => Interpolation::Hold,
+        };
+        let Some(st) = self.timelines.get(&id) else {
+            return;
+        };
+        let Some(c) = s.doc.project().comp(id) else {
+            return;
+        };
+        if let Some(cmd) = interpolation_command(id, c, &st.keys, how) {
+            s.apply_in(cmd, None);
+        }
+    }
+
     fn toggle_play(&mut self) {
         if self.playback.take().is_some() {
             return;
@@ -485,6 +514,14 @@ impl MishApp {
                 .and_then(|id| self.timelines.get(&id))
                 .is_some_and(|t| !t.selected.is_empty() || !t.keys.is_empty()),
             Action::SelectAll | Action::Deselect => self.comp_info().is_some(),
+            Action::KeyEase
+            | Action::KeyEaseIn
+            | Action::KeyEaseOut
+            | Action::KeyLinear
+            | Action::KeyHold => self
+                .active_comp
+                .and_then(|id| self.timelines.get(&id))
+                .is_some_and(|t| !t.keys.is_empty()),
             Action::ZoomIn
             | Action::ZoomOut
             | Action::ZoomFit
@@ -711,6 +748,13 @@ impl MishApp {
                 ui.menu_button(tr("menu-layer"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::NewText));
                     clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
+                });
+                ui.menu_button(tr("menu-anim"), |ui| {
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyEase));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyEaseIn));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyEaseOut));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyLinear));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyHold));
                 });
                 ui.menu_button(tr("menu-view"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));

@@ -788,6 +788,80 @@ fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: 
     st.drag = Some(drag);
 }
 
+/// How selected keyframes interpolate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interpolation {
+    Linear,
+    /// Slow in and out: Bezier with zero speed and a third of the segment's influence.
+    Ease,
+    EaseIn,
+    EaseOut,
+    Hold,
+}
+
+/// One undo step that sets the interpolation of `keys`.
+pub fn interpolation_command(
+    comp_id: Id,
+    comp: &Comp,
+    keys: &BTreeSet<KeyRef>,
+    how: Interpolation,
+) -> Option<Command> {
+    use mish_core::property::{Ease, Interp};
+    let ease = Ease::new(0.0, 1.0 / 3.0);
+    let mut commands = Vec::new();
+    for k in keys {
+        let Some(prop) = comp.layers.get(&k.layer).and_then(|l| l.props.get(&k.path)) else {
+            continue;
+        };
+        let Some(i) = prop.key_at(k.time) else {
+            continue;
+        };
+        let mut key = prop.keys[i].clone();
+        let dims = prop.temporal_dims();
+        let eased = vec![ease; dims];
+        let flat = vec![Ease::default(); dims];
+        key.auto_bezier = false;
+        key.continuous = false;
+        match how {
+            Interpolation::Linear => {
+                key.in_interp = Interp::Linear;
+                key.out_interp = Interp::Linear;
+                key.in_ease = flat.clone();
+                key.out_ease = flat;
+            }
+            Interpolation::Ease => {
+                key.in_interp = Interp::Bezier;
+                key.out_interp = Interp::Bezier;
+                key.in_ease = eased.clone();
+                key.out_ease = eased;
+            }
+            Interpolation::EaseIn => {
+                key.in_interp = Interp::Bezier;
+                key.in_ease = eased;
+            }
+            Interpolation::EaseOut => {
+                key.out_interp = Interp::Bezier;
+                key.out_ease = eased;
+            }
+            Interpolation::Hold => {
+                key.out_interp = Interp::Hold;
+            }
+        }
+        commands.push(Command::SetKey {
+            at: LayerRef {
+                comp: comp_id,
+                layer: k.layer,
+            },
+            path: k.path.clone(),
+            key,
+        });
+    }
+    (!commands.is_empty()).then(|| Command::Batch {
+        label: "cmd-keyframe-interpolation".into(),
+        commands,
+    })
+}
+
 /// A key's layer time moved by `delta` composition frames.
 fn shift_key(l: &Layer, tau: Time, delta: i64, fr: FrameRate) -> Time {
     let f = fr.time_to_frame(comp_time(l, tau)) + delta;
@@ -1191,12 +1265,16 @@ fn keys_ui(
         };
         let on = st.keys.contains(&r);
         let c = if on { LEMON } else { p.text_dim };
-        let shape = match k.out_interp {
-            mish_core::property::Interp::Hold => egui::Shape::rect_filled(
+        let shape = match (k.in_interp, k.out_interp) {
+            (_, mish_core::property::Interp::Hold) => egui::Shape::rect_filled(
                 Rect::from_center_size(pos2(x, cy), Vec2::splat(8.0)),
                 CornerRadius::same(1),
                 c,
             ),
+            // Eased keys: an hourglass, rounded on the eased side.
+            (mish_core::property::Interp::Bezier, _) | (_, mish_core::property::Interp::Bezier) => {
+                egui::Shape::circle_filled(pos2(x, cy), 5.0, c)
+            }
             _ => egui::Shape::convex_polygon(
                 vec![
                     pos2(x, cy - 5.5),
@@ -1219,6 +1297,27 @@ fn keys_ui(
             Sense::click_and_drag(),
         );
         let m = ui.input(|i| i.modifiers);
+        resp.context_menu(|ui| {
+            // The menu acts on the selection, which this key joins.
+            if !st.keys.contains(&r) {
+                st.keys.clear();
+                st.keys.insert(r.clone());
+            }
+            for (how, key) in [
+                (Interpolation::Linear, "action-key-linear"),
+                (Interpolation::Ease, "action-key-ease"),
+                (Interpolation::EaseIn, "action-key-ease-in"),
+                (Interpolation::EaseOut, "action-key-ease-out"),
+                (Interpolation::Hold, "action-key-hold"),
+            ] {
+                if ui.button(tr(key)).clicked() {
+                    if let Some(c) = interpolation_command(cx.comp_id, cx.comp, &st.keys, how) {
+                        cx.edits.push((c, None));
+                    }
+                    ui.close();
+                }
+            }
+        });
         if resp.clicked() {
             if m.shift || m.command {
                 if !st.keys.remove(&r) {
@@ -1385,6 +1484,53 @@ mod tests {
         assert_eq!(visible_range(500, 24.0 * 495.0, 240.0), (495, 5));
         assert_eq!(visible_range(3, 0.0, 240.0), (0, 3));
         assert_eq!(visible_range(0, 0.0, 240.0), (0, 0));
+    }
+
+    #[test]
+    fn easing_slows_the_start_and_the_end() {
+        use mish_core::property::Keyframe;
+        use mish_core::value::Value;
+        let mut c = comp(1);
+        let p = path(&[props::TRANSFORM, props::OPACITY]);
+        let fr = FrameRate::FPS_25;
+        {
+            let l = c.layers.get_mut(&Id(1)).expect("layer");
+            let prop = l.props.get_mut(&p).expect("opacity");
+            prop.set_key(Keyframe::linear(Time::ZERO, Value::Scalar(0.0), 1));
+            prop.set_key(Keyframe::linear(
+                fr.frame_to_time(20),
+                Value::Scalar(100.0),
+                1,
+            ));
+        }
+        let keys: BTreeSet<KeyRef> = [Time::ZERO, fr.frame_to_time(20)]
+            .into_iter()
+            .map(|time| KeyRef {
+                layer: Id(1),
+                path: p.clone(),
+                time,
+            })
+            .collect();
+        let cmd = interpolation_command(Id(9), &c, &keys, Interpolation::Ease).expect("command");
+        let Command::Batch { commands, .. } = &cmd else {
+            panic!("{cmd:?}");
+        };
+        assert_eq!(commands.len(), 2);
+        let mut l = c.layers[&Id(1)].clone();
+        for sub in commands {
+            if let Command::SetKey { key, .. } = sub {
+                assert_eq!(key.in_interp, mish_core::property::Interp::Bezier);
+                assert!((key.out_ease[0].influence - 1.0 / 3.0).abs() < 1e-12);
+                l.props.get_mut(&p).expect("opacity").set_key(key.clone());
+            }
+        }
+        let at = |f: i64| {
+            mish_anim::eval::scalar_at(l.props.get(&p).expect("opacity"), fr.frame_to_time(f))
+        };
+        // Linear would be 25 at a quarter of the way; eased it is well below.
+        assert!(at(5) < 20.0, "eased start {}", at(5));
+        assert!((at(10) - 50.0).abs() < 1.0, "symmetric middle {}", at(10));
+        assert!(at(15) > 80.0, "eased end {}", at(15));
     }
 
     #[test]

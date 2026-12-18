@@ -140,17 +140,19 @@ pub enum Group {
     Edit,
     Comp,
     Layer,
+    Anim,
     View,
     Time,
     Help,
 }
 
 impl Group {
-    pub const ALL: [Group; 7] = [
+    pub const ALL: [Group; 8] = [
         Group::File,
         Group::Edit,
         Group::Comp,
         Group::Layer,
+        Group::Anim,
         Group::View,
         Group::Time,
         Group::Help,
@@ -162,6 +164,7 @@ impl Group {
             Group::Edit => "menu-edit",
             Group::Comp => "menu-comp",
             Group::Layer => "menu-layer",
+            Group::Anim => "menu-anim",
             Group::View => "menu-view",
             Group::Time => "menu-time",
             Group::Help => "menu-help",
@@ -205,6 +208,11 @@ actions! {
     CompSettings = "comp.settings", Comp, "action-comp-settings";
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
+    KeyEase = "key.ease", Anim, "action-key-ease";
+    KeyEaseIn = "key.ease-in", Anim, "action-key-ease-in";
+    KeyEaseOut = "key.ease-out", Anim, "action-key-ease-out";
+    KeyLinear = "key.linear", Anim, "action-key-linear";
+    KeyHold = "key.hold", Anim, "action-key-hold";
     Undo = "edit.undo", Edit, "action-undo";
     Redo = "edit.redo", Edit, "action-redo";
     Delete = "edit.delete", Edit, "action-delete";
@@ -254,6 +262,12 @@ impl Action {
             // Layers: the primary key and Alt with the first letter, T for text, S for solid.
             Action::NewText => keys![Chord::primary(T).alt()],
             Action::NewSolid => keys![Chord::primary(S).alt()],
+            // Keyframes: E eases (Shift into the key, Alt out of it); L linear, H hold.
+            Action::KeyEase => keys![Chord::key(E)],
+            Action::KeyEaseIn => keys![Chord::key(E).shift()],
+            Action::KeyEaseOut => keys![Chord::key(E).alt()],
+            Action::KeyLinear => keys![Chord::key(L)],
+            Action::KeyHold => keys![Chord::key(H)],
             Action::Undo => keys![Chord::primary(Z)],
             Action::Redo => keys![Chord::primary(Z).shift()],
             Action::Delete => keys![Chord::key(Delete), Chord::key(Backspace)],

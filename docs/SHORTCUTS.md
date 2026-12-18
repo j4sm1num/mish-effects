@@ -57,6 +57,16 @@ fails when it is out of date.
 | New Text Layer | `⌥⌘T` | `Ctrl+Alt+T` |
 | New Solid Layer | `⌥⌘S` | `Ctrl+Alt+S` |
 
+### Animation
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Ease In and Out | `E` | `E` |
+| Ease In | `⇧E` | `Shift+E` |
+| Ease Out | `⌥E` | `Alt+E` |
+| Linear | `L` | `L` |
+| Hold | `H` | `H` |
+
 ### View
 
 | Action | macOS | Windows, Linux |
