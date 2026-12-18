@@ -131,6 +131,49 @@ pub fn toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response {
     resp.on_hover_text(tooltip)
 }
 
+/// A 20 px [`toggle`] for tool bars.
+pub fn toggle_small(ui: &mut Ui, icon: Icon, on: bool, enabled: bool, tooltip: &str) -> Response {
+    let p = palette(ui);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(20.0), sense);
+    if ui.is_rect_visible(rect) {
+        let bg = if enabled && resp.is_pointer_button_down_on() {
+            p.pressed
+        } else if on {
+            p.raised
+        } else if enabled && resp.hovered() {
+            p.hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
+        if resp.has_focus() {
+            focus_ring(ui, rect);
+        }
+        let tint = if !enabled {
+            p.text_faint
+        } else if on {
+            crate::theme::LEMON
+        } else if resp.hovered() {
+            p.text
+        } else {
+            p.text_dim
+        };
+        icons::paint(
+            ui,
+            icon,
+            Rect::from_center_size(rect.center(), Vec2::splat(12.0)),
+            tint,
+        );
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, tooltip));
+    resp.on_hover_text(tooltip)
+}
+
 /// A layer switch: the `on` icon in full text colour, the `off` icon faint.
 pub fn switch(ui: &mut Ui, on_icon: Icon, off_icon: Icon, on: bool, tooltip: &str) -> Response {
     let p = palette(ui);

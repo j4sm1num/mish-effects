@@ -98,6 +98,7 @@ fn a_timeline_of_500_layers_stays_within_the_frame_budget() {
             comp: None,
             frame: None,
             layer: None,
+            overlays: Vec::new(),
         },
     );
     let mut frame = eframe::Frame::_new_kittest();

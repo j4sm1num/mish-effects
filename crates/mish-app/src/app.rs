@@ -42,7 +42,12 @@ pub struct Launch {
     pub frame: Option<i64>,
     /// `--layer`: a layer to select and expand, by name.
     pub layer: Option<String>,
+    /// `--overlays`: viewer settings to start with, for screenshots of them.
+    pub overlays: Vec<String>,
 }
+
+/// What `--overlays` can switch on.
+pub const OVERLAYS: &[&str] = &["grid", "safe", "rulers", "checker", "alpha", "compare"];
 
 /// Windows `--show` can open.
 pub const SHOWABLE: &[&str] = &[
@@ -106,6 +111,8 @@ mod flow_tests;
 mod ops;
 #[cfg(test)]
 mod scenario;
+#[cfg(test)]
+mod viewer_tests;
 
 impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
@@ -161,6 +168,21 @@ impl MishApp {
         if let (Some(id), Some(f)) = (active_comp, launch.frame) {
             times.insert(id, f);
         }
+        let mut views: HashMap<Id, View> = HashMap::new();
+        if let Some(id) = active_comp {
+            let v = views.entry(id).or_default();
+            for o in &launch.overlays {
+                match o.as_str() {
+                    "grid" => v.grid = true,
+                    "safe" => v.safe = true,
+                    "rulers" => v.rulers = true,
+                    "checker" => v.transparent = true,
+                    "alpha" => v.look.channel = mish_render::Channel::Alpha,
+                    "compare" => v.compare = Some(0.5),
+                    _ => {}
+                }
+            }
+        }
         // Start on the composition with the most layers (the first one on a tie).
         let mut dock = DockState::new(vec![Panel::Composition]);
         let surface = dock.main_surface_mut();
@@ -210,7 +232,7 @@ impl MishApp {
             keymap,
             dialog,
             viewer,
-            views: HashMap::new(),
+            views,
             times,
             timelines,
             media_problem,
@@ -299,6 +321,22 @@ impl MishApp {
                     st.graph.on = !st.graph.on;
                 }
             }
+            Action::Grid
+            | Action::SafeZones
+            | Action::Rulers
+            | Action::Transparency
+            | Action::Compare => {
+                if let Some(id) = self.active_comp {
+                    crate::viewport::toggle(self.views.entry(id).or_default(), a);
+                }
+            }
+            Action::Snapshot => {
+                if let Some(v) = self.viewer.as_mut()
+                    && !v.take_snapshot()
+                {
+                    self.notice = Some(tr("viewer-no-frame").to_owned());
+                }
+            }
             Action::Undo => {
                 if let Some(s) = &mut self.session {
                     s.undo();
@@ -367,12 +405,7 @@ impl MishApp {
         let v = self.views.entry(id).or_default();
         let current = v.zoom_of(size, v.panel, ppp);
         match a {
-            Action::ZoomFit => {
-                *v = View {
-                    panel: v.panel,
-                    ..View::default()
-                }
-            }
+            Action::ZoomFit => v.fit(),
             Action::Zoom100 => v.zoom_at(current, 1.0, egui::Vec2::ZERO, ppp),
             _ => {
                 let to = v.step(current, a == Action::ZoomIn);
@@ -532,6 +565,8 @@ impl MishApp {
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
             Action::Settings | Action::Palette | Action::Shortcuts => true,
+            Action::Snapshot => self.viewer.is_some() && self.comp_info().is_some(),
+            Action::Compare => self.viewer.as_ref().is_some_and(|v| v.snapshot().is_some()),
             Action::Delete => self
                 .active_comp
                 .and_then(|id| self.timelines.get(&id))
@@ -552,6 +587,10 @@ impl MishApp {
             | Action::ZoomFit
             | Action::Zoom100
             | Action::GraphEditor
+            | Action::Grid
+            | Action::SafeZones
+            | Action::Rulers
+            | Action::Transparency
             | Action::Play
             | Action::PrevFrame
             | Action::NextFrame
@@ -788,6 +827,13 @@ impl MishApp {
                 ui.menu_button(tr("menu-view"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));
                     clicked = clicked.or(self.menu_item(ui, Action::GraphEditor));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::Transparency));
+                    clicked = clicked.or(self.menu_item(ui, Action::Grid));
+                    clicked = clicked.or(self.menu_item(ui, Action::SafeZones));
+                    clicked = clicked.or(self.menu_item(ui, Action::Rulers));
+                    clicked = clicked.or(self.menu_item(ui, Action::Snapshot));
+                    clicked = clicked.or(self.menu_item(ui, Action::Compare));
                     ui.separator();
                     ui.menu_button(tr("settings-theme"), |ui| {
                         for t in Theme::ALL {

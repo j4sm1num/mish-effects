@@ -7,6 +7,7 @@ use crate::session::Session;
 use crate::theme;
 use crate::timeline::{self, TimelineState};
 use crate::viewer::{self, FrameKey, View, Viewer};
+use crate::viewport;
 use crate::widgets::{self, Lead, Row};
 use egui::{Align2, CornerRadius, FontFamily, FontId, Rect, Stroke, Vec2};
 use egui_dock::TabViewer;
@@ -444,10 +445,7 @@ impl Panels<'_> {
             view.pan += resp.drag_delta();
         }
         if resp.double_clicked() {
-            *view = View {
-                panel: view.panel,
-                ..View::default()
-            };
+            view.fit();
         }
         let scale = view.scale(size, area.size(), ppp);
         let zoom = scale * ppp;
@@ -459,8 +457,13 @@ impl Panels<'_> {
 
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, CornerRadius::ZERO, p.base);
+        let transparent = viewport::transparent(view);
+        if transparent && view.look.channel != mish_render::Channel::Alpha {
+            viewport::checker(ui, &painter, img);
+        }
         let mut busy = false;
         let mut error = None;
+        let mut snapshot = None;
         if let Some(v) = self.viewer.as_deref_mut() {
             v.request(
                 s.doc.project(),
@@ -470,6 +473,8 @@ impl Panels<'_> {
                     frame,
                     downsample,
                     revision: s.doc.revision(),
+                    transparent,
+                    look: view.look,
                 },
             );
             busy = v.busy();
@@ -485,6 +490,7 @@ impl Panels<'_> {
                     egui::Color32::WHITE,
                 );
             }
+            snapshot = v.snapshot().map(|(tex, _, _)| tex);
         }
         painter.rect_stroke(
             img.expand(0.5),
@@ -492,6 +498,26 @@ impl Panels<'_> {
             Stroke::new(1.0, p.line),
             egui::StrokeKind::Outside,
         );
+        match snapshot {
+            Some(tex) => viewport::compare(ui, view, tex, img, area),
+            None => view.compare = None,
+        }
+        viewport::overlays(&ui.painter().with_clip_rect(img), view, img, size, scale);
+        if let Some(c) = s.doc.project().comp(id) {
+            viewport::guides(
+                ui,
+                view,
+                viewport::Guides {
+                    comp_id: id,
+                    comp: c,
+                    area,
+                    img,
+                    scale,
+                    edits: &mut self.pending,
+                },
+            );
+        }
+        let has_snapshot = snapshot.is_some();
         if let Some(e) = &error {
             painter.text(
                 area.center_bottom() - Vec2::new(0.0, 16.0),
@@ -553,6 +579,25 @@ impl Panels<'_> {
                     self.requests.push(Request::Run(action));
                 }
             }
+        }
+        // Overlays after the time; channel, exposure and the snapshot between the
+        // transport and the resolution.
+        let view = self.views.entry(id).or_default();
+        let left = Rect::from_min_max(
+            egui::pos2(bar.left() + 168.0, bar.top() + 1.0),
+            egui::pos2(bar.center().x - 68.0, bar.bottom() - 1.0),
+        );
+        if left.width() > 20.0 {
+            viewport::overlay_tools(ui, view, left);
+        }
+        let right = Rect::from_min_max(
+            egui::pos2(bar.center().x + 68.0, bar.top() + 1.0),
+            egui::pos2(bar.right() - 112.0, bar.bottom() - 1.0),
+        );
+        if right.width() > 20.0
+            && let Some(a) = viewport::tools(ui, view, right, has_snapshot)
+        {
+            self.requests.push(Request::Run(a));
         }
         let res = match downsample {
             1 => tr("viewer-res-full").to_owned(),

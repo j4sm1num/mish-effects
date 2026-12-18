@@ -82,6 +82,17 @@ pub struct Comp {
     pub order: Vector<Id>,
     pub markers: Vector<Marker>,
     pub work_area: [Time; 2],
+    /// Guides in the viewer, saved with the composition (schema 4).
+    #[serde(default, skip_serializing_if = "Vector::is_empty")]
+    pub guides: Vector<Guide>,
+}
+
+/// A guide line across the composition, at a position in composition pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    /// A vertical line at x, or else a horizontal one at y.
+    pub vertical: bool,
+    pub position: f64,
 }
 
 impl Comp {
@@ -93,6 +104,7 @@ impl Comp {
             order: Vector::new(),
             markers: Vector::new(),
             work_area,
+            guides: Vector::new(),
         }
     }
 

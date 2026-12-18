@@ -5,11 +5,14 @@
 
 struct ConvU {
     // bit 0 input is straight alpha, bit 1 ignore input alpha, bit 2 decode sRGB,
-    // bit 3 encode sRGB, bit 4 write straight alpha, bit 5 clamp to 0..1
+    // bit 3 encode sRGB, bit 4 write straight alpha, bit 5 clamp to 0..1,
+    // bit 6 the input is sRGB-encoded working values (exposure decodes them first)
     flags: u32,
+    // 0 all channels, 1 red, 2 green, 3 blue, 4 alpha
+    channel: u32,
+    // stops
+    exposure: f32,
     pad0: u32,
-    pad1: u32,
-    pad2: u32,
 };
 
 @group(0) @binding(0) var input: texture_2d<f32>;
@@ -47,6 +50,14 @@ fn fs_convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ((cu.flags & 4u) != 0u) {
         s = srgb_to_linear(s);
     }
+    if (cu.exposure != 0.0) {
+        let k = exp2(cu.exposure);
+        if ((cu.flags & 64u) != 0u) {
+            s = linear_to_srgb(srgb_to_linear(s) * k);
+        } else {
+            s = s * k;
+        }
+    }
     s = mish_convert(vec4<f32>(s, 1.0)).rgb;
     if ((cu.flags & 8u) != 0u) {
         s = linear_to_srgb(s);
@@ -56,6 +67,18 @@ fn fs_convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         o = vec4<f32>(s, a);
     } else {
         o = vec4<f32>(s * a, a);
+    }
+    // One channel, as opaque grey.
+    if (cu.channel != 0u) {
+        var v = a;
+        if (cu.channel == 1u) {
+            v = s.r;
+        } else if (cu.channel == 2u) {
+            v = s.g;
+        } else if (cu.channel == 3u) {
+            v = s.b;
+        }
+        o = vec4<f32>(v, v, v, 1.0);
     }
     if ((cu.flags & 32u) != 0u) {
         o = clamp(o, vec4<f32>(0.0), vec4<f32>(1.0));

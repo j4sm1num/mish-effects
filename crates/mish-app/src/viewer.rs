@@ -7,7 +7,9 @@
 use eframe::egui_wgpu;
 use eframe::wgpu;
 use mish_core::{Id, Project};
-use mish_render::{CancelToken, Engine, FootageMedia, Latest, NoMedia, Output, RenderSettings};
+use mish_render::{
+    CancelToken, Engine, FootageMedia, Latest, Look, NoMedia, Output, RenderSettings,
+};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -21,6 +23,9 @@ pub struct FrameKey {
     pub downsample: u32,
     /// Project revision the frame shows.
     pub revision: u64,
+    /// Without the composition's background, so its alpha shows.
+    pub transparent: bool,
+    pub look: Look,
 }
 
 struct Job {
@@ -39,7 +44,7 @@ struct Shown {
     key: FrameKey,
     id: egui::TextureId,
     /// Kept alive while egui draws from it.
-    _texture: wgpu::Texture,
+    texture: wgpu::Texture,
     size: [u32; 2],
 }
 
@@ -49,6 +54,8 @@ pub struct Viewer {
     latest: Arc<Latest>,
     render_state: egui_wgpu::RenderState,
     shown: Option<Shown>,
+    /// A copy of a frame, to compare with.
+    snapshot: Option<Shown>,
     /// The last request sent.
     asked: Option<FrameKey>,
     pub error: Option<String>,
@@ -113,6 +120,7 @@ impl Viewer {
             latest: Arc::new(Latest::default()),
             render_state,
             shown: None,
+            snapshot: None,
             asked: None,
             error,
         }
@@ -167,7 +175,7 @@ impl Viewer {
                 self.shown = Some(Shown {
                     key: d.key,
                     id,
-                    _texture: texture,
+                    texture,
                     size: [w, h],
                 });
                 self.error = None;
@@ -181,6 +189,55 @@ impl Viewer {
         self.shown.as_ref().map(|s| (s.id, s.key, s.size))
     }
 
+    /// Keep a copy of the frame on screen to compare with. False if there is none.
+    pub fn take_snapshot(&mut self) -> bool {
+        let Some(s) = &self.shown else {
+            return false;
+        };
+        let device = &self.render_state.device;
+        let size = s.texture.size();
+        let copy = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("snapshot"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: s.texture.format(),
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_texture(s.texture.as_image_copy(), copy.as_image_copy(), size);
+        self.render_state.queue.submit([enc.finish()]);
+        let view = copy.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut renderer = self.render_state.renderer.write();
+        let id = match &self.snapshot {
+            Some(old) => {
+                renderer.update_egui_texture_from_wgpu_texture(
+                    device,
+                    &view,
+                    wgpu::FilterMode::Linear,
+                    old.id,
+                );
+                old.id
+            }
+            None => renderer.register_native_texture(device, &view, wgpu::FilterMode::Linear),
+        };
+        drop(renderer);
+        self.snapshot = Some(Shown {
+            key: s.key,
+            id,
+            texture: copy,
+            size: s.size,
+        });
+        true
+    }
+
+    /// The snapshot: texture, the key of the frame it copies, and its size.
+    pub fn snapshot(&self) -> Option<(egui::TextureId, FrameKey, [u32; 2])> {
+        self.snapshot.as_ref().map(|s| (s.id, s.key, s.size))
+    }
+
     /// True while the frame on screen is not the one last asked for.
     pub fn busy(&self) -> bool {
         self.asked.is_some() && self.shown.as_ref().map(|s| s.key) != self.asked
@@ -189,7 +246,10 @@ impl Viewer {
 
 impl Drop for Viewer {
     fn drop(&mut self) {
-        if let Some(s) = self.shown.take() {
+        for s in [self.shown.take(), self.snapshot.take()]
+            .into_iter()
+            .flatten()
+        {
             self.render_state.renderer.write().free_texture(&s.id);
         }
     }
@@ -207,6 +267,7 @@ fn render(
         downsample: job.key.downsample.max(1),
         motion_blur: true,
         guides: true,
+        transparent: job.key.transparent,
     };
     let frame = match media {
         Some(m) => {
@@ -220,6 +281,7 @@ fn render(
         .map_err(|e| e.to_string())?;
     // Premultiplied, as egui blends.
     out.straight_alpha = false;
+    out.look = job.key.look;
     let tex = engine.output(&frame, &out).map_err(|e| e.to_string())?;
     Ok((tex, frame.width, frame.height))
 }
@@ -233,6 +295,18 @@ pub struct View {
     pub pan: egui::Vec2,
     /// Size of the viewing area when last drawn, for zoom commands from the keyboard.
     pub panel: egui::Vec2,
+    /// Channel and exposure.
+    pub look: Look,
+    /// The transparency grid: the composition without its background.
+    pub transparent: bool,
+    pub grid: bool,
+    pub safe: bool,
+    /// Rulers, which also let guides be added, moved and removed.
+    pub rulers: bool,
+    /// Comparing with the snapshot: where the split is across the image, 0..1.
+    pub compare: Option<f32>,
+    /// A guide being dragged.
+    pub guide_drag: Option<crate::viewport::GuideDrag>,
 }
 
 impl Default for View {
@@ -241,6 +315,13 @@ impl Default for View {
             zoom: None,
             pan: egui::Vec2::ZERO,
             panel: egui::vec2(800.0, 600.0),
+            look: Look::default(),
+            transparent: false,
+            grid: false,
+            safe: false,
+            rulers: false,
+            compare: None,
+            guide_drag: None,
         }
     }
 }
@@ -250,6 +331,12 @@ pub const ZOOM_STEPS: [f32; 13] = [
 ];
 
 impl View {
+    /// Fit the composition again; the view's other settings stay.
+    pub fn fit(&mut self) {
+        self.zoom = None;
+        self.pan = egui::Vec2::ZERO;
+    }
+
     /// Points per composition pixel for a panel of `avail` points, where `ppp` is the
     /// screen's pixels per point. A zoom of 1.0 shows one composition pixel per screen
     /// pixel.

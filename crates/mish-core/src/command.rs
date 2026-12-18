@@ -9,7 +9,9 @@ use crate::Id;
 use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, Marker, Stretch, Switch, TrackMatte, props,
 };
-use crate::project::{Comp, CompSettings, Footage, Item, ItemKind, Project, ProjectSettings};
+use crate::project::{
+    Comp, CompSettings, Footage, Guide, Item, ItemKind, Project, ProjectSettings,
+};
 use crate::property::{Keyframe, PropNode, Property};
 use crate::time::Time;
 use crate::validate;
@@ -75,6 +77,10 @@ pub enum Command {
     SetCompMarkers {
         comp: Id,
         markers: Vec<Marker>,
+    },
+    SetGuides {
+        comp: Id,
+        guides: Vec<Guide>,
     },
 
     /// Insert a layer at `index` in the stacking order (0 = top).
@@ -238,6 +244,7 @@ impl Command {
             SetCompSettings { .. } => "cmd-composition-settings",
             SetWorkArea { .. } => "cmd-work-area",
             SetCompMarkers { .. } | SetLayerMarkers { .. } => "cmd-markers",
+            SetGuides { .. } => "cmd-guides",
             AddLayer { .. } => "cmd-new-layer",
             RemoveLayer { .. } => "cmd-delete-layer",
             MoveLayer { .. } => "cmd-reorder-layers",
@@ -356,6 +363,12 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
         SetCompMarkers { comp, markers } => {
             validate::markers(markers)?;
             comp_mut(p, *comp)?.markers = markers.iter().cloned().collect();
+        }
+        SetGuides { comp, guides } => {
+            if guides.iter().any(|g| !g.position.is_finite()) {
+                return Err(CmdError::Invalid("guide position is not a number".into()));
+            }
+            comp_mut(p, *comp)?.guides = guides.iter().copied().collect();
         }
         AddLayer {
             comp,

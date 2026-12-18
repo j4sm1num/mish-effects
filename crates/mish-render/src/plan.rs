@@ -52,6 +52,9 @@ pub struct RenderSettings {
     pub motion_blur: bool,
     /// Draw guide layers (the viewer does, exports do not).
     pub guides: bool,
+    /// Leave the composition's background out, so its alpha shows (the viewer's
+    /// transparency grid and alpha channel).
+    pub transparent: bool,
 }
 
 impl Default for RenderSettings {
@@ -60,6 +63,7 @@ impl Default for RenderSettings {
             downsample: 1,
             motion_blur: true,
             guides: false,
+            transparent: false,
         }
     }
 }
@@ -334,7 +338,7 @@ fn plan_comp(
         .height
         .div_ceil(ctx.settings.downsample)
         .max(1);
-    let background = if root {
+    let background = if root && !ctx.settings.transparent {
         let [r, g, b] = working_color(ctx, comp.settings.background);
         [r, g, b, 1.0]
     } else {

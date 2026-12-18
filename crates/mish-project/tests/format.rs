@@ -227,7 +227,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 3,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 4,"));
 }
 
 #[test]
@@ -251,6 +251,49 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 3,"));
+    assert!(text.starts_with("{\n  \"schema\": 4,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
+}
+
+#[test]
+fn schema_3_has_no_guides_and_schema_4_keeps_them() {
+    let text = include_str!("../../../examples/hello.mish").replacen(
+        "\"schema\": 4,",
+        "\"schema\": 3,",
+        1,
+    );
+    let p = from_bytes(text.as_bytes(), Path::new("/")).expect("schema 3 loads");
+    let (id, _, c) = p.find_comp("Main").expect("Main exists");
+    assert!(c.guides.is_empty());
+    let mut doc = Doc::new(p);
+    let guides = vec![
+        mish_core::project::Guide {
+            vertical: true,
+            position: 960.0,
+        },
+        mish_core::project::Guide {
+            vertical: false,
+            position: 540.5,
+        },
+    ];
+    doc.apply(mish_core::Command::SetGuides {
+        comp: id,
+        guides: guides.clone(),
+    })
+    .expect("guides");
+    let bytes = to_bytes(doc.project(), Path::new("/")).expect("encode");
+    let back = from_bytes(&bytes, Path::new("/")).expect("loads again");
+    let c = back.comp(id).expect("comp");
+    assert_eq!(c.guides.iter().copied().collect::<Vec<_>>(), guides);
+    // Guides are part of the undo history like any change.
+    doc.undo();
+    assert!(doc.project().comp(id).expect("comp").guides.is_empty());
+    let bad = mish_core::Command::SetGuides {
+        comp: id,
+        guides: vec![mish_core::project::Guide {
+            vertical: true,
+            position: f64::NAN,
+        }],
+    };
+    assert!(doc.apply(bad).is_err());
 }

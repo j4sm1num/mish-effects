@@ -117,6 +117,7 @@ fn output_f32(e: &mut Engine, frame: &mish_render::Frame, conv: Conversion) -> V
         conversion: Some(conv),
         encode_srgb: false,
         straight_alpha: true,
+        look: Default::default(),
     };
     let t = e.output(frame, &out).expect("output");
     e.gpu().read_texture_rgba_f32(&t).expect("read")

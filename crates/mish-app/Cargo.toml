@@ -35,7 +35,7 @@ sys-locale = { workspace = true }
 rfd = { workspace = true }
 
 [dev-dependencies]
-egui_kittest = { workspace = true, features = ["eframe"] }
+egui_kittest = { workspace = true, features = ["eframe", "wgpu"] }
 
 [lints]
 workspace = true

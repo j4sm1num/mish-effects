@@ -231,6 +231,12 @@ actions! {
     Settings = "app.settings", Edit, "action-settings";
     Palette = "app.palette", View, "action-palette";
     GraphEditor = "view.graph", View, "action-graph-editor";
+    Transparency = "view.transparency", View, "action-transparency";
+    Grid = "view.grid", View, "action-grid";
+    SafeZones = "view.safe-zones", View, "action-safe-zones";
+    Rulers = "view.rulers", View, "action-rulers";
+    Snapshot = "view.snapshot", View, "action-snapshot";
+    Compare = "view.compare", View, "action-compare";
     ZoomIn = "view.zoom-in", View, "action-zoom-in";
     ZoomOut = "view.zoom-out", View, "action-zoom-out";
     ZoomFit = "view.zoom-fit", View, "action-zoom-fit";
@@ -291,6 +297,15 @@ impl Action {
             Action::Palette => keys![Chord::primary(K)],
             // G for the graph editor in the timeline.
             Action::GraphEditor => keys![Chord::key(G)],
+            // Looking at the frame: the primary key with ' for the grid (Alt for safe
+            // zones), R for rulers, Shift+T for transparency, Shift+P to take a snapshot
+            // and Alt+P to compare with it.
+            Action::Grid => keys![Chord::primary(Quote)],
+            Action::SafeZones => keys![Chord::primary(Quote).alt()],
+            Action::Rulers => keys![Chord::primary(R)],
+            Action::Transparency => keys![Chord::primary(T).shift()],
+            Action::Snapshot => keys![Chord::primary(P).shift()],
+            Action::Compare => keys![Chord::primary(P).alt()],
             Action::Shortcuts => keys![Chord::primary(Slash)],
             // The view: zoom with the primary key and = - 0 1, as in documents.
             Action::ZoomIn => keys![Chord::primary(Equals)],

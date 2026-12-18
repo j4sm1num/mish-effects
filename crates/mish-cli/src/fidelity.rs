@@ -313,6 +313,7 @@ fn render(engine: &mut Engine, scene: &Scene) -> Result<Vec<f32>, String> {
         conversion: None,
         encode_srgb: scene.linear,
         straight_alpha: false,
+        look: Default::default(),
     };
     let t = engine.output(&frame, &out).map_err(|e| e.to_string())?;
     engine

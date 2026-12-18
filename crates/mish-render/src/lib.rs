@@ -14,8 +14,8 @@ pub mod footage;
 pub mod plan;
 
 pub use engine::{
-    CancelToken, Engine, Frame, Image, Latest, Media, NoMedia, Output, RenderError, Stats,
-    working_format,
+    CancelToken, Channel, Engine, Frame, Image, Latest, Look, Media, NoMedia, Output, RenderError,
+    Stats, working_format,
 };
 pub use footage::FootageMedia;
 pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan};

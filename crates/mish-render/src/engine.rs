@@ -124,6 +124,43 @@ pub struct Output {
     pub encode_srgb: bool,
     /// Straight alpha, as PNG and most files expect.
     pub straight_alpha: bool,
+    /// How a viewer looks at the frame; the default leaves it as rendered.
+    pub look: Look,
+}
+
+/// Which channel a viewer shows. One channel shows as grey, opaque.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Channel {
+    #[default]
+    Rgb,
+    Red,
+    Green,
+    Blue,
+    Alpha,
+}
+
+/// A viewer's way of looking at a frame, applied on output only: exposure in stops on
+/// linear light before the display transform, then one channel.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Look {
+    pub channel: Channel,
+    pub exposure: f32,
+}
+
+// Exposure compares by its bits, so a look can key caches and frames.
+impl PartialEq for Look {
+    fn eq(&self, other: &Look) -> bool {
+        self.channel == other.channel && self.exposure.to_bits() == other.exposure.to_bits()
+    }
+}
+
+impl Eq for Look {}
+
+impl std::hash::Hash for Look {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.channel.hash(h);
+        self.exposure.to_bits().hash(h);
+    }
 }
 
 impl Output {
@@ -146,6 +183,7 @@ impl Output {
                 conversion: None,
                 encode_srgb: linear,
                 straight_alpha: true,
+                look: Look::default(),
             },
             crate::plan::WorkingColor::Managed { config, space } => {
                 let (display, view) = color.default_display_view(&config)?;
@@ -159,6 +197,7 @@ impl Output {
                     }),
                     encode_srgb: false,
                     straight_alpha: true,
+                    look: Look::default(),
                 }
             }
         })
@@ -203,7 +242,11 @@ struct BlendU {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct ConvU {
     flags: u32,
-    pad: [u32; 3],
+    /// 0 all, 1 red, 2 green, 3 blue, 4 alpha.
+    channel: u32,
+    /// Stops.
+    exposure: f32,
+    pad: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1264,7 +1307,15 @@ impl Engine {
         } | if f.linearize { 4 } else { 0 };
         let levels = mip_levels(img.width, img.height);
         let t = self.acquire(img.width, img.height, format, levels);
-        self.convert_into(&raw, &level_view(&t, 0), &f.conversion, flags, format, run)?;
+        let look = Look::default();
+        self.convert_into(
+            &raw,
+            &level_view(&t, 0),
+            &f.conversion,
+            (flags, look),
+            format,
+            run,
+        )?;
         self.gen_mips(&t, format, run);
         Ok(Some(Held::Pooled(t)))
     }
@@ -1344,7 +1395,8 @@ impl Engine {
         let levels = mip_levels(raster.width, raster.height);
         let tex = self.acquire(raster.width, raster.height, format, levels);
         // Already premultiplied and in working space.
-        self.convert_into(&raw, &level_view(&tex, 0), &None, 0, format, run)?;
+        let look = Look::default();
+        self.convert_into(&raw, &level_view(&tex, 0), &None, (0, look), format, run)?;
         self.gen_mips(&tex, format, run);
         Ok(Some((Held::Pooled(tex), raster)))
     }
@@ -1354,15 +1406,27 @@ impl Engine {
         src: &wgpu::Texture,
         target: &wgpu::TextureView,
         conv: &Option<Conversion>,
-        flags: u32,
+        (flags, look): (u32, Look),
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Result<(), RenderError> {
         let pipe = self.convert_pipe(conv, format)?;
+        let channel = match look.channel {
+            Channel::Rgb => 0,
+            Channel::Red => 1,
+            Channel::Green => 2,
+            Channel::Blue => 3,
+            Channel::Alpha => 4,
+        };
         let d = &self.gpu.device;
         let buf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("convert"),
-            contents: bytemuck::bytes_of(&ConvU { flags, pad: [0; 3] }),
+            contents: bytemuck::bytes_of(&ConvU {
+                flags,
+                channel,
+                exposure: look.exposure,
+                pad: 0,
+            }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let view = full_view(src);
@@ -1414,9 +1478,13 @@ impl Engine {
             view_formats: &[],
         });
         let clamp = matches!(out.format, wgpu::TextureFormat::Rgba8Unorm);
+        // Unmanaged and not linear: the working values are sRGB-encoded, so exposure
+        // decodes them first to act on light.
+        let encoded = out.conversion.is_none() && !out.encode_srgb;
         let flags = u32::from(out.encode_srgb) << 3
             | u32::from(out.straight_alpha) << 4
-            | u32::from(clamp) << 5;
+            | u32::from(clamp) << 5
+            | u32::from(encoded) << 6;
         let media = NoMedia;
         let cancel = CancelToken::new();
         let mut run = Run {
@@ -1428,7 +1496,7 @@ impl Engine {
             &frame.texture,
             &full_view(&t),
             &out.conversion,
-            flags,
+            (flags, out.look),
             out.format,
             &mut run,
         )?;

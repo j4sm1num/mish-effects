@@ -75,6 +75,12 @@ fails when it is out of date.
 |---|---|---|
 | Command Palette | `⌘K` | `Ctrl+K` |
 | Graph Editor | `G` | `G` |
+| Transparency Grid | `⇧⌘T` | `Ctrl+Shift+T` |
+| Grid | `⌘Quote` | `Ctrl+Quote` |
+| Safe Zones | `⌥⌘Quote` | `Ctrl+Alt+Quote` |
+| Rulers and Guides | `⌘R` | `Ctrl+R` |
+| Take Snapshot | `⇧⌘P` | `Ctrl+Shift+P` |
+| Compare with Snapshot | `⌥⌘P` | `Ctrl+Alt+P` |
 | Zoom In | `⌘=` | `Ctrl+=` |
 | Zoom Out | `⌘−` | `Ctrl+−` |
 | Fit in View | `⌘0` | `Ctrl+0` |
