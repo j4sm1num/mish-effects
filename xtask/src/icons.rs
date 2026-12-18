@@ -7,7 +7,8 @@
 //! - Windows (`icon.ico`): rounded tile, sizes for 100-250 % display scaling.
 //! - Linux (`linux/hicolor`): freedesktop icon theme layout, with a symbolic icon for GNOME.
 //!
-//! Sizes up to 32 use a simplified drawing that stays readable when small.
+//! Sizes up to 48 use a simplified drawing: below 64 px the tangent handles of the full mark
+//! are thinner than a pixel and turn into noise.
 
 use crate::Result;
 use std::fs;
@@ -36,7 +37,7 @@ impl Pair {
     }
 
     fn render(&self, size: u32) -> Result<Vec<u8>> {
-        render(if size <= 32 { &self.small } else { &self.big }, size, size)
+        render(if size <= 48 { &self.small } else { &self.big }, size, size)
     }
 }
 
