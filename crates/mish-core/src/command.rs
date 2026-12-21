@@ -396,7 +396,7 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             unlocked(p, *at)?;
             let c = comp_mut(p, at.comp)?;
             c.layers.remove(&at.layer);
-            c.order.retain(|l| *l != at.layer);
+            crate::vector::retain(&mut c.order, |l| *l != at.layer);
             let ids: Vec<Id> = c.layers.keys().copied().collect();
             for id in ids {
                 if let Some(l) = c.layers.get_mut(&id) {
@@ -418,7 +418,7 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
                     "layer index {index} out of range"
                 )));
             }
-            c.order.retain(|l| *l != at.layer);
+            crate::vector::retain(&mut c.order, |l| *l != at.layer);
             c.order.insert(*index, at.layer);
         }
         RenameLayer { at, name } => {

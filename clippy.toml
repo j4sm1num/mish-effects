@@ -1,3 +1,6 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-dbg-in-tests = true
+disallowed-methods = [
+    { path = "imbl::GenericVector::retain", reason = "can drop the wrong element (imbl 7.1.0); use mish_core::vector::retain" },
+]

@@ -78,6 +78,12 @@ proptest! {
     }
 }
 
+/// A chain that once left a layer order that did not match the layers.
+#[test]
+fn moving_layers_keeps_the_order_whole() {
+    chain(3597863982473512281, 200, 1000).expect("the chain holds");
+}
+
 #[test]
 fn many_commands_actually_apply() {
     // Guard against a generator that only makes failing commands.

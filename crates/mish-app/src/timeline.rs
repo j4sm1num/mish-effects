@@ -789,7 +789,7 @@ fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: 
                             .any(|r| r.layer == *layer && &r.path == p && r.time == t)
                     };
                     let mut next = prop.clone();
-                    next.keys.retain(|k| !picked(k.time));
+                    mish_core::vector::retain(&mut next.keys, |k| !picked(k.time));
                     // Moved keys land on top of others at the same time, as in a paste.
                     for k in prop.keys.iter().filter(|k| picked(k.time)) {
                         let mut k = k.clone();

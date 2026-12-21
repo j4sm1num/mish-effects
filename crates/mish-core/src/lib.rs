@@ -15,6 +15,7 @@ pub mod testgen;
 pub mod time;
 pub mod validate;
 pub mod value;
+pub mod vector;
 
 pub use command::{CmdError, Command, LayerRef};
 pub use history::{Doc, Event, Gesture};

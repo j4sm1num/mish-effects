@@ -931,7 +931,7 @@ fn drags(
                             .any(|r| r.layer == *layer && &r.path == path && r.time == t)
                     };
                     let mut next = prop.clone();
-                    next.keys.retain(|k| !picked(k.time));
+                    mish_core::vector::retain(&mut next.keys, |k| !picked(k.time));
                     for k in prop.keys.iter().filter(|k| picked(k.time)) {
                         let mut k = k.clone();
                         k.time = shift_key(l, k.time, df, fr);
@@ -1078,7 +1078,7 @@ fn scale_times(
                 .any(|r| r.layer == *layer && &r.path == path && r.time == t)
         };
         let mut next = prop.clone();
-        next.keys.retain(|key| !picked(key.time));
+        mish_core::vector::retain(&mut next.keys, |key| !picked(key.time));
         let fixed: HashSet<Time> = next.keys.iter().map(|key| key.time).collect();
         let mut landed = HashSet::new();
         for key in prop.keys.iter().filter(|key| picked(key.time)) {
