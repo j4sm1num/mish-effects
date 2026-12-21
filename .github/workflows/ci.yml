@@ -27,6 +27,7 @@ env:
 
 jobs:
   ci:
+    timeout-minutes: 60
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
