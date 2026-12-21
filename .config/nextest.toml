@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# A hung test fails after five minutes, by name, instead of holding the whole run.
+# A hung test fails after ten minutes, by name, instead of holding the whole run.
+# The slowest one, ten minutes of media in six formats, takes four on the Intel runner.
 [profile.default]
-slow-timeout = { period = "60s", terminate-after = 5 }
+slow-timeout = { period = "60s", terminate-after = 10 }
