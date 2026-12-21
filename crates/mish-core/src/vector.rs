@@ -8,6 +8,9 @@ use imbl::Vector;
 /// Used instead of `Vector::retain`: in imbl 7.1.0 that one can drop the wrong element
 /// once a vector is longer than a chunk (64) and shares its nodes with a clone, as every
 /// vector here does with the undo history.
+// HACK: around imbl 7.1.0. Once a fixed version is out, call `Vector::retain` again, drop
+// this and the entry in clippy.toml, and keep the tests.
+// TODO: report the fault to imbl; `moving_layers_keeps_the_order_whole` has a failing chain.
 pub fn retain<A: Clone>(v: &mut Vector<A>, mut f: impl FnMut(&A) -> bool) {
     if v.iter().all(&mut f) {
         return;

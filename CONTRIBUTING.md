@@ -9,6 +9,17 @@ The project is in phase 0 (scaffolding). Before a pull request:
 5. Commits follow Conventional Commits, one idea per commit.
 6. Contributions are accepted under the project license, GPL-3.0-only. New source files start with `// SPDX-License-Identifier: GPL-3.0-only`.
 
+## Notes in the code
+
+Unfinished work is marked where it is, so that others can find it and pick it up:
+
+- `// TODO(login): what and why`: not done yet; the login is who has taken it. Without a login it is free to take: add yours first.
+- `// FIXME: ...`: a known fault, with the conditions that show it.
+- `// HACK: ...`: a way around someone else's fault, with the version and when it can go.
+- `// NOTE: ...`: something easy to break that the code does not show.
+
+Remove the note in the commit that settles it. A note does not replace the work: `todo!()`, `unimplemented!()` and controls that do nothing are not accepted. To list them: `git grep -nE "(TODO|FIXME|HACK)(\(|:)" -- crates xtask tools scripts`.
+
 ## Branches
 
 - `test`: all work lands here (directly or through pull requests into `test`).
