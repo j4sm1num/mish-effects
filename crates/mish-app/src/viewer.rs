@@ -4,6 +4,7 @@
 //! thread never waits for a render: it asks for the frame it wants and shows the newest
 //! one that is ready.
 
+use crate::worker::Worker;
 use eframe::egui_wgpu;
 use eframe::wgpu;
 use mish_core::{Id, Project};
@@ -49,7 +50,10 @@ struct Shown {
 }
 
 pub struct Viewer {
-    jobs: Sender<Job>,
+    /// None once the viewer is closing.
+    jobs: Option<Sender<Job>>,
+    /// The render thread, waited for on closing.
+    thread: Option<Worker>,
     done: Receiver<Done>,
     latest: Arc<Latest>,
     render_state: egui_wgpu::RenderState,
@@ -79,43 +83,45 @@ impl Viewer {
             info,
             software,
         );
-        let spawned = std::thread::Builder::new()
-            .name("mish-viewer-render".into())
-            .spawn(move || {
-                // The window's device cannot be recreated from here: if it is lost, the
-                // window is gone too, and the engine reports it.
-                let mut engine = Engine::with_gpu(
-                    gpu,
-                    Box::new(|| Err(mish_gpu::GpuError::Lost)),
-                    Arc::new(mish_color::Ocio::new()),
-                );
-                while let Ok(mut job) = rx.recv() {
-                    // Only the newest request matters.
-                    while let Ok(newer) = rx.try_recv() {
-                        job = newer;
-                    }
-                    if job.cancel.is_cancelled() {
-                        continue;
-                    }
-                    let result = render(&mut engine, &job, media.as_ref());
-                    if job.cancel.is_cancelled() {
-                        continue;
-                    }
-                    if tx
-                        .send(Done {
-                            key: job.key,
-                            result,
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                    ctx.request_repaint();
+        let spawned = Worker::spawn("mish-viewer-render", move || {
+            // The window's device cannot be recreated from here: if it is lost, the
+            // window is gone too, and the engine reports it.
+            let mut engine = Engine::with_gpu(
+                gpu,
+                Box::new(|| Err(mish_gpu::GpuError::Lost)),
+                Arc::new(mish_color::Ocio::new()),
+            );
+            while let Ok(mut job) = rx.recv() {
+                // Only the newest request matters.
+                while let Ok(newer) = rx.try_recv() {
+                    job = newer;
                 }
-            });
-        let error = spawned.err().map(|e| e.to_string());
+                if job.cancel.is_cancelled() {
+                    continue;
+                }
+                let result = render(&mut engine, &job, media.as_ref());
+                if job.cancel.is_cancelled() {
+                    continue;
+                }
+                if tx
+                    .send(Done {
+                        key: job.key,
+                        result,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                ctx.request_repaint();
+            }
+        });
+        let (thread, error) = match spawned {
+            Ok(t) => (Some(t), None),
+            Err(e) => (None, Some(e.to_string())),
+        };
         Viewer {
-            jobs,
+            jobs: Some(jobs),
+            thread,
             done,
             latest: Arc::new(Latest::default()),
             render_state,
@@ -133,11 +139,13 @@ impl Viewer {
         }
         self.asked = Some(key);
         let cancel = self.latest.begin();
-        let _ = self.jobs.send(Job {
-            key,
-            project: project.clone(),
-            cancel,
-        });
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(Job {
+                key,
+                project: project.clone(),
+                cancel,
+            });
+        }
     }
 
     /// Take finished frames; the newest replaces what is shown.
@@ -246,6 +254,10 @@ impl Viewer {
 
 impl Drop for Viewer {
     fn drop(&mut self) {
+        // Cancel the frame in progress and let the thread run out of work, then wait.
+        self.latest.begin();
+        self.jobs = None;
+        self.thread = None;
         for s in [self.shown.take(), self.snapshot.take()]
             .into_iter()
             .flatten()

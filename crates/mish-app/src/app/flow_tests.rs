@@ -284,8 +284,8 @@ fn a_new_text_layer_is_centred_selected_and_editable() {
     ));
 }
 
-// FIXME: hung once on the Linux runner until the job was stopped (commit 06c16a2), not seen
-// since. The cause is not known; look at the export thread and the media helper first.
+// NOTE: hung once on the Linux runner (commit 06c16a2), most likely on exit, while the
+// queue's thread was still closing its GPU device; it is waited for now (worker.rs).
 #[test]
 fn the_render_queue_writes_a_movie_in_the_background() {
     if !tools()

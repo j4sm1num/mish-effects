@@ -28,6 +28,7 @@ mod timeline;
 mod viewer;
 mod viewport;
 mod widgets;
+mod worker;
 
 use app::{Launch, MishApp};
 use i18n::Lang;

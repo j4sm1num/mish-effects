@@ -3,6 +3,7 @@
 //! another on a background thread with a GPU device of its own, so the window stays
 //! responsive. Progress comes back frame by frame; a render can be stopped.
 
+use crate::worker::Worker;
 use mish_core::{Id, Project};
 use mish_export::{Export, Kind};
 use mish_media::proto::VideoCodec;
@@ -112,14 +113,16 @@ enum Msg {
     Idle,
 }
 
-struct Worker {
+struct Running {
     stop: Arc<AtomicBool>,
+    /// Waited for when this is dropped.
+    _thread: Worker,
 }
 
 pub struct Queue {
     pub items: Vec<Item>,
     next: u64,
-    worker: Option<Worker>,
+    worker: Option<Running>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     ctx: egui::Context,
@@ -175,61 +178,63 @@ impl Queue {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, ctx, flag) = (self.tx.clone(), self.ctx.clone(), stop.clone());
         let project = project.clone();
-        let spawned = std::thread::Builder::new()
-            .name("mish-render-queue".into())
-            .spawn(move || {
-                let engine = mish_render::Engine::new(
-                    mish_gpu::AdapterChoice::Auto,
-                    Arc::new(mish_color::Ocio::new()),
-                );
-                let mut engine = match engine {
-                    Ok(e) => Some(e),
-                    Err(e) => {
-                        for j in &jobs {
-                            let _ = tx.send(Msg::Finished(j.id, Err(e.to_string())));
-                        }
-                        None
+        let spawned = Worker::spawn("mish-render-queue", move || {
+            let engine = mish_render::Engine::new(
+                mish_gpu::AdapterChoice::Auto,
+                Arc::new(mish_color::Ocio::new()),
+            );
+            let mut engine = match engine {
+                Ok(e) => Some(e),
+                Err(e) => {
+                    for j in &jobs {
+                        let _ = tx.send(Msg::Finished(j.id, Err(e.to_string())));
                     }
-                };
-                for job in jobs {
-                    let Some(engine) = engine.as_mut() else { break };
-                    if flag.load(Ordering::Relaxed) {
-                        let _ = tx.send(Msg::Finished(job.id, Err(mish_export::STOPPED.into())));
-                        continue;
-                    }
-                    let _ = tx.send(Msg::Started(job.id));
-                    ctx.request_repaint();
-                    let x = Export {
-                        kind: job.preset.kind(),
-                        from: job.range[0],
-                        to: job.range[1],
-                        hardware: true,
-                        audio: None,
-                        allow_missing: false,
-                    };
-                    let mut progress = |done: i64, total: i64| {
-                        let _ = tx.send(Msg::Progress(job.id, done, total));
-                        ctx.request_repaint();
-                        !flag.load(Ordering::Relaxed)
-                    };
-                    let out = if matches!(job.preset, Preset::Png | Preset::Exr) {
-                        numbered(&job.out)
-                    } else {
-                        job.out.clone()
-                    };
-                    if let Some(dir) = out.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    let r =
-                        mish_export::export(engine, &project, job.comp, &out, &x, &mut progress);
-                    let _ = tx.send(Msg::Finished(job.id, r));
-                    ctx.request_repaint();
+                    None
                 }
-                let _ = tx.send(Msg::Idle);
+            };
+            for job in jobs {
+                let Some(engine) = engine.as_mut() else { break };
+                if flag.load(Ordering::Relaxed) {
+                    let _ = tx.send(Msg::Finished(job.id, Err(mish_export::STOPPED.into())));
+                    continue;
+                }
+                let _ = tx.send(Msg::Started(job.id));
                 ctx.request_repaint();
+                let x = Export {
+                    kind: job.preset.kind(),
+                    from: job.range[0],
+                    to: job.range[1],
+                    hardware: true,
+                    audio: None,
+                    allow_missing: false,
+                };
+                let mut progress = |done: i64, total: i64| {
+                    let _ = tx.send(Msg::Progress(job.id, done, total));
+                    ctx.request_repaint();
+                    !flag.load(Ordering::Relaxed)
+                };
+                let out = if matches!(job.preset, Preset::Png | Preset::Exr) {
+                    numbered(&job.out)
+                } else {
+                    job.out.clone()
+                };
+                if let Some(dir) = out.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let r = mish_export::export(engine, &project, job.comp, &out, &x, &mut progress);
+                let _ = tx.send(Msg::Finished(job.id, r));
+                ctx.request_repaint();
+            }
+            // The device goes before the news: whoever hears it may exit.
+            drop(engine);
+            let _ = tx.send(Msg::Idle);
+            ctx.request_repaint();
+        });
+        if let Ok(thread) = spawned {
+            self.worker = Some(Running {
+                stop,
+                _thread: thread,
             });
-        if spawned.is_ok() {
-            self.worker = Some(Worker { stop });
         }
     }
 
@@ -264,6 +269,12 @@ impl Queue {
     pub fn remove(&mut self, id: u64) {
         self.items
             .retain(|i| i.id != id || matches!(i.state, State::Rendering { .. }));
+    }
+}
+
+impl Drop for Queue {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
