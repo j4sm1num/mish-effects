@@ -108,6 +108,8 @@ pub struct MishApp {
 
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod handle_tests;
 mod ops;
 #[cfg(test)]
 mod scenario;

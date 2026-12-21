@@ -16,7 +16,7 @@ use mish_core::time::{FLICKS_PER_SECOND, FrameRate};
 use mish_core::{Command, Id, Time};
 use std::time::{Duration, Instant};
 
-fn gpu() -> bool {
+pub fn gpu() -> bool {
     let ok = mish_gpu::Gpu::new_headless(mish_gpu::AdapterChoice::Auto).is_ok();
     if std::env::var("MISH_REQUIRE_GPU").as_deref() == Ok("1") {
         assert!(ok, "no GPU adapter");

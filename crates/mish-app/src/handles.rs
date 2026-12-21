@@ -220,7 +220,10 @@ enum Grab {
         gesture: Gesture,
     },
     Turn {
-        press: Pos2,
+        /// Where the pointer was last, and the turn so far in degrees: summed up from
+        /// step to step, so it can pass half a circle.
+        last: Pos2,
+        turned: f64,
         id: Id,
         layer: Layer,
         world: Affine2,
@@ -390,11 +393,21 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
     }
 
     // The drag in progress.
-    let (down, pointer) = ui.input(|i| (i.pointer.primary_down(), i.pointer.interact_pos()));
-    match (&grab, pointer) {
-        (Some(_), _) if !down => grab = None,
-        (Some(g), Some(q)) => drag(&mut h, g, q, m.shift),
-        _ => {}
+    let (down, released, pointer) = ui.input(|i| {
+        (
+            i.pointer.primary_down(),
+            i.pointer.primary_released(),
+            i.pointer.interact_pos(),
+        )
+    });
+    // The last move can come in the same frame as the release.
+    if let (Some(g), Some(q)) = (&mut grab, pointer)
+        && (down || released)
+    {
+        drag(&mut h, g, q, m.shift);
+    }
+    if !down {
+        grab = None;
     }
     ui.data_mut(|d| match grab {
         Some(g) => {
@@ -483,7 +496,8 @@ fn layer_box(
                 && let Some(press) = ui.input(|i| i.pointer.press_origin())
             {
                 *grab = Some(Grab::Turn {
-                    press,
+                    last: press,
+                    turned: 0.0,
                     id,
                     layer: l.clone(),
                     world,
@@ -694,7 +708,7 @@ fn with_xy(v: &Value, x: f64, y: f64) -> Value {
 }
 
 /// Apply the drag in progress for the pointer at `q`.
-fn drag(h: &mut Handles<'_>, g: &Grab, q: Pos2, shift: bool) {
+fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
     let tr = |n: &str| path(&[props::TRANSFORM, n]);
     match g {
         Grab::Move {
@@ -763,7 +777,8 @@ fn drag(h: &mut Handles<'_>, g: &Grab, q: Pos2, shift: bool) {
             push(h, vec![cmd], *gesture);
         }
         Grab::Turn {
-            press,
+            last,
+            turned,
             id,
             layer,
             world,
@@ -772,7 +787,9 @@ fn drag(h: &mut Handles<'_>, g: &Grab, q: Pos2, shift: bool) {
             let tau = layer_time(layer, h.t);
             let tf = transform_at(layer, tau);
             let c = world.apply([tf.anchor[0], tf.anchor[1]]);
-            let mut deg = turn(c, h.comp_point(*press), h.comp_point(q));
+            *turned += turn(c, h.comp_point(*last), h.comp_point(q));
+            *last = q;
+            let mut deg = *turned;
             let Some(prop) = layer.props.get(&tr(props::ROTATION_Z)) else {
                 return;
             };
