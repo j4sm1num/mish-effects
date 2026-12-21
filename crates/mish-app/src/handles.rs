@@ -8,9 +8,8 @@
 //! step, and an animated property gets a key at the current time, as in the panels.
 
 use crate::properties::set_command;
-use crate::theme::LEMON;
+use crate::theme::{LEMON, ON_IMAGE};
 use crate::timeline::{Edit, KeyRef, TimelineState};
-use crate::widgets;
 use egui::{CornerRadius, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
 use mish_anim::eval::{scalar_at, vec3_at};
 use mish_anim::time::{is_active, layer_time};
@@ -481,7 +480,7 @@ fn layer_box(
     alone: bool,
     grab: &mut Option<Grab>,
 ) {
-    let p = widgets::palette(ui);
+    let p = ON_IMAGE;
     let tau = layer_time(l, h.t);
     let Some(r) = source_rect(h.project, l, tau) else {
         return;
@@ -610,7 +609,7 @@ fn layer_box(
 /// The motion path of an animated position: a dot per frame, the keys, which drag, and
 /// their tangents, which drag too; Alt with a drag from a key pulls tangents out of it.
 fn motion_path(ui: &mut Ui, h: &mut Handles<'_>, id: Id, l: &Layer, grab: &mut Option<Grab>) {
-    let p = widgets::palette(ui);
+    let p = ON_IMAGE;
     if l.position_separated || l.switches.lock {
         return;
     }

@@ -4,7 +4,7 @@
 
 use crate::actions::Chord;
 use crate::icons::{self, Icon};
-use crate::theme::{LEMON, Palette, SEMIBOLD};
+use crate::theme::{Palette, SEMIBOLD};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Rect, Response, Sense, Stroke, Ui, Vec2,
 };
@@ -114,7 +114,7 @@ pub fn toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response {
             focus_ring(ui, rect);
         }
         let tint = if on {
-            crate::theme::LEMON
+            p.accent
         } else if resp.hovered() {
             p.text
         } else {
@@ -157,7 +157,7 @@ pub fn toggle_small(ui: &mut Ui, icon: Icon, on: bool, enabled: bool, tooltip: &
         let tint = if !enabled {
             p.text_faint
         } else if on {
-            crate::theme::LEMON
+            p.accent
         } else if resp.hovered() {
             p.text
         } else {
@@ -237,7 +237,7 @@ impl Row<'_> {
         }
         let painter = ui.painter();
         let bg = if self.selected {
-            p.selection()
+            p.selected
         } else if resp.hovered() {
             p.hover
         } else if self.alternate {
@@ -248,7 +248,7 @@ impl Row<'_> {
         painter.rect_filled(rect, CornerRadius::ZERO, bg);
         if self.selected {
             let bar = Rect::from_min_size(rect.min, Vec2::new(2.0, rect.height()));
-            painter.rect_filled(bar, CornerRadius::ZERO, LEMON);
+            painter.rect_filled(bar, CornerRadius::ZERO, p.accent);
         }
         if resp.has_focus() {
             focus_ring(ui, rect.shrink(1.0));
@@ -490,7 +490,7 @@ fn focus_ring(ui: &Ui, rect: Rect) {
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(4),
-        Stroke::new(1.0, LEMON),
+        Stroke::new(1.0, palette(ui).accent),
         egui::StrokeKind::Inside,
     );
 }

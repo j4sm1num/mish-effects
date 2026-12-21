@@ -386,6 +386,7 @@ settings-edit-shortcuts = Edit shortcuts…
 
 theme-graphite = Graphite
 theme-black = Black
+theme-light = Light
 
 shortcuts-title = Keyboard Shortcuts
 shortcuts-reset-all = Reset all

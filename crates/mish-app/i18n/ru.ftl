@@ -395,6 +395,7 @@ settings-edit-shortcuts = Изменить горячие клавиши…
 
 theme-graphite = Графит
 theme-black = Чёрная
+theme-light = Светлая
 
 shortcuts-title = Горячие клавиши
 shortcuts-reset-all = Сбросить все

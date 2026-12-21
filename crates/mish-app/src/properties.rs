@@ -10,7 +10,6 @@ use crate::fields::{self, Format};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::text_panel::{self, Texts};
-use crate::theme::LEMON;
 use crate::timeline::{Edit, transform_props};
 use crate::widgets;
 use egui::{Align2, FontId, Sense, Ui, Vec2, pos2};
@@ -412,7 +411,7 @@ pub fn property_row(
         Icon::Stopwatch,
         sw.shrink(3.0),
         if prop.is_animated() {
-            LEMON
+            p.accent
         } else if resp.hovered() {
             p.text
         } else {

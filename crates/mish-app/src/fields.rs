@@ -6,7 +6,6 @@
 //! a leading `-` is a negative number, as people expect. Dragging sends one change per
 //! frame under one gesture, so a whole drag is one undo step.
 
-use crate::theme::{ERROR, LEMON};
 use crate::widgets;
 use egui::{Align2, CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
 use mish_core::history::Gesture;
@@ -257,7 +256,7 @@ pub fn number(
                 .id(edit_id)
                 .font(FontId::monospace(12.0))
                 .margin(egui::Margin::symmetric(4, 2))
-                .text_color(if st.error { ERROR } else { p.text }),
+                .text_color(if st.error { p.error } else { p.text }),
         );
         if !r.has_focus() && !r.lost_focus() {
             r.request_focus();
@@ -307,7 +306,7 @@ pub fn number(
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(3),
-                Stroke::new(1.0, ERROR),
+                Stroke::new(1.0, p.error),
                 egui::StrokeKind::Inside,
             );
         }
@@ -359,7 +358,7 @@ pub fn number(
                 Align2::LEFT_CENTER,
                 fmt.text(value),
                 FontId::monospace(12.0),
-                if highlight { LEMON } else { p.text },
+                if highlight { p.accent } else { p.text },
             );
             // A dotted underline says "drag me".
             let y = rect.bottom() - 2.0;

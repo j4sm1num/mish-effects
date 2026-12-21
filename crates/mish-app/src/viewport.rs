@@ -505,7 +505,7 @@ pub fn tools(ui: &mut Ui, view: &mut View, rect: Rect, has_snapshot: bool) -> Op
     let label = if view.look.channel == Channel::Rgb {
         label
     } else {
-        label.color(LEMON)
+        label.color(widgets::palette(ui).accent)
     };
     ui.menu_button(label, |ui| {
         for (c, key) in [

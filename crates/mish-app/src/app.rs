@@ -888,7 +888,7 @@ impl MishApp {
                     if s.is_dirty() {
                         let (r, resp) =
                             ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
-                        ui.painter().circle_filled(r.center(), 3.0, LEMON);
+                        ui.painter().circle_filled(r.center(), 3.0, p.accent);
                         resp.on_hover_text(tr("tip-unsaved"));
                     }
                 }
@@ -936,7 +936,7 @@ impl MishApp {
             ui.spacing_mut().item_spacing.x = 6.0;
             let software = self.adapter.is_empty() || self.adapter.starts_with('!');
             let (icon, color) = if software {
-                (Icon::Warning, theme::WARN)
+                (Icon::Warning, p.warn)
             } else {
                 (Icon::Gpu, p.text_faint)
             };
@@ -949,18 +949,18 @@ impl MishApp {
                 None => self.adapter.clone(),
             };
             ui.label(egui::RichText::new(text).size(11.0).color(if software {
-                theme::WARN
+                p.warn
             } else {
                 p.text_dim
             }));
             if let Some(why) = &self.media_problem {
                 ui.add_space(8.0);
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
-                icons::paint(ui, Icon::Warning, r, theme::WARN);
+                icons::paint(ui, Icon::Warning, r, p.warn);
                 ui.label(
                     egui::RichText::new(tr("status-no-media"))
                         .size(11.0)
-                        .color(theme::WARN),
+                        .color(p.warn),
                 )
                 .on_hover_text(why);
             }
@@ -1083,7 +1083,7 @@ impl eframe::App for MishApp {
                 egui::Align2::CENTER_CENTER,
                 tr("drop-hint"),
                 FontId::new(16.0, FontFamily::Name(theme::SEMIBOLD.into())),
-                p.text,
+                egui::Color32::WHITE,
             );
         }
         self.dialogs(&ctx);

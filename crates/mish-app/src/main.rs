@@ -38,7 +38,7 @@ use session::Session;
 use std::process::ExitCode;
 use theme::Theme;
 
-const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black] [--lang en|ru] \
+const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black|light] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
                      [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";

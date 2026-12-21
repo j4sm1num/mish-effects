@@ -593,7 +593,7 @@ impl Panels<'_> {
                 Align2::CENTER_BOTTOM,
                 trf("viewer-error", &[("why", e.clone().into())]),
                 FontId::proportional(12.0),
-                theme::ERROR,
+                p.error,
             );
         }
 

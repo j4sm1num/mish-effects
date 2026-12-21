@@ -6,7 +6,7 @@ use crate::actions::{Action, Chord, Group, Keymap};
 use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, Icon};
 use crate::settings::{SCALE_MAX, SCALE_MIN, Settings};
-use crate::theme::{LEMON, MEDIUM, SEMIBOLD, Theme, WARN};
+use crate::theme::{LEMON, MEDIUM, SEMIBOLD, Theme};
 use crate::widgets::{self, ROW};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Sense, Stroke, Ui, Vec2,
@@ -211,7 +211,7 @@ fn keycap(ui: &mut Ui, c: Chord, warn: bool) -> egui::Response {
     let p = widgets::palette(ui);
     let w = widgets::shortcut_width(ui, c);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w + 12.0, 20.0), Sense::hover());
-    let stroke = if warn { WARN } else { p.line };
+    let stroke = if warn { p.warn } else { p.line };
     ui.painter()
         .rect_filled(rect, CornerRadius::same(3), p.raised);
     ui.painter().rect_stroke(
@@ -224,7 +224,7 @@ fn keycap(ui: &mut Ui, c: Chord, warn: bool) -> egui::Response {
         ui,
         egui::pos2(rect.left() + 6.0, rect.center().y),
         c,
-        if warn { WARN } else { p.text },
+        if warn { p.warn } else { p.text },
     );
     resp
 }
@@ -335,7 +335,7 @@ pub fn palette(ctx: &egui::Context, st: &mut PaletteState, keymap: &Keymap) -> O
                         }
                         if selected {
                             ui.painter()
-                                .rect_filled(rect, CornerRadius::same(4), p.selection());
+                                .rect_filled(rect, CornerRadius::same(4), p.selected);
                             ui.scroll_to_rect(rect, None);
                         }
                         let cy = rect.center().y;
@@ -468,11 +468,11 @@ fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
         panel.min + Vec2::new(0.0, 8.0),
         Vec2::new(panel.width(), 10.0),
     );
-    painter.rect_filled(row, CornerRadius::ZERO, tp.selection());
+    painter.rect_filled(row, CornerRadius::ZERO, tp.selected);
     painter.rect_filled(
         Rect::from_min_size(row.min, Vec2::new(2.0, row.height())),
         CornerRadius::ZERO,
-        LEMON,
+        tp.accent,
     );
     painter.rect_filled(
         Rect::from_min_size(row.min + Vec2::new(8.0, 3.5), Vec2::new(40.0, 3.0)),
@@ -485,7 +485,7 @@ fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
         tp.text_dim,
     );
     let outline = if selected {
-        Stroke::new(1.5, LEMON)
+        Stroke::new(1.5, p.accent)
     } else if resp.hovered() {
         Stroke::new(1.0, p.text_faint)
     } else {
@@ -657,7 +657,7 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
                                 if st.recording == Some(a) {
                                     ui.label(
                                         egui::RichText::new(tr("shortcuts-press"))
-                                            .color(LEMON)
+                                            .color(widgets::palette(ui).accent)
                                             .font(FontId::new(
                                                 12.0,
                                                 FontFamily::Name(MEDIUM.into()),

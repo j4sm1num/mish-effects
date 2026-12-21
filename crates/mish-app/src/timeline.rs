@@ -10,7 +10,6 @@
 
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
-use crate::theme::LEMON;
 use crate::widgets::{self, ROW};
 use egui::{Align2, Color32, CornerRadius, FontId, Rect, Sense, Stroke, Ui, Vec2, pos2};
 use mish_anim::time::{comp_time, layer_time};
@@ -455,7 +454,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         };
         pp.line_segment(
             [pos2(x, ruler.top() + 14.0), pos2(x, bottom)],
-            Stroke::new(1.0, LEMON),
+            Stroke::new(1.0, p.accent),
         );
         let head = vec![
             pos2(x - 5.0, ruler.top() + 4.0),
@@ -464,7 +463,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             pos2(x, ruler.top() + 15.0),
             pos2(x - 5.0, ruler.top() + 10.0),
         ];
-        pp.add(egui::Shape::convex_polygon(head, LEMON, Stroke::NONE));
+        pp.add(egui::Shape::convex_polygon(head, p.accent, Stroke::NONE));
     }
     navigator(ui, st, &geo, comp, len);
 
@@ -962,7 +961,7 @@ fn row_ui(
         RowKind::Layer => false,
     };
     let bg = if (selected && row.kind == RowKind::Layer) || prop_selected {
-        p.selection()
+        p.selected
     } else if row.index % 2 == 1 {
         p.row_alt
     } else {
@@ -984,7 +983,7 @@ fn row_ui(
                 painter.rect_filled(
                     Rect::from_min_size(list.min, Vec2::new(2.0, ROW)),
                     CornerRadius::ZERO,
-                    LEMON,
+                    p.accent,
                 );
             }
             // Switches.
@@ -1187,7 +1186,7 @@ fn row_ui(
                 Icon::Stopwatch,
                 sw.shrink(3.0),
                 if prop.is_animated() {
-                    LEMON
+                    p.accent
                 } else if resp.hovered() {
                     p.text
                 } else {
@@ -1282,7 +1281,7 @@ fn bar_ui(
         painter.rect_stroke(
             bar,
             CornerRadius::same(2),
-            Stroke::new(1.0, LEMON),
+            Stroke::new(1.0, p.accent),
             egui::StrokeKind::Inside,
         );
     }
@@ -1394,7 +1393,7 @@ fn keys_ui(
             time: k.time,
         };
         let on = st.keys.contains(&r);
-        let c = if on { LEMON } else { p.text_dim };
+        let c = if on { p.accent } else { p.text_dim };
         let shape = match (k.in_interp, k.out_interp) {
             (_, mish_core::property::Interp::Hold) => egui::Shape::rect_filled(
                 Rect::from_center_size(pos2(x, cy), Vec2::splat(8.0)),

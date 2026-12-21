@@ -544,7 +544,10 @@ pub(super) fn show(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<
     let painter = ui.painter().with_clip_rect(rect);
     for (c, pts) in curves.iter().zip(&samples) {
         let line: Vec<Pos2> = pts.iter().map(|(x, v)| pos2(*x, plot.y_of(*v))).collect();
-        painter.add(egui::Shape::line(line, Stroke::new(1.5, c.color)));
+        painter.add(egui::Shape::line(
+            line,
+            Stroke::new(1.5, p.line_colour(c.color)),
+        ));
     }
     if !speed {
         selection_box(ui, st, &plot, cx, &curves);
@@ -721,13 +724,13 @@ fn keys(
             let on = st.keys.contains(&r);
             let square = Rect::from_center_size(at, Vec2::splat(7.0));
             if on {
-                painter.rect_filled(square, CornerRadius::ZERO, LEMON);
+                painter.rect_filled(square, CornerRadius::ZERO, p.accent);
             } else {
                 painter.rect_filled(square, CornerRadius::ZERO, p.base);
                 painter.rect_stroke(
                     square,
                     CornerRadius::ZERO,
-                    Stroke::new(1.5, c.color),
+                    Stroke::new(1.5, p.line_colour(c.color)),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -804,7 +807,7 @@ fn keys(
                 // In the speed graph a handle is level: its height is the speed.
                 let root = if speed { pos2(at.x, h.y) } else { at };
                 painter.line_segment([root, h], Stroke::new(1.0, p.text_dim));
-                painter.circle_filled(h, 3.5, LEMON);
+                painter.circle_filled(h, 3.5, p.accent);
                 let resp = ui.interact(
                     Rect::from_center_size(h, Vec2::splat(2.0 * GRAB)).intersect(rect),
                     egui::Id::unique(("gr-handle", id.clone(), incoming)),
@@ -888,7 +891,7 @@ fn drags(
         GDrag::Marquee { from, .. } => {
             let area = Rect::from_two_pos(*from, q);
             let painter = ui.painter().with_clip_rect(plot.rect);
-            painter.rect_filled(area, CornerRadius::ZERO, p.selection().gamma_multiply(0.35));
+            painter.rect_filled(area, CornerRadius::ZERO, p.selected.gamma_multiply(0.35));
             painter.rect_stroke(
                 area,
                 CornerRadius::ZERO,

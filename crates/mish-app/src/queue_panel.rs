@@ -4,7 +4,7 @@
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::queue::{Preset, Queue, State};
-use crate::theme::{ERROR, LEMON};
+use crate::theme::LEMON;
 use crate::widgets::{self, ROW};
 use egui::{Align2, CornerRadius, FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_core::Project;
@@ -147,7 +147,7 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                         painter.rect_filled(
                             Rect::from_min_size(bar.min, Vec2::new(bar.width() * k, bar.height())),
                             CornerRadius::same(3),
-                            LEMON,
+                            p.accent,
                         );
                         painter.text(
                             pos2(bar.right() + 8.0, state_rect.center().y),
@@ -168,7 +168,7 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                                 (trf("rq-done", &[("what", what.clone().into())]), p.text)
                             }
                             State::Failed(why) => {
-                                (trf("rq-failed", &[("why", why.clone().into())]), ERROR)
+                                (trf("rq-failed", &[("why", why.clone().into())]), p.error)
                             }
                             State::Stopped => (tr("rq-stopped").to_owned(), p.text_dim),
                         };

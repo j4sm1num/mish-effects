@@ -11,7 +11,8 @@ use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
 use egui::{TextStyle, Vec2};
 use std::sync::Arc;
 
-/// The brand accent (assets/brand/BRAND.md).
+/// The brand accent (assets/brand/BRAND.md): on the image, and as the fill of the main
+/// button. Everywhere else the accent is the palette's, which can be read on its theme.
 pub const LEMON: Color32 = Color32::from_rgb(0xE6, 0xFF, 0x5C);
 
 /// Font family of the semibold face, for panel titles and names that lead a row.
@@ -26,16 +27,19 @@ pub enum Theme {
     Graphite,
     /// Near-black panels for OLED screens and dark rooms.
     Black,
+    /// Neutral light grey for bright rooms.
+    Light,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 2] = [Theme::Graphite, Theme::Black];
+    pub const ALL: [Theme; 3] = [Theme::Graphite, Theme::Black, Theme::Light];
 
     /// Translation key of the theme's name.
     pub fn name_key(self) -> &'static str {
         match self {
             Theme::Graphite => "theme-graphite",
             Theme::Black => "theme-black",
+            Theme::Light => "theme-light",
         }
     }
 
@@ -44,6 +48,7 @@ impl Theme {
         match self {
             Theme::Graphite => "graphite",
             Theme::Black => "black",
+            Theme::Light => "light",
         }
     }
 
@@ -53,18 +58,7 @@ impl Theme {
 
     pub fn palette(self) -> Palette {
         match self {
-            Theme::Graphite => Palette {
-                base: gray(0x17),
-                panel: gray(0x1E),
-                raised: gray(0x27),
-                hover: gray(0x2F),
-                pressed: gray(0x38),
-                line: gray(0x2B),
-                text: gray(0xE4),
-                text_dim: gray(0x9C),
-                text_faint: gray(0x6A),
-                row_alt: gray(0x21),
-            },
+            Theme::Graphite => ON_IMAGE,
             Theme::Black => Palette {
                 base: gray(0x00),
                 panel: gray(0x0A),
@@ -76,10 +70,65 @@ impl Theme {
                 text_dim: gray(0x94),
                 text_faint: gray(0x62),
                 row_alt: gray(0x0E),
+                ..DARK
+            },
+            Theme::Light => Palette {
+                light: true,
+                base: gray(0xD6),
+                panel: gray(0xEC),
+                raised: gray(0xDF),
+                hover: gray(0xD4),
+                pressed: gray(0xC6),
+                line: gray(0xC9),
+                text: gray(0x1A),
+                text_dim: gray(0x50),
+                text_faint: gray(0x7C),
+                row_alt: gray(0xE6),
+                // The lemon turned dark enough to read, and light enough to read on.
+                accent: Color32::from_rgb(0x4C, 0x5C, 0x00),
+                selected: Color32::from_rgb(0xDF, 0xEA, 0xA2),
+                warn: Color32::from_rgb(0x80, 0x50, 0x00),
+                error: Color32::from_rgb(0xAE, 0x24, 0x1B),
             },
         }
     }
 }
+
+/// What the dark themes share.
+const DARK: Palette = Palette {
+    light: false,
+    base: Color32::BLACK,
+    panel: Color32::BLACK,
+    raised: Color32::BLACK,
+    hover: Color32::BLACK,
+    pressed: Color32::BLACK,
+    line: Color32::BLACK,
+    text: Color32::WHITE,
+    text_dim: Color32::WHITE,
+    text_faint: Color32::WHITE,
+    row_alt: Color32::BLACK,
+    accent: LEMON,
+    // The accent at 16 %, faint enough to read text on.
+    selected: Color32::from_rgba_premultiplied(0x25, 0x29, 0x0F, 0x29),
+    warn: Color32::from_rgb(0xF0, 0xB4, 0x4C),
+    error: Color32::from_rgb(0xF0, 0x6A, 0x5E),
+};
+
+/// For controls drawn over the image: the same in every theme, as the image does not change
+/// with it.
+pub const ON_IMAGE: Palette = Palette {
+    base: gray(0x17),
+    panel: gray(0x1E),
+    raised: gray(0x27),
+    hover: gray(0x2F),
+    pressed: gray(0x38),
+    line: gray(0x2B),
+    text: gray(0xE4),
+    text_dim: gray(0x9C),
+    text_faint: gray(0x6A),
+    row_alt: gray(0x21),
+    ..DARK
+};
 
 const fn gray(v: u8) -> Color32 {
     Color32::from_rgb(v, v, v)
@@ -88,6 +137,8 @@ const fn gray(v: u8) -> Color32 {
 /// Every colour the interface uses. Panels draw only from here.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
+    /// Dark text on light panels.
+    pub light: bool,
     /// Behind the panels: menu bar, status bar, tab strip, gaps.
     pub base: Color32,
     /// Panel bodies.
@@ -105,17 +156,24 @@ pub struct Palette {
     pub text_faint: Color32,
     /// Every other row in lists.
     pub row_alt: Color32,
+    /// Selection, focus and the active state, as lines, icons and text.
+    pub accent: Color32,
+    /// Background of a selected row.
+    pub selected: Color32,
+    pub warn: Color32,
+    pub error: Color32,
 }
 
 impl Palette {
-    /// Background of a selected row: the accent, faint enough to read text on.
-    pub fn selection(&self) -> Color32 {
-        LEMON.gamma_multiply(0.16)
+    /// A colour chosen for thin lines on dark panels, made dark enough for light ones.
+    pub fn line_colour(&self, c: Color32) -> Color32 {
+        if !self.light {
+            return c;
+        }
+        let f = |v: u8| (f32::from(v) * 0.6).round() as u8;
+        Color32::from_rgb(f(c.r()), f(c.g()), f(c.b()))
     }
 }
-
-pub const WARN: Color32 = Color32::from_rgb(0xF0, 0xB4, 0x4C);
-pub const ERROR: Color32 = Color32::from_rgb(0xF0, 0x6A, 0x5E);
 
 /// Load the interface fonts. Plex covers Latin, Cyrillic and Greek; the default egui fonts
 /// stay behind them as a fallback for other scripts until the text engine brings system fonts.
@@ -176,7 +234,11 @@ pub fn install_fonts(ctx: &egui::Context) {
 
 pub fn apply(ctx: &egui::Context, theme: Theme) {
     let p = theme.palette();
-    let mut v = egui::Visuals::dark();
+    let (slot, mut v) = if p.light {
+        (egui::Theme::Light, egui::Visuals::light())
+    } else {
+        (egui::Theme::Dark, egui::Visuals::dark())
+    };
     v.panel_fill = p.panel;
     v.window_fill = p.raised;
     v.window_stroke = Stroke::new(1.0, p.line);
@@ -186,7 +248,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
         offset: [0, 4],
         blur: 16,
         spread: 0,
-        color: Color32::from_black_alpha(110),
+        color: Color32::from_black_alpha(if p.light { 60 } else { 110 }),
     };
     v.window_shadow = shadow;
     v.popup_shadow = shadow;
@@ -195,11 +257,11 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     v.text_edit_bg_color = Some(p.base);
     v.override_text_color = None;
     v.weak_text_color = Some(p.text_dim);
-    v.hyperlink_color = LEMON;
-    v.warn_fg_color = WARN;
-    v.error_fg_color = ERROR;
-    v.selection.bg_fill = p.selection();
-    v.selection.stroke = Stroke::new(1.0, LEMON);
+    v.hyperlink_color = p.accent;
+    v.warn_fg_color = p.warn;
+    v.error_fg_color = p.error;
+    v.selection.bg_fill = p.selected;
+    v.selection.stroke = Stroke::new(1.0, p.accent);
     v.indent_has_left_vline = false;
     v.collapsing_header_frame = false;
     v.button_frame = true;
@@ -212,7 +274,8 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     w.noninteractive.bg_stroke = Stroke::new(1.0, p.line);
     w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
     w.noninteractive.corner_radius = radius;
-    w.inactive.bg_fill = p.raised;
+    // Radio buttons, check boxes and slider rails; on light panels they need more contrast.
+    w.inactive.bg_fill = if p.light { p.pressed } else { p.raised };
     w.inactive.weak_bg_fill = p.raised;
     w.inactive.bg_stroke = Stroke::NONE;
     w.inactive.fg_stroke = Stroke::new(1.0, p.text);
@@ -225,7 +288,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     w.hovered.expansion = 0.0;
     w.active.bg_fill = p.pressed;
     w.active.weak_bg_fill = p.pressed;
-    w.active.bg_stroke = Stroke::new(1.0, LEMON);
+    w.active.bg_stroke = Stroke::new(1.0, p.accent);
     w.active.fg_stroke = Stroke::new(1.5, p.text);
     w.active.corner_radius = radius;
     w.active.expansion = 0.0;
@@ -236,8 +299,8 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     w.open.corner_radius = radius;
 
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::widgets::PALETTE), p));
-    ctx.set_visuals_of(egui::Theme::Dark, v);
-    ctx.style_mut_of(egui::Theme::Dark, |s| {
+    ctx.set_visuals_of(slot, v);
+    ctx.style_mut_of(slot, |s| {
         s.text_styles = [
             (TextStyle::Small, FontId::proportional(11.0)),
             (TextStyle::Body, FontId::proportional(13.0)),
@@ -263,7 +326,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
         sp.scroll.bar_width = 6.0;
         sp.scroll.floating = true;
     });
-    ctx.set_theme(egui::Theme::Dark);
+    ctx.set_theme(slot);
 }
 
 /// Tab strip and splitters around the panels.
@@ -276,8 +339,8 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.separator.width = 1.0;
     s.separator.extra_interact_width = 4.0;
     s.separator.color_idle = p.base;
-    s.separator.color_hovered = LEMON.gamma_multiply(0.5);
-    s.separator.color_dragged = LEMON;
+    s.separator.color_hovered = p.accent.gamma_multiply(0.5);
+    s.separator.color_dragged = p.accent;
 
     s.tab_bar.bg_fill = p.base;
     s.tab_bar.height = 30.0;
@@ -300,16 +363,16 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.tab.focused = tab(p.panel, p.text);
     s.tab.hovered = tab(p.raised, p.text);
     s.tab.inactive = tab(p.base, p.text_dim);
-    s.tab.active_with_kb_focus = tab(p.panel, LEMON);
-    s.tab.focused_with_kb_focus = tab(p.panel, LEMON);
-    s.tab.inactive_with_kb_focus = tab(p.base, LEMON);
+    s.tab.active_with_kb_focus = tab(p.panel, p.accent);
+    s.tab.focused_with_kb_focus = tab(p.panel, p.accent);
+    s.tab.inactive_with_kb_focus = tab(p.base, p.accent);
     s.tab.tab_body.bg_fill = p.panel;
     s.tab.tab_body.stroke = Stroke::NONE;
     s.tab.tab_body.corner_radius = CornerRadius::ZERO;
     s.tab.tab_body.inner_margin = Margin::symmetric(8, 8);
     s.tab.hline_below_active_tab_name = true;
     s.tab.minimum_width = Some(96.0);
-    s.overlay.selection_color = LEMON.gamma_multiply(0.25);
+    s.overlay.selection_color = p.accent.gamma_multiply(0.25);
     s
 }
 
@@ -349,7 +412,19 @@ mod tests {
             for bg in [p.base, p.panel, p.raised, p.hover, p.row_alt] {
                 assert!(ratio(p.text, bg) >= 7.0, "{t:?} text on {bg:?}");
                 assert!(ratio(p.text_dim, bg) >= 4.5, "{t:?} dim text on {bg:?}");
+                assert!(ratio(p.accent, bg) >= 4.5, "{t:?} accent on {bg:?}");
+                assert!(ratio(p.warn, bg) >= 4.5, "{t:?} warning on {bg:?}");
             }
+            // Errors are written in fields and on panels.
+            for bg in [p.base, p.panel] {
+                assert!(ratio(p.error, bg) >= 4.5, "{t:?} error on {bg:?}");
+            }
+            let row = p.panel.blend(p.selected);
+            assert!(ratio(p.text, row) >= 7.0, "{t:?} text on a selected row");
+            assert!(
+                ratio(p.accent, row) >= 4.5,
+                "{t:?} accent on a selected row"
+            );
             assert!(ratio(p.text_faint, p.panel) >= 3.0, "{t:?} faint");
         }
     }
