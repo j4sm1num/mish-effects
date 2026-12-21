@@ -126,7 +126,16 @@ pub fn value_fields(
 }
 
 /// The Properties panel: the selected layer's transform, with stopwatches and fields.
-pub fn panel(ui: &mut Ui, comp_id: Id, comp: &Comp, layer: Id, frame: i64, edits: &mut Vec<Edit>) {
+/// `encoded` says how the project keeps colours, see [`to_picker`].
+pub fn panel(
+    ui: &mut Ui,
+    comp_id: Id,
+    comp: &Comp,
+    layer: Id,
+    frame: i64,
+    encoded: bool,
+    edits: &mut Vec<Edit>,
+) {
     let p = widgets::palette(ui);
     let Some(l) = comp.layers.get(&layer) else {
         return;
@@ -174,13 +183,15 @@ pub fn panel(ui: &mut Ui, comp_id: Id, comp: &Comp, layer: Id, frame: i64, edits
     });
     match &l.kind {
         mish_core::LayerKind::Text { text } => {
-            text_section(ui, comp_id, layer, at, l, text, tau, edits)
+            text_section(ui, comp_id, layer, at, l, text, tau, encoded, edits)
         }
         mish_core::LayerKind::Solid {
             color,
             width,
             height,
-        } => solid_section(ui, comp_id, layer, at, l, *color, *width, *height, edits),
+        } => solid_section(
+            ui, comp_id, layer, at, *color, *width, *height, encoded, edits,
+        ),
         _ => {}
     }
     ui.add_space(8.0);
@@ -231,6 +242,33 @@ fn picker_gesture(ui: &Ui, id: egui::Id) -> Gesture {
     }
 }
 
+/// A stored colour as the linear one the picker works in, and back. Projects without
+/// colour management keep display values (`encoded`), the others linear ones.
+fn to_picker(c: [f64; 4], encoded: bool) -> [f32; 4] {
+    let f = |v: f64| if encoded { mish_color::srgb_to_linear(v) } else { v } as f32;
+    [f(c[0]), f(c[1]), f(c[2]), c[3] as f32]
+}
+
+fn from_picker(c: [f32; 4], encoded: bool) -> [f64; 4] {
+    let c = c.map(f64::from);
+    let f = |v: f64| {
+        if encoded {
+            mish_color::linear_to_srgb(v)
+        } else {
+            v
+        }
+    };
+    [f(c[0]), f(c[1]), f(c[2]), c[3]]
+}
+
+/// A colour's button with its picker; the new colour while it changes.
+fn colour_button(ui: &mut Ui, c: [f64; 4], encoded: bool) -> Option<[f64; 4]> {
+    let mut rgba = to_picker(c, encoded);
+    ui.color_edit_button_rgba_unmultiplied(&mut rgba)
+        .changed()
+        .then(|| from_picker(rgba, encoded))
+}
+
 /// A labelled row with content on the right.
 fn row(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui)) {
     let p = widgets::palette(ui);
@@ -260,6 +298,7 @@ fn text_section(
     l: &Layer,
     text: &str,
     tau: Time,
+    encoded: bool,
     edits: &mut Vec<Edit>,
 ) {
     use mish_core::layer::props;
@@ -375,18 +414,11 @@ fn text_section(
     // Fill colour.
     if let Some((prop, Value::Color(c))) = value(props::FILL_COLOR) {
         row(ui, "prop-fill", |ui| {
-            let mut rgba = c.map(|v| v as f32);
             let id = egui::Id::unique(("props-fill", comp_id, layer));
-            if ui.color_edit_button_rgba_unmultiplied(&mut rgba).changed() {
+            if let Some(c) = colour_button(ui, c, encoded) {
                 let g = picker_gesture(ui, id);
                 edits.push((
-                    set_command(
-                        at,
-                        &t(props::FILL_COLOR),
-                        &prop,
-                        tau,
-                        Value::Color(rgba.map(f64::from)),
-                    ),
+                    set_command(at, &t(props::FILL_COLOR), &prop, tau, Value::Color(c)),
                     Some(g),
                 ));
             }
@@ -433,23 +465,22 @@ fn solid_section(
     comp_id: Id,
     layer: Id,
     at: LayerRef,
-    _l: &Layer,
     color: [f64; 4],
     width: u32,
     height: u32,
+    encoded: bool,
     edits: &mut Vec<Edit>,
 ) {
     section(ui, "prop-solid");
     row(ui, "prop-color", |ui| {
-        let mut rgba = color.map(|v| v as f32);
         let id = egui::Id::unique(("props-solid", comp_id, layer));
-        if ui.color_edit_button_rgba_unmultiplied(&mut rgba).changed() {
+        if let Some(color) = colour_button(ui, color, encoded) {
             let g = picker_gesture(ui, id);
             edits.push((
                 Command::SetLayerKind {
                     at,
                     kind: mish_core::LayerKind::Solid {
-                        color: rgba.map(f64::from),
+                        color,
                         width,
                         height,
                     },
@@ -599,6 +630,22 @@ mod tests {
         match set_command(at(), &p, &anim, Time(9), Value::Scalar(20.0)) {
             Command::SetKey { key, .. } => assert_eq!(key.time, Time(9)),
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_picker_shows_the_colour_the_layer_has() {
+        // The egui picker takes linear values and shows them encoded.
+        let shown = |c: [f64; 4], encoded| {
+            let [r, g, b, a] = to_picker(c, encoded);
+            egui::Color32::from(egui::Rgba::from_rgba_unmultiplied(r, g, b, a)).to_array()
+        };
+        let c = [59.0 / 255.0, 156.0 / 255.0, 142.0 / 255.0, 1.0];
+        assert_eq!(shown(c, true), [59, 156, 142, 255]);
+        assert_eq!(shown([0.215_861, 0.0, 1.0, 1.0], false), [128, 0, 255, 255]);
+        for encoded in [true, false] {
+            let back = from_picker(to_picker(c, encoded), encoded);
+            assert!(back.iter().zip(c).all(|(a, b)| (a - b).abs() < 1e-6));
         }
     }
 

@@ -415,6 +415,7 @@ impl TabViewer for Panels<'_> {
                                     comp,
                                     layer,
                                     frame,
+                                    p.settings.working_space.is_none(),
                                     &mut self.pending,
                                 );
                             });
