@@ -65,6 +65,11 @@ Almost everything: see [docs/PARITY.md](docs/PARITY.md), which counts every Afte
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), the architecture in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the roadmap in [docs/ROADMAP.md](docs/ROADMAP.md) and the design decisions in [docs/adr](docs/adr). Security reports: [SECURITY.md](SECURITY.md).
 
+## Authors
+
+- [j4sm1num](https://github.com/j4sm1num)
+- [TopNots](https://github.com/TopNots)
+
 ## License
 
 MISH Effects is free software under the [GNU General Public License v3.0 only](LICENSE) (`GPL-3.0-only`). You may use, study, share and modify it; if you distribute it or a modified version, you must do so under the same license and with the source code. Third-party notices: [THIRD_PARTY.md](THIRD_PARTY.md).

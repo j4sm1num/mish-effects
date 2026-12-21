@@ -63,6 +63,11 @@ cargo xtask ci                              # всё, что проверяет 
 
 [CONTRIBUTING.md](CONTRIBUTING.md), архитектура в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), дорожная карта в [docs/ROADMAP.md](docs/ROADMAP.md), решения в [docs/adr](docs/adr). Сообщения об уязвимостях: [SECURITY.md](SECURITY.md).
 
+## Авторы
+
+- [j4sm1num](https://github.com/j4sm1num)
+- [TopNots](https://github.com/TopNots)
+
 ## Лицензия
 
 MISH Effects распространяется под [GNU General Public License v3.0 only](LICENSE) (`GPL-3.0-only`). Программу можно использовать, изучать, распространять и менять; при распространении её самой или изменённой версии нужно сохранить ту же лицензию и дать исходный код. Сторонние компоненты: [THIRD_PARTY.md](THIRD_PARTY.md).
