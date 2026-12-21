@@ -331,6 +331,39 @@ pub mod props {
     pub const JUSTIFY: &str = "justify";
     /// The font by name.
     pub const FONT: &str = "font";
+    // The ones below are stored once they are changed; `text_default` has their defaults.
+    /// Distance between baselines in pixels; 0 follows the size.
+    pub const LEADING: &str = "leading";
+    /// How far characters are raised, in pixels.
+    pub const BASELINE_SHIFT: &str = "baseline_shift";
+    /// Width and height of the characters, percent.
+    pub const CHAR_WIDTH: &str = "character_width";
+    pub const CHAR_HEIGHT: &str = "character_height";
+    /// Paragraph indents and the space around paragraphs, in pixels.
+    pub const INDENT_LEFT: &str = "indent_left";
+    pub const INDENT_RIGHT: &str = "indent_right";
+    pub const INDENT_FIRST: &str = "indent_first";
+    pub const SPACE_BEFORE: &str = "space_before";
+    pub const SPACE_AFTER: &str = "space_after";
+}
+
+/// The value a text layer has for a character or paragraph property it does not store.
+pub fn text_default(name: &str) -> Option<Value> {
+    Some(match name {
+        props::FONT_SIZE => Value::Scalar(96.0),
+        props::FILL_COLOR => Value::Color([1.0; 4]),
+        props::JUSTIFY => Value::Enum(0),
+        props::CHAR_WIDTH | props::CHAR_HEIGHT => Value::Scalar(100.0),
+        props::TRACKING
+        | props::LEADING
+        | props::BASELINE_SHIFT
+        | props::INDENT_LEFT
+        | props::INDENT_RIGHT
+        | props::INDENT_FIRST
+        | props::SPACE_BEFORE
+        | props::SPACE_AFTER => Value::Scalar(0.0),
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

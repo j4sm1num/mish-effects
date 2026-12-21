@@ -4,6 +4,7 @@
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
 use crate::session::Session;
+use crate::text_panel;
 use crate::theme;
 use crate::timeline::{self, TimelineState};
 use crate::viewer::{self, FrameKey, View, Viewer};
@@ -24,11 +25,15 @@ pub enum Panel {
     Properties,
     RenderQueue,
     Align,
+    Character,
+    Paragraph,
 }
 
 impl Panel {
     #[cfg(test)]
-    pub const ALL: [Panel; 7] = [
+    pub const ALL: [Panel; 9] = [
+        Panel::Character,
+        Panel::Paragraph,
         Panel::Align,
         Panel::RenderQueue,
         Panel::Project,
@@ -47,6 +52,8 @@ impl Panel {
             Panel::Properties => "panel-properties",
             Panel::RenderQueue => "panel-render-queue",
             Panel::Align => "panel-align",
+            Panel::Character => "panel-character",
+            Panel::Paragraph => "panel-paragraph",
         }
     }
 }
@@ -385,6 +392,28 @@ impl TabViewer for Panels<'_> {
                 };
                 let layers = scene.layers(|l| selected.contains(&l));
                 crate::align::show(ui, &scene, &layers, &mut self.pending);
+            }
+            (Panel::Character | Panel::Paragraph, s) => {
+                let texts = s.and_then(|s| {
+                    let p = s.doc.project();
+                    let id = (*self.active_comp)?;
+                    let comp = p.comp(id)?;
+                    let selected = &self.timelines.get(&id)?.selected;
+                    let frame = self.times.get(&id).copied().unwrap_or(0);
+                    text_panel::Texts::of(
+                        id,
+                        comp,
+                        comp.settings.frame_rate.frame_to_time(frame),
+                        p.settings.working_space.is_none(),
+                        |l| selected.contains(&l),
+                    )
+                });
+                match texts {
+                    Some(t) => {
+                        text_panel::show(ui, *tab == Panel::Paragraph, &t, &mut self.pending)
+                    }
+                    None => widgets::empty(ui, Icon::Text, tr("empty-no-text-layer"), ""),
+                }
             }
             (Panel::EffectControls | Panel::Properties, s) => {
                 let picked = s.and_then(|s| {

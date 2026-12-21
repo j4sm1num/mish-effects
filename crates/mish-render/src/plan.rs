@@ -78,9 +78,10 @@ fn text_prop(layer: &Layer, name: &str, tau: Time) -> Option<mish_core::value::V
 /// How a text layer is set at layer time `tau`, from its Text properties; a property it
 /// lacks takes the default a new text layer gets.
 pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
-    let num = |n: &str, d: f64| match text_prop(layer, n, tau) {
+    let num = |n: &str| match text_prop(layer, n, tau).or_else(|| mish_core::layer::text_default(n))
+    {
         Some(mish_core::value::Value::Scalar(v)) => v,
-        _ => d,
+        _ => 0.0,
     };
     let justify = match text_prop(layer, props::JUSTIFY, tau) {
         Some(mish_core::value::Value::Enum(j)) => j,
@@ -92,10 +93,14 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
     };
     mish_text::Style {
         font,
-        size: num(props::FONT_SIZE, 96.0).max(0.0),
-        tracking: num(props::TRACKING, 0.0),
+        size: num(props::FONT_SIZE).max(0.0),
+        tracking: num(props::TRACKING),
         justify: mish_text::Justify::from_index(justify),
-        leading: 0.0,
+        leading: num(props::LEADING).max(0.0),
+        baseline_shift: num(props::BASELINE_SHIFT),
+        stretch: [props::CHAR_WIDTH, props::CHAR_HEIGHT].map(|n| num(n).max(0.0) / 100.0),
+        indent: [props::INDENT_LEFT, props::INDENT_RIGHT, props::INDENT_FIRST].map(num),
+        space: [props::SPACE_BEFORE, props::SPACE_AFTER].map(num),
     }
 }
 
@@ -150,10 +155,7 @@ pub enum SourcePlan {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextPlan {
     pub text: String,
-    pub font: usize,
-    pub size: f64,
-    pub tracking: f64,
-    pub justify: u32,
+    pub style: mish_text::Style,
     /// Fill colour, premultiplied, in working space.
     pub color: [f64; 4],
     /// Mask pixels per layer pixel: the layer's largest scale on screen, in quarter
@@ -623,7 +625,6 @@ fn plan_layer_body(
         LayerKind::Text { text } => {
             let tau = layer_time(layer, center);
             let style = text_style(layer, tau);
-            let size = style.size;
             let rgba = match text_prop(layer, props::FILL_COLOR, tau) {
                 Some(mish_core::value::Value::Color(c)) => c,
                 _ => [1.0; 4],
@@ -636,7 +637,8 @@ fn plan_layer_body(
                 .iter()
                 .map(|(m, _, _)| m[0].hypot(m[3]).max(m[1].hypot(m[4])))
                 .fold(0.0f64, f64::max);
-            if size <= 0.0 || text.trim().is_empty() || largest <= 0.0 {
+            let flat = style.size <= 0.0 || style.stretch.contains(&0.0);
+            if flat || text.trim().is_empty() || largest <= 0.0 {
                 return Ok(Vec::new());
             }
             let scale = 2f64
@@ -645,10 +647,7 @@ fn plan_layer_body(
             (
                 SourcePlan::Text(TextPlan {
                     text: text.clone(),
-                    font: style.font,
-                    size,
-                    tracking: style.tracking,
-                    justify: style.justify.index(),
+                    style,
                     color: [r * a, g * a, b * a, a],
                     scale,
                 }),
@@ -759,9 +758,8 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
         SourcePlan::Text(t) => {
             k.u64(5);
             k.str(&t.text);
-            k.u64(t.font as u64);
-            k.u64(u64::from(t.justify));
-            k.f64s(&[t.size, t.tracking, t.scale]);
+            k.f64s(&t.style.numbers());
+            k.f64s(&[t.scale]);
             k.f64s(&t.color);
         }
     }

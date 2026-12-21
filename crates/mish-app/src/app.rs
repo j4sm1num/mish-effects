@@ -59,6 +59,8 @@ pub const SHOWABLE: &[&str] = &[
     "unsaved",
     "graph",
     "speed",
+    "character",
+    "paragraph",
 ];
 
 pub struct MishApp {
@@ -115,6 +117,8 @@ mod handle_tests;
 mod ops;
 #[cfg(test)]
 mod scenario;
+#[cfg(test)]
+mod text_tests;
 #[cfg(test)]
 mod viewer_tests;
 
@@ -191,11 +195,23 @@ impl MishApp {
         let mut dock = DockState::new(vec![Panel::Composition]);
         let surface = dock.main_surface_mut();
         let [center, left] = surface.split_left(NodeIndex::root(), 0.22, vec![Panel::Project]);
-        let [_project, _align] = surface.split_below(left, 0.71, vec![Panel::Align]);
+        let [_project, _align] = surface.split_below(
+            left,
+            0.71,
+            vec![Panel::Align, Panel::Character, Panel::Paragraph],
+        );
         let [center, _bottom] =
             surface.split_below(center, 0.6, vec![Panel::Timeline, Panel::RenderQueue]);
         let [_center, _right] =
             surface.split_right(center, 0.72, vec![Panel::Properties, Panel::EffectControls]);
+        let front = match launch.show.as_deref() {
+            Some("character") => Some(Panel::Character),
+            Some("paragraph") => Some(Panel::Paragraph),
+            _ => None,
+        };
+        if let Some(tab) = front.and_then(|p| dock.find_tab(&p)) {
+            let _ = dock.set_active_tab(tab);
+        }
         let dialog = match launch.show.as_deref() {
             Some("palette") => Dialog::Palette(Default::default()),
             Some("settings") => Dialog::Settings,
@@ -206,7 +222,7 @@ impl MishApp {
                 &[("n", 1i64.into())],
             ))),
             Some("unsaved") => Dialog::Unsaved(After::Quit),
-            Some("graph" | "speed") => Dialog::None,
+            Some("graph" | "speed" | "character" | "paragraph") => Dialog::None,
             _ if settings.welcomed => Dialog::None,
             _ => Dialog::Welcome,
         };

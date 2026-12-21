@@ -24,6 +24,7 @@ mod queue;
 mod queue_panel;
 mod session;
 mod settings;
+mod text_panel;
 mod theme;
 mod timeline;
 mod viewer;
@@ -39,7 +40,7 @@ use theme::Theme;
 
 const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
-                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed] \
+                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";
 /// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
 /// so it follows the macOS icon grid; elsewhere the rounded tile.

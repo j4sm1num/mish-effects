@@ -30,6 +30,35 @@ fn add_text(
     mish_core::LayerRef { comp, layer: id }
 }
 
+/// A 400×200 frame shows `mask` in white for a layer at (40, 120), and nothing else.
+#[track_caller]
+fn assert_mask(px: &[f32], w: u32, mask: &mish_text::Raster) {
+    let (ox, oy) = (40 + mask.origin[0] as i64, 120 + mask.origin[1] as i64);
+    let mut worst = 0.0f32;
+    let mut lit = 0;
+    for y in 0..200i64 {
+        for x in 0..400i64 {
+            let (mx, my) = (x - ox, y - oy);
+            let want = if mx >= 0
+                && my >= 0
+                && mx < i64::from(mask.width)
+                && my < i64::from(mask.height)
+            {
+                f32::from(mask.alpha[(my as u32 * mask.width + mx as u32) as usize]) / 255.0
+            } else {
+                0.0
+            };
+            let got = at(px, w, x as u32, y as u32);
+            worst = worst.max((got[0] - want).abs()).max((got[3] - 1.0).abs());
+            if got[0] > 0.5 {
+                lit += 1;
+            }
+        }
+    }
+    assert!(lit > 1500, "text drawn: {lit} pixels");
+    assert!(worst <= 1.0 / 255.0 + 1e-4, "worst difference {worst}");
+}
+
 /// White text on black at 100 %: the mask's texels sit on the pixel grid, so every pixel
 /// is the mask's coverage.
 #[test]
@@ -47,30 +76,43 @@ fn text_draws_its_mask_where_the_layer_is() {
         },
         1.0,
     );
-    let (ox, oy) = (40 + mask.origin[0] as i64, 120 + mask.origin[1] as i64);
-    let mut worst = 0.0f32;
-    let mut lit = 0;
-    for y in 0..200i64 {
-        for x in 0..400i64 {
-            let (mx, my) = (x - ox, y - oy);
-            let want = if mx >= 0
-                && my >= 0
-                && mx < i64::from(mask.width)
-                && my < i64::from(mask.height)
-            {
-                f32::from(mask.alpha[(my as u32 * mask.width + mx as u32) as usize]) / 255.0
-            } else {
-                0.0
-            };
-            let got = at(&px, w, x as u32, y as u32);
-            worst = worst.max((got[0] - want).abs()).max((got[3] - 1.0).abs());
-            if got[0] > 0.5 {
-                lit += 1;
-            }
-        }
+    assert_mask(&px, w, &mask);
+}
+
+/// Every character and paragraph property reaches the mask, and changing one draws the
+/// text again instead of taking it from a cache.
+#[test]
+fn character_and_paragraph_settings_are_drawn() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let t = add_text(&mut b, comp, "Hi\nthere", 64.0, [40.0, 120.0]);
+    let mut style = mish_text::Style {
+        size: 64.0,
+        ..mish_text::Style::default()
+    };
+    type Change = (&'static str, f64, fn(&mut mish_text::Style));
+    let changes: [Change; 9] = [
+        (props::LEADING, 40.0, |s| s.leading = 40.0),
+        (props::BASELINE_SHIFT, 12.0, |s| s.baseline_shift = 12.0),
+        (props::CHAR_WIDTH, 150.0, |s| s.stretch[0] = 1.5),
+        (props::CHAR_HEIGHT, 80.0, |s| s.stretch[1] = 0.8),
+        (props::INDENT_LEFT, 20.0, |s| s.indent[0] = 20.0),
+        (props::INDENT_RIGHT, 9.0, |s| s.indent[1] = 9.0),
+        (props::INDENT_FIRST, -8.0, |s| s.indent[2] = -8.0),
+        (props::SPACE_BEFORE, 6.0, |s| s.space[0] = 6.0),
+        (props::SPACE_AFTER, 3.0, |s| s.space[1] = 3.0),
+    ];
+    for (name, value, change) in changes {
+        b.ap(Command::InsertProperty {
+            at: t,
+            path: path(&[props::TEXT, name]),
+            prop: mish_core::Property::new(Value::Scalar(value)),
+        });
+        change(&mut style);
+        let (w, px) = render(&mut e, b.p(), comp, 0);
+        assert_mask(&px, w, &mish_text::rasterize("Hi\nthere", &style, 1.0));
     }
-    assert!(lit > 1500, "text drawn: {lit} pixels");
-    assert!(worst <= 1.0 / 255.0 + 1e-4, "worst difference {worst}");
 }
 
 /// Colour, size and scale: a red text at twice the size scaled to 50 % covers the same

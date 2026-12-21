@@ -8,6 +8,8 @@
 //! Layout follows the convention of motion graphics tools: the layer's origin is on the
 //! baseline of the first line, at its left end, centre or right end depending on the
 //! justification; lines below step down by the leading (120 % of the size by default).
+//! Without a box to wrap in every line is a paragraph of its own, so paragraph spacing
+//! goes between all lines, and the first line indent moves each of them.
 //!
 //! The fonts are the ones the program ships (IBM Plex), so a project renders the same on
 //! every system. System fonts, wrapping in a box, text animators and per-character
@@ -85,6 +87,14 @@ pub struct Style {
     pub justify: Justify,
     /// Distance between baselines in pixels; 0 means 120 % of the size.
     pub leading: f64,
+    /// How far the characters are raised above their line, in pixels.
+    pub baseline_shift: f64,
+    /// Width and height of the characters, 1 as designed. Tracking widens with them.
+    pub stretch: [f64; 2],
+    /// Indents from the left and the right, and of a paragraph's first line, in pixels.
+    pub indent: [f64; 3],
+    /// Space before and after a paragraph, in pixels; none before the first one.
+    pub space: [f64; 2],
 }
 
 impl Default for Style {
@@ -95,17 +105,58 @@ impl Default for Style {
             tracking: 0.0,
             justify: Justify::Left,
             leading: 0.0,
+            baseline_shift: 0.0,
+            stretch: [1.0; 2],
+            indent: [0.0; 3],
+            space: [0.0; 2],
         }
     }
 }
 
+/// The distance between baselines that goes with a size.
+pub fn auto_leading(size: f64) -> f64 {
+    size * 1.2
+}
+
 impl Style {
     fn line_step(&self) -> f64 {
-        if self.leading > 0.0 {
+        let leading = if self.leading > 0.0 {
             self.leading
         } else {
-            self.size * 1.2
-        }
+            auto_leading(self.size)
+        };
+        leading + self.space[0] + self.space[1]
+    }
+
+    /// Every number of the style, for telling styles apart in a cache.
+    pub fn numbers(&self) -> [f64; 13] {
+        // Taken apart, so that a new field cannot be left out.
+        let Style {
+            font,
+            size,
+            tracking,
+            justify,
+            leading,
+            baseline_shift,
+            stretch: [w, h],
+            indent: [left, right, first],
+            space: [before, after],
+        } = *self;
+        [
+            font as f64,
+            size,
+            tracking,
+            f64::from(justify.index()),
+            leading,
+            baseline_shift,
+            w,
+            h,
+            left,
+            right,
+            first,
+            before,
+            after,
+        ]
     }
 }
 
@@ -151,12 +202,14 @@ pub fn layout(text: &str, style: &Style) -> Vec<Placed> {
             .units_per_em
             .max(1),
     );
-    let k = style.size / upem;
-    let track = style.tracking / 1000.0 * style.size;
+    let kx = style.size / upem * style.stretch[0];
+    let ky = style.size / upem * style.stretch[1];
+    let track = style.tracking / 1000.0 * style.size * style.stretch[0];
+    let [left, right, first] = style.indent;
     let mut out = Vec::new();
     for (i, line) in text.split('\n').enumerate() {
         let line = line.trim_end_matches('\r');
-        let y = i as f64 * style.line_step();
+        let y = i as f64 * style.line_step() - style.baseline_shift;
         if line.is_empty() {
             continue;
         }
@@ -172,17 +225,17 @@ pub fn layout(text: &str, style: &Style) -> Vec<Placed> {
         for (info, pos) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
             glyphs.push(Placed {
                 glyph: info.glyph_id,
-                x: pen + f64::from(pos.x_offset) * k,
-                y: y - f64::from(pos.y_offset) * k,
+                x: pen + f64::from(pos.x_offset) * kx,
+                y: y - f64::from(pos.y_offset) * ky,
             });
-            pen += f64::from(pos.x_advance) * k + track;
+            pen += f64::from(pos.x_advance) * kx + track;
         }
         // Tracking goes between characters, not after the last one.
         let width = if glyphs.is_empty() { 0.0 } else { pen - track };
         let shift = match style.justify {
-            Justify::Left => 0.0,
-            Justify::Center => -width / 2.0,
-            Justify::Right => -width,
+            Justify::Left => left + first,
+            Justify::Center => (left + first - right - width) / 2.0,
+            Justify::Right => -right - width,
         };
         out.extend(glyphs.into_iter().map(|g| Placed {
             x: g.x + shift,
@@ -211,32 +264,33 @@ struct Pen {
     b: tiny_skia::PathBuilder,
     x: f32,
     y: f32,
-    k: f32,
+    kx: f32,
+    ky: f32,
 }
 
 impl OutlinePen for Pen {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.b.move_to(self.x + x * self.k, self.y - y * self.k);
+        self.b.move_to(self.x + x * self.kx, self.y - y * self.ky);
     }
     fn line_to(&mut self, x: f32, y: f32) {
-        self.b.line_to(self.x + x * self.k, self.y - y * self.k);
+        self.b.line_to(self.x + x * self.kx, self.y - y * self.ky);
     }
     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
         self.b.quad_to(
-            self.x + cx0 * self.k,
-            self.y - cy0 * self.k,
-            self.x + x * self.k,
-            self.y - y * self.k,
+            self.x + cx0 * self.kx,
+            self.y - cy0 * self.ky,
+            self.x + x * self.kx,
+            self.y - y * self.ky,
         );
     }
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
         self.b.cubic_to(
-            self.x + cx0 * self.k,
-            self.y - cy0 * self.k,
-            self.x + cx1 * self.k,
-            self.y - cy1 * self.k,
-            self.x + x * self.k,
-            self.y - y * self.k,
+            self.x + cx0 * self.kx,
+            self.y - cy0 * self.ky,
+            self.x + cx1 * self.kx,
+            self.y - cy1 * self.ky,
+            self.x + x * self.kx,
+            self.y - y * self.ky,
         );
     }
     fn close(&mut self) {
@@ -254,7 +308,8 @@ fn outline(text: &str, style: &Style, scale: f64) -> Option<tiny_skia::Path> {
         b: tiny_skia::PathBuilder::new(),
         x: 0.0,
         y: 0.0,
-        k: 1.0,
+        kx: style.stretch[0] as f32,
+        ky: style.stretch[1] as f32,
     };
     for g in layout(text, style) {
         let Some(glyph) = glyphs.get(GlyphId::new(g.glyph)) else {
@@ -353,6 +408,68 @@ mod tests {
         assert!(bounds("   ", &style).is_none());
         for j in [Justify::Left, Justify::Center, Justify::Right] {
             assert_eq!(Justify::from_index(j.index()), j);
+        }
+    }
+
+    #[test]
+    fn lines_step_by_the_leading_and_paragraph_space() {
+        let ys = |s: &Style| {
+            let mut y: Vec<f64> = layout("a\nb\nc", s).iter().map(|g| g.y).collect();
+            y.dedup();
+            y
+        };
+        let mut s = Style::default();
+        assert_eq!(ys(&s), [0.0, 96.0 * 1.2, 2.0 * 96.0 * 1.2]);
+        s.leading = 50.0;
+        assert_eq!(ys(&s), [0.0, 50.0, 100.0]);
+        s.space = [10.0, 5.0];
+        assert_eq!(ys(&s), [0.0, 65.0, 130.0], "the first line stays");
+        s.baseline_shift = 7.0;
+        assert_eq!(ys(&s), [-7.0, 58.0, 123.0], "up is up");
+    }
+
+    #[test]
+    fn characters_stretch_from_the_baseline() {
+        let plain = Style {
+            tracking: 100.0,
+            ..Style::default()
+        };
+        let wide = Style {
+            stretch: [2.0, 0.5],
+            ..plain.clone()
+        };
+        let (a, b) = (layout("Hill", &plain), layout("Hill", &wide));
+        assert!(
+            a.iter()
+                .zip(&b)
+                .all(|(a, b)| (a.x * 2.0 - b.x).abs() < 1e-9)
+        );
+        let (a, b) = (
+            bounds("Hill", &plain).expect("glyphs"),
+            bounds("Hill", &wide).expect("glyphs"),
+        );
+        for (i, k) in [2.0, 0.5, 2.0, 0.5].into_iter().enumerate() {
+            assert!((a[i] * k - b[i]).abs() < 1e-2, "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn indents_go_by_the_justification() {
+        let x = |justify, indent| {
+            let s = Style {
+                justify,
+                indent,
+                ..Style::default()
+            };
+            layout("Hi", &s)[0].x
+        };
+        for (j, moved) in [
+            (Justify::Left, 30.0 + 5.0),
+            (Justify::Center, (30.0 + 5.0 - 10.0) / 2.0),
+            (Justify::Right, -10.0),
+        ] {
+            let d = x(j, [30.0, 10.0, 5.0]) - x(j, [0.0; 3]);
+            assert!((d - moved).abs() < 1e-9, "{j:?}: {d}");
         }
     }
 

@@ -1332,9 +1332,8 @@ impl Engine {
         let key = {
             let mut k = crate::plan::Key::new();
             k.str(&t.text);
-            k.u64(t.font as u64);
-            k.u64(u64::from(t.justify));
-            k.f64s(&[t.size, t.tracking, t.scale]);
+            k.f64s(&t.style.numbers());
+            k.f64s(&[t.scale]);
             k.finish()
         };
         let raster = match self.texts.iter().position(|(k, _)| *k == key) {
@@ -1345,14 +1344,7 @@ impl Engine {
                 r
             }
             None => {
-                let style = mish_text::Style {
-                    font: t.font,
-                    size: t.size,
-                    tracking: t.tracking,
-                    justify: mish_text::Justify::from_index(t.justify),
-                    leading: 0.0,
-                };
-                let r = Arc::new(mish_text::rasterize(&t.text, &style, t.scale));
+                let r = Arc::new(mish_text::rasterize(&t.text, &t.style, t.scale));
                 self.texts.push((key, r.clone()));
                 if self.texts.len() > KEEP {
                     self.texts.remove(0);

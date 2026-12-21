@@ -9,6 +9,7 @@
 use crate::fields::{self, Format};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
+use crate::text_panel::{self, Texts};
 use crate::theme::LEMON;
 use crate::timeline::{Edit, transform_props};
 use crate::widgets;
@@ -223,7 +224,7 @@ fn section(ui: &mut Ui, key: &str) {
 
 /// A gesture for a colour picker drag: kept while the pointer is down, so one drag across
 /// the picker is one undo step.
-fn picker_gesture(ui: &Ui, id: egui::Id) -> Gesture {
+pub fn picker_gesture(ui: &Ui, id: egui::Id) -> Gesture {
     let key = id.with("picker-gesture");
     let down = ui.input(|i| i.pointer.any_down());
     let kept: Option<Gesture> = ui.data(|d| d.get_temp(key));
@@ -262,7 +263,7 @@ fn from_picker(c: [f32; 4], encoded: bool) -> [f64; 4] {
 }
 
 /// A colour's button with its picker; the new colour while it changes.
-fn colour_button(ui: &mut Ui, c: [f64; 4], encoded: bool) -> Option<[f64; 4]> {
+pub fn colour_button(ui: &mut Ui, c: [f64; 4], encoded: bool) -> Option<[f64; 4]> {
     let mut rgba = to_picker(c, encoded);
     ui.color_edit_button_rgba_unmultiplied(&mut rgba)
         .changed()
@@ -301,8 +302,6 @@ fn text_section(
     encoded: bool,
     edits: &mut Vec<Edit>,
 ) {
-    use mish_core::layer::props;
-    use mish_core::property::path;
     section(ui, "prop-text");
     // The text itself; it changes when the field is left.
     let key = egui::Id::unique(("props-text", comp_id, layer));
@@ -329,134 +328,15 @@ fn text_section(
             ));
         }
     }
-    let t = |n: &str| path(&[props::TEXT, n]);
-    // Text layers from older projects lack some of these: they show the default and get
-    // the property on the first change.
-    let defaults = Layer::text(
-        "",
-        "",
-        mish_text::DEFAULT_FONT,
-        96.0,
-        Time::ZERO,
-        Time::ZERO,
-    );
-    let value = |n: &str| {
-        let p = l.props.get(&t(n)).or_else(|| defaults.props.get(&t(n)))?;
-        Some((p.clone(), mish_anim::eval::value_at(p, tau)))
+    let texts = Texts {
+        comp_id,
+        layers: vec![(layer, l, tau)],
+        encoded,
     };
-    let set_command = |at: LayerRef, path: &[String], prop: &Property, tau: Time, v: Value| {
-        if l.props.get(path).is_some() {
-            set_command(at, path, prop, tau, v)
-        } else {
-            Command::InsertProperty {
-                at,
-                path: path.to_vec(),
-                prop: Property::new(v),
-            }
-        }
-    };
-    // Font.
-    if let Some((prop, Value::Text(font))) = value(props::FONT) {
-        row(ui, "prop-font", |ui| {
-            egui::ComboBox::from_id_salt(("props_font", comp_id, layer))
-                .selected_text(font.as_str())
-                .width(180.0)
-                .show_ui(ui, |ui| {
-                    for (name, _) in mish_text::FONTS {
-                        if ui.selectable_label(font == *name, *name).clicked() {
-                            edits.push((
-                                set_command(
-                                    at,
-                                    &t(props::FONT),
-                                    &prop,
-                                    tau,
-                                    Value::Text((*name).to_owned()),
-                                ),
-                                None,
-                            ));
-                        }
-                    }
-                });
-        });
-    }
-    // Size and tracking: numbers, animatable.
-    for (key, name, fmt) in [
-        (
-            "prop-font-size",
-            props::FONT_SIZE,
-            Format::plain(0.5).suffix(" px").range(1.0, 2000.0),
-        ),
-        (
-            "prop-tracking",
-            props::TRACKING,
-            Format::plain(1.0).range(-1000.0, 5000.0),
-        ),
-    ] {
-        if let Some((prop, Value::Scalar(v))) = value(name) {
-            row(ui, key, |ui| {
-                if let Some(c) = fields::number(
-                    ui,
-                    egui::Id::unique(("props-num", comp_id, layer, name)),
-                    v,
-                    fmt,
-                    90.0,
-                    prop.is_animated(),
-                    tr(key),
-                ) {
-                    edits.push((
-                        set_command(at, &t(name), &prop, tau, Value::Scalar(c.value)),
-                        c.gesture,
-                    ));
-                }
-            });
-        }
-    }
-    // Fill colour.
-    if let Some((prop, Value::Color(c))) = value(props::FILL_COLOR) {
-        row(ui, "prop-fill", |ui| {
-            let id = egui::Id::unique(("props-fill", comp_id, layer));
-            if let Some(c) = colour_button(ui, c, encoded) {
-                let g = picker_gesture(ui, id);
-                edits.push((
-                    set_command(at, &t(props::FILL_COLOR), &prop, tau, Value::Color(c)),
-                    Some(g),
-                ));
-            }
-        });
-    }
-    // Justification.
-    if let Some((prop, Value::Enum(j))) = value(props::JUSTIFY) {
-        row(ui, "prop-justify", |ui| {
-            let p = widgets::palette(ui);
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (i, (icon, key)) in [
-                (Icon::AlignLeft, "justify-left"),
-                (Icon::AlignCenter, "justify-center"),
-                (Icon::AlignRight, "justify-right"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let on = j == i as u32;
-                let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-                let bg = if on {
-                    p.selection()
-                } else if resp.hovered() {
-                    p.hover
-                } else {
-                    egui::Color32::TRANSPARENT
-                };
-                ui.painter().rect_filled(r, egui::CornerRadius::same(4), bg);
-                icons::paint(ui, icon, r.shrink(5.0), if on { LEMON } else { p.text_dim });
-                if resp.on_hover_text(tr(key)).clicked() && !on {
-                    edits.push((
-                        set_command(at, &t(props::JUSTIFY), &prop, tau, Value::Enum(i as u32)),
-                        None,
-                    ));
-                }
-            }
-        });
-    }
+    text_panel::character(ui, "properties", &texts, edits);
+    row(ui, "prop-justify", |ui| {
+        text_panel::justify(ui, &texts, edits)
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
