@@ -23,11 +23,13 @@ pub enum Panel {
     EffectControls,
     Properties,
     RenderQueue,
+    Align,
 }
 
 impl Panel {
     #[cfg(test)]
-    pub const ALL: [Panel; 6] = [
+    pub const ALL: [Panel; 7] = [
+        Panel::Align,
         Panel::RenderQueue,
         Panel::Project,
         Panel::Composition,
@@ -44,6 +46,7 @@ impl Panel {
             Panel::EffectControls => "panel-effect-controls",
             Panel::Properties => "panel-properties",
             Panel::RenderQueue => "panel-render-queue",
+            Panel::Align => "panel-align",
         }
     }
 }
@@ -362,6 +365,26 @@ impl TabViewer for Panels<'_> {
             (Panel::RenderQueue, s) => {
                 let project = s.map(|s| s.doc.project());
                 crate::queue_panel::show(ui, self.queue, project);
+            }
+            (Panel::Align, s) => {
+                let open = s.and_then(|s| {
+                    let id = (*self.active_comp)?;
+                    Some((s.doc.project(), id, s.doc.project().comp(id)?))
+                });
+                let Some((project, id, comp)) = open else {
+                    widgets::empty(ui, Icon::LayersLeft, no_comp, "");
+                    return;
+                };
+                let frame = self.times.get(&id).copied().unwrap_or(0);
+                let selected = &self.timelines.entry(id).or_default().selected;
+                let scene = crate::align::Scene {
+                    project,
+                    comp_id: id,
+                    comp,
+                    t: comp.settings.frame_rate.frame_to_time(frame),
+                };
+                let layers = scene.layers(|l| selected.contains(&l));
+                crate::align::show(ui, &scene, &layers, &mut self.pending);
             }
             (Panel::EffectControls | Panel::Properties, s) => {
                 let picked = s.and_then(|s| {

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod actions;
+mod align;
 mod app;
 mod dialogs;
 mod fields;

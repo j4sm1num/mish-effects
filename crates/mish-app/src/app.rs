@@ -107,6 +107,8 @@ pub struct MishApp {
 }
 
 #[cfg(test)]
+mod align_tests;
+#[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
 mod handle_tests;
@@ -188,7 +190,8 @@ impl MishApp {
         // Start on the composition with the most layers (the first one on a tie).
         let mut dock = DockState::new(vec![Panel::Composition]);
         let surface = dock.main_surface_mut();
-        let [center, _left] = surface.split_left(NodeIndex::root(), 0.22, vec![Panel::Project]);
+        let [center, left] = surface.split_left(NodeIndex::root(), 0.22, vec![Panel::Project]);
+        let [_project, _align] = surface.split_below(left, 0.71, vec![Panel::Align]);
         let [center, _bottom] =
             surface.split_below(center, 0.6, vec![Panel::Timeline, Panel::RenderQueue]);
         let [_center, _right] =

@@ -19,10 +19,10 @@ use mish_core::time::{FLICKS_PER_SECOND, FrameRate};
 use mish_core::{Command, Id, Time, Value};
 
 const COMP: Id = Id(1);
-const BOX: Id = Id(2);
-const OTHER: Id = Id(3);
+pub(super) const BOX: Id = Id(2);
+pub(super) const OTHER: Id = Id(3);
 
-fn tr(name: &str) -> Vec<String> {
+pub(super) fn tr(name: &str) -> Vec<String> {
     path(&[props::TRANSFORM, name])
 }
 
@@ -31,7 +31,7 @@ fn frame(n: i64) -> Time {
 }
 
 /// A solid with its anchor point in the middle, which is at `at`.
-fn solid(name: &str, size: [u32; 2], at: [f64; 2]) -> Layer {
+pub(super) fn solid(name: &str, size: [u32; 2], at: [f64; 2]) -> Layer {
     let mut l = Layer::new(
         name,
         LayerKind::Solid {
@@ -53,12 +53,12 @@ fn solid(name: &str, size: [u32; 2], at: [f64; 2]) -> Layer {
 }
 
 /// 200×100 in the middle of the composition.
-fn the_box() -> Layer {
+pub(super) fn the_box() -> Layer {
     solid("Box", [200, 100], [320.0, 180.0])
 }
 
 /// Its position goes from (120, 180) through (320, 180) to (520, 180).
-fn the_moving_box() -> Layer {
+pub(super) fn the_moving_box() -> Layer {
     let mut l = the_box();
     let mut p = Property::spatial(Value::Vec3([320.0, 180.0, 0.0]));
     for (f, x) in [(0, 120.0), (20, 320.0), (40, 520.0)] {
@@ -68,8 +68,8 @@ fn the_moving_box() -> Layer {
     l
 }
 
-struct Bench {
-    h: Harness<'static, MishApp>,
+pub(super) struct Bench {
+    pub(super) h: Harness<'static, MishApp>,
     /// Where the composition's corner is on screen, and points per composition pixel.
     origin: Pos2,
     scale: f32,
@@ -79,7 +79,7 @@ impl Bench {
     /// A window with a 640×360 composition; the first layer is on top. `Box` has to be
     /// among them, unturned: the view is measured on its handles, then nothing is
     /// selected.
-    fn new(layers: Vec<(Id, Layer)>) -> Bench {
+    pub(super) fn new(layers: Vec<(Id, Layer)>) -> Bench {
         let mut s = Session::untitled();
         s.apply_in(
             Command::AddComp {
@@ -143,12 +143,12 @@ impl Bench {
         b
     }
 
-    fn go_to(&mut self, f: i64) {
+    pub(super) fn go_to(&mut self, f: i64) {
         self.h.state_mut().times.insert(COMP, f);
         self.h.run_steps(2);
     }
 
-    fn select(&mut self, ids: &[Id]) {
+    pub(super) fn select(&mut self, ids: &[Id]) {
         let st = self.h.state_mut().timelines.entry(COMP).or_default();
         st.selected = ids.iter().copied().collect();
         self.h.run_steps(2);
@@ -197,12 +197,12 @@ impl Bench {
         self.h.run_steps(2);
     }
 
-    fn undo(&mut self) {
+    pub(super) fn undo(&mut self) {
         self.h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Z);
         self.h.run_steps(3);
     }
 
-    fn prop(&self, id: Id, name: &str) -> Property {
+    pub(super) fn prop(&self, id: Id, name: &str) -> Property {
         self.h
             .state()
             .session
@@ -215,12 +215,12 @@ impl Bench {
     }
 
     #[track_caller]
-    fn assert_value(&self, id: Id, name: &str, want: &[f64]) {
+    pub(super) fn assert_value(&self, id: Id, name: &str, want: &[f64]) {
         close(&self.prop(id, name).value.components(), want, name);
     }
 
     #[track_caller]
-    fn assert_key(&self, index: usize, want: &[f64]) {
+    pub(super) fn assert_key(&self, index: usize, want: &[f64]) {
         let p = self.prop(BOX, props::POSITION);
         close(&p.keys[index].value.components(), want, "key");
     }

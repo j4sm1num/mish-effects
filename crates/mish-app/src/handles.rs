@@ -130,6 +130,61 @@ fn corners(m: &Affine2, r: [f64; 4]) -> [[f64; 2]; 4] {
     [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(|p| m.apply(p))
 }
 
+/// The box around a layer in composition pixels: left, top, right, bottom.
+pub fn bounds(project: &Project, comp: &Comp, t: Time, id: Id, l: &Layer) -> Option<[f64; 4]> {
+    let r = source_rect(project, l, layer_time(l, t))?;
+    let q = corners(&Affine2::of(&world_matrix(comp, id, t)), r);
+    Some(q.iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        },
+    ))
+}
+
+/// Commands that move a layer by `by` composition pixels at time `t`, whatever its parent
+/// does. None come out if the parent is flattened to a line.
+pub fn move_by(comp_id: Id, comp: &Comp, t: Time, id: Id, l: &Layer, by: [f64; 2]) -> Vec<Command> {
+    let tr = |n: &str| path(&[props::TRANSFORM, n]);
+    let parent = l.parent.map_or(Affine2::IDENTITY, |p| {
+        Affine2::of(&world_matrix(comp, p, t))
+    });
+    let Some(inv) = parent.inverse() else {
+        return Vec::new();
+    };
+    let at = LayerRef {
+        comp: comp_id,
+        layer: id,
+    };
+    let (tau, dp) = (layer_time(l, t), inv.linear(by));
+    if l.position_separated {
+        return [(props::POSITION_X, dp[0]), (props::POSITION_Y, dp[1])]
+            .into_iter()
+            .filter_map(|(n, delta)| {
+                let prop = l.props.get(&tr(n))?;
+                let v = Value::Scalar(scalar_at(prop, tau) + delta);
+                Some(set_command(at, &tr(n), prop, tau, v))
+            })
+            .collect();
+    }
+    let Some(prop) = l.props.get(&tr(props::POSITION)) else {
+        return Vec::new();
+    };
+    let v = vec3_at(prop, tau);
+    let next = with_xy(&prop.value, v[0] + dp[0], v[1] + dp[1]);
+    vec![set_command(at, &tr(props::POSITION), prop, tau, next)]
+}
+
 /// True if `p` is inside the convex quad `q` (either winding).
 pub fn inside(q: &[[f64; 2]; 4], p: [f64; 2]) -> bool {
     let mut sign = 0.0;
@@ -727,29 +782,8 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
             }
             let mut commands = Vec::new();
             for (id, l) in layers {
-                let tau = layer_time(l, h.t);
-                let dp = match h.parent(l).inverse() {
-                    Some(inv) => inv.linear([f64::from(d.x), f64::from(d.y)]),
-                    None => continue,
-                };
-                if l.position_separated {
-                    for (n, delta) in [(props::POSITION_X, dp[0]), (props::POSITION_Y, dp[1])] {
-                        if let Some(prop) = l.props.get(&tr(n)) {
-                            let v = Value::Scalar(scalar_at(prop, tau) + delta);
-                            commands.push(set_command(h.at(*id), &tr(n), prop, tau, v));
-                        }
-                    }
-                } else if let Some(prop) = l.props.get(&tr(props::POSITION)) {
-                    let v = vec3_at(prop, tau);
-                    let next = with_xy(&prop.value, v[0] + dp[0], v[1] + dp[1]);
-                    commands.push(set_command(
-                        h.at(*id),
-                        &tr(props::POSITION),
-                        prop,
-                        tau,
-                        next,
-                    ));
-                }
+                let by = [f64::from(d.x), f64::from(d.y)];
+                commands.extend(move_by(h.comp_id, h.comp, h.t, *id, l, by));
             }
             push(h, commands, *gesture);
         }
