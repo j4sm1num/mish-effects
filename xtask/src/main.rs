@@ -4,6 +4,7 @@
 
 mod icons;
 mod layers;
+mod package;
 mod parity;
 
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ cargo xtask <task>
   parity    count docs/PARITY.md statuses and update its summary block
   fidelity  render tools/ae-reference/scenes.json in MISH and compare with After Effects
             renders: cargo xtask fidelity [<folder with EXR renders>] (docs/FIDELITY.md)
+  package   installers for this system in out/package (docs/PACKAGING.md)
   help      this text";
 
 pub type Result<T = ()> = std::result::Result<T, String>;
@@ -31,6 +33,7 @@ fn main() -> ExitCode {
         "layers" => layers::check(&root()),
         "icons" => icons::generate(&root()),
         "parity" => parity::run(&root()),
+        "package" => package::run(&root()),
         "fidelity" => fidelity(&args[1..]),
         "help" | "-h" | "--help" => {
             println!("{HELP}");

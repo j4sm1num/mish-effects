@@ -10,6 +10,8 @@
 #   FFMPEG_CACHE_KEY which FFmpeg the build was made against, part of the Rust cache key:
 #                    a cached build keeps the library paths and bindings of the FFmpeg it
 #                    saw, so a different FFmpeg must not reuse it.
+# MISH_FFMPEG=conda takes conda-forge's build on Apple silicon too: it runs on older
+# systems than the one it was built on, which Homebrew's does not, so packages use it.
 set -euo pipefail
 
 builds=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
@@ -17,7 +19,7 @@ dir="$RUNNER_TEMP/ffmpeg"
 
 case "$RUNNER_OS" in
   macOS)
-    if [ "$(uname -m)" = arm64 ]; then
+    if [ "$(uname -m)" = arm64 ] && [ "${MISH_FFMPEG:-}" != conda ]; then
       brew install ffmpeg
       # The opt link stays put when Homebrew moves to a new revision; Cellar paths do not.
       echo "FFMPEG_DIR=$(brew --prefix ffmpeg)" >> "$GITHUB_ENV"
@@ -25,8 +27,9 @@ case "$RUNNER_OS" in
     else
       # Homebrew has no bottles for Intel Macs any more (Tier 3): it compiles FFmpeg and
       # its whole dependency tree, over an hour, and failed linking an unrelated Python.
-      # conda-forge publishes FFmpeg 9.1 GPL for osx-64 with headers, dylibs and tools.
-      curl -fsSL https://micro.mamba.pm/api/micromamba/osx-64/latest \
+      # conda-forge publishes FFmpeg 9.1 GPL for both with headers, dylibs and tools.
+      if [ "$(uname -m)" = arm64 ]; then platform=osx-arm64; else platform=osx-64; fi
+      curl -fsSL "https://micro.mamba.pm/api/micromamba/$platform/latest" \
         | tar -xj -C "$RUNNER_TEMP" bin/micromamba
       "$RUNNER_TEMP/bin/micromamba" create --yes --quiet \
         --root-prefix "$RUNNER_TEMP/mamba" --prefix "$dir" \

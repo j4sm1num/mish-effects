@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-mish-project">
+    <comment>MISH Effects project</comment>
+    <comment xml:lang="ru">Проект MISH Effects</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.mish"/>
+    <icon name="mish-effects"/>
+  </mime-type>
+</mime-info>

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=MISH Effects
+GenericName=Motion Graphics and Compositing
+GenericName[ru]=Анимация и композитинг
+Comment=Animate, composite and render video
+Comment[ru]=Анимация, композитинг и рендер видео
+Exec=mish %f
+Icon=mish-effects
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+Keywords=video;animation;compositing;keyframes;
+Keywords[ru]=видео;анимация;композитинг;ключи;
+MimeType=application/x-mish-project;
+StartupWMClass=mish-effects
+StartupNotify=true

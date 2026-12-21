@@ -39,7 +39,7 @@ use session::Session;
 use std::process::ExitCode;
 use theme::Theme;
 
-const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
+const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
                      [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";
@@ -67,12 +67,20 @@ struct Args {
     overlays: Vec<String>,
 }
 
-fn parse_args() -> Result<Args, String> {
+fn parse_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
     let mut a = Args::default();
-    let mut it = std::env::args().skip(1);
+    let mut it = args;
     while let Some(arg) = it.next() {
-        let mut value = || it.next().ok_or_else(|| format!("{arg} needs a value"));
-        match arg.as_str() {
+        // Only a path can be something else than Unicode.
+        let Some(name) = arg.to_str() else {
+            a.open = Some(arg.into());
+            continue;
+        };
+        let mut value = || {
+            let v = it.next().and_then(|v| v.into_string().ok());
+            v.ok_or_else(|| format!("{name} needs a value"))
+        };
+        match name {
             "--open" => a.open = Some(value()?.into()),
             "--theme" => {
                 let v = value()?;
@@ -115,6 +123,8 @@ fn parse_args() -> Result<Args, String> {
                 a.show = Some(v);
             }
             "-h" | "--help" => return Err(String::new()),
+            // A project by its path alone: how file managers open one.
+            path if !path.starts_with('-') && a.open.is_none() => a.open = Some(path.into()),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -122,7 +132,7 @@ fn parse_args() -> Result<Args, String> {
 }
 
 fn main() -> ExitCode {
-    let args = match parse_args() {
+    let args = match parse_args(std::env::args_os().skip(1)) {
         Ok(a) => a,
         Err(e) => {
             if !e.is_empty() {
@@ -242,4 +252,29 @@ fn icon() -> Result<egui::IconData, String> {
         width,
         height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Args, String> {
+        parse_args(args.iter().map(std::ffi::OsString::from))
+    }
+
+    #[test]
+    fn a_project_opens_by_its_path_alone() {
+        let path = Some(std::path::PathBuf::from("my film.mish"));
+        assert_eq!(parse(&["my film.mish"]).expect("a path").open, path);
+        assert_eq!(
+            parse(&["--open", "my film.mish"]).expect("a flag").open,
+            path
+        );
+        let a = parse(&["--theme", "light", "my film.mish", "--lang", "ru"]).expect("mixed");
+        assert_eq!((a.open, a.theme), (path, Some(Theme::Light)));
+        assert_eq!(parse(&[]).expect("nothing").open, None);
+        for bad in [&["a.mish", "b.mish"][..], &["--opne"], &["--open"]] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
 }

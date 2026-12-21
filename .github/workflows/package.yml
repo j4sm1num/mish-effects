@@ -1,0 +1,139 @@
+# Installers (docs/PACKAGING.md): built when something about packaging changes or by hand,
+# then installed on clean systems, used and removed. Nothing is published from here.
+name: package
+
+on:
+  push:
+    branches: [test]
+    paths:
+      - packaging/**
+      - xtask/src/package.rs
+      - xtask/src/package/**
+      - scripts/package-smoke-*.sh
+      - scripts/ci-ffmpeg.sh
+      - .github/workflows/package.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS ARM, os: macos-15 }
+          - { name: macOS Intel, os: macos-15-intel }
+    env:
+      MISH_FFMPEG: conda
+      # The oldest system the Rust side is built for; FFmpeg's libraries may ask for more.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: FFmpeg 9.1
+        run: scripts/ci-ffmpeg.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package-${{ env.FFMPEG_CACHE_KEY }}
+
+      - name: Package
+        run: cargo xtask package
+
+      - name: Install, use, remove
+        run: |
+          ffmpeg -v error -f lavfi -i testsrc2=s=320x180:r=25:d=1 -c:v libx264 -pix_fmt yuv420p clip.mp4
+          scripts/package-smoke-macos.sh out/package/*.dmg clip.mp4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: |
+            out/package/*.dmg
+            out/package-smoke/*.png
+
+  linux:
+    name: Linux x64
+    # The oldest one there is: what is built here runs with its glibc and newer ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Headers and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libasound2-dev patchelf rpm
+
+      - name: FFmpeg 9.1
+        run: scripts/ci-ffmpeg.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package-${{ env.FFMPEG_CACHE_KEY }}
+
+      - name: Package
+        run: |
+          cargo xtask package
+          ffmpeg -v error -f lavfi -i testsrc2=s=320x180:r=25:d=1 -c:v libx264 -pix_fmt yuv420p out/package/clip.mp4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: |
+            out/package/*.deb
+            out/package/*.rpm
+            out/package/*.tar.gz
+            out/package/clip.mp4
+
+  linux-install:
+    name: Install on ${{ matrix.image }}
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04", kind: deb }
+          - { image: "ubuntu:24.04", kind: deb }
+          - { image: "debian:12", kind: deb }
+          - { image: "fedora:latest", kind: rpm }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-linux
+          path: out/package
+
+      - name: Install, use, remove
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work "${{ matrix.image }}" \
+            scripts/package-smoke-linux.sh out/package/*.${{ matrix.kind }} out/package/clip.mp4
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ strategy.job-index }}
+          path: out/package-smoke/
+          if-no-files-found: ignore
