@@ -504,6 +504,22 @@ impl Panels<'_> {
         }
         viewport::overlays(&ui.painter().with_clip_rect(img), view, img, size, scale);
         if let Some(c) = s.doc.project().comp(id) {
+            crate::handles::show(
+                ui,
+                &resp,
+                crate::handles::Handles {
+                    comp_id: id,
+                    project: s.doc.project(),
+                    comp: c,
+                    t: cs.frame_rate.frame_to_time(frame),
+                    img,
+                    scale,
+                    st: self.timelines.entry(id).or_default(),
+                    edits: &mut self.pending,
+                },
+            );
+        }
+        if let Some(c) = s.doc.project().comp(id) {
             viewport::guides(
                 ui,
                 view,

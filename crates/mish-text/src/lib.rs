@@ -63,6 +63,14 @@ impl Justify {
             _ => Justify::Left,
         }
     }
+
+    pub fn index(self) -> u32 {
+        match self {
+            Justify::Left => 0,
+            Justify::Center => 1,
+            Justify::Right => 2,
+        }
+    }
 }
 
 /// How a text is set.
@@ -260,6 +268,18 @@ fn outline(text: &str, style: &Style, scale: f64) -> Option<tiny_skia::Path> {
     pen.b.finish()
 }
 
+/// The outline's bounds in layer pixels: left, top, right, bottom. None for text without
+/// visible glyphs.
+pub fn bounds(text: &str, style: &Style) -> Option<[f64; 4]> {
+    let b = outline(text, style, 1.0)?.bounds();
+    Some([
+        f64::from(b.left()),
+        f64::from(b.top()),
+        f64::from(b.right()),
+        f64::from(b.bottom()),
+    ])
+}
+
 /// The text's coverage at `scale` mask pixels per layer pixel. An empty raster for text
 /// without visible glyphs.
 pub fn rasterize(text: &str, style: &Style, scale: f64) -> Raster {
@@ -315,6 +335,26 @@ pub fn rasterize(text: &str, style: &Style, scale: f64) -> Raster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounds_hold_the_raster() {
+        let style = Style::default();
+        let b = bounds("Hi there", &style).expect("glyphs");
+        let r = rasterize("Hi there", &style, 1.0);
+        // The raster adds a pixel of margin around the outline, on whole pixels.
+        assert!(
+            r.origin[0] <= b[0] && b[0] - r.origin[0] <= 2.0,
+            "{b:?} {:?}",
+            r.origin
+        );
+        assert!(r.origin[1] <= b[1] && b[1] - r.origin[1] <= 2.0);
+        assert!(r.origin[0] + f64::from(r.width) >= b[2]);
+        assert!(r.origin[1] + f64::from(r.height) >= b[3]);
+        assert!(bounds("   ", &style).is_none());
+        for j in [Justify::Left, Justify::Center, Justify::Right] {
+            assert_eq!(Justify::from_index(j.index()), j);
+        }
+    }
 
     #[test]
     fn every_font_loads() {

@@ -68,6 +68,37 @@ impl Default for RenderSettings {
     }
 }
 
+fn text_prop(layer: &Layer, name: &str, tau: Time) -> Option<mish_core::value::Value> {
+    layer
+        .props
+        .get(&mish_core::property::path(&[props::TEXT, name]))
+        .map(|p| mish_anim::eval::value_at(p, tau))
+}
+
+/// How a text layer is set at layer time `tau`, from its Text properties; a property it
+/// lacks takes the default a new text layer gets.
+pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
+    let num = |n: &str, d: f64| match text_prop(layer, n, tau) {
+        Some(mish_core::value::Value::Scalar(v)) => v,
+        _ => d,
+    };
+    let justify = match text_prop(layer, props::JUSTIFY, tau) {
+        Some(mish_core::value::Value::Enum(j)) => j,
+        _ => 0,
+    };
+    let font = match text_prop(layer, props::FONT, tau) {
+        Some(mish_core::value::Value::Text(f)) => mish_text::font_index(&f),
+        _ => 0,
+    };
+    mish_text::Style {
+        font,
+        size: num(props::FONT_SIZE, 96.0).max(0.0),
+        tracking: num(props::TRACKING, 0.0),
+        justify: mish_text::Justify::from_index(justify),
+        leading: 0.0,
+    }
+}
+
 /// Working pixel format chosen by the project's bit depth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Depth {
@@ -591,31 +622,14 @@ fn plan_layer_body(
         }
         LayerKind::Text { text } => {
             let tau = layer_time(layer, center);
-            let get = |n: &str| {
-                layer
-                    .props
-                    .get(&mish_core::property::path(&[props::TEXT, n]))
-                    .map(|p| mish_anim::eval::value_at(p, tau))
-            };
-            let num = |n: &str, d: f64| match get(n) {
-                Some(mish_core::value::Value::Scalar(v)) => v,
-                _ => d,
-            };
-            let size = num(props::FONT_SIZE, 96.0).max(0.0);
-            let rgba = match get(props::FILL_COLOR) {
+            let style = text_style(layer, tau);
+            let size = style.size;
+            let rgba = match text_prop(layer, props::FILL_COLOR, tau) {
                 Some(mish_core::value::Value::Color(c)) => c,
                 _ => [1.0; 4],
             };
             let [r, g, b] = working_color(ctx, [rgba[0], rgba[1], rgba[2]]);
             let a = rgba[3].clamp(0.0, 1.0);
-            let justify = match get(props::JUSTIFY) {
-                Some(mish_core::value::Value::Enum(j)) => j,
-                _ => 0,
-            };
-            let font = match get(props::FONT) {
-                Some(mish_core::value::Value::Text(f)) => mish_text::font_index(&f),
-                _ => 0,
-            };
             // The largest scale any sample draws the layer at, in render pixels per
             // layer pixel.
             let largest = per
@@ -631,10 +645,10 @@ fn plan_layer_body(
             (
                 SourcePlan::Text(TextPlan {
                     text: text.clone(),
-                    font,
+                    font: style.font,
                     size,
-                    tracking: num(props::TRACKING, 0.0),
-                    justify,
+                    tracking: style.tracking,
+                    justify: style.justify.index(),
                     color: [r * a, g * a, b * a, a],
                     scale,
                 }),

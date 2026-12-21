@@ -18,4 +18,4 @@ pub use engine::{
     Stats, working_format,
 };
 pub use footage::FootageMedia;
-pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan};
+pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan, text_style};

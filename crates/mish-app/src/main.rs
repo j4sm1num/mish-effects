@@ -11,6 +11,7 @@ mod app;
 mod dialogs;
 mod fields;
 mod files;
+mod handles;
 mod i18n;
 mod icons;
 mod panels;
