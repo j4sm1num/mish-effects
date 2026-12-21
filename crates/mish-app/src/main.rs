@@ -31,6 +31,7 @@ mod viewer;
 mod viewport;
 mod widgets;
 mod worker;
+mod workspace;
 
 use app::{Launch, MishApp};
 use i18n::Lang;
@@ -38,7 +39,7 @@ use session::Session;
 use std::process::ExitCode;
 use theme::Theme;
 
-const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black|light] [--lang en|ru] \
+const USAGE: &str = "usage: mish [--open <project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
                      [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";
@@ -57,6 +58,7 @@ struct Args {
     open: Option<std::path::PathBuf>,
     theme: Option<Theme>,
     lang: Option<Lang>,
+    workspace: Option<workspace::Preset>,
     screenshot: Option<std::path::PathBuf>,
     show: Option<String>,
     comp: Option<String>,
@@ -75,6 +77,11 @@ fn parse_args() -> Result<Args, String> {
             "--theme" => {
                 let v = value()?;
                 a.theme = Some(Theme::from_key(&v).ok_or_else(|| format!("unknown theme {v}"))?);
+            }
+            "--workspace" => {
+                let v = value()?;
+                let p = workspace::Preset::from_key(&v);
+                a.workspace = Some(p.ok_or_else(|| format!("unknown workspace {v}"))?);
             }
             "--lang" => {
                 let v = value()?;
@@ -153,6 +160,7 @@ fn main() -> ExitCode {
         ..Default::default()
     };
     let (theme, lang, show) = (args.theme, args.lang, args.show);
+    let workspace = args.workspace;
     let (comp, frame, layer, overlays) = (args.comp, args.frame, args.layer, args.overlays);
     let res = eframe::run_native(
         APP_ID,
@@ -178,6 +186,7 @@ fn main() -> ExitCode {
                 screenshot,
                 theme,
                 lang,
+                workspace,
                 show,
                 comp,
                 frame,

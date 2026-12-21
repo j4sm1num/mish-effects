@@ -93,6 +93,7 @@ fn a_timeline_of_500_layers_stays_within_the_frame_budget() {
             adapter: "test".into(),
             screenshot: None,
             theme: None,
+            workspace: None,
             lang: Some(crate::i18n::Lang::En),
             show: None,
             comp: None,

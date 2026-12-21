@@ -338,6 +338,8 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.main_surface_border_rounding = CornerRadius::ZERO;
     s.separator.width = 1.0;
     s.separator.extra_interact_width = 4.0;
+    // The least a panel can be made; the dock moves dividers that leave less.
+    s.separator.extra = 100.0;
     s.separator.color_idle = p.base;
     s.separator.color_hovered = p.accent.gamma_multiply(0.5);
     s.separator.color_dragged = p.accent;

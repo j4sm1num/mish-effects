@@ -25,6 +25,8 @@ pub enum Dialog {
     /// The project has unsaved changes and is about to be closed.
     Unsaved(After),
     Comp(CompForm),
+    /// A name for the workspace being saved.
+    Workspace(String),
 }
 
 /// What to do once the unsaved changes are dealt with.
@@ -777,6 +779,67 @@ pub fn unsaved(ctx: &egui::Context, project: &str) -> Outcome {
         });
     if out == Outcome::Stay && resp.should_close() {
         out = Outcome::Close;
+    }
+    out
+}
+
+/// Save the panels' layout under a name. `taken` says if a workspace has it already.
+pub fn workspace(ctx: &egui::Context, name: &mut String, taken: impl Fn(&str) -> bool) -> Outcome {
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("workspace"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(360.0);
+            title(ui, tr("workspace-title"));
+            section(ui, tr("workspace-name"));
+            let field = ui.add(
+                egui::TextEdit::singleline(name)
+                    .char_limit(60)
+                    .desired_width(f32::INFINITY),
+            );
+            // Ready to type at once.
+            let shown = egui::Id::unique("workspace-shown");
+            let fresh = ui.data(|d| d.get_temp::<bool>(shown)).is_none();
+            if fresh {
+                field.request_focus();
+                ui.data_mut(|d| d.insert_temp(shown, true));
+            }
+            let valid = !name.trim().is_empty();
+            let replaces = valid && taken(name.trim());
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(if replaces {
+                    tr("workspace-replaces")
+                } else {
+                    ""
+                })
+                .size(11.0)
+                .color(widgets::palette(ui).text_dim),
+            );
+            ui.add_space(8.0);
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = tr(if replaces {
+                    "button-replace"
+                } else {
+                    "button-save"
+                });
+                let ok = egui::Button::new(egui::RichText::new(label).color(Color32::BLACK))
+                    .fill(LEMON)
+                    .min_size(Vec2::new(80.0, 26.0));
+                if ui.add_enabled(valid, ok).clicked() || valid && enter {
+                    out = Outcome::Accept;
+                }
+                if ui.button(tr("button-cancel")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    if out != Outcome::Stay {
+        ctx.data_mut(|d| d.remove::<bool>(egui::Id::unique("workspace-shown")));
     }
     out
 }

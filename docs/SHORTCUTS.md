@@ -98,6 +98,17 @@ fails when it is out of date.
 | First Frame | `Home` | `Home` |
 | Last Frame | `End` | `End` |
 
+### Window
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Standard Workspace | `⌥⌘1` | `Ctrl+Alt+1` |
+| Animation Workspace | `⌥⌘2` | `Ctrl+Alt+2` |
+| Text Workspace | `⌥⌘3` | `Ctrl+Alt+3` |
+| Review Workspace | `⌥⌘4` | `Ctrl+Alt+4` |
+| Reset Workspace | `⌥⌘0` | `Ctrl+Alt+0` |
+| Save Workspace As |  |  |
+
 ### Help
 
 | Action | macOS | Windows, Linux |

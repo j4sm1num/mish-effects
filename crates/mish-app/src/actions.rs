@@ -151,11 +151,12 @@ pub enum Group {
     Anim,
     View,
     Time,
+    Window,
     Help,
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [
+    pub const ALL: [Group; 9] = [
         Group::File,
         Group::Edit,
         Group::Comp,
@@ -163,6 +164,7 @@ impl Group {
         Group::Anim,
         Group::View,
         Group::Time,
+        Group::Window,
         Group::Help,
     ];
 
@@ -175,6 +177,7 @@ impl Group {
             Group::Anim => "menu-anim",
             Group::View => "menu-view",
             Group::Time => "menu-time",
+            Group::Window => "menu-window",
             Group::Help => "menu-help",
         }
     }
@@ -248,10 +251,28 @@ actions! {
     Forward10 = "time.forward-10", Time, "action-forward-10";
     FirstFrame = "time.first-frame", Time, "action-first-frame";
     LastFrame = "time.last-frame", Time, "action-last-frame";
+    WorkspaceStandard = "workspace.standard", Window, "action-workspace-standard";
+    WorkspaceAnimation = "workspace.animation", Window, "action-workspace-animation";
+    WorkspaceText = "workspace.text", Window, "action-workspace-text";
+    WorkspaceReview = "workspace.review", Window, "action-workspace-review";
+    WorkspaceReset = "workspace.reset", Window, "action-workspace-reset";
+    WorkspaceSave = "workspace.save-as", Window, "action-workspace-save";
     Shortcuts = "app.shortcuts", Help, "action-shortcuts";
 }
 
 impl Action {
+    /// The workspace an action opens.
+    pub fn preset(self) -> Option<crate::workspace::Preset> {
+        use crate::workspace::Preset;
+        Some(match self {
+            Action::WorkspaceStandard => Preset::Standard,
+            Action::WorkspaceAnimation => Preset::Animation,
+            Action::WorkspaceText => Preset::Text,
+            Action::WorkspaceReview => Preset::Review,
+            _ => return None,
+        })
+    }
+
     pub fn from_id(id: &str) -> Option<Action> {
         Action::ALL.iter().copied().find(|a| a.id() == id)
     }
@@ -307,6 +328,13 @@ impl Action {
             Action::Snapshot => keys![Chord::primary(P).shift()],
             Action::Compare => keys![Chord::primary(P).alt()],
             Action::Shortcuts => keys![Chord::primary(Slash)],
+            // Workspaces: the primary key and Alt with 1 to 4, and 0 for the way it was.
+            Action::WorkspaceStandard => keys![Chord::primary(Num1).alt()],
+            Action::WorkspaceAnimation => keys![Chord::primary(Num2).alt()],
+            Action::WorkspaceText => keys![Chord::primary(Num3).alt()],
+            Action::WorkspaceReview => keys![Chord::primary(Num4).alt()],
+            Action::WorkspaceReset => keys![Chord::primary(Num0).alt()],
+            Action::WorkspaceSave => keys![],
             // The view: zoom with the primary key and = - 0 1, as in documents.
             Action::ZoomIn => keys![Chord::primary(Equals)],
             Action::ZoomOut => keys![Chord::primary(Minus)],

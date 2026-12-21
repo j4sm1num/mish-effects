@@ -30,18 +30,37 @@ pub enum Panel {
 }
 
 impl Panel {
-    #[cfg(test)]
+    /// In the order of the Window menu.
     pub const ALL: [Panel; 9] = [
-        Panel::Character,
-        Panel::Paragraph,
-        Panel::Align,
-        Panel::RenderQueue,
         Panel::Project,
         Panel::Composition,
         Panel::Timeline,
-        Panel::EffectControls,
         Panel::Properties,
+        Panel::EffectControls,
+        Panel::Align,
+        Panel::Character,
+        Panel::Paragraph,
+        Panel::RenderQueue,
     ];
+
+    /// Stable name for saved workspaces.
+    pub fn id(self) -> &'static str {
+        match self {
+            Panel::Project => "project",
+            Panel::Composition => "composition",
+            Panel::Timeline => "timeline",
+            Panel::EffectControls => "effect-controls",
+            Panel::Properties => "properties",
+            Panel::RenderQueue => "render-queue",
+            Panel::Align => "align",
+            Panel::Character => "character",
+            Panel::Paragraph => "paragraph",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Panel> {
+        Panel::ALL.into_iter().find(|p| p.id() == id)
+    }
 
     pub fn title_key(self) -> &'static str {
         match self {
@@ -83,6 +102,7 @@ pub enum Request {
     CompFromFootage(Id),
     AddToComp(Id),
     CompSettings(Id),
+    HidePanel(Panel),
 }
 
 pub fn kind_key(kind: &mish_core::LayerKind) -> &'static str {
@@ -284,6 +304,13 @@ impl TabViewer for Panels<'_> {
 
     fn is_closeable(&self, _tab: &Panel) -> bool {
         false
+    }
+
+    fn context_menu(&mut self, ui: &mut egui::Ui, tab: &mut Panel, _path: egui_dock::NodePath) {
+        if ui.button(tr("panel-hide")).clicked() {
+            self.requests.push(Request::HidePanel(*tab));
+            ui.close();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Panel) {

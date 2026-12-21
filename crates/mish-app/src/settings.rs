@@ -7,6 +7,7 @@
 
 use crate::i18n::Lang;
 use crate::theme::Theme;
+use crate::workspace::Workspaces;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -28,6 +29,8 @@ pub struct Settings {
     pub scale: f32,
     /// Shortcuts that differ from the MISH scheme: action id to chords.
     pub shortcuts: BTreeMap<String, Vec<String>>,
+    /// How the panels are laid out.
+    pub workspaces: Workspaces,
     /// The first-run questions were answered.
     pub welcomed: bool,
 }
@@ -39,6 +42,7 @@ impl Default for Settings {
             theme: Theme::Graphite,
             scale: 1.0,
             shortcuts: BTreeMap::new(),
+            workspaces: Workspaces::default(),
             welcomed: false,
         }
     }
@@ -88,6 +92,9 @@ impl Settings {
         }
         if let Some(v) = field("shortcuts").and_then(|v| serde_json::from_value(v).ok()) {
             s.shortcuts = v;
+        }
+        if let Some(v) = field("workspaces").and_then(|v| serde_json::from_value(v).ok()) {
+            s.workspaces = v;
         }
         if let Some(v) = field("welcomed").and_then(|v| v.as_bool()) {
             s.welcomed = v;

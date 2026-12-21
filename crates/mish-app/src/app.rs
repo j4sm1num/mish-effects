@@ -16,8 +16,9 @@ use crate::theme::{self, LEMON, Theme};
 use crate::timeline::TimelineState;
 use crate::viewer::{View, Viewer};
 use crate::widgets;
+use crate::workspace::{Preset, Workspace, Workspaces};
 use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Vec2};
-use egui_dock::{DockArea, DockState, NodeIndex};
+use egui_dock::{DockArea, DockState};
 use mish_core::Id;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,6 +33,8 @@ pub struct Launch {
     pub screenshot: Option<PathBuf>,
     /// `--theme`: for this run only, the settings keep the user's choice.
     pub theme: Option<Theme>,
+    /// `--workspace`: the panels to start with.
+    pub workspace: Option<Preset>,
     /// `--lang`: for this run only.
     pub lang: Option<Lang>,
     /// `--show`: open a window at start, for screenshots of it.
@@ -121,6 +124,8 @@ mod scenario;
 mod text_tests;
 #[cfg(test)]
 mod viewer_tests;
+#[cfg(test)]
+mod workspace_tests;
 
 impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
@@ -192,26 +197,16 @@ impl MishApp {
             }
         }
         // Start on the composition with the most layers (the first one on a tie).
-        let mut dock = DockState::new(vec![Panel::Composition]);
-        let surface = dock.main_surface_mut();
-        let [center, left] = surface.split_left(NodeIndex::root(), 0.22, vec![Panel::Project]);
-        let [_project, _align] = surface.split_below(
-            left,
-            0.71,
-            vec![Panel::Align, Panel::Character, Panel::Paragraph],
-        );
-        let [center, _bottom] =
-            surface.split_below(center, 0.6, vec![Panel::Timeline, Panel::RenderQueue]);
-        let [_center, _right] =
-            surface.split_right(center, 0.72, vec![Panel::Properties, Panel::EffectControls]);
-        let front = match launch.show.as_deref() {
-            Some("character") => Some(Panel::Character),
-            Some("paragraph") => Some(Panel::Paragraph),
-            _ => None,
+        let mut layout = match &launch.workspace {
+            Some(p) => p.workspace(),
+            None => settings.workspaces.open(),
         };
-        if let Some(tab) = front.and_then(|p| dock.find_tab(&p)) {
-            let _ = dock.set_active_tab(tab);
+        match launch.show.as_deref() {
+            Some("character") => layout.reveal(Panel::Character),
+            Some("paragraph") => layout.reveal(Panel::Paragraph),
+            _ => {}
         }
+        let dock = layout.to_dock();
         let dialog = match launch.show.as_deref() {
             Some("palette") => Dialog::Palette(Default::default()),
             Some("settings") => Dialog::Settings,
@@ -368,6 +363,21 @@ impl MishApp {
                     s.redo();
                 }
             }
+            Action::WorkspaceStandard
+            | Action::WorkspaceAnimation
+            | Action::WorkspaceText
+            | Action::WorkspaceReview => {
+                if let Some(p) = a.preset() {
+                    self.open_workspace(p.key());
+                }
+            }
+            Action::WorkspaceReset => self.dock = self.settings.workspaces.reset().to_dock(),
+            Action::WorkspaceSave => {
+                let current = &self.settings.workspaces.current;
+                let mut own = self.settings.workspaces.names();
+                let name = own.find(|n| Workspaces::own_key(n) == *current);
+                self.dialog = Dialog::Workspace(name.unwrap_or_default().to_owned());
+            }
             Action::Settings => self.dialog = Dialog::Settings,
             Action::Palette => self.dialog = Dialog::Palette(Default::default()),
             Action::Shortcuts => self.dialog = Dialog::Shortcuts(Default::default()),
@@ -403,6 +413,73 @@ impl MishApp {
             | Action::LastFrame => {
                 self.playback = None;
                 self.step_time(a);
+            }
+        }
+    }
+
+    fn open_workspace(&mut self, key: &str) {
+        let now = Workspace::of(&self.dock);
+        self.dock = self.settings.workspaces.switch(key, now).to_dock();
+    }
+
+    /// Bring a panel to the front, or hide it.
+    fn show_panel(&mut self, p: Panel, on: bool) {
+        let mut w = Workspace::of(&self.dock);
+        if on {
+            w.reveal(p);
+        } else {
+            w.hide(p);
+        }
+        self.dock = w.to_dock();
+    }
+
+    /// Workspaces, and which panels are shown.
+    fn window_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(tr("menu-workspace"), |ui| {
+            let current = self.settings.workspaces.current.clone();
+            for p in Preset::ALL {
+                if ui.radio(current == p.key(), tr(p.name_key())).clicked() {
+                    self.open_workspace(p.key());
+                    ui.close();
+                }
+            }
+            let own: Vec<String> = self.settings.workspaces.names().map(Into::into).collect();
+            if !own.is_empty() {
+                ui.separator();
+            }
+            for name in &own {
+                let key = Workspaces::own_key(name);
+                if ui.radio(current == key, name).clicked() {
+                    self.open_workspace(&key);
+                    ui.close();
+                }
+            }
+            ui.separator();
+            for a in [Action::WorkspaceSave, Action::WorkspaceReset] {
+                if self.menu_item(ui, a).is_some() {
+                    self.run(a);
+                }
+            }
+            if !own.is_empty() {
+                ui.menu_button(tr("workspace-delete"), |ui| {
+                    for name in &own {
+                        if ui.button(name).clicked() {
+                            if let Some(w) = self.settings.workspaces.delete(name) {
+                                self.dock = w.to_dock();
+                            }
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
+        ui.separator();
+        let shown = Workspace::of(&self.dock);
+        for p in Panel::ALL {
+            let mut on = shown.has(p);
+            if ui.checkbox(&mut on, tr(p.title_key())).clicked() {
+                self.show_panel(p, on);
+                ui.close();
             }
         }
     }
@@ -585,7 +662,15 @@ impl MishApp {
             Action::CompSettings | Action::NewText | Action::NewSolid => self.comp_info().is_some(),
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
-            Action::Settings | Action::Palette | Action::Shortcuts => true,
+            Action::Settings
+            | Action::Palette
+            | Action::Shortcuts
+            | Action::WorkspaceStandard
+            | Action::WorkspaceAnimation
+            | Action::WorkspaceText
+            | Action::WorkspaceReview
+            | Action::WorkspaceReset
+            | Action::WorkspaceSave => true,
             Action::Snapshot => self.viewer.is_some() && self.comp_info().is_some(),
             Action::Compare => self.viewer.as_ref().is_some_and(|v| v.snapshot().is_some()),
             Action::Delete => self
@@ -642,6 +727,7 @@ impl MishApp {
             | Action::Import
             | Action::Export
             | Action::NewComp
+            | Action::WorkspaceSave
             | Action::CompSettings => format!("{}…", tr(a.label_key())),
             _ => tr(a.label_key()).to_owned(),
         }
@@ -727,6 +813,15 @@ impl MishApp {
                     self.dialog = Dialog::None;
                     self.accept_comp(&form);
                     return;
+                }
+                o
+            }
+            Dialog::Workspace(name) => {
+                let known = &self.settings.workspaces;
+                let o = dialogs::workspace(ctx, name, |n| known.has_own(n));
+                if o == Outcome::Accept {
+                    let now = Workspace::of(&self.dock);
+                    self.settings.workspaces.save_as(name.trim(), now);
                 }
                 o
             }
@@ -873,6 +968,7 @@ impl MishApp {
                         }
                     });
                 });
+                ui.menu_button(tr("menu-window"), |ui| self.window_menu(ui));
                 ui.menu_button(tr("menu-help"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Shortcuts));
                 });
@@ -1099,6 +1195,7 @@ impl eframe::App for MishApp {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         if self.screenshot.is_none() {
+            self.settings.workspaces.keep(Workspace::of(&self.dock));
             self.settings.store(storage);
         }
     }

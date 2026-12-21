@@ -371,6 +371,7 @@ impl MishApp {
             Request::CompFromFootage(item) => self.comp_from_footage(item),
             Request::AddToComp(item) => self.add_to_comp(item),
             Request::CompSettings(id) => self.comp_settings_dialog(id),
+            Request::HidePanel(p) => self.show_panel(p, false),
         }
     }
 
