@@ -6,7 +6,9 @@
 
 use crate::Id;
 use crate::command::{Command, LayerRef};
-use crate::drawing::{FillRule, LineCap, LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind};
+use crate::drawing::{
+    FillRule, LineCap, LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind, StrokeWidth,
+};
 use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, LightType, Marker, MatteMode, Stretch, Switch,
     TrackMatte, props,
@@ -219,6 +221,14 @@ fn drawing(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> C
                 paint,
                 cap: LineCap::Round,
                 join: LineJoin::Bevel,
+                width: rng
+                    .pick(&[
+                        StrokeWidth::Even,
+                        StrokeWidth::Taper,
+                        StrokeWidth::Wave,
+                        StrokeWidth::TaperAndWave,
+                    ])
+                    .unwrap_or_default(),
             },
             6 | 7 => ShapeKind::Group {
                 items: Default::default(),

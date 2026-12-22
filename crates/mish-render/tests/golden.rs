@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Three scenes, the same pixels on every backend.
+//! Four scenes, the same pixels on every backend.
 //!
 //! `examples/compositing.mish` uses every feature of the compositor: blending modes, a
 //! track matte from a lower layer, a collapsed and a minified nested composition, an
@@ -10,7 +10,8 @@
 //!
 //! `examples/shapes.mish` has every kind of shape, fills, strokes, dashes, both gradients,
 //! groups, a path that changes and a mask with a soft edge. `examples/operations.mish` has
-//! every operation on paths, each in a place of its own.
+//! every operation on paths, each in a place of its own, and a composition of lines: with
+//! changing width, and wider than their path is bent.
 //!
 //! A reference changes only in its own commit that says why. To write one:
 //! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden -- <name of the test>`.
@@ -30,20 +31,25 @@ fn root() -> PathBuf {
 
 #[test]
 fn compositing_example_matches_the_reference_on_this_backend() {
-    matches("compositing", "Main");
+    matches("compositing", "Main", "compositing");
 }
 
 #[test]
 fn shapes_example_matches_the_reference_on_this_backend() {
-    matches("shapes", "Shapes");
+    matches("shapes", "Shapes", "shapes");
 }
 
 #[test]
 fn operations_example_matches_the_reference_on_this_backend() {
-    matches("operations", "Operations");
+    matches("operations", "Operations", "operations");
 }
 
-fn matches(example: &str, comp: &str) {
+#[test]
+fn lines_example_matches_the_reference_on_this_backend() {
+    matches("operations", "Lines", "lines");
+}
+
+fn matches(example: &str, comp: &str, name: &str) {
     let Some(mut e) = common::engine() else {
         return;
     };
@@ -61,7 +67,7 @@ fn matches(example: &str, comp: &str) {
     };
     let (w, px) = common::render_with(&mut e, &project, id, 20, &quarter);
     let h = px.len() as u32 / 4 / w;
-    let golden = root().join(format!("tests/golden/{example}-f20-quarter.png"));
+    let golden = root().join(format!("tests/golden/{name}-f20-quarter.png"));
 
     if std::env::var_os("MISH_UPDATE_GOLDEN").is_some() {
         let data: Vec<u16> = px

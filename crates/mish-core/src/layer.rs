@@ -346,6 +346,17 @@ pub mod props {
     pub const DASH: &str = "dash";
     pub const GAP: &str = "gap";
     pub const DASH_OFFSET: &str = "dash_offset";
+    /// How much of a path a stroke gets thinner on at each end, how wide it is there, both in
+    /// percent, and how smooth that is.
+    pub const TAPER_START: &str = "taper_start";
+    pub const TAPER_START_WIDTH: &str = "taper_start_width";
+    pub const TAPER_START_EASE: &str = "taper_start_ease";
+    pub const TAPER_END: &str = "taper_end";
+    pub const TAPER_END_WIDTH: &str = "taper_end_width";
+    pub const TAPER_END_EASE: &str = "taper_end_ease";
+    pub const WAVE_AMOUNT: &str = "wave_amount";
+    pub const WAVE_LENGTH: &str = "wave_length";
+    pub const WAVE_PHASE: &str = "wave_phase";
     // Operations on paths. How much of the length, in percent, and an angle that moves it.
     pub const TRIM_START: &str = "trim_start";
     pub const TRIM_END: &str = "trim_end";

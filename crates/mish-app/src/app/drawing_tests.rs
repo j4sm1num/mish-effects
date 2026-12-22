@@ -604,6 +604,28 @@ fn operations_are_added_below_what_they_change() {
     choose(h, "Repeater");
     assert_eq!(shapes(&now(h)), "(star fill trim) repeat");
 
+    // The numbers of a stroke that gets thinner are there only while it does.
+    pick(h, "Add: Shape Layer 1");
+    choose(h, "Stroke");
+    let stroke = items(h)[0];
+    let Item::Shape(id_of) = stroke else {
+        panic!("a shape");
+    };
+    let numbers = |h: &Window| {
+        let l = now(h);
+        let has = |n: &str| l.props.get(&Shape::prop(id_of, n)).is_some();
+        [props::TAPER_START, props::WAVE_LENGTH, props::STROKE_WIDTH].map(has)
+    };
+    assert_eq!(numbers(h), [false, false, true]);
+    h.get_by_label("Stroke 1").click_secondary();
+    h.run_steps(3);
+    choose(h, "Width");
+    choose(h, "Tapered and in Waves");
+    assert_eq!(numbers(h), [true, true, true]);
+    press(h, Modifiers::COMMAND, Key::Z);
+    press(h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(shapes(&now(h)), "(star fill trim) repeat");
+
     // Each of them can be added, is drawn, and goes away again.
     let before = now(h).shapes.clone();
     let names = [

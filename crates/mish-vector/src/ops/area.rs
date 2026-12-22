@@ -63,6 +63,85 @@ pub fn merge(paths: &[BezPath], mode: MergeMode, scale: f64) -> BezPath {
     plan.path(&area)
 }
 
+/// Something with straight edges.
+#[derive(Clone, Debug)]
+pub(crate) struct Patch {
+    pub points: Vec<Point>,
+    /// Its edges cross, so that a part of it is the other way round.
+    pub crosses: bool,
+}
+
+impl From<Vec<Point>> for Patch {
+    fn from(points: Vec<Point>) -> Patch {
+        Patch {
+            points,
+            crosses: false,
+        }
+    }
+}
+
+/// The outline of all that is in at least one of these pieces, whichever way round they are.
+pub(crate) fn enclosed(pieces: &[Patch]) -> BezPath {
+    let points = pieces.iter().flat_map(|p| &p.points);
+    let all = points.fold(None, |r: Option<Rect>, p| {
+        let own = Rect::from_points(*p, *p);
+        Some(r.map_or(own, |r| r.union(own)))
+    });
+    let mut out = BezPath::new();
+    let Some(grid) = all.and_then(Grid::new) else {
+        return out;
+    };
+    let whole: Vec<Outlines> = pieces
+        .iter()
+        .map(|piece| {
+            let mut p: Vec<At> = piece.points.iter().map(|p| grid.whole(*p)).collect();
+            if piece.crosses {
+                return overlay(&[p]);
+            }
+            let next = p.iter().cycle().skip(1);
+            let twice: i128 = p
+                .iter()
+                .zip(next)
+                .map(|(a, b)| i128::from(a.x) * i128::from(b.y) - i128::from(b.x) * i128::from(a.y))
+                .sum();
+            if twice < 0 {
+                p.reverse();
+            }
+            if twice == 0 { Vec::new() } else { vec![p] }
+        })
+        .collect();
+    let whole = whole.concat();
+    for points in united(&whole).iter().filter(|p| p.len() > 2) {
+        out.move_to(grid.point(points[0]));
+        for p in &points[1..] {
+            out.line_to(grid.point(*p));
+        }
+        out.close_path();
+    }
+    out
+}
+
+/// The outlines of what is in any of these, all the same way round.
+fn overlay(pieces: &[Vec<At>]) -> Outlines {
+    let options = IntOverlayOptions::default();
+    let mut all = Overlay::from_subj_custom(pieces, options, Default::default());
+    let area = all.overlay(OverlayRule::Subject, FillRule::NonZero);
+    area.into_iter().flatten().collect()
+}
+
+/// Pieces that are next to each other in the list are likely to be so in the picture. Joined
+/// a few at a time they have few edges left that others could cross.
+fn united(pieces: &[Vec<At>]) -> Outlines {
+    const FEW: usize = 32;
+    if pieces.len() <= FEW {
+        return overlay(pieces);
+    }
+    let (a, b) = pieces.split_at(pieces.len() / 2);
+    let mut both = united(a);
+    both.extend(united(b));
+    overlay(&both)
+}
+
 /// Areas grow by `amount` on every side, or shrink if it is negative. A path that is open
 /// becomes the outline of a line as far to both sides.
 pub fn offset(path: &BezPath, amount: f64, join: LineJoin, miter: f64, scale: f64) -> BezPath {
@@ -100,11 +179,39 @@ fn combine(a: &[Vec<At>], b: &[Vec<At>], rule: OverlayRule, fill: FillRule) -> O
     all.overlay(rule, fill).into_iter().flatten().collect()
 }
 
-/// Curves as lines between points with whole numbers.
-struct Plan {
+/// Points with whole numbers.
+#[derive(Clone, Copy)]
+struct Grid {
     from: Point,
     /// Whole numbers to a unit.
     fine: f64,
+}
+
+impl Grid {
+    /// None for a box that is not one.
+    fn new(all: Rect) -> Option<Grid> {
+        let half = all.width().max(all.height()) / 2.0;
+        (half.is_finite() && all.center().is_finite()).then(|| Grid {
+            from: all.center(),
+            fine: RANGE / half.max(1e-3),
+        })
+    }
+
+    fn whole(&self, p: Point) -> At {
+        let v = (p - self.from) * self.fine;
+        // Rounding may take the outermost points past the end.
+        let of = |v: f64| v.round().clamp(-RANGE, RANGE) as i32;
+        IntPoint::new(of(v.x), of(v.y))
+    }
+
+    fn point(&self, p: At) -> Point {
+        self.from + kurbo::Vec2::new(f64::from(p.x), f64::from(p.y)) / self.fine
+    }
+}
+
+/// Curves as lines between such points.
+struct Plan {
+    grid: Grid,
     /// How far a line may be from its curve.
     tolerance: f64,
     curves: Vec<Curve>,
@@ -138,29 +245,13 @@ impl Plan {
     fn new(paths: &[&BezPath], scale: f64) -> Option<Plan> {
         let boxes = paths.iter().map(|p| p.control_box());
         let all: Rect = boxes.reduce(|a, b| a.union(b))?;
-        let half = all.width().max(all.height()) / 2.0;
-        if !half.is_finite() || !all.center().is_finite() {
-            return None;
-        }
-        let fine = RANGE / half.max(1e-3);
+        let grid = Grid::new(all)?;
         Some(Plan {
-            from: all.center(),
-            fine,
-            tolerance: (COARSER * TOLERANCE / scale.clamp(1e-3, 1e3)).max(4.0 / fine),
+            grid,
+            tolerance: (COARSER * TOLERANCE / scale.clamp(1e-3, 1e3)).max(4.0 / grid.fine),
             curves: Vec::new(),
             places: HashMap::new(),
         })
-    }
-
-    fn whole(&self, p: Point) -> At {
-        let v = (p - self.from) * self.fine;
-        // Rounding may take the outermost points past the end.
-        let of = |v: f64| v.round().clamp(-RANGE, RANGE) as i32;
-        IntPoint::new(of(v.x), of(v.y))
-    }
-
-    fn point(&self, p: At) -> Point {
-        self.from + kurbo::Vec2::new(f64::from(p.x), f64::from(p.y)) / self.fine
     }
 
     /// What a path encloses, all of it closed.
@@ -198,7 +289,7 @@ impl Plan {
         };
         let last = n as usize;
         let points: Vec<At> = (0..=last)
-            .map(|k| self.whole(seg.eval(k as f64 / n)))
+            .map(|k| self.grid.whole(seg.eval(k as f64 / n)))
             .collect();
         let curve = self.curves.len();
         for (at, p) in points.iter().enumerate() {
@@ -285,7 +376,7 @@ impl Plan {
             .places
             .get(&p)
             .and_then(|all| all.iter().find_map(ends));
-        own.unwrap_or_else(|| self.point(p))
+        own.unwrap_or_else(|| self.grid.point(p))
     }
 
     /// The piece of a curve that the line from `p` to `q` is of. One that goes on from the

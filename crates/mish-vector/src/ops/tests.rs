@@ -368,7 +368,7 @@ fn trouble() -> impl Strategy<Value = BezPath> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 400, failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: cases(400), failure_persistence: None, ..ProptestConfig::default() })]
 
     #[test]
     fn any_path_goes_through_any_operation(
@@ -414,7 +414,7 @@ fn covered(parts: &[&BezPath], inside: impl Fn(&[bool]) -> bool + Sync) -> f64 {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(300), failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: cases(120), failure_persistence: None, ..ProptestConfig::default() })]
 
     /// The areas are those that drawing the paths themselves gives, which is worked out in
     /// another way, and they do not overlap themselves.

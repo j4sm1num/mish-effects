@@ -7,6 +7,8 @@ pub mod geometry;
 pub mod ops;
 pub mod raster;
 pub mod scene;
+mod sweep;
 
 pub use kurbo;
 pub use raster::{Coverage, Part, coverage};
+pub use sweep::{End, Taper, Wave};

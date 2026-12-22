@@ -87,6 +87,10 @@ opt-level = 2
 [profile.dev.package.mish-media-helper]
 opt-level = 2
 
+# Outlines and areas too: tests look at thousands of random paths.
+[profile.dev.package.mish-vector]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

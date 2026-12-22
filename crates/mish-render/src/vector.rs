@@ -16,6 +16,7 @@ use mish_vector::geometry::{self, Line, Polygon};
 use mish_vector::kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
 use mish_vector::ops::{Repeater, Shake, Trim, Wander, Wiggle, ZigZag};
 use mish_vector::scene::{self, GroupTransform, Node, Operation, Paint};
+use mish_vector::{End, Taper, Wave};
 
 /// The widest soft edge drawn at full resolution, in pixels. What is softer has no detail
 /// that would need it, and is drawn on a coarser grid.
@@ -205,6 +206,7 @@ fn node(layer: &Layer, s: &Shape, tau: Time) -> Option<Node> {
             paint: kind,
             cap,
             join,
+            width,
         } => Node::Stroke {
             line: Line {
                 width: v.number(props::STROKE_WIDTH),
@@ -214,6 +216,34 @@ fn node(layer: &Layer, s: &Shape, tau: Time) -> Option<Node> {
                 dash: v.number(props::DASH),
                 gap: v.number(props::GAP),
                 offset: v.number(props::DASH_OFFSET),
+                taper: width.tapers().then(|| {
+                    let end = |length: &str, width: &str, ease: &str| {
+                        let [length, width, ease] = [length, width, ease]
+                            .map(|name| (v.number(name) / 100.0).clamp(0.0, 1.0));
+                        End {
+                            length,
+                            width,
+                            ease,
+                        }
+                    };
+                    Taper {
+                        start: end(
+                            props::TAPER_START,
+                            props::TAPER_START_WIDTH,
+                            props::TAPER_START_EASE,
+                        ),
+                        end: end(
+                            props::TAPER_END,
+                            props::TAPER_END_WIDTH,
+                            props::TAPER_END_EASE,
+                        ),
+                    }
+                }),
+                wave: width.waves().then(|| Wave {
+                    amount: v.number(props::WAVE_AMOUNT) / 100.0,
+                    length: v.number(props::WAVE_LENGTH),
+                    phase: v.number(props::WAVE_PHASE) / 360.0,
+                }),
             },
             paint: paint(*kind),
             opacity,
@@ -748,6 +778,7 @@ mod tests {
             paint: PaintKind::Color,
             cap: Default::default(),
             join: Default::default(),
+            width: Default::default(),
         };
         let inner = ShapeKind::Group {
             items: [shape(3, ShapeKind::Rectangle), shape(4, line)]

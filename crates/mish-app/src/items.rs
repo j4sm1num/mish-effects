@@ -8,7 +8,8 @@ use crate::widgets;
 use egui::Ui;
 use mish_anim::drawing::{self, Item};
 use mish_core::drawing::{
-    FillRule, LineCap, LineJoin, Mask, MaskMode, MergeMode, PaintKind, Shape, ShapeKind, find,
+    FillRule, LineCap, LineJoin, Mask, MaskMode, MergeMode, PaintKind, Shape, ShapeKind,
+    StrokeWidth, find,
 };
 use mish_core::layer::props;
 use mish_core::property::{PropGroup, PropNode};
@@ -37,6 +38,7 @@ pub enum Set {
     /// Copies lie above the one before them.
     Above(bool),
     Merge(MergeMode),
+    Width(StrokeWidth),
 }
 
 /// One of several: its name, what it is now and what it can be, by the keys of their names.
@@ -130,6 +132,7 @@ pub fn choices(l: &Layer, item: Item) -> Vec<Choice> {
             paint: p,
             cap,
             join,
+            width,
         }) => vec![
             paint(*p),
             Choice {
@@ -142,6 +145,16 @@ pub fn choices(l: &Layer, item: Item) -> Vec<Choice> {
                 ],
             },
             joins(*join),
+            Choice {
+                name: "shape-width",
+                now: Set::Width(*width),
+                options: vec![
+                    ("shape-width-even", Set::Width(StrokeWidth::Even)),
+                    ("shape-width-taper", Set::Width(StrokeWidth::Taper)),
+                    ("shape-width-wave", Set::Width(StrokeWidth::Wave)),
+                    ("shape-width-both", Set::Width(StrokeWidth::TaperAndWave)),
+                ],
+            },
         ],
         Some(ShapeKind::Offset { join }) => vec![joins(*join)],
         Some(ShapeKind::Trim { in_a_row }) => vec![Choice {
@@ -194,6 +207,7 @@ fn kind_with(kind: &ShapeKind, set: Set) -> Option<ShapeKind> {
         (ShapeKind::Fill { rule, .. }, Set::Rule(v)) => *rule = v,
         (ShapeKind::Stroke { cap, .. }, Set::Cap(v)) => *cap = v,
         (ShapeKind::Stroke { join, .. } | ShapeKind::Offset { join }, Set::Join(v)) => *join = v,
+        (ShapeKind::Stroke { width, .. }, Set::Width(v)) => *width = v,
         (ShapeKind::Trim { in_a_row }, Set::InARow(v)) => *in_a_row = v,
         (ShapeKind::ZigZag { smooth } | ShapeKind::WigglePath { smooth }, Set::Smooth(v)) => {
             *smooth = v;
@@ -333,6 +347,7 @@ pub const STROKE: ShapeKind = ShapeKind::Stroke {
     paint: PaintKind::Color,
     cap: LineCap::Butt,
     join: LineJoin::Miter,
+    width: StrokeWidth::Even,
 };
 
 /// Makes shapes and masks with ids and names that are free in their layer.
@@ -632,7 +647,15 @@ mod tests {
         for (id, kind) in [(1, FILL), (2, STROKE), (3, ShapeKind::Ellipse)] {
             l.shapes.push_back(Shape::new(Id(id), "s", kind));
         }
-        for (id, n) in [(1, 2), (2, 3), (3, 0)] {
+        let mut counts = vec![(1, 2), (2, 4), (3, 0)];
+        // Trim, repeat, merge, offset, round, zig zag, pucker, twist, and the two that wiggle.
+        let chosen = [1, 1, 1, 1, 0, 1, 0, 0, 1, 0];
+        for (i, (kind, n)) in ShapeKind::operations().into_iter().zip(chosen).enumerate() {
+            let id = 10 + i as u64;
+            l.shapes.push_back(Shape::new(Id(id), "s", kind));
+            counts.push((id, n));
+        }
+        for (id, n) in counts {
             for c in choices(&l, Item::Shape(Id(id))) {
                 assert_ne!(c.text(), "");
                 for (_, s) in c.options.iter().filter(|(_, s)| *s != c.now) {

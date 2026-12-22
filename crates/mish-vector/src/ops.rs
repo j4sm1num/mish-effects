@@ -8,6 +8,7 @@ mod bend;
 mod copies;
 
 pub use along::{Trim, ZigZag, round_corners, trim, zig_zag};
+pub(crate) use area::{Patch, enclosed};
 pub use area::{merge, offset};
 pub use bend::{Wander, Wiggle, pucker, twist, wiggle};
 pub use copies::{Repeater, Shake};
@@ -26,14 +27,14 @@ const MAX_POINTS: usize = 100_000;
 /// A part of a path: from where it starts, segment by segment. Segments have a length; a
 /// part without any is a dot. The last segment of one that is closed ends at its start.
 #[derive(Clone, Debug)]
-struct Contour {
-    start: Point,
-    segs: Vec<PathSeg>,
-    closed: bool,
+pub(crate) struct Contour {
+    pub start: Point,
+    pub segs: Vec<PathSeg>,
+    pub closed: bool,
 }
 
 /// The parts of a path.
-fn contours(path: &BezPath) -> Vec<Contour> {
+pub(crate) fn contours(path: &BezPath) -> Vec<Contour> {
     let mut out: Vec<Contour> = Vec::new();
     let mut at = Point::ZERO;
     for el in path.elements() {
@@ -112,15 +113,17 @@ fn to_path(all: impl IntoIterator<Item = Contour>) -> BezPath {
     out
 }
 
-fn long(seg: &PathSeg) -> f64 {
+pub(crate) fn long(seg: &PathSeg) -> f64 {
     seg.arclen(ACCURACY)
 }
 
 /// The place on a segment that is `s` from its start, of its `all`.
-fn place(seg: &PathSeg, s: f64, all: f64) -> f64 {
-    if s <= 0.0 {
+pub(crate) fn place(seg: &PathSeg, s: f64, all: f64) -> f64 {
+    // Lengths that were added up are not exact, and at an end only the end itself is sure to
+    // have a direction.
+    if s <= NOTHING {
         0.0
-    } else if s >= all {
+    } else if s >= all - NOTHING {
         1.0
     } else {
         seg.inv_arclen(s, ACCURACY)
@@ -133,7 +136,7 @@ fn unit(v: Vec2) -> Vec2 {
 }
 
 /// The direction in which a segment leaves the point it starts at.
-fn leaves(seg: &PathSeg) -> Vec2 {
+pub(crate) fn leaves(seg: &PathSeg) -> Vec2 {
     let c = cubic(seg);
     let all = [c.p1 - c.p0, c.p2 - c.p0, c.p3 - c.p0];
     let first = all.into_iter().map(unit).find(|v| *v != Vec2::ZERO);
@@ -141,12 +144,12 @@ fn leaves(seg: &PathSeg) -> Vec2 {
 }
 
 /// The direction in which it arrives at its end.
-fn arrives(seg: &PathSeg) -> Vec2 {
+pub(crate) fn arrives(seg: &PathSeg) -> Vec2 {
     -leaves(&seg.reverse())
 }
 
 /// The direction at any place on it.
-fn heading(seg: &PathSeg, t: f64) -> Vec2 {
+pub(crate) fn heading(seg: &PathSeg, t: f64) -> Vec2 {
     if t <= 0.0 {
         return leaves(seg);
     }
@@ -156,7 +159,8 @@ fn heading(seg: &PathSeg, t: f64) -> Vec2 {
     let d = unit(slope(&cubic(seg), t));
     if d == Vec2::ZERO {
         // A cusp: as it goes on.
-        return leaves(&seg.subsegment(t..1.0));
+        let on = leaves(&seg.subsegment(t..1.0));
+        return if on == Vec2::ZERO { arrives(seg) } else { on };
     }
     d
 }
@@ -175,6 +179,13 @@ fn count(v: f64, most: usize) -> usize {
     } else {
         0
     }
+}
+
+/// How many random cases a test looks at: `usual`, or what `PROPTEST_CASES` says.
+#[cfg(test)]
+pub(crate) fn cases(usual: u32) -> u32 {
+    let asked = std::env::var("PROPTEST_CASES").ok();
+    asked.and_then(|v| v.parse().ok()).unwrap_or(usual)
 }
 
 #[cfg(test)]

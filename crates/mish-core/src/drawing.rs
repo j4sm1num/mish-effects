@@ -120,6 +120,33 @@ pub enum LineJoin {
     Bevel,
 }
 
+/// How wide a stroke is along its path.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrokeWidth {
+    #[default]
+    Even,
+    /// Thinner towards its ends.
+    Taper,
+    /// Up and down.
+    Wave,
+    TaperAndWave,
+}
+
+impl StrokeWidth {
+    pub fn is_even(&self) -> bool {
+        *self == StrokeWidth::Even
+    }
+
+    pub fn tapers(self) -> bool {
+        matches!(self, StrokeWidth::Taper | StrokeWidth::TaperAndWave)
+    }
+
+    pub fn waves(self) -> bool {
+        matches!(self, StrokeWidth::Wave | StrokeWidth::TaperAndWave)
+    }
+}
+
 /// What paints a fill or a stroke.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -179,6 +206,8 @@ pub enum ShapeKind {
         paint: PaintKind,
         cap: LineCap,
         join: LineJoin,
+        #[serde(default, skip_serializing_if = "StrokeWidth::is_even")]
+        width: StrokeWidth,
     },
     // Operations change every path above them in their group, also in groups there. Paint
     // shows what becomes of its paths in the end, wherever it is in the list.
@@ -314,7 +343,7 @@ impl ShapeKind {
                 Property::new(Value::Path(BezierPath::default())),
             )],
             ShapeKind::Fill { paint, .. } => painted(*paint),
-            ShapeKind::Stroke { paint, .. } => {
+            ShapeKind::Stroke { paint, width, .. } => {
                 let mut v = painted(*paint);
                 v.extend([
                     (props::STROKE_WIDTH, n(4.0)),
@@ -323,6 +352,23 @@ impl ShapeKind {
                     (props::GAP, n(0.0)),
                     (props::DASH_OFFSET, n(0.0)),
                 ]);
+                if width.tapers() {
+                    v.extend([
+                        (props::TAPER_START, n(50.0)),
+                        (props::TAPER_START_WIDTH, n(0.0)),
+                        (props::TAPER_START_EASE, n(0.0)),
+                        (props::TAPER_END, n(50.0)),
+                        (props::TAPER_END_WIDTH, n(0.0)),
+                        (props::TAPER_END_EASE, n(0.0)),
+                    ]);
+                }
+                if width.waves() {
+                    v.extend([
+                        (props::WAVE_AMOUNT, n(50.0)),
+                        (props::WAVE_LENGTH, n(50.0)),
+                        (props::WAVE_PHASE, n(0.0)),
+                    ]);
+                }
                 v
             }
             ShapeKind::Trim { .. } => vec![

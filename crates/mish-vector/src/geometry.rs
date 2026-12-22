@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The paths of masks and shapes, and the outlines of strokes.
 
+use crate::sweep::{Taper, Wave, is_tight, sweep};
 use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Stroke, StrokeOpts, Vec2};
 use mish_core::drawing::{LineCap, LineJoin};
 use mish_core::value::BezierPath;
@@ -197,6 +198,9 @@ pub struct Line {
     pub dash: f64,
     pub gap: f64,
     pub offset: f64,
+    /// Neither is a line as wide as it says all along.
+    pub taper: Option<Taper>,
+    pub wave: Option<Wave>,
 }
 
 impl Default for Line {
@@ -209,6 +213,8 @@ impl Default for Line {
             dash: 0.0,
             gap: 0.0,
             offset: 0.0,
+            taper: None,
+            wave: None,
         }
     }
 }
@@ -218,6 +224,9 @@ impl Default for Line {
 pub fn outline(path: &BezPath, line: &Line, scale: f64) -> BezPath {
     if line.width <= 0.0 || !line.width.is_finite() || !path.is_finite() {
         return BezPath::new();
+    }
+    if line.taper.is_some() || line.wave.is_some() || is_tight(path, line.width / 2.0) {
+        return sweep(path, line, scale);
     }
     let cap = match line.cap {
         LineCap::Butt => Cap::Butt,

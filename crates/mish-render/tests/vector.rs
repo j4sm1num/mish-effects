@@ -367,6 +367,7 @@ fn a_stroke_lies_on_both_sides_of_its_path() {
         paint: PaintKind::Color,
         cap: Default::default(),
         join: Default::default(),
+        width: Default::default(),
     };
     let wide = [
         color([0.0, 1.0, 0.0, 1.0]),
@@ -897,6 +898,7 @@ fn animated_shapes_in_4k_keep_up() {
             paint: PaintKind::Color,
             cap: Default::default(),
             join: Default::default(),
+            width: Default::default(),
         };
         let width = (props::STROKE_WIDTH, Value::Scalar(40.0));
         shape(&mut b, l, Some(g), line, &[color([1.0; 4]), width]);
