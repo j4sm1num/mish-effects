@@ -6,7 +6,7 @@ use mish_core::drawing::{LineCap, LineJoin};
 use mish_core::value::BezierPath;
 
 /// How well arcs and strokes are drawn, in the units of their path.
-const TOLERANCE: f64 = 1e-4;
+pub(crate) const TOLERANCE: f64 = 1e-4;
 
 /// More dashes than this are drawn as one line: they would be finer than any pixel.
 const MAX_DASHES: f64 = 50_000.0;
@@ -117,7 +117,7 @@ pub fn rectangle(size: [f64; 2], center: [f64; 2], roundness: f64) -> BezPath {
 }
 
 /// Length of the tangents of a quarter of a circle, for a radius of 1.
-const ARC: f64 = 0.552_284_749_830_793_4;
+pub(crate) const ARC: f64 = 0.552_284_749_830_793_4;
 
 /// An ellipse around `center`, from its top, clockwise.
 pub fn ellipse(size: [f64; 2], center: [f64; 2]) -> BezPath {

@@ -14,7 +14,8 @@ use mish_core::value::{BezierPath, Gradient, Value};
 use mish_core::{Id, Layer, Property, Time};
 use mish_vector::geometry::{self, Line, Polygon};
 use mish_vector::kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
-use mish_vector::scene::{self, GroupTransform, Node, Paint};
+use mish_vector::ops::{Repeater, Shake, Trim, Wander, Wiggle, ZigZag};
+use mish_vector::scene::{self, GroupTransform, Node, Operation, Paint};
 
 /// The widest soft edge drawn at full resolution, in pixels. What is softer has no detail
 /// that would need it, and is drawn on a coarser grid.
@@ -217,6 +218,78 @@ fn node(layer: &Layer, s: &Shape, tau: Time) -> Option<Node> {
             paint: paint(*kind),
             opacity,
         },
+        kind => Node::Operation(operation(kind, &v)?),
+    })
+}
+
+/// An operation with the numbers it has at this moment. None for what is none.
+fn operation(kind: &ShapeKind, v: &Values<'_>) -> Option<Operation> {
+    let n = |name: &str| v.number(name);
+    let wander = || Wander {
+        seed: n(props::SEED).round().max(0.0) as u64,
+        time: v.tau.as_seconds_f64() * n(props::WIGGLES) + n(props::TIME_PHASE) / 360.0,
+        space: n(props::SPACE_PHASE) / 360.0,
+        correlation: n(props::CORRELATION) / 100.0,
+    };
+    Some(match kind {
+        ShapeKind::Trim { in_a_row } => Operation::Trim(Trim {
+            start: n(props::TRIM_START) / 100.0,
+            end: n(props::TRIM_END) / 100.0,
+            offset: n(props::TRIM_OFFSET) / 360.0,
+            in_a_row: *in_a_row,
+        }),
+        ShapeKind::RoundCorners => Operation::RoundCorners {
+            radius: n(props::RADIUS),
+        },
+        ShapeKind::Offset { join } => Operation::Offset {
+            amount: n(props::AMOUNT),
+            join: *join,
+            miter_limit: n(props::MITER_LIMIT),
+        },
+        ShapeKind::ZigZag { smooth } => Operation::ZigZag(ZigZag {
+            size: n(props::WAVE_SIZE),
+            ridges: n(props::RIDGES),
+            smooth: *smooth,
+        }),
+        ShapeKind::Pucker => Operation::Pucker {
+            percent: n(props::PUCKER),
+        },
+        ShapeKind::Twist => Operation::Twist {
+            degrees: n(props::ANGLE),
+            center: v.numbers(props::CENTER),
+        },
+        ShapeKind::WigglePath { smooth } => Operation::Wiggle(Wiggle {
+            size: n(props::WAVE_SIZE),
+            detail: n(props::DETAIL),
+            smooth: *smooth,
+            wander: wander(),
+        }),
+        ShapeKind::Merge { mode } => Operation::Merge(*mode),
+        ShapeKind::Repeat { above } => Operation::Repeat(Repeater {
+            copies: n(props::COPIES),
+            offset: n(props::COPY_OFFSET),
+            above: *above,
+            anchor: v.numbers(props::ANCHOR),
+            position: v.numbers(props::POSITION),
+            scale: v.numbers(props::SCALE),
+            rotation: n(props::ROTATION_Z),
+            start_opacity: n(props::START_OPACITY) / 100.0,
+            end_opacity: n(props::END_OPACITY) / 100.0,
+        }),
+        ShapeKind::WiggleTransform => Operation::Shake(Shake {
+            anchor: v.numbers(props::ANCHOR),
+            position: v.numbers(props::POSITION),
+            scale: v.numbers(props::SCALE),
+            rotation: n(props::ROTATION_Z),
+            wander: wander(),
+        }),
+        ShapeKind::Group { .. }
+        | ShapeKind::Rectangle
+        | ShapeKind::Ellipse
+        | ShapeKind::Polygon { .. }
+        | ShapeKind::Path
+        | ShapeKind::Fill { .. }
+        | ShapeKind::Stroke { .. } => return None,
     })
 }
 

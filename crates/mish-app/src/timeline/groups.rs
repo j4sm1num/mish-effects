@@ -87,7 +87,7 @@ const TEXT: [(&str, &str); 12] = [
 ];
 
 /// The properties of masks and shapes.
-const DRAWN: [(&str, &str); 24] = [
+const DRAWN: [(&str, &str); 44] = [
     ("prop-path", props::PATH),
     ("prop-feather", props::FEATHER),
     ("prop-expansion", props::EXPANSION),
@@ -109,6 +109,26 @@ const DRAWN: [(&str, &str); 24] = [
     ("prop-dash", props::DASH),
     ("prop-gap", props::GAP),
     ("prop-dash-offset", props::DASH_OFFSET),
+    ("prop-trim-start", props::TRIM_START),
+    ("prop-trim-end", props::TRIM_END),
+    ("prop-trim-offset", props::TRIM_OFFSET),
+    ("prop-copies", props::COPIES),
+    ("prop-copy-offset", props::COPY_OFFSET),
+    ("prop-start-opacity", props::START_OPACITY),
+    ("prop-end-opacity", props::END_OPACITY),
+    ("prop-radius", props::RADIUS),
+    ("prop-amount", props::AMOUNT),
+    ("prop-wave-size", props::WAVE_SIZE),
+    ("prop-ridges", props::RIDGES),
+    ("prop-detail", props::DETAIL),
+    ("prop-pucker", props::PUCKER),
+    ("prop-angle", props::ANGLE),
+    ("prop-center", props::CENTER),
+    ("prop-wiggles", props::WIGGLES),
+    ("prop-correlation", props::CORRELATION),
+    ("prop-time-phase", props::TIME_PHASE),
+    ("prop-space-phase", props::SPACE_PHASE),
+    ("prop-seed", props::SEED),
     ("prop-position", props::POSITION),
     ("prop-rotation", props::ROTATION_Z),
     ("prop-opacity", props::OPACITY),

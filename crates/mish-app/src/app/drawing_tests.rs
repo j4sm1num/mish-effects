@@ -75,6 +75,9 @@ fn shapes(l: &Layer) -> String {
             ShapeKind::Path => "path".into(),
             ShapeKind::Fill { .. } => "fill".into(),
             ShapeKind::Stroke { .. } => "stroke".into(),
+            ShapeKind::Trim { .. } => "trim".into(),
+            ShapeKind::Repeat { .. } => "repeat".into(),
+            k => format!("{k:?}"),
         }
     }
     let all: Vec<String> = l.shapes.iter().map(one).collect();
@@ -562,6 +565,75 @@ fn shapes_are_added_painted_and_grouped_in_the_timeline() {
     h.drop_at(to - egui::vec2(0.0, 9.0));
     h.run_steps(4);
     assert_eq!(shapes(&now(h)), "fill (star)");
+}
+
+#[test]
+fn operations_are_added_below_what_they_change() {
+    let Some(_turn) = gpu() else { return };
+    let mut b = Bench::new(vec![(BOX, the_box())]);
+    press(&mut b.h, Modifiers::COMMAND | Modifiers::ALT, Key::F);
+    let (id, _) = top(&b);
+    let h = &mut b.h;
+    let now = |h: &Window| comp(h).layers[&id].clone();
+    pick(h, "Add: Shape Layer 1");
+    choose(h, "Star");
+    pick(h, "Show the properties of Star 1");
+    let figure = now(h).shapes[0].id;
+    // From the menu of the figure: into it, below its paint.
+    h.get_by_label("Star 1").click_secondary();
+    h.run_steps(3);
+    choose(h, "Add");
+    choose(h, "Trim Paths");
+    assert_eq!(shapes(&now(h)), "(star fill trim)");
+    let trim = now(h).shapes[0].walk()[3].clone();
+    assert_eq!(trim.name, "Trim Paths 1");
+    assert_eq!(items(h), [Item::Shape(trim.id)]);
+    pick(h, "Paths: Trim Paths 1");
+    choose(h, "One after Another");
+    let kind = |h: &Window| find(&now(h).shapes, trim.id).map(|s| s.kind.clone());
+    assert_eq!(kind(h), Some(ShapeKind::Trim { in_a_row: true }));
+    pick(h, "Show the properties of Trim Paths 1");
+    for name in ["Start", "End", "Offset"] {
+        row(h, name);
+    }
+    // Closed again, so that the row of the layer is in view.
+    pick(h, "Show the properties of Trim Paths 1");
+    pick(h, "Show the properties of Star 1");
+    // On the layer: below its figures, for all of them.
+    pick(h, "Add: Shape Layer 1");
+    choose(h, "Repeater");
+    assert_eq!(shapes(&now(h)), "(star fill trim) repeat");
+
+    // Each of them can be added, is drawn, and goes away again.
+    let before = now(h).shapes.clone();
+    let names = [
+        "Trim Paths",
+        "Repeater",
+        "Merge Paths",
+        "Offset Paths",
+        "Round Corners",
+        "Zig Zag",
+        "Pucker and Bloat",
+        "Twist",
+        "Wiggle Paths",
+        "Wiggle Transform",
+    ];
+    for (name, kind) in names.into_iter().zip(ShapeKind::operations()) {
+        pick(h, "Add: Shape Layer 1");
+        choose(h, name);
+        let l = now(h);
+        let last = l.shapes.last().expect("a shape").clone();
+        assert_eq!(last.kind, kind, "{name}");
+        for (prop, _) in kind.defaults() {
+            assert!(
+                l.props.get(&Shape::prop(last.id, prop)).is_some(),
+                "{name}: {prop}"
+            );
+        }
+        press(h, Modifiers::COMMAND, Key::Z);
+        assert_eq!(now(h).shapes, before, "{name}: one step");
+    }
+    assert_eq!(now(h).shapes[0].id, figure);
 }
 
 #[test]

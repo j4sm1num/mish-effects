@@ -881,7 +881,12 @@ fn put_shape(
 fn set_shape(l: &mut Layer, new: &Shape) -> Result<(), CmdError> {
     let done = drawing::edit_list(&mut l.shapes, new.id, &mut |list, i| {
         let mut s = new.clone();
-        let sort = |k: &ShapeKind| (k.is_path(), matches!(k, ShapeKind::Group { .. }));
+        let sort = |k: &ShapeKind| match k {
+            ShapeKind::Group { .. } => 0,
+            k if k.is_path() => 1,
+            k if k.is_operation() => 2,
+            _ => 3,
+        };
         if sort(&list[i].kind) != sort(&s.kind) {
             return Err(CmdError::Invalid("a shape of another sort".into()));
         }

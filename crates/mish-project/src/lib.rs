@@ -26,8 +26,9 @@ use std::path::{Path, PathBuf};
 ///
 /// History: 0 compositions only; 1 full model (phase 1); 2 blending modes, track mattes,
 /// preserve transparency, motion blur; 3 footage fields, proxy switch and file info;
-/// 4 guides; 5 masks, shapes and gradients. Schemas 1 to 4 read as 5 with defaults.
-pub const SCHEMA_VERSION: u32 = 5;
+/// 4 guides; 5 masks, shapes and gradients; 6 operations on paths. Schemas 1 to 5 read as 6
+/// with defaults.
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// Refuse project files larger than this before parsing them.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -85,8 +86,8 @@ pub fn from_bytes(bytes: &[u8], base_dir: &Path) -> Result<Project, LoadError> {
     let header: Header = serde_json::from_slice(bytes)?;
     let project = match header.schema {
         0 => migrate_v0(serde_json::from_slice(bytes)?),
-        // Schemas 1 to 4 differ only by fields that have defaults.
-        1..=4 | SCHEMA_VERSION => serde_json::from_slice::<FileV2>(bytes)?.project,
+        // Schemas 1 to 5 differ only by fields that have defaults, and by what they lack.
+        1..=5 | SCHEMA_VERSION => serde_json::from_slice::<FileV2>(bytes)?.project,
         found => return Err(LoadError::NewerSchema { found }),
     };
     let project = paths::map_media(&project, |p| paths::from_stored(p, base_dir));

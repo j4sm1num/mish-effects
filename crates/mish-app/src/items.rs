@@ -8,7 +8,7 @@ use crate::widgets;
 use egui::Ui;
 use mish_anim::drawing::{self, Item};
 use mish_core::drawing::{
-    FillRule, LineCap, LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind, find,
+    FillRule, LineCap, LineJoin, Mask, MaskMode, MergeMode, PaintKind, Shape, ShapeKind, find,
 };
 use mish_core::layer::props;
 use mish_core::property::{PropGroup, PropNode};
@@ -30,6 +30,13 @@ pub enum Set {
     Cap(LineCap),
     Join(LineJoin),
     Star(bool),
+    /// Paths are trimmed one after another.
+    InARow(bool),
+    /// New points are smooth.
+    Smooth(bool),
+    /// Copies lie above the one before them.
+    Above(bool),
+    Merge(MergeMode),
 }
 
 /// One of several: its name, what it is now and what it can be, by the keys of their names.
@@ -67,6 +74,18 @@ fn paint(now: PaintKind) -> Choice {
             ("shape-paint-color", Set::Paint(PaintKind::Color)),
             ("shape-paint-linear", Set::Paint(PaintKind::Linear)),
             ("shape-paint-radial", Set::Paint(PaintKind::Radial)),
+        ],
+    }
+}
+
+fn joins(now: LineJoin) -> Choice {
+    Choice {
+        name: "shape-join",
+        now: Set::Join(now),
+        options: vec![
+            ("shape-join-miter", Set::Join(LineJoin::Miter)),
+            ("shape-join-round", Set::Join(LineJoin::Round)),
+            ("shape-join-bevel", Set::Join(LineJoin::Bevel)),
         ],
     }
 }
@@ -122,16 +141,44 @@ pub fn choices(l: &Layer, item: Item) -> Vec<Choice> {
                     ("shape-cap-square", Set::Cap(LineCap::Square)),
                 ],
             },
-            Choice {
-                name: "shape-join",
-                now: Set::Join(*join),
-                options: vec![
-                    ("shape-join-miter", Set::Join(LineJoin::Miter)),
-                    ("shape-join-round", Set::Join(LineJoin::Round)),
-                    ("shape-join-bevel", Set::Join(LineJoin::Bevel)),
-                ],
-            },
+            joins(*join),
         ],
+        Some(ShapeKind::Offset { join }) => vec![joins(*join)],
+        Some(ShapeKind::Trim { in_a_row }) => vec![Choice {
+            name: "shape-trim-order",
+            now: Set::InARow(*in_a_row),
+            options: vec![
+                ("shape-trim-each", Set::InARow(false)),
+                ("shape-trim-row", Set::InARow(true)),
+            ],
+        }],
+        Some(ShapeKind::ZigZag { smooth } | ShapeKind::WigglePath { smooth }) => vec![Choice {
+            name: "shape-new-points",
+            now: Set::Smooth(*smooth),
+            options: vec![
+                ("shape-new-corner", Set::Smooth(false)),
+                ("shape-new-smooth", Set::Smooth(true)),
+            ],
+        }],
+        Some(ShapeKind::Repeat { above }) => vec![Choice {
+            name: "shape-copies",
+            now: Set::Above(*above),
+            options: vec![
+                ("shape-copies-below", Set::Above(false)),
+                ("shape-copies-above", Set::Above(true)),
+            ],
+        }],
+        Some(ShapeKind::Merge { mode }) => vec![Choice {
+            name: "shape-merge-mode",
+            now: Set::Merge(*mode),
+            options: vec![
+                ("shape-merge-add", Set::Merge(MergeMode::Add)),
+                ("shape-merge-subtract", Set::Merge(MergeMode::Subtract)),
+                ("shape-merge-intersect", Set::Merge(MergeMode::Intersect)),
+                ("shape-merge-exclude", Set::Merge(MergeMode::Exclude)),
+                ("shape-merge-merge", Set::Merge(MergeMode::Merge)),
+            ],
+        }],
         _ => Vec::new(),
     }
 }
@@ -146,7 +193,13 @@ fn kind_with(kind: &ShapeKind, set: Set) -> Option<ShapeKind> {
         }
         (ShapeKind::Fill { rule, .. }, Set::Rule(v)) => *rule = v,
         (ShapeKind::Stroke { cap, .. }, Set::Cap(v)) => *cap = v,
-        (ShapeKind::Stroke { join, .. }, Set::Join(v)) => *join = v,
+        (ShapeKind::Stroke { join, .. } | ShapeKind::Offset { join }, Set::Join(v)) => *join = v,
+        (ShapeKind::Trim { in_a_row }, Set::InARow(v)) => *in_a_row = v,
+        (ShapeKind::ZigZag { smooth } | ShapeKind::WigglePath { smooth }, Set::Smooth(v)) => {
+            *smooth = v;
+        }
+        (ShapeKind::Repeat { above }, Set::Above(v)) => *above = v,
+        (ShapeKind::Merge { mode }, Set::Merge(v)) => *mode = v,
         _ => return None,
     }
     Some(kind)
@@ -213,6 +266,16 @@ fn kind_icon(kind: &ShapeKind) -> Icon {
         ShapeKind::Path => Icon::Path,
         ShapeKind::Fill { .. } => Icon::Fill,
         ShapeKind::Stroke { .. } => Icon::Stroke,
+        ShapeKind::Trim { .. } => Icon::OpTrim,
+        ShapeKind::RoundCorners => Icon::OpRound,
+        ShapeKind::Offset { .. } => Icon::OpOffset,
+        ShapeKind::ZigZag { .. } => Icon::OpZigZag,
+        ShapeKind::Pucker => Icon::OpPucker,
+        ShapeKind::Twist => Icon::OpTwist,
+        ShapeKind::WigglePath { .. } => Icon::OpWiggle,
+        ShapeKind::Merge { .. } => Icon::OpMerge,
+        ShapeKind::Repeat { .. } => Icon::OpRepeat,
+        ShapeKind::WiggleTransform => Icon::OpShake,
     }
 }
 
@@ -226,6 +289,16 @@ fn kind_name(kind: &ShapeKind) -> &'static str {
         ShapeKind::Path => "shape-path",
         ShapeKind::Fill { .. } => "shape-fill",
         ShapeKind::Stroke { .. } => "shape-stroke",
+        ShapeKind::Trim { .. } => "shape-trim",
+        ShapeKind::RoundCorners => "shape-round-corners",
+        ShapeKind::Offset { .. } => "shape-offset",
+        ShapeKind::ZigZag { .. } => "shape-zig-zag",
+        ShapeKind::Pucker => "shape-pucker",
+        ShapeKind::Twist => "shape-twist",
+        ShapeKind::WigglePath { .. } => "shape-wiggle-path",
+        ShapeKind::Merge { .. } => "shape-merge",
+        ShapeKind::Repeat { .. } => "shape-repeat",
+        ShapeKind::WiggleTransform => "shape-wiggle-transform",
     }
 }
 
@@ -382,7 +455,8 @@ pub fn path_of(figure: &Shape) -> Option<Id> {
 }
 
 /// Where a new shape goes, given the one it is asked for at: into a group, or beside any
-/// other shape. Paint goes above other paint, everything else on top.
+/// other shape. Paint goes above other paint, operations below all that they are to change,
+/// everything else on top.
 fn place_for(l: &Layer, near: Option<Id>, kind: &ShapeKind) -> (Option<Id>, usize) {
     let is_group = |id: &Id| find(&l.shapes, *id).is_some_and(|s| s.items().is_some());
     let parent = match near {
@@ -394,6 +468,9 @@ fn place_for(l: &Layer, near: Option<Id>, kind: &ShapeKind) -> (Option<Id>, usiz
         Some(p) => find(&l.shapes, p).and_then(Shape::items),
         None => Some(&l.shapes),
     };
+    if kind.is_operation() {
+        return (parent, list.map_or(0, |list| list.len()));
+    }
     let paints = |k: &ShapeKind| matches!(k, ShapeKind::Fill { .. } | ShapeKind::Stroke { .. });
     let list = list.filter(|_| paints(kind));
     let above = list.map(|list| {
@@ -451,7 +528,9 @@ pub fn add_menu(ui: &mut Ui) -> Option<ShapeKind> {
     let group = ShapeKind::Group {
         items: Default::default(),
     };
-    for (n, list) in [&figures[..], &[FILL, STROKE], &[group]].iter().enumerate() {
+    let operations = ShapeKind::operations();
+    let lists = [&figures[..], &[FILL, STROKE], &[group], &operations];
+    for (n, list) in lists.iter().enumerate() {
         if n > 0 {
             ui.separator();
         }

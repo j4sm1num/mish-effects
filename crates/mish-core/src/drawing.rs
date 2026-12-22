@@ -132,6 +132,21 @@ pub enum PaintKind {
     Radial,
 }
 
+/// What becomes of paths that are merged into one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeMode {
+    /// All of them as they are: where they overlap is up to the fill.
+    Merge,
+    #[default]
+    Add,
+    /// The uppermost without the others.
+    Subtract,
+    Intersect,
+    /// Where an odd number of them are.
+    Exclude,
+}
+
 /// A part of a shape layer. Fills and strokes paint every path above them in their group.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
@@ -165,6 +180,36 @@ pub enum ShapeKind {
         cap: LineCap,
         join: LineJoin,
     },
+    // Operations change every path above them in their group, also in groups there. Paint
+    // shows what becomes of its paths in the end, wherever it is in the list.
+    /// Keeps a part of each path, or of all as if they were one.
+    Trim {
+        in_a_row: bool,
+    },
+    RoundCorners,
+    /// Grows or shrinks what the paths enclose.
+    Offset {
+        join: LineJoin,
+    },
+    ZigZag {
+        smooth: bool,
+    },
+    /// Draws the vertices to the middle while the sides swell, or the other way round.
+    Pucker,
+    Twist,
+    /// The points wander about by themselves.
+    WigglePath {
+        smooth: bool,
+    },
+    Merge {
+        mode: MergeMode,
+    },
+    /// Copies of all that is above, each `above` or below the one before.
+    Repeat {
+        above: bool,
+    },
+    /// Each copy wanders about, turns and grows by itself.
+    WiggleTransform,
 }
 
 impl Shape {
@@ -280,6 +325,49 @@ impl ShapeKind {
                 ]);
                 v
             }
+            ShapeKind::Trim { .. } => vec![
+                (props::TRIM_START, n(0.0)),
+                (props::TRIM_END, n(100.0)),
+                (props::TRIM_OFFSET, n(0.0)),
+            ],
+            ShapeKind::RoundCorners => vec![(props::RADIUS, n(10.0))],
+            ShapeKind::Offset { .. } => {
+                vec![(props::AMOUNT, n(10.0)), (props::MITER_LIMIT, n(4.0))]
+            }
+            ShapeKind::ZigZag { .. } => {
+                vec![(props::WAVE_SIZE, n(10.0)), (props::RIDGES, n(5.0))]
+            }
+            ShapeKind::Pucker => vec![(props::PUCKER, n(20.0))],
+            ShapeKind::Twist => vec![(props::ANGLE, n(45.0)), (props::CENTER, place())],
+            ShapeKind::WigglePath { .. } => {
+                let mut v = vec![(props::WAVE_SIZE, n(10.0)), (props::DETAIL, n(2.0))];
+                v.extend(wander());
+                v
+            }
+            ShapeKind::Merge { .. } => Vec::new(),
+            ShapeKind::Repeat { .. } => vec![
+                (props::COPIES, n(3.0)),
+                (props::COPY_OFFSET, n(0.0)),
+                (props::ANCHOR, place()),
+                (
+                    props::POSITION,
+                    Property::spatial(Value::Vec2([100.0, 0.0])),
+                ),
+                (props::SCALE, size([100.0; 2])),
+                (props::ROTATION_Z, n(0.0)),
+                (props::START_OPACITY, n(100.0)),
+                (props::END_OPACITY, n(100.0)),
+            ],
+            ShapeKind::WiggleTransform => {
+                let mut v = vec![
+                    (props::ANCHOR, place()),
+                    (props::POSITION, Property::spatial(Value::Vec2([10.0; 2]))),
+                    (props::SCALE, size([0.0; 2])),
+                    (props::ROTATION_Z, n(0.0)),
+                ];
+                v.extend(wander());
+                v
+            }
         }
     }
 
@@ -295,6 +383,47 @@ impl ShapeKind {
             ShapeKind::Rectangle | ShapeKind::Ellipse | ShapeKind::Polygon { .. } | ShapeKind::Path
         )
     }
+
+    /// One of each operation, as it is when it is new.
+    pub fn operations() -> [ShapeKind; 10] {
+        [
+            ShapeKind::Trim { in_a_row: false },
+            ShapeKind::Repeat { above: false },
+            ShapeKind::Merge {
+                mode: MergeMode::Add,
+            },
+            ShapeKind::Offset {
+                join: LineJoin::Miter,
+            },
+            ShapeKind::RoundCorners,
+            ShapeKind::ZigZag { smooth: false },
+            ShapeKind::Pucker,
+            ShapeKind::Twist,
+            ShapeKind::WigglePath { smooth: true },
+            ShapeKind::WiggleTransform,
+        ]
+    }
+
+    /// Kinds that change what is above them.
+    pub fn is_operation(&self) -> bool {
+        !self.is_path()
+            && !matches!(
+                self,
+                ShapeKind::Group { .. } | ShapeKind::Fill { .. } | ShapeKind::Stroke { .. }
+            )
+    }
+}
+
+/// How fast something wanders about, and which of the ways it could.
+fn wander() -> [(&'static str, Property); 5] {
+    let n = |v: f64| Property::new(Value::Scalar(v));
+    [
+        (props::WIGGLES, n(2.0)),
+        (props::CORRELATION, n(50.0)),
+        (props::TIME_PHASE, n(0.0)),
+        (props::SPACE_PHASE, n(0.0)),
+        (props::SEED, n(0.0)),
+    ]
 }
 
 fn group(all: impl IntoIterator<Item = (&'static str, Property)>) -> PropGroup {
@@ -397,6 +526,12 @@ mod tests {
         ] {
             let n = kind.defaults().len();
             assert_eq!(kind.props().walk().len(), n, "{kind:?}: a name twice");
+            assert!(!kind.is_operation());
+        }
+        for kind in ShapeKind::operations() {
+            let n = kind.defaults().len();
+            assert_eq!(kind.props().walk().len(), n, "{kind:?}: a name twice");
+            assert!(kind.is_operation() && !kind.is_path());
         }
     }
 

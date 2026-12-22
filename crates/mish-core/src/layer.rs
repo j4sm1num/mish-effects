@@ -346,6 +346,27 @@ pub mod props {
     pub const DASH: &str = "dash";
     pub const GAP: &str = "gap";
     pub const DASH_OFFSET: &str = "dash_offset";
+    // Operations on paths. How much of the length, in percent, and an angle that moves it.
+    pub const TRIM_START: &str = "trim_start";
+    pub const TRIM_END: &str = "trim_end";
+    pub const TRIM_OFFSET: &str = "trim_offset";
+    pub const RADIUS: &str = "radius";
+    pub const AMOUNT: &str = "amount";
+    pub const WAVE_SIZE: &str = "wave_size";
+    pub const RIDGES: &str = "ridges";
+    pub const PUCKER: &str = "pucker";
+    pub const ANGLE: &str = "angle";
+    pub const CENTER: &str = "center";
+    pub const DETAIL: &str = "detail";
+    pub const WIGGLES: &str = "wiggles_per_second";
+    pub const CORRELATION: &str = "correlation";
+    pub const TIME_PHASE: &str = "temporal_phase";
+    pub const SPACE_PHASE: &str = "spatial_phase";
+    pub const SEED: &str = "seed";
+    pub const COPIES: &str = "copies";
+    pub const COPY_OFFSET: &str = "copy_offset";
+    pub const START_OPACITY: &str = "start_opacity";
+    pub const END_OPACITY: &str = "end_opacity";
     pub const AUDIO: &str = "audio";
     /// Left and right gain in decibels; 0 is unchanged.
     pub const AUDIO_LEVELS: &str = "audio_levels";

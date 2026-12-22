@@ -204,7 +204,7 @@ fn drawing(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> C
         let paint = rng
             .pick(&[PaintKind::Color, PaintKind::Linear, PaintKind::Radial])
             .unwrap_or_default();
-        match rng.below(7) {
+        match rng.below(10) {
             0 => ShapeKind::Rectangle,
             1 => ShapeKind::Ellipse,
             2 => ShapeKind::Polygon {
@@ -220,9 +220,12 @@ fn drawing(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> C
                 cap: LineCap::Round,
                 join: LineJoin::Bevel,
             },
-            _ => ShapeKind::Group {
+            6 | 7 => ShapeKind::Group {
                 items: Default::default(),
             },
+            _ => rng
+                .pick(&ShapeKind::operations())
+                .unwrap_or(ShapeKind::Pucker),
         }
     };
     let mask = |rng: &mut Rng, id: Id| Mask {

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod geometry;
+pub mod ops;
 pub mod raster;
 pub mod scene;
 
