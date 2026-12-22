@@ -263,7 +263,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 5,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 6,"));
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 5,"));
+    assert!(text.starts_with("{\n  \"schema\": 6,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -332,6 +332,23 @@ fn schema_3_has_no_guides_and_schema_4_keeps_them() {
         }],
     };
     assert!(doc.apply(bad).is_err());
+}
+
+#[test]
+fn schema_5_is_read_and_operations_need_schema_6() {
+    // The shapes example has everything schema 5 knows.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
+    let text = std::fs::read_to_string(&path).expect("read");
+    let old = text.replacen("\"schema\": 6", "\"schema\": 5", 1);
+    assert_ne!(old, text);
+    let base = mish_project::base_dir(&path);
+    let p = from_bytes(old.as_bytes(), &base).expect("schema 5 loads");
+    assert_eq!(p, load(&path).expect("schema 6 loads"));
+    let newer = text.replacen("\"schema\": 6", "\"schema\": 7", 1);
+    assert!(matches!(
+        from_bytes(newer.as_bytes(), &base),
+        Err(LoadError::NewerSchema { found: 7 })
+    ));
 }
 
 #[test]

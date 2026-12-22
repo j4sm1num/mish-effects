@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 mish-core = { workspace = true }
 kurbo = { workspace = true }
+i_overlay = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

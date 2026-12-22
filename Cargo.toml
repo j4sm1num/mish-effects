@@ -61,6 +61,7 @@ harfrust = "0.16"
 skrifa = "0.50"
 tiny-skia = "0.12"
 kurbo = "0.13"
+i_overlay = "9.4"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -84,6 +85,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.mish-media-helper]
+opt-level = 2
+
+# Outlines and areas too: tests look at thousands of random paths.
+[profile.dev.package.mish-vector]
 opt-level = 2
 
 [profile.release]

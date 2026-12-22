@@ -51,6 +51,30 @@ pub fn format_of(key: &str) -> Format {
         "prop-skew" => Format::plain(0.5).suffix("°").range(-85.0, 85.0),
         "prop-skew-axis" => Format::plain(0.5).suffix("°"),
         "prop-miter-limit" => Format::plain(0.05).range(1.0, 100.0),
+        "prop-trim-start"
+        | "prop-trim-end"
+        | "prop-start-opacity"
+        | "prop-end-opacity"
+        | "prop-correlation"
+        | "prop-taper-start"
+        | "prop-taper-start-width"
+        | "prop-taper-start-ease"
+        | "prop-taper-end"
+        | "prop-taper-end-width"
+        | "prop-taper-end-ease"
+        | "prop-wave-amount" => Format::plain(0.5).suffix(" %").range(0.0, 100.0),
+        "prop-trim-offset" | "prop-angle" | "prop-time-phase" | "prop-space-phase"
+        | "prop-wave-phase" => Format::plain(1.0).suffix("°"),
+        "prop-copies" => Format::plain(0.05).range(0.0, 10_000.0),
+        "prop-copy-offset" => Format::plain(0.02),
+        "prop-radius" | "prop-wave-length" => {
+            Format::plain(0.5).suffix(" px").range(0.0, 100_000.0)
+        }
+        "prop-amount" | "prop-wave-size" => Format::plain(0.5).suffix(" px"),
+        "prop-ridges" | "prop-detail" => Format::plain(0.05).range(0.0, 1000.0),
+        "prop-pucker" => Format::plain(0.5).suffix(" %"),
+        "prop-wiggles" => Format::plain(0.02).range(0.0, 1000.0),
+        "prop-seed" => Format::plain(0.1).range(0.0, 1_000_000.0),
         _ => Format::plain(1.0),
     }
 }

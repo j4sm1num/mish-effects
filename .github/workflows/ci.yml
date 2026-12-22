@@ -2,15 +2,17 @@
 # on four targets; when all pass, the same commit is fast-forwarded to `main`. So `main`
 # only ever has commits that were tested as they are, and a red branch holds up nobody
 # else. A branch that `main` has left behind takes it in first: `git merge origin/main`.
-# `test`, where all work landed before, goes on working until nobody uses it.
 name: ci
 
 on:
   push:
-    branches: ["dev/**", test]
+    branches: ["dev/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # A branch sees only its own build cache and that of `main`, where nothing else runs.
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
@@ -82,6 +84,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ env.FFMPEG_CACHE_KEY }}
+          # One for all branches: each with its own would push the others out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-deny and cargo-nextest
         uses: taiki-e/install-action@v2
