@@ -318,14 +318,29 @@ pub fn show(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
         );
         return;
     }
-    missing(ui, cx);
+    // After the list: something new before it would give the rows other ids, and an open
+    // menu would close.
+    let mut line = ui.available_rect_before_wrap();
+    let lost = cx.gone.count(cx.project);
+    let taken = if lost > 0 { MISSING } else { 0.0 };
+    line.min.y = line.max.y - taken;
+    list(ui, st, cx, taken);
+    if lost > 0 {
+        missing(ui, cx, lost, line);
+    }
+}
+
+/// The rows, without the `taken` points at the bottom.
+fn list(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>, taken: f32) {
     let rows = st.rows(cx.project);
     if rows.is_empty() {
         widgets::empty(ui, Icon::Search, tr("project-nothing-found"), "");
         return;
     }
-    let area = ui.available_rect_before_wrap();
+    let mut area = ui.available_rect_before_wrap();
+    area.max.y -= taken;
     egui::ScrollArea::vertical()
+        .max_height(area.height())
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -393,30 +408,33 @@ fn toolbar(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
     });
 }
 
-/// Says that files are not there, and offers to look for them.
-fn missing(ui: &mut Ui, cx: &mut Ctx<'_>) {
-    let n = cx.gone.count(cx.project);
-    if n == 0 {
-        return;
-    }
+/// Height of the line about missing files.
+const MISSING: f32 = 34.0;
+
+/// Says that files are not there, and offers to look for them. At the bottom: it comes up
+/// by itself, and above the list it would move the rows away from under the mouse.
+fn missing(ui: &mut Ui, cx: &mut Ctx<'_>, n: usize, line: egui::Rect) {
     let p = widgets::palette(ui);
-    let inner = egui::Margin::symmetric(8, 2);
-    egui::Frame::new().inner_margin(inner).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-            icons::paint(ui, Icon::Warning, r.shrink(1.0), p.warn);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(tr("project-missing-find")).clicked() {
-                    cx.requests.push(Request::Run(Action::FindMissing));
-                }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let text = trf("project-missing", &[("n", (n as i64).into())]);
-                    let text = egui::RichText::new(text).color(p.warn);
-                    ui.add(egui::Label::new(text).truncate());
+    let mut below = ui.new_child(egui::UiBuilder::new().max_rect(line));
+    let inner = egui::Margin::symmetric(8, 4);
+    egui::Frame::new()
+        .inner_margin(inner)
+        .show(&mut below, |ui| {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                icons::paint(ui, Icon::Warning, r.shrink(1.0), p.warn);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(tr("project-missing-find")).clicked() {
+                        cx.requests.push(Request::Run(Action::FindMissing));
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let text = trf("project-missing", &[("n", (n as i64).into())]);
+                        let text = egui::RichText::new(text).color(p.warn);
+                        ui.add(egui::Label::new(text).truncate());
+                    });
                 });
             });
         });
-    });
 }
 
 fn detail(it: &Item, gone: &Gone) -> String {

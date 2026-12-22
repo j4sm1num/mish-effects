@@ -285,8 +285,6 @@ fn the_menu_of_an_item_opens_its_settings() {
     f.proxy = Some("/nowhere/small.mov".into());
     f.use_proxy = true;
     let id = add(&mut h, "a.mov", f);
-    // The line about it moves the list down: before the mouse goes there.
-    gone(&mut h, 1);
     h.get_by_role_and_label(egui::Role::ListItem, "a.mov")
         .click_secondary();
     h.run_steps(4);
@@ -304,4 +302,21 @@ fn the_menu_of_an_item_opens_its_settings() {
     h.get_by_label("OK").click();
     h.run_steps(3);
     assert_eq!(footage(&h, id).proxy, None);
+}
+
+/// The line about missing files can come up at any moment, also between a press of the
+/// mouse and its release.
+#[test]
+fn the_list_stays_in_place_when_files_are_missed() {
+    let mut h = window();
+    let place = |h: &Window| {
+        let row = h.get_by_role_and_label(egui::Role::ListItem, "Main");
+        row.rect()
+    };
+    let before = place(&h);
+    add(&mut h, "z.mov", movie(Path::new("/nowhere/z.mov")));
+    gone(&mut h, 1);
+    let line = h.get_by_label("1 file is missing").rect();
+    assert_eq!(place(&h), before);
+    assert!(line.top() > before.bottom());
 }
