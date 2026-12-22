@@ -9,6 +9,7 @@ pub mod arrange;
 pub mod curve;
 pub mod eval;
 pub mod ops;
+pub mod parenting;
 pub mod spatial;
 pub mod time;
 pub mod transform;

@@ -136,7 +136,7 @@ pub fn transform_at(layer: &Layer, tau: Time) -> Transform {
 }
 
 /// Direction of motion of the layer's position, if it moves.
-fn path_direction(layer: &Layer, tau: Time) -> Option<[f64; 3]> {
+pub(crate) fn path_direction(layer: &Layer, tau: Time) -> Option<[f64; 3]> {
     if !layer.position_separated {
         let p = tprop(layer, props::POSITION)?;
         return spatial_at(p, tau).map(|(_, d)| d);
