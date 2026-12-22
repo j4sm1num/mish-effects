@@ -18,16 +18,20 @@ const ABOUT: &str = "Animate, composite and render video: layers, keyframes with
 text, blending modes, mattes and colour management on the GPU.";
 
 /// System libraries the programs are linked with, and the Debian packages they are in.
-const SYSTEM: [(&str, &str); 9] = [
+const SYSTEM: [(&str, &str); 11] = [
     ("libc.so.6", "libc6"),
     ("libm.so.6", "libc6"),
     ("libdl.so.2", "libc6"),
     ("libpthread.so.0", "libc6"),
     ("librt.so.1", "libc6"),
+    ("libmvec.so.1", "libc6"),
+    ("libresolv.so.2", "libc6"),
     ("ld-linux-", "libc6"),
     ("libgcc_s.so.1", "libgcc-s1"),
     ("libstdc++.so.6", "libstdc++6"),
-    ("libasound.so.2", "libasound2 | libasound2t64"),
+    // The new name first: where it exists, the old one is a virtual package that others
+    // provide too.
+    ("libasound.so.2", "libasound2t64 | libasound2"),
 ];
 
 /// Libraries loaded while running, which no linker knows about: the graphics driver's
@@ -311,6 +315,25 @@ mod tests {
         assert_eq!(newest_glibc(text), (2, 34));
     }
 
+    /// What FFmpeg 9.1 for Linux is linked with, as the builds used for packages are.
+    #[test]
+    fn everything_ffmpeg_asks_for_is_known() {
+        let asked = [
+            "ld-linux-x86-64.so.2",
+            "libc.so.6",
+            "libdl.so.2",
+            "libgcc_s.so.1",
+            "libm.so.6",
+            "libmvec.so.1",
+            "libpthread.so.0",
+            "libresolv.so.2",
+            "librt.so.1",
+        ];
+        let d = depends(&asked.map(str::to_owned).into(), (2, 28)).expect("known");
+        assert_eq!(d[..2], ["libc6 (>= 2.28)", "libgcc-s1"]);
+        assert_eq!(d.len(), 2 + LOADED.len());
+    }
+
     #[test]
     fn unknown_libraries_stop_the_package() {
         let set = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect();
@@ -320,7 +343,7 @@ mod tests {
         )
         .expect("known");
         assert_eq!(d[0], "libc6 (>= 2.35)");
-        assert_eq!(d[1], "libasound2 | libasound2t64");
+        assert_eq!(d[1], "libasound2t64 | libasound2");
         assert!(d.contains(&"libvulkan1".to_owned()));
         assert!(depends(&set(&["libmystery.so.1"]), (2, 35)).is_err());
     }
