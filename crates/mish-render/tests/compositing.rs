@@ -492,6 +492,75 @@ fn splitting_layers_changes_no_pixel() {
     }
 }
 
+#[test]
+fn precomposing_layers_keeps_the_picture() {
+    use mish_anim::nesting::{Precompose, precompose};
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let c = b.comp(32, 16, [0.1, 0.2, 0.3]);
+    b.solid(c, [1.0, 0.0, 0.0, 1.0], 20, 16, [0.0, 0.0]);
+    // A parent that turns, a matte on it, and a layer the matte cuts out.
+    let boss = b.layer(c, LayerKind::Null, [6.0, 4.0]);
+    b.key(boss, props::ROTATION_Z, Time(0), Value::Scalar(0.0));
+    b.key(boss, props::ROTATION_Z, Time(S), Value::Scalar(90.0));
+    let m = b.solid(c, [1.0; 4], 12, 8, [0.0, 0.0]);
+    b.ap(Command::SetSwitch {
+        at: m,
+        switch: Switch::Visible,
+        on: false,
+    });
+    let l = b.solid(c, [0.0, 1.0, 0.0, 0.7], 32, 16, [0.0, 0.0]);
+    b.ap(Command::SetTrackMatte {
+        at: l,
+        matte: Some(TrackMatte {
+            layer: m.layer,
+            mode: MatteMode::Alpha,
+        }),
+    });
+    b.ap(Command::SetParent {
+        at: m,
+        parent: Some(boss.layer),
+    });
+    // Turned by its own keyframes, with the source going alone.
+    let own = b.solid(c, [0.2, 0.2, 0.9, 1.0], 6, 6, [20.0, 6.0]);
+    b.key(own, props::ROTATION_Z, Time(0), Value::Scalar(0.0));
+    b.key(own, props::ROTATION_Z, Time(S), Value::Scalar(45.0));
+    b.ap(Command::SetBlendMode {
+        at: own,
+        mode: BlendMode::Screen,
+    });
+    let frames = [0, 7, 15, 29];
+    let before: Vec<_> = frames
+        .iter()
+        .map(|f| render(&mut e, b.p(), c, *f).1)
+        .collect();
+    assert_ne!(before[0], before[2], "the picture moves");
+    let group = [boss.layer, m.layer, l.layer].into();
+    for (layers, how) in [
+        (group, Precompose::Layers),
+        ([own.layer].into(), Precompose::Source),
+    ] {
+        let made = precompose(b.p(), c, &layers, "Pre", how, Time(S / 2)).expect("made");
+        for cmd in made.commands {
+            b.ap(cmd);
+        }
+        for (f, px) in frames.iter().zip(&before) {
+            let after = render(&mut e, b.p(), c, *f).1;
+            let worst = after
+                .iter()
+                .zip(px)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            // One more texture on the way: a rounding step of 16 bit.
+            println!("{how:?}, frame {f}: {worst}");
+            assert!(worst <= 1.0 / 1024.0, "{how:?}, frame {f}: {worst}");
+        }
+    }
+    assert_eq!(b.p().comp(c).expect("comp").layers.len(), 3);
+}
+
 /// Footage whose first frame arrives together with a newer request.
 struct Interrupted<'a>(&'a CancelToken);
 
