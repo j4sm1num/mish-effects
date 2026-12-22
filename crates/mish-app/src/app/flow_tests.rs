@@ -401,3 +401,46 @@ fn the_waveform_of_a_layer_is_read_in_the_background() {
     );
     assert!(wave[11..].iter().all(|c| c[1].abs() < 0.01));
 }
+
+/// Closing the window with changes a crash left behind asks what to do with them, and
+/// until there is an answer they stay in the journal.
+#[test]
+fn recovered_changes_wait_for_an_answer() {
+    let dir = std::env::temp_dir().join("mish-app-recovered");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("film.mish");
+    let mut s = Session::untitled();
+    assert!(s.save_as(&file).is_ok());
+    let saved = std::fs::read(&file).expect("saved");
+    let id = s.doc.project().peek_id();
+    let folder = mish_core::Command::AddFolder {
+        id,
+        name: "shots".into(),
+        parent: None,
+    };
+    assert!(s.apply_in(folder, None));
+    // As in a crash: the change is in the journal and nothing else was done.
+    s.flush_journal();
+    drop(s);
+    let journal = mish_project::journal::journal_path(&file);
+    assert!(journal.exists());
+
+    // For a picture the project is opened as saved, and nothing is touched.
+    let plain = Session::open_saved(&file).expect("opens");
+    assert!(plain.doc.project().items.is_empty() && !plain.is_dirty());
+    drop(plain);
+    assert!(journal.exists());
+
+    let mut w = Window::new(Session::open(&file).expect("opens"));
+    assert_eq!(w.app.session.as_ref().map(Session::is_dirty), Some(true));
+    let mut close = egui::RawInput::default();
+    let root = close.viewports.entry(egui::ViewportId::ROOT).or_default();
+    root.events.push(egui::ViewportEvent::Close);
+    w.step(close);
+    for _ in 0..20 {
+        w.step(egui::RawInput::default());
+    }
+    assert!(w.app.dialog.is_open() && !w.app.allow_close);
+    assert!(journal.exists());
+    assert_eq!(std::fs::read(&file).expect("still there"), saved);
+}

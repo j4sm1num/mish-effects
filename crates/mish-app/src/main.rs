@@ -157,7 +157,13 @@ fn main() -> ExitCode {
     };
     let session = match &args.open {
         None => None,
-        Some(p) => match Session::open(p) {
+        // A picture is of the project as it is saved. What a crash left in its journal
+        // waits for a window with a person in front of it.
+        Some(p) => match if args.screenshot.is_some() {
+            Session::open_saved(p)
+        } else {
+            Session::open(p)
+        } {
             Ok(s) => Some(s),
             Err(e) => {
                 tell(&format!("error: {e}"));
