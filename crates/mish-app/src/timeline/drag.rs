@@ -32,6 +32,7 @@ pub(super) enum Drag {
     Navigator {
         grab: f64,
     },
+    Marker(markers::MarkerDrag),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +188,12 @@ pub(super) fn drags(
                 let command = keyboard::moved_keys(cx.comp_id, cx.comp, orig, &st.keys, delta);
                 cx.edits.extend(command.map(|c| (c, Some(*gesture))));
             }
+        }
+        Drag::Marker(m) => {
+            let points = snap_points(&[]);
+            m.go(cx, frame_now, |f| {
+                snapping.then(|| snap_to(f, &points, limit)).flatten()
+            });
         }
         Drag::Navigator { grab } => {
             let k = len as f64 / f64::from(geo.nav.width().max(1.0));

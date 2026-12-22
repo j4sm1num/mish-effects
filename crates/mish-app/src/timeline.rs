@@ -31,6 +31,7 @@ mod easing;
 mod graph;
 mod groups;
 mod keyboard;
+mod markers;
 mod menus;
 mod rows;
 mod ruler;
@@ -50,6 +51,8 @@ pub use graph::GraphState;
 use groups::key_name;
 pub use groups::{all_props, groups};
 pub use keyboard::{Retime, key_frame, nudge_keys, retime, step_layer};
+use markers::{MarkerRef, Owner, markers_ui};
+pub use markers::{mark, marker_frame};
 use rows::{RowItem, row_ui, select};
 pub use rows::{RowKind, rows, visible_range};
 pub use ruler::tick_step;
@@ -124,6 +127,8 @@ pub struct TimelineState {
     pub reveal_time: bool,
     drag: Option<Drag>,
     renaming: Option<Rename>,
+    /// A marker whose window opens on the next draw.
+    open_marker: Option<MarkerRef>,
 }
 
 impl Default for TimelineState {
@@ -146,6 +151,7 @@ impl Default for TimelineState {
             reveal_time: false,
             drag: None,
             renaming: None,
+            open_marker: None,
         }
     }
 }

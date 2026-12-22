@@ -132,3 +132,61 @@ fn text_and_sound_have_rows_of_their_own() {
     h.run_steps(3);
     assert_eq!(heads(&h), (open - groups[0].props.len(), 2));
 }
+
+#[test]
+fn markers_and_the_work_area_are_set_from_the_keyboard() {
+    let mut h = window();
+    let frame = |h: &Window| h.state().times.get(&COMP).copied().unwrap_or(0);
+    let go = |h: &mut Window, f: i64| {
+        h.state_mut().times.insert(COMP, f);
+        h.run_steps(2);
+    };
+    // Nothing is selected: the composition gets the marker.
+    go(&mut h, 40);
+    press(&mut h, Modifiers::NONE, Key::M);
+    assert_eq!(comp(&h).markers.len(), 1);
+    select(&mut h, &[A, B]);
+    go(&mut h, 60);
+    press(&mut h, Modifiers::NONE, Key::M);
+    assert_eq!(layer(&h, A).markers.len(), 1);
+    assert_eq!(layer(&h, B).markers.len(), 1);
+    assert_eq!(comp(&h).markers.len(), 1);
+    press(&mut h, Modifiers::SHIFT, Key::M);
+    assert_eq!(comp(&h).markers.len(), 2, "with Shift the composition");
+    // Again at the same frame: its window opens instead.
+    press(&mut h, Modifiers::SHIFT, Key::M);
+    assert_eq!(comp(&h).markers.len(), 2);
+    h.get_by_label("Delete Marker");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    press(&mut h, Modifiers::NONE, Key::Comma);
+    assert_eq!(frame(&h), 40);
+    press(&mut h, Modifiers::NONE, Key::Comma);
+    assert_eq!(frame(&h), 40, "there are no more");
+    press(&mut h, Modifiers::NONE, Key::Period);
+    assert_eq!(frame(&h), 60);
+
+    let area = |h: &Window| {
+        let fr = comp(h).settings.frame_rate;
+        comp(h).work_area.map(|t| fr.time_to_frame(t))
+    };
+    press(&mut h, Modifiers::SHIFT, Key::OpenBracket);
+    assert_eq!(area(&h), [60, 300]);
+    go(&mut h, 100);
+    press(&mut h, Modifiers::SHIFT, Key::CloseBracket);
+    assert_eq!(area(&h), [60, 101], "the current frame is in it");
+    // Past the other end, that one gives way.
+    go(&mut h, 200);
+    press(&mut h, Modifiers::SHIFT, Key::OpenBracket);
+    assert_eq!(area(&h), [200, 300]);
+    go(&mut h, 50);
+    press(&mut h, Modifiers::SHIFT, Key::CloseBracket);
+    assert_eq!(area(&h), [0, 51]);
+    run(&mut h, Action::WorkAreaWhole);
+    assert_eq!(area(&h), [0, 300]);
+    // As long as the selected layer.
+    go(&mut h, 120);
+    press(&mut h, Modifiers::ALT, Key::OpenBracket);
+    run(&mut h, Action::WorkAreaLayers);
+    assert_eq!(area(&h), [120, 300]);
+}

@@ -141,6 +141,14 @@ fails when it is out of date.
 
 | Action | macOS | Windows, Linux |
 |---|---|---|
+| Add Marker | `M` | `M` |
+| Add Marker to Composition | `⇧M` | `Shift+M` |
+| Previous Marker | `,` | `,` |
+| Next Marker | `.` | `.` |
+| Start Work Area Here | `⇧[` | `Shift+[` |
+| End Work Area Here | `⇧]` | `Shift+]` |
+| Work Area to Selected Layers |  |  |
+| Work Area to Whole Composition |  |  |
 | Play or Stop | `Space` | `Space` |
 | Previous Frame | `←` | `←` |
 | Next Frame | `→` | `→` |

@@ -274,6 +274,7 @@ pub(crate) mod tests {
         "blend",
         "column",
         "label",
+        "marker",
         "matte",
         "comp",
         "dialog",

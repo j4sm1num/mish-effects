@@ -57,14 +57,6 @@ pub(super) fn bar_ui(
             egui::StrokeKind::Inside,
         );
     }
-    // Layer markers.
-    for m in &l.markers {
-        let x = geo.x_of(fr.time_to_frame(comp_time(l, m.time)) as f64);
-        painter.line_segment(
-            [pos2(x, bar.top() + 2.0), pos2(x, bar.bottom() - 2.0)],
-            Stroke::new(1.5, label_color(m.label).unwrap_or(p.text)),
-        );
-    }
     // Keys of a collapsed layer, as small marks on its bar.
     if !st.expanded.contains(&id) {
         for (_, ppath) in all_props(l) {
@@ -76,7 +68,9 @@ pub(super) fn bar_ui(
             }
         }
     }
+    let over = clip.intersect(bar.expand2(Vec2::new(5.0, 2.0)));
     if l.switches.lock || bar.width() <= 0.0 {
+        markers_ui(ui, st, geo, cx, Owner::Layer(id), bar.top(), over);
         return;
     }
     // Ends trim, the middle moves.
@@ -141,6 +135,7 @@ pub(super) fn bar_ui(
             });
         }
     }
+    markers_ui(ui, st, geo, cx, Owner::Layer(id), bar.top(), over);
 }
 
 #[allow(clippy::too_many_arguments)]

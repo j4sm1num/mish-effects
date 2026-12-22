@@ -173,17 +173,6 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
         ),
     );
     painter.rect_filled(band, CornerRadius::ZERO, p.text_faint);
-    // Composition markers.
-    for m in &cx.comp.markers {
-        let x = geo.x_of(fr.time_to_frame(m.time) as f64);
-        let c = label_color(m.label).unwrap_or(p.text_dim);
-        let tri = vec![
-            pos2(x - 4.0, ruler.top() + 2.0),
-            pos2(x + 4.0, ruler.top() + 2.0),
-            pos2(x, ruler.top() + 8.0),
-        ];
-        painter.add(egui::Shape::convex_polygon(tri, c, Stroke::NONE));
-    }
 
     let mut on_handle = false;
     for (end, x) in [(false, band.left()), (true, band.right())] {
@@ -194,10 +183,20 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
             p.text_dim,
         );
         let resp = ui
-            .interact(h, egui::Id::unique(("tl-wa", cx.comp_id, end)), Sense::DRAG)
+            .interact(
+                h,
+                egui::Id::unique(("tl-wa", cx.comp_id, end)),
+                Sense::CLICK | Sense::DRAG,
+            )
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
             .on_hover_text(tr("timeline-work-area"));
         on_handle |= resp.hovered() || resp.dragged();
+        // Back to the whole composition.
+        if resp.double_clicked() {
+            let range = [Time::ZERO, cx.comp.settings.duration];
+            let comp = cx.comp_id;
+            cx.edits.push((Command::SetWorkArea { comp, range }, None));
+        }
         if resp.drag_started() {
             st.drag = Some(Drag::WorkArea {
                 end,
@@ -218,6 +217,8 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
     if scrub && let Some(q) = ui.input(|i| i.pointer.interact_pos()) {
         *cx.frame = (geo.frame_at(q.x).round() as i64).clamp(0, (len - 1).max(0));
     }
+    // Over the ruler, so that they are what is clicked and dragged.
+    markers_ui(ui, st, geo, cx, Owner::Comp, ruler.top() + 2.0, ruler);
 }
 
 pub(super) fn navigator(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, comp: &Comp, len: i64) {

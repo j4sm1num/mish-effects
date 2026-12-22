@@ -315,6 +315,14 @@ actions! {
     ZoomOut = "view.zoom-out", View, "action-zoom-out";
     ZoomFit = "view.zoom-fit", View, "action-zoom-fit";
     Zoom100 = "view.zoom-100", View, "action-zoom-100";
+    Mark = "marker.add", Time, "action-mark";
+    MarkComp = "marker.add-to-composition", Time, "action-mark-comp";
+    PrevMarker = "marker.previous", Time, "action-prev-marker";
+    NextMarker = "marker.next", Time, "action-next-marker";
+    WorkAreaStart = "work-area.start", Time, "action-work-area-start";
+    WorkAreaEnd = "work-area.end", Time, "action-work-area-end";
+    WorkAreaLayers = "work-area.layers", Time, "action-work-area-layers";
+    WorkAreaWhole = "work-area.whole", Time, "action-work-area-whole";
     Play = "time.play", Time, "action-play";
     PrevFrame = "time.prev-frame", Time, "action-prev-frame";
     NextFrame = "time.next-frame", Time, "action-next-frame";
@@ -492,6 +500,15 @@ impl Action {
             Action::ZoomOut => keys![Chord::primary(Minus)],
             Action::ZoomFit => keys![Chord::primary(Num0)],
             Action::Zoom100 => keys![Chord::primary(Num1)],
+            // M marks the selected layers, with Shift the composition; the keys with < and >
+            // go from marker to marker. The brackets with Shift are the work area's ends.
+            Action::Mark => keys![Chord::key(M)],
+            Action::MarkComp => keys![Chord::key(M).shift()],
+            Action::PrevMarker => keys![Chord::key(Comma)],
+            Action::NextMarker => keys![Chord::key(Period)],
+            Action::WorkAreaStart => keys![Chord::key(OpenBracket).shift()],
+            Action::WorkAreaEnd => keys![Chord::key(CloseBracket).shift()],
+            Action::WorkAreaLayers | Action::WorkAreaWhole => keys![],
             // Time: arrows step a frame, with Shift ten; Home and End go to the ends.
             Action::Play => keys![Chord::key(Space)],
             Action::PrevFrame => keys![Chord::key(ArrowLeft)],
@@ -521,6 +538,8 @@ impl Action {
                 | Action::LayerDown
                 | Action::PrevKey
                 | Action::NextKey
+                | Action::PrevMarker
+                | Action::NextMarker
                 | Action::KeysEarlier
                 | Action::KeysLater
         )

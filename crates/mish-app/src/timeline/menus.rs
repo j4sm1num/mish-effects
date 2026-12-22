@@ -331,13 +331,34 @@ fn label_menu(
     l: &Layer,
     layers: &BTreeSet<Id>,
 ) {
-    let p = widgets::palette(ui);
     ui.set_max_width(210.0);
+    if let Some(label) = label_chips(ui, l.label) {
+        change(cx, layers, "cmd-label", |at| Command::SetLayerLabel {
+            at,
+            label,
+        });
+    }
+    ui.separator();
+    if widgets::menu_item(ui, tr("label-select"), None, true).clicked() {
+        let same = rows(cx.comp, st).into_iter().filter(|r| {
+            let other = cx.comp.layers.get(&r.layer);
+            r.kind == RowKind::Layer && other.is_some_and(|o| o.label == l.label)
+        });
+        let same: Vec<Id> = same.map(|r| r.layer).collect();
+        st.choose(same);
+        ui.close();
+    }
+}
+
+/// The colours to choose from, `now` marked. Returns the one that was clicked.
+pub(super) fn label_chips(ui: &mut Ui, now: u8) -> Option<u8> {
+    let p = widgets::palette(ui);
+    let mut chosen = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (label, key) in (0u8..).zip(LABELS) {
             let (r, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-            let on = l.label == label;
+            let on = now == label;
             resp.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, tr(key))
             });
@@ -358,23 +379,11 @@ fn label_menu(
                 );
             }
             if resp.on_hover_text(tr(key)).clicked() {
-                change(cx, layers, "cmd-label", |at| Command::SetLayerLabel {
-                    at,
-                    label,
-                });
+                chosen = Some(label);
             }
         }
     });
-    ui.separator();
-    if widgets::menu_item(ui, tr("label-select"), None, true).clicked() {
-        let same = rows(cx.comp, st).into_iter().filter(|r| {
-            let other = cx.comp.layers.get(&r.layer);
-            r.kind == RowKind::Layer && other.is_some_and(|o| o.label == l.label)
-        });
-        let same: Vec<Id> = same.map(|r| r.layer).collect();
-        st.choose(same);
-        ui.close();
-    }
+    chosen
 }
 
 pub(super) fn blend_key(m: BlendMode) -> &'static str {

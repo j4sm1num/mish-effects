@@ -515,6 +515,12 @@ impl MishApp {
                     Default::default()
                 };
             }
+            Action::Mark | Action::MarkComp => self.mark(a == Action::MarkComp),
+            Action::PrevMarker | Action::NextMarker => self.go_to_marker(a == Action::NextMarker),
+            Action::WorkAreaStart
+            | Action::WorkAreaEnd
+            | Action::WorkAreaLayers
+            | Action::WorkAreaWhole => self.set_work_area(a),
             Action::Play => self.toggle_play(),
             Action::PrevFrame
             | Action::NextFrame
@@ -830,6 +836,7 @@ impl MishApp {
             | Action::ToggleMotionBlur
             | Action::ToggleAdjustment
             | Action::ToggleGuide => self.can_toggle(a),
+            Action::WorkAreaLayers => self.has_selection(false),
             Action::Cut | Action::Copy | Action::Delete => self.has_selection(true),
             Action::Paste => self.can_paste(),
             Action::SelectAll | Action::Deselect | Action::SplitLayer => self.comp_info().is_some(),
@@ -861,6 +868,13 @@ impl MishApp {
             | Action::Rulers
             | Action::Region
             | Action::Transparency
+            | Action::Mark
+            | Action::MarkComp
+            | Action::PrevMarker
+            | Action::NextMarker
+            | Action::WorkAreaStart
+            | Action::WorkAreaEnd
+            | Action::WorkAreaWhole
             | Action::Play
             | Action::PrevFrame
             | Action::NextFrame
@@ -1140,10 +1154,25 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Settings));
                 });
                 ui.menu_button(tr("menu-comp"), |ui| {
-                    widgets::menu_frame(ui, 300.0);
+                    widgets::menu_frame(ui, 340.0);
                     clicked = clicked.or(self.menu_item(ui, Action::NewComp));
                     clicked = clicked.or(self.menu_item(ui, Action::CompSettings));
                     clicked = clicked.or(self.menu_item(ui, Action::CompMotionBlur));
+                    for group in [
+                        &[Action::Mark, Action::MarkComp][..],
+                        &[Action::PrevMarker, Action::NextMarker],
+                        &[
+                            Action::WorkAreaStart,
+                            Action::WorkAreaEnd,
+                            Action::WorkAreaLayers,
+                            Action::WorkAreaWhole,
+                        ],
+                    ] {
+                        ui.separator();
+                        for a in group {
+                            clicked = clicked.or(self.menu_item(ui, *a));
+                        }
+                    }
                 });
                 ui.menu_button(tr("menu-layer"), |ui| {
                     widgets::menu_frame(ui, 360.0);

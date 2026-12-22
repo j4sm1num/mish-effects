@@ -259,6 +259,66 @@ fn composition_layers_open_and_sources_are_replaced() {
     assert_eq!(layer(&h, 1).name, "Layer 1", "its own name stays");
 }
 
+/// Markers of the composition by frame, with their comments.
+fn marks(h: &Harness<'_, World>) -> Vec<(i64, String, u8)> {
+    let c = h.state().doc.project().comp(COMP).expect("comp");
+    let frame = |t| FrameRate::FPS_25.time_to_frame(t);
+    c.markers
+        .iter()
+        .map(|m| (frame(m.time), m.comment.clone(), m.label))
+        .collect()
+}
+
+#[test]
+fn markers_are_dragged_named_and_removed() {
+    let mut w = world(2);
+    let fr = FrameRate::FPS_25;
+    for f in [10, 30] {
+        let comp = w.doc.project().comp(COMP).expect("comp").clone();
+        let cmd = mark(COMP, &comp, &mut w.st, fr.frame_to_time(f), true);
+        w.doc.apply(cmd.expect("a marker")).expect("applies");
+    }
+    w.st.selected.insert(Id(2));
+    let comp = w.doc.project().comp(COMP).expect("comp").clone();
+    let cmd = mark(COMP, &comp, &mut w.st, fr.frame_to_time(20), false);
+    w.doc.apply(cmd.expect("a marker")).expect("applies");
+    let mut h = harness(w);
+    h.run_steps(2);
+    let steps = h.state().doc.undo_labels().count();
+    let at = |h: &Harness<'_, World>, f: i64| {
+        let name = format!("Marker at frame {f}");
+        h.get_by_label(&name).rect().center()
+    };
+    let ppf = h.state().st.px_per_frame;
+    let from = at(&h, 10);
+    drag(&mut h, from, from + Vec2::new(8.0 * ppf, 0.0));
+    let frames = |h: &Harness<'_, World>| marks(h).iter().map(|m| m.0).collect::<Vec<_>>();
+    assert_eq!(frames(&h), [18, 30]);
+    assert_eq!(h.state().doc.undo_labels().count(), steps + 1);
+    assert_eq!(h.state().frame, 0, "the playhead stays");
+    // The one on the layer moves on its bar, and the bar stays.
+    let from = at(&h, 20);
+    drag(&mut h, from, from + Vec2::new(5.0 * ppf, 0.0));
+    let l = layer(&h, 2);
+    assert_eq!(fr.time_to_frame(l.markers[0].time), 25);
+    assert_eq!(l.in_point, Time::ZERO);
+
+    // A click opens its window, ready for the comment; it is all one step.
+    let steps = h.state().doc.undo_labels().count();
+    click(&mut h, "Marker at frame 30");
+    h.event(egui::Event::Text("Drop".into()));
+    h.run_steps(2);
+    click(&mut h, "Green");
+    assert_eq!(marks(&h)[1], (30, "Drop".into(), 4));
+    assert_eq!(h.state().doc.undo_labels().count(), steps + 1);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    click(&mut h, "Marker at frame 30");
+    click(&mut h, "Delete Marker");
+    assert_eq!(frames(&h), [18]);
+    assert_eq!(h.state().doc.undo_labels().count(), steps + 2);
+}
+
 /// The name of a row, and the line above it.
 fn name_at(w: &World, row: usize) -> egui::Pos2 {
     pos2(w.area.left() + 200.0, aim(w, 0.0, row).y)
