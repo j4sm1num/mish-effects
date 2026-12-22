@@ -61,12 +61,15 @@ fn sample_texture(q: vec2<f32>, lod: f32) -> vec4<f32> {
     return mix(a, bilinear(q, i32(l1)), l - l0);
 }
 
-fn sample_solid(q: vec2<f32>, lod: f32) -> vec4<f32> {
-    // Box-filtered coverage of the rectangle 0..size: the same as bilinear filtering of a
-    // texture of the solid with transparent surroundings, widened when minified.
-    let fw = exp2(max(lod, 0.0));
+fn sample_solid(q: vec2<f32>, s: Sample) -> vec4<f32> {
+    // How much of the pixel's own box the rectangle 0..size covers: the same as bilinear
+    // filtering of a texture of the solid with transparent surroundings. The box is as wide
+    // in the layer's x and y as one pixel is there, but at least one texel.
+    let fw = max(vec2<f32>(length(s.r0.xy), length(s.r1.xy)), vec2<f32>(1.0));
     let d = min(q, lu.size.xy - q);
-    let cov = clamp(0.5 + d / fw, vec2<f32>(0.0), vec2<f32>(1.0));
+    let edge = clamp(0.5 + d / fw, vec2<f32>(0.0), vec2<f32>(1.0));
+    // A solid thinner than the box never fills it.
+    let cov = min(edge, lu.size.xy / fw);
     return lu.solid * (cov.x * cov.y);
 }
 
@@ -83,7 +86,7 @@ fn fs_layer(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let q = vec2<f32>(dot(s.r0.xyz, p), dot(s.r1.xyz, p));
             var v: vec4<f32>;
             if (lu.kind == 0u) {
-                v = sample_solid(q, s.r1.w);
+                v = sample_solid(q, s);
             } else {
                 v = sample_texture(q, s.r1.w);
             }

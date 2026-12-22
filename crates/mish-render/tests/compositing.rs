@@ -718,3 +718,33 @@ fn a_very_deep_project_is_refused_without_a_crash() {
     let r = mish_render::plan(b.p(), inner, Time::ZERO, &s);
     assert_eq!(r.err(), Some(mish_render::plan::PlanError::TooDeep));
 }
+
+#[test]
+fn a_solid_squeezed_in_one_direction_stays_sharp_in_the_other() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    // 100 by 10 pixels at 1 % of the width: exactly the pixels x = 8, y = 8 to 17. At half
+    // of that it covers half of them, and a line one pixel high at half size half a pixel.
+    for (scale, height, want) in [
+        ([1.0, 100.0], 10, 1.0),
+        ([0.5, 100.0], 10, 0.5),
+        ([1.0, 50.0], 1, 0.5),
+    ] {
+        let mut b = B::new();
+        let c = b.comp(32, 32, [0.0; 3]);
+        let l = b.solid(c, [1.0; 4], 100, height, [8.0, 8.0]);
+        b.set(l, props::SCALE, Value::Vec3([scale[0], scale[1], 100.0]));
+        let (w, px) = render(&mut e, b.p(), c, 0);
+        let lit: Vec<(u32, u32, f32)> = (0..32 * 32)
+            .map(|i| (i % 32, i / 32, at(&px, w, i % 32, i / 32)[0]))
+            .filter(|p| p.2 > TOL)
+            .collect();
+        let rows = if height == 10 { 10 } else { 1 };
+        assert_eq!(lit.len(), rows, "{scale:?}: {lit:?}");
+        for (x, y, v) in lit {
+            assert!(x == 8 && (8..18).contains(&y), "{scale:?}: ({x}, {y})");
+            assert!((v - want).abs() < TOL, "{scale:?}: {v} at ({x}, {y})");
+        }
+    }
+}
