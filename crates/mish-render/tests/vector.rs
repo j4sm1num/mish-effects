@@ -314,6 +314,40 @@ fn paints_and_groups_stack_as_they_are_listed() {
     check(&px, w, 20, 8, [0.0, 0.0, 1.0, 1.0]);
 }
 
+/// Each paint is written over the one before. Rounded every time, a hundred of them would
+/// be off by what one alone cannot be.
+#[test]
+fn many_paints_are_as_exact_as_one() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let c = b.comp(16, 16, [0.0; 3]);
+    let l = b.layer(c, LayerKind::Shape, [0.0, 0.0]);
+    let area = box_of([16.0, 16.0], [8.0, 8.0]);
+    shape(&mut b, l, None, ShapeKind::Rectangle, &area);
+    let paint = |i: usize| {
+        let k = i as f64 / 99.0;
+        ([0.3 + 0.6 * k, 0.9 - 0.7 * k, 0.55, 1.0], 0.03)
+    };
+    let mut want = [0.0f64; 3];
+    for i in 0..100 {
+        let (rgba, part) = paint(i);
+        let opacity = (props::OPACITY, Value::Scalar(100.0 * part));
+        shape(&mut b, l, None, fill(), &[color(rgba), opacity]);
+    }
+    // The last one in the list is the lowest.
+    for i in (0..100).rev() {
+        let (rgba, part) = paint(i);
+        for (w, v) in want.iter_mut().zip(rgba) {
+            *w = v * part + *w * (1.0 - part);
+        }
+    }
+    let (w, px) = render(&mut e, b.p(), c, 0);
+    let [r, g, b] = want.map(|v| v as f32);
+    check(&px, w, 8, 8, [r, g, b, 1.0]);
+}
+
 #[test]
 fn a_stroke_lies_on_both_sides_of_its_path() {
     let Some(mut e) = common::engine() else {
@@ -804,26 +838,76 @@ fn an_animated_mask_in_4k_keeps_up() {
                 key: Keyframe::linear(Time(t), Value::Path(gear(deep)), 1),
             });
         }
-        let mut times = Vec::new();
-        for frame in 0..24 {
-            let t = mish_core::FrameRate::FPS_30.frame_to_time(frame);
-            let start = std::time::Instant::now();
-            let (s, none) = (Default::default(), mish_render::CancelToken::new());
-            let f = e.render(b.p(), c, t, &s, &mish_render::NoMedia, &none);
-            f.expect("render");
-            let done = wgpu::PollType::wait_indefinitely();
-            e.gpu().device.poll(done).expect("the GPU answers");
-            // The first frames make pipelines and textures.
-            if frame > 3 {
-                times.push(start.elapsed().as_secs_f64() * 1000.0);
-            }
-        }
-        times.sort_by(f64::total_cmp);
-        let (median, worst) = (times[times.len() / 2], times[times.len() - 1]);
-        println!("{what}: median {median:.1} ms, worst {worst:.1} ms");
-        // A software GPU is not what this is about.
-        if !e.gpu().describe().to_string().contains("Cpu") {
-            assert!(median < 33.0, "{what}: {median:.1} ms");
+        keeps_up(&mut e, &b, c, what);
+    }
+}
+
+/// Render the first frames of a composition and hold the time each takes to the budget.
+fn keeps_up(e: &mut mish_render::Engine, b: &B, c: Id, what: &str) {
+    let mut times = Vec::new();
+    for frame in 0..24 {
+        let t = mish_core::FrameRate::FPS_30.frame_to_time(frame);
+        let start = std::time::Instant::now();
+        let (s, none) = (Default::default(), mish_render::CancelToken::new());
+        let f = e.render(b.p(), c, t, &s, &mish_render::NoMedia, &none);
+        f.expect("render");
+        let done = wgpu::PollType::wait_indefinitely();
+        e.gpu().device.poll(done).expect("the GPU answers");
+        // The first frames make pipelines and textures.
+        if frame > 3 {
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
         }
     }
+    times.sort_by(f64::total_cmp);
+    let (median, worst) = (times[times.len() / 2], times[times.len() - 1]);
+    println!("{what}: median {median:.1} ms, worst {worst:.1} ms");
+    // A software GPU is not what this is about.
+    if !e.gpu().describe().to_string().contains("Cpu") {
+        assert!(median < 33.0, "{what}: {median:.1} ms");
+    }
+}
+
+/// Four figures as large as the frame, each filled and stroked, all changing: the budget is
+/// that of a frame at 30 fps.
+#[test]
+fn animated_shapes_in_4k_keep_up() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let c = b.comp(3840, 2160, [0.0; 3]);
+    let l = b.layer(c, LayerKind::Shape, [1920.0, 1080.0]);
+    for i in 0..4 {
+        let group = ShapeKind::Group {
+            items: Default::default(),
+        };
+        let g = shape(&mut b, l, None, group, &[]);
+        let ellipse = shape(&mut b, l, Some(g), ShapeKind::Ellipse, &[]);
+        for (t, size) in [(0, 2000.0), (S, 3600.0 - 300.0 * f64::from(i))] {
+            b.ap(Command::SetKey {
+                at: l,
+                path: Shape::prop(ellipse, props::SIZE),
+                key: Keyframe::linear(Time(t), Value::Vec2([size, size * 0.55]), 2),
+            });
+        }
+        let line = ShapeKind::Stroke {
+            paint: PaintKind::Color,
+            cap: Default::default(),
+            join: Default::default(),
+        };
+        let width = (props::STROKE_WIDTH, Value::Scalar(40.0));
+        shape(&mut b, l, Some(g), line, &[color([1.0; 4]), width]);
+        let part = (props::OPACITY, Value::Scalar(50.0));
+        shape(
+            &mut b,
+            l,
+            Some(g),
+            fill(),
+            &[color([0.2, 0.5, 0.9, 1.0]), part],
+        );
+    }
+    keeps_up(&mut e, &b, c, "four figures, filled and stroked");
 }

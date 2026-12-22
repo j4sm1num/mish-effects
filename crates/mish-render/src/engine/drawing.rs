@@ -76,6 +76,8 @@ pub(super) fn rows(a: Affine) -> ([f32; 4], [f32; 4]) {
 }
 
 impl Engine {
+    // TODO(j4sm1num): of the 30 ms that four figures as large as a 4K frame take, 17 are
+    // spent here, copying full floats. Rows without an edge need no pixels of their own.
     fn upload(&self, c: &Coverage) -> wgpu::Texture {
         self.texture(MASK, c.width, c.height, bytemuck::cast_slice(&c.data))
     }
@@ -144,13 +146,19 @@ impl Engine {
         draw(&mut run.enc, pipe, &[&group], &full_view(target), clear);
     }
 
-    /// The shapes of a layer as one picture in the working format.
+    /// The shapes of a layer as one picture. One paint is written in the working format;
+    /// several are written one over the other, and halves would be rounded every time, so
+    /// they get full precision.
     pub(super) fn shape_source(
         &mut self,
         plan: &ShapePlan,
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Held {
+        let format = match plan.items.len() {
+            0 | 1 => format,
+            _ => wgpu::TextureFormat::Rgba32Float,
+        };
         let key = plan.key ^ format_salt(format);
         if let Some(t) = self.cache.get(key) {
             self.stats.cache_hits += 1;
@@ -160,18 +168,13 @@ impl Engine {
         let pipe = self.vector.paint(&self.gpu.device, format);
         let clip = [0, 0, g.width as i32, g.height as i32];
         let mut done: Option<wgpu::Texture> = None;
-        for item in &plan.items {
-            let part = Part {
-                path: &item.outline,
-                rule: if item.even_odd {
-                    FillRule::EvenOdd
-                } else {
-                    FillRule::NonZero
-                },
-            };
-            let Some(c) = coverage(&[part], g.to_px, clip, |i| i[0]) else {
-                continue;
-            };
+        // A few at a time, so that a drawing of many shapes does not fill the memory.
+        let covered = plan.items.chunks(workers()).flat_map(|some| {
+            let all = coverages(some, g.to_px, clip);
+            some.iter().zip(all)
+        });
+        for (item, c) in covered {
+            let Some(c) = c else { continue };
             let cover = self.upload(&c);
             let (mut u, ramp) = self.paint_of(item);
             u.origin = [c.x, c.y];
@@ -285,6 +288,39 @@ impl Engine {
         self.cache.insert(plan.key, t.clone());
         Held::Shared(t)
     }
+}
+
+/// How many coverages are computed side by side.
+fn workers() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+}
+
+/// What each of the shapes covers, none for one out of sight.
+fn coverages(items: &[Filled], to_px: Affine, clip: [i32; 4]) -> Vec<Option<Coverage>> {
+    let one = |item: &Filled| {
+        let part = Part {
+            path: &item.outline,
+            rule: if item.even_odd {
+                FillRule::EvenOdd
+            } else {
+                FillRule::NonZero
+            },
+        };
+        coverage(&[part], to_px, clip, |i| i[0])
+    };
+    // Threads cost more than small drawings do.
+    let area = i64::from(clip[2]) * i64::from(clip[3]);
+    if items.len() < 2 || area < 512 * 512 {
+        return items.iter().map(one).collect();
+    }
+    std::thread::scope(|s| {
+        let all: Vec<_> = items.iter().map(|i| s.spawn(move || one(i))).collect();
+        let done = all.into_iter().map(|t| match t.join() {
+            Ok(c) => c,
+            Err(panic) => std::panic::resume_unwind(panic),
+        });
+        done.collect()
+    })
 }
 
 fn format_salt(format: wgpu::TextureFormat) -> u64 {
