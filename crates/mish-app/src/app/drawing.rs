@@ -4,6 +4,7 @@
 use super::MishApp;
 use super::arrange::Moved;
 use crate::actions::Action;
+use crate::drawing::convert;
 use crate::i18n::tr;
 use mish_anim::drawing::{self, Item, Shift};
 use mish_anim::layer_time;
@@ -87,6 +88,25 @@ impl MishApp {
         self.change_items("cmd-ungroup-shapes", |_, at, l, items| {
             drawing::ungroup(at, l, items)
         });
+    }
+
+    pub(super) fn shapes_to_paths(&mut self) {
+        self.change_items("cmd-shapes-to-paths", |p, at, l, items| {
+            let c = p.comp(at.comp);
+            c.map(|c| convert::to_paths(at, l, items, &c.settings))
+                .unwrap_or_default()
+        });
+    }
+
+    /// Whether figures are selected that are no paths yet.
+    pub(super) fn can_be_paths(&self) -> bool {
+        let c = self.active_comp.and_then(|id| {
+            let c = self.session.as_ref()?.doc.project().comp(id)?;
+            Some(self.timelines.get(&id)?.chosen_items(c))
+        });
+        let all = c.unwrap_or_default();
+        all.iter()
+            .any(|(_, l, items)| !l.switches.lock && convert::can(l, items))
     }
 
     /// Whether shapes are selected, or with `apart` groups of shapes.

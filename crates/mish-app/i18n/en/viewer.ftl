@@ -28,6 +28,7 @@ viewer-ruler-top = Ruler along the top
 viewer-ruler-left = Ruler along the left
 viewer-region-draw = Drag a rectangle to render only that part
 viewer-region-handle = Region of interest: { $where }
+vertices-selected = selected vertices
 viewer-handle-tl = top left
 viewer-handle-t = top
 viewer-handle-tr = top right

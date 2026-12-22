@@ -465,7 +465,8 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
         if selecting {
             motion_path(ui, &mut h, *id, l, &mut grab);
         }
-        let handles = selected.len() == 1 && selecting;
+        // Selected vertices have a box of their own.
+        let handles = selected.len() == 1 && selecting && !drawing::frame::is_shown(&h);
         layer_box(ui, &mut h, *id, l, handles, &mut grab);
     }
     drawing::show(ui, area, &mut h);

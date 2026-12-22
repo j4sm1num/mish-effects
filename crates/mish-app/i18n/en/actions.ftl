@@ -25,6 +25,7 @@ action-new-shape = New Shape Layer
 action-new-mask = New Mask
 action-group-shapes = Group Shapes
 action-ungroup-shapes = Ungroup Shapes
+action-shapes-to-paths = Convert to Paths
 action-precompose = Precompose
 action-open-layer = Open Composition of Layer
 action-replace-source = Replace Source with Project Selection

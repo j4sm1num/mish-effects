@@ -13,6 +13,7 @@ resvg = { workspace = true }
 image = { workspace = true }
 ico = "0.6"
 icns = "0.5"
+yaml-rust2 = "0.10"
 
 [lints]
 workspace = true

@@ -41,6 +41,7 @@ cmd-new-shape = Новая фигура
 cmd-duplicate = Дублирование
 cmd-group-shapes = Группировка фигур
 cmd-ungroup-shapes = Разгруппировка фигур
+cmd-shapes-to-paths = Преобразование в контуры
 cmd-reorder-items = Порядок масок и фигур
 cmd-path = Контур
 cmd-delete-vertices = Удаление вершин

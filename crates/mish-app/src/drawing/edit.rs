@@ -117,6 +117,19 @@ pub fn shift(p: &mut BezierPath, which: Option<&BTreeSet<usize>>, by: [f64; 2]) 
     }
 }
 
+/// Move vertices by a map; their tangents are turned and scaled along.
+pub fn transform(p: &mut BezierPath, which: &BTreeSet<usize>, by: &Affine) {
+    let c = by.as_coeffs();
+    let along = |v: [f64; 2]| [c[0] * v[0] + c[2] * v[1], c[1] * v[0] + c[3] * v[1]];
+    let n = p.vertices.len();
+    for i in which.iter().copied().filter(|i| *i < n) {
+        let [x, y] = along(p.vertices[i]);
+        p.vertices[i] = [x + c[4], y + c[5]];
+        p.in_tangents[i] = along(p.in_tangents[i]);
+        p.out_tangents[i] = along(p.out_tangents[i]);
+    }
+}
+
 pub fn has_tangents(p: &BezierPath, i: usize) -> bool {
     let set = |list: &[[f64; 2]]| list.get(i).is_some_and(|t| *t != [0.0; 2]);
     set(&p.in_tangents) || set(&p.out_tangents)

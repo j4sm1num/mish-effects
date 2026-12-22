@@ -441,6 +441,9 @@ fn menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &Layer
         for (a, ready) in [(Action::GroupShapes, free), (Action::UngroupShapes, group)] {
             entry(ui, a, a.label_key(), ready && free);
         }
+        let figures = crate::drawing::convert::can(l, &[item].into());
+        let a = Action::ShapesToPaths;
+        entry(ui, a, a.label_key(), figures && free);
     }
     let of = about(st, id, l, item);
     let mut set = None;

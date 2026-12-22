@@ -14,7 +14,7 @@
   <img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-E6FF5C">
 </p>
 
-> **Status: pre-alpha.** You can import footage, cut and stack it, draw shapes and masks, blend and matte layers, animate them and their titles with keyframes and curves, play the result with sound and export a movie. There are no effects yet, and there has been no release. The [roadmap](docs/ROADMAP.md) says what comes when, the [parity table](docs/PARITY.md) what exists today.
+> **Status: pre-alpha.** You can import footage, cut and stack it, draw shapes and masks and animate their paths, blend and matte layers, animate them and their titles with keyframes and curves, play the result with sound and export a movie. There are no effects yet, and there has been no release. The [roadmap](docs/ROADMAP.md) says what comes when, the [parity table](docs/PARITY.md) what exists today.
 
 ![The MISH Effects window: a title with its motion path in the viewer, its keyframes in the timeline](docs/screenshots/window.png)
 
@@ -23,6 +23,8 @@
 MISH Effects is an open-source desktop application for motion graphics and compositing: layers, keyframes, masks, text, expressions, effects and 3D, on macOS, Linux and Windows.
 
 It is for motion designers and compositors who want a tool that runs the same on all three systems and that they can script and extend.
+
+It is free and stays free: open source under the GPL, no account, no telemetry. The only thing it ever asks the internet for is whether there is a new version, and only if you let it.
 
 It aims to differ in five ways: the preview stays on the GPU end to end, video is decoded and encoded in hardware, render accuracy is measured against reference frames rather than claimed, OpenFX plugins are part of the architecture from the start, and media decoders and plugins run in separate sandboxed processes so a bad file cannot take the project down.
 
@@ -35,9 +37,15 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 
 ![Shapes with gradients and dashes, and a soft mask with its path in the viewer](docs/screenshots/shapes.png)
 
+| | |
+|---|---|
+| ![Ten operations on paths: a trimmed circle, a flower of copies, merged and offset shapes, waves, a twist](docs/screenshots/operations.png) | ![Lines that get thinner towards their ends or go in waves](docs/screenshots/lines.png) |
+| **Operations on paths.** Trim, repeat, merge, offset, round, zig-zag, pucker, twist and wiggle, all with keyframes. | **Strokes.** Even, tapered or in waves, with dashes and gradients. |
 
 - **Layers:** footage, solids, text, null and adjustment layers, compositions in compositions; 38 blending modes, track mattes, parents, motion blur; copying, reordering, splitting, trimming, snapping, aligning.
-- **Shapes and masks:** rectangles, ellipses, polygons, stars and a pen, with fills, strokes, dashes and gradients; masks in every mode with feather and expansion; paths change shape over time. Edges are exact at any size.
+- **Shapes and masks:** rectangles, ellipses, polygons, stars and a pen, with fills, strokes, dashes and gradients; masks in every mode with feather and expansion; paths change shape over time. Figures become paths, and several vertices are scaled and turned together. Edges are exact at any size.
+- **Operations on paths:** trim paths, repeater, merge, offset, round corners, zig zag, pucker and bloat, twist, and two kinds of wiggle.
+- **Project:** folders, search, whole folders imported at once, image sequences found by themselves.
 - **Time:** stretch, reverse, freeze frame and time remapping with keyframes; markers on compositions and layers.
 - **Viewer:** rendered on the GPU and never read back; zoom, region of interest, guides, safe zones, channels, exposure, comparison with a snapshot.
 - **Media:** H.264, HEVC, AV1, VP9, ProRes, DNxHR and more, decoded in hardware where possible, in a process of its own, so a broken file does not take the project down. Frame-accurate, also with a variable frame rate.
@@ -47,11 +55,11 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 
 In the engine, but without a control in the window until version 0.1: 16 and 32 bits, colour management with ACES 1.3 and 2.0, interpretation of footage and proxies.
 
-Planned: effects, operations on shapes, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
+Planned: effects, faster previews from a cache, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
 
 ## Download
 
-No release yet. Installers for macOS, Windows and Linux are built and tested on every change to them ([docs/PACKAGING.md](docs/PACKAGING.md)); the first ones to download come with version 0.1.
+No release yet. Installers for macOS, Windows and Linux are built and tested on every change to them ([docs/PACKAGING.md](docs/PACKAGING.md)); the first ones to download come with version 0.1. They will not be signed at first, so macOS and Windows will ask whether you trust them. The source of every library inside is published next to them.
 
 ## Build from source
 
@@ -74,12 +82,15 @@ cargo xtask ci                              # everything CI checks
 
 ## Contributing
 
+Everyone is welcome. Most wanted: a Linux machine with an AMD or Intel graphics card, and somebody with After Effects to render the reference frames. Everybody works in a branch of their own, and what passes the checks on all systems goes to `main` by itself.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md), the architecture in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the roadmap in [docs/ROADMAP.md](docs/ROADMAP.md) and the design decisions in [docs/adr](docs/adr). Security reports: [SECURITY.md](SECURITY.md).
 
-## Authors and full co-owners
+## Team
 
-- [j4sm1num](https://github.com/j4sm1num)
-- [TopNots](https://github.com/TopNots)
+- [j4sm1num](https://github.com/j4sm1num), full co-owner
+- [TopNots](https://github.com/TopNots), full co-owner
+- [nymax533](https://github.com/nymax533), «Дополнительный клод код для написания кода (неполноправный)»: a running joke, “the spare code writer (not a full one)”, with the same rights as the others
 
 ## License
 

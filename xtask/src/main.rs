@@ -21,6 +21,8 @@ cargo xtask <task>
   fidelity  render tools/ae-reference/scenes.json in MISH and compare with After Effects
             renders: cargo xtask fidelity [<folder with EXR renders>] (docs/FIDELITY.md)
   package   installers for this system in out/package (docs/PACKAGING.md)
+  sources   the source of the libraries in installers, for a release:
+            cargo xtask sources <...-library-recipes.tar.gz>... (docs/PACKAGING.md)
   help      this text";
 
 pub type Result<T = ()> = std::result::Result<T, String>;
@@ -34,6 +36,7 @@ fn main() -> ExitCode {
         "icons" => icons::generate(&root()),
         "parity" => parity::run(&root()),
         "package" => package::run(&root()),
+        "sources" => package::sources::fetch(&root(), &args[1..]),
         "fidelity" => fidelity(&args[1..]),
         "help" | "-h" | "--help" => {
             println!("{HELP}");

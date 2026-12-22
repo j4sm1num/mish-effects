@@ -268,6 +268,7 @@ actions! {
     NewMask = "layer.new-mask", Layer, "action-new-mask";
     GroupShapes = "layer.group-shapes", Layer, "action-group-shapes";
     UngroupShapes = "layer.ungroup-shapes", Layer, "action-ungroup-shapes";
+    ShapesToPaths = "layer.shapes-to-paths", Layer, "action-shapes-to-paths";
     RenameLayer = "layer.rename", Layer, "action-rename-layer";
     SplitLayer = "layer.split", Layer, "action-split-layer";
     Precompose = "layer.precompose", Layer, "action-precompose";
@@ -438,6 +439,7 @@ impl Action {
             Action::NewMask => keys![Chord::primary(M).alt()],
             Action::GroupShapes => keys![Chord::primary(G)],
             Action::UngroupShapes => keys![Chord::primary(G).shift()],
+            Action::ShapesToPaths => keys![Chord::primary(B).alt()],
             Action::NewText => keys![Chord::primary(T).alt()],
             Action::NewSolid => keys![Chord::primary(S).alt()],
             Action::NewAdjustment => keys![Chord::primary(A).alt()],

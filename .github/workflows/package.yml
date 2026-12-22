@@ -25,7 +25,24 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # What is in `main` already was packaged on its way there.
+  start:
+    name: Anything new
+    runs-on: ubuntu-24.04
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare with main
+        id: look
+        run: scripts/ci-compare-main.sh
+
   macos:
+    needs: start
+    if: needs.start.outputs.new == 'true'
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -66,13 +83,17 @@ jobs:
           name: package-${{ matrix.os }}
           path: |
             out/package/*.dmg
+            out/package/*-library-recipes.tar.gz
             out/package-smoke/*.png
 
   windows:
+    needs: start
+    if: needs.start.outputs.new == 'true'
     name: Windows x64
     runs-on: windows-2025
     timeout-minutes: 60
     env:
+      MISH_FFMPEG: conda
       WGPU_BACKEND: dx12
     steps:
       - uses: actions/checkout@v4
@@ -111,14 +132,19 @@ jobs:
           name: package-windows
           path: |
             out/package/*-setup.exe
+            out/package/*-library-recipes.tar.gz
             out/package-smoke/
           if-no-files-found: ignore
 
   linux:
+    needs: start
+    if: needs.start.outputs.new == 'true'
     name: Linux x64
     # The oldest one there is: what is built here runs with its glibc and newer ones.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    env:
+      MISH_FFMPEG: conda
     steps:
       - uses: actions/checkout@v4
 
@@ -184,3 +210,32 @@ jobs:
           name: smoke-${{ strategy.job-index }}
           path: out/package-smoke/
           if-no-files-found: ignore
+
+  # Hundreds of megabytes from sixty places: only for a release, started by hand.
+  sources:
+    name: Source of the libraries
+    needs: [macos, windows, linux]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: out/installers
+
+      - name: Get them
+        run: |
+          find out/installers -name '*-library-recipes.tar.gz' -print0 | xargs -0 cargo xtask sources
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: library-sources
+          path: out/sources/*.tar
+          compression-level: 0
+          retention-days: 7

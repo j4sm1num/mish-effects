@@ -19,8 +19,10 @@ use mish_core::value::{BezierPath, Value};
 use mish_core::{Command, Gesture, Id, Layer, LayerRef, Property};
 use mish_vector::kurbo::{Affine, Point};
 
+pub mod convert;
 pub mod edit;
 mod figure;
+pub mod frame;
 mod paths;
 mod pen;
 
@@ -99,6 +101,7 @@ enum Grab {
     Figure(figure::Figure),
     Move(paths::Move),
     Tangent(paths::Tangent),
+    Frame(frame::Frame),
 }
 
 impl Drawing {
@@ -222,6 +225,7 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
                 Grab::Figure(f) => figure::drag(h, f, q, m),
                 Grab::Move(g) => paths::drag(h, g, q, m.shift),
                 Grab::Tangent(g) => paths::pull(h, g, q),
+                Grab::Frame(f) => frame::drag(h, f, q, m),
             }
         }
         if down {
@@ -233,6 +237,7 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
 
 /// Draw the paths of the selected layers and let their vertices be moved.
 pub fn show(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) {
+    frame::show(ui, h);
     paths::show(ui, h);
     if h.drawing.tool == Tool::Pen {
         pen::preview(ui, area, h);

@@ -6,7 +6,7 @@
 //! every reference is turned to them; then everything is signed again, as changing a
 //! binary voids its signature and Apple silicon refuses to run it without one.
 
-use super::{Job, PROGRAMS, copy, licenses, make_dir, read, tool, write};
+use super::{Job, PROGRAMS, copy, licenses, make_dir, read, sources, tool, write};
 use crate::Result;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -131,7 +131,10 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
         oldest.0,
         oldest.1
     );
-    Ok(vec![dmg])
+    Ok([Some(dmg), sources::recipes(job, &real)?]
+        .into_iter()
+        .flatten()
+        .collect())
 }
 
 /// What to sign, in order: inside out, as a signature covers what it contains. Signing the

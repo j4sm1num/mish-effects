@@ -130,6 +130,20 @@ pub fn shape_outline(layer: &Layer, shape: Id, tau: Time) -> Option<BezPath> {
     (!paths.elements().is_empty()).then(|| space * paths)
 }
 
+/// The path that a figure makes at layer time `tau`, in the list it is in; also of one that
+/// is hidden. None for what makes no path.
+pub fn shape_path(layer: &Layer, shape: Id, tau: Time) -> Option<BezierPath> {
+    let s = mish_core::drawing::find(&layer.shapes, shape).filter(|s| s.kind.is_path())?;
+    let shown = Shape {
+        visible: true,
+        ..s.clone()
+    };
+    match node(layer, &shown, tau)? {
+        Node::Path(p) => geometry::to_beziers(&p).into_iter().next(),
+        _ => None,
+    }
+}
+
 /// The box around all that a shape layer draws, in its own space.
 pub fn shape_bounds(layer: &Layer, tau: Time) -> Option<Rect> {
     let drawn = scene::drawn(&shape_nodes(layer, tau), 1.0);

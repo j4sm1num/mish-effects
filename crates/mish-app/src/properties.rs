@@ -22,6 +22,7 @@ use mish_core::value::Value;
 use mish_core::{Id, Layer, Time};
 
 mod items;
+mod vertices;
 
 /// How each component of a property is shown and dragged.
 pub fn format_of(key: &str) -> Format {
@@ -286,6 +287,7 @@ pub fn panel(
         ),
         _ => {}
     }
+    vertices::show(ui, st, edits, at, l, tau);
     // The text has its own controls above.
     for g in groups(l).into_iter().filter(|g| g.name != "prop-text") {
         section(ui, g.name);
