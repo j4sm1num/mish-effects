@@ -122,6 +122,7 @@ pub struct MishApp {
     nudge: Option<(arrange::Moved, mish_core::Gesture)>,
     clipboard: Option<arrange::Clipboard>,
     clipboard_keys: ClipboardKeys,
+    waves: crate::waveforms::Waveforms,
     /// The unsaved changes are given up once the project is replaced or the window closes.
     abandon: bool,
 }
@@ -146,6 +147,9 @@ mod ops;
 mod panel_tests;
 #[cfg(test)]
 mod region_tests;
+mod retime;
+#[cfg(test)]
+mod retime_tests;
 #[cfg(test)]
 mod scenario;
 #[cfg(test)]
@@ -307,6 +311,7 @@ impl MishApp {
             nudge: None,
             clipboard: None,
             clipboard_keys: ClipboardKeys::default(),
+            waves: crate::waveforms::Waveforms::new(cc.egui_ctx.clone()),
             abandon: false,
         };
         app.apply_settings(&cc.egui_ctx);
@@ -377,6 +382,15 @@ impl MishApp {
                 self.new_layer(a);
             }
             Action::Precompose => self.precompose_dialog(),
+            Action::StretchLayer => self.stretch_dialog(),
+            Action::ReverseLayer
+            | Action::TimeRemap
+            | Action::FreezeFrame
+            | Action::SeparatePosition
+            | Action::AutoOrient => self.change_time(a),
+            Action::KeyPathLinear | Action::KeyPathAuto | Action::KeyRoving => {
+                self.change_path_keys(a);
+            }
             Action::OpenLayer => self.open_layer(),
             Action::ReplaceSource => self.replace_source(),
             Action::LayerAbove | Action::LayerBelow => self.step_layer(a == Action::LayerBelow),
@@ -773,6 +787,13 @@ impl MishApp {
             | Action::NewAdjustment
             | Action::NewNull => self.comp_info().is_some(),
             Action::Precompose => self.can_precompose(),
+            Action::StretchLayer
+            | Action::ReverseLayer
+            | Action::TimeRemap
+            | Action::FreezeFrame
+            | Action::SeparatePosition
+            | Action::AutoOrient => self.can_change_time(a),
+            Action::KeyPathLinear | Action::KeyPathAuto | Action::KeyRoving => self.has_path_keys(),
             Action::OpenLayer => self.can_open_layer(),
             Action::ReplaceSource => self.can_replace(),
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
@@ -873,6 +894,7 @@ impl MishApp {
             | Action::NewComp
             | Action::WorkspaceSave
             | Action::Precompose
+            | Action::StretchLayer
             | Action::CompSettings => format!("{}…", tr(a.label_key())),
             _ => tr(a.label_key()).to_owned(),
         }
@@ -979,6 +1001,16 @@ impl MishApp {
                     let form = form.clone();
                     self.dialog = Dialog::None;
                     self.accept_precompose(&form);
+                    return;
+                }
+                o
+            }
+            Dialog::Stretch(form) => {
+                let o = crate::stretch::dialog(ctx, form);
+                if o == Outcome::Accept {
+                    let form = form.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_stretch(&form);
                     return;
                 }
                 o
@@ -1126,6 +1158,16 @@ impl MishApp {
                             clicked = clicked.or(self.menu_item(ui, *a));
                         }
                     });
+                    ui.menu_button(tr("menu-layer-time"), |ui| {
+                        for a in [
+                            Action::StretchLayer,
+                            Action::ReverseLayer,
+                            Action::TimeRemap,
+                            Action::FreezeFrame,
+                        ] {
+                            clicked = clicked.or(self.menu_item(ui, a));
+                        }
+                    });
                     clicked = clicked.or(self.menu_item(ui, Action::SplitLayer));
                     clicked = clicked.or(self.menu_item(ui, Action::StartHere));
                     clicked = clicked.or(self.menu_item(ui, Action::EndHere));
@@ -1154,6 +1196,12 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::KeyLinear));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyAuto));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyHold));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyPathLinear));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyPathAuto));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeyRoving));
+                    clicked = clicked.or(self.menu_item(ui, Action::SeparatePosition));
+                    clicked = clicked.or(self.menu_item(ui, Action::AutoOrient));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::PrevKey));
                     clicked = clicked.or(self.menu_item(ui, Action::NextKey));
@@ -1387,6 +1435,7 @@ impl eframe::App for MishApp {
             keymap: &self.keymap,
             can_paste,
             columns: &mut self.settings.columns,
+            waves: &mut self.waves,
             tabs: &mut self.tabs,
         };
         DockArea::new(&mut self.dock)

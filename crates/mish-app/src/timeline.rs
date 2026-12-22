@@ -29,6 +29,7 @@ mod columns;
 mod drag;
 mod easing;
 mod graph;
+mod groups;
 mod keyboard;
 mod menus;
 mod rows;
@@ -37,14 +38,17 @@ mod ruler;
 mod tests;
 #[cfg(test)]
 mod ui_tests;
+mod wave;
 
 use arrange::{Rename, check_rename, name_ui};
 pub use bars::label_color;
 use bars::{bar_ui, keys_ui};
 pub use columns::{motion_blur_command, offers, switch_command};
 use drag::{BarPart, Drag, drags};
-pub use easing::{Interpolation, interpolation_command};
+pub use easing::{Interpolation, PathKey, has_path_keys, interpolation_command, path_key_command};
 pub use graph::GraphState;
+use groups::key_name;
+pub use groups::{all_props, groups};
 pub use keyboard::{Retime, key_frame, nudge_keys, retime, step_layer};
 use rows::{RowItem, row_ui, select};
 pub use rows::{RowKind, rows, visible_range};
@@ -66,7 +70,7 @@ const EDGE: f32 = 6.0;
 pub type Edit = (Command, Option<Gesture>);
 
 /// The transform properties shown under a layer: translation key and path.
-pub fn transform_props(layer: &Layer) -> Vec<(&'static str, Vec<String>)> {
+fn transform_props(layer: &Layer) -> Vec<(&'static str, Vec<String>)> {
     let t = |n: &str| path(&[props::TRANSFORM, n]);
     let mut v = vec![("prop-anchor", t(props::ANCHOR))];
     if layer.position_separated {
@@ -101,6 +105,8 @@ pub struct TimelineState {
     /// Vertical scroll, in points.
     pub scroll: f32,
     pub expanded: HashSet<Id>,
+    /// Groups of properties that are closed, by layer and name.
+    closed: HashSet<(Id, &'static str)>,
     pub selected: BTreeSet<Id>,
     pub keys: BTreeSet<KeyRef>,
     /// Selected property rows: layer and path.
@@ -127,6 +133,7 @@ impl Default for TimelineState {
             px_per_frame: 0.0,
             scroll: 0.0,
             expanded: HashSet::new(),
+            closed: HashSet::new(),
             selected: BTreeSet::new(),
             keys: BTreeSet::new(),
             props: BTreeSet::new(),
@@ -156,6 +163,7 @@ pub struct Ctx<'a> {
     /// There is something to paste.
     pub can_paste: bool,
     pub columns: &'a mut crate::settings::Columns,
+    pub waves: &'a mut crate::waveforms::Waveforms,
     /// An action asked for with a button.
     pub run: &'a mut Option<Action>,
 }
@@ -373,21 +381,6 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         st.selected.clear();
         st.keys.clear();
         st.props.clear();
-    }
-}
-
-/// The translation key of a property's name, from its path.
-fn key_name(p: &[String]) -> &'static str {
-    match p.last().map(String::as_str) {
-        Some(props::ANCHOR) => "prop-anchor",
-        Some(props::POSITION) => "prop-position",
-        Some(props::POSITION_X) => "prop-position-x",
-        Some(props::POSITION_Y) => "prop-position-y",
-        Some(props::POSITION_Z) => "prop-position-z",
-        Some(props::SCALE) => "prop-scale",
-        Some(props::ROTATION_Z) => "prop-rotation",
-        Some(props::OPACITY) => "prop-opacity",
-        _ => "prop-transform",
     }
 }
 

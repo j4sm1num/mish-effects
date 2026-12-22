@@ -162,7 +162,7 @@ pub fn panel(ui: &mut Ui, meter: &Meter, sound: Option<LayerSound<'_>>, edits: &
     };
     if let Some(e) = property_row(
         ui,
-        (s.comp_id, s.layer),
+        ("audio", s.comp_id, s.layer),
         at,
         "prop-audio-levels",
         &levels,

@@ -8,8 +8,12 @@ use super::*;
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowKind {
     Layer,
-    /// A property, by its index in [`transform_props`].
+    /// A group of properties, by the key of its name.
+    Group(&'static str),
+    /// A property, by its index in [`all_props`].
     Prop(usize),
+    /// The sound of footage: the left channel or the right one.
+    Wave(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,17 +40,18 @@ pub fn rows(comp: &Comp, st: &TimelineState) -> Vec<RowItem> {
                 kind: RowKind::Layer,
             });
             if expanded {
-                for i in 0..transform_props(l).len() {
+                let closed = |name| st.closed.contains(&(id, name));
+                for kind in groups::group_rows(l, closed) {
                     out.push(RowItem {
                         layer: id,
                         index,
-                        kind: RowKind::Prop(i),
+                        kind,
                     });
                 }
             }
             continue;
         }
-        let props = transform_props(l);
+        let props = all_props(l);
         let name_hit = l.name.to_lowercase().contains(&q);
         let prop_hits: Vec<usize> = props
             .iter()
@@ -87,6 +92,9 @@ pub fn visible_range(total: usize, scroll: f32, height: f32) -> (usize, usize) {
     (first, count.min(total - first))
 }
 
+/// Where the names of properties begin in the list.
+const PROP: f32 = 96.0;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn row_ui(
     ui: &mut Ui,
@@ -109,10 +117,10 @@ pub(super) fn row_ui(
     );
     let painter = ui.painter().clone();
     let prop_selected = match row.kind {
-        RowKind::Prop(i) => transform_props(l)
+        RowKind::Prop(i) => all_props(l)
             .get(i)
             .is_some_and(|(_, pp)| st.props.contains(&(row.layer, pp.clone()))),
-        RowKind::Layer => false,
+        RowKind::Layer | RowKind::Group(_) | RowKind::Wave(_) => false,
     };
     let bg = if (selected && row.kind == RowKind::Layer) || prop_selected {
         p.selected
@@ -212,8 +220,60 @@ pub(super) fn row_ui(
                 bar_ui(ui, st, geo, cx, row.layer, l, time, rows);
             }
         }
+        RowKind::Group(name) => {
+            // The whole name opens and closes the group.
+            let area = Rect::from_min_max(
+                pos2(list.left() + PROP - 16.0, r.top()),
+                pos2(list.right().min(list.left() + LIST), r.bottom()),
+            );
+            let resp = ui.interact(
+                area,
+                egui::Id::unique(("tl-group", cx.comp_id, row.layer, name)),
+                Sense::click(),
+            );
+            let open = !st.closed.contains(&(row.layer, name));
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, true, open, tr(name))
+            });
+            let c = if resp.hovered() { p.text } else { p.text_dim };
+            let icon = if open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            };
+            let at = pos2(list.left() + PROP - 8.0, cy);
+            icons::paint(ui, icon, Rect::from_center_size(at, Vec2::splat(12.0)), c);
+            painter.text(
+                pos2(list.left() + PROP + 2.0, cy),
+                Align2::LEFT_CENTER,
+                tr(name),
+                FontId::proportional(12.0),
+                c,
+            );
+            if resp.clicked() && !st.closed.remove(&(row.layer, name)) {
+                st.closed.insert((row.layer, name));
+            }
+        }
+        RowKind::Wave(channel) => {
+            let inner = groups(l).len() > 1;
+            let side = tr(["audio-left", "audio-right"][channel]);
+            painter.text(
+                pos2(list.left() + PROP + if inner { 10.0 } else { 0.0 }, cy),
+                Align2::LEFT_CENTER,
+                format!("{} {side}", tr("timeline-waveform")),
+                FontId::proportional(12.0),
+                p.text_dim,
+            );
+            if !st.graph.on {
+                wave::wave_ui(ui, geo, cx, l, channel, time);
+            }
+        }
         RowKind::Prop(i) => {
-            let props = transform_props(l);
+            let groups = groups(l);
+            // Under the row of its group a property stands further in.
+            let inner = groups.len() > 1;
+            let props: Vec<_> = groups.into_iter().flat_map(|g| g.props).collect();
+            let inset = PROP + if inner { 10.0 } else { 0.0 };
             let Some((key, ppath)) = props.get(i) else {
                 return;
             };
@@ -227,7 +287,7 @@ pub(super) fn row_ui(
             let fields_left = end - 36.0 - fw;
             // Selecting the property shows its curves in the graph editor.
             let name_area = Rect::from_min_max(
-                pos2(list.left() + 92.0, r.top()),
+                pos2(list.left() + inset - 4.0, r.top()),
                 pos2(fields_left - 4.0, r.bottom()),
             );
             if name_area.width() > 0.0 {
@@ -249,7 +309,7 @@ pub(super) fn row_ui(
                     pos2(fields_left - 6.0, r.bottom()),
                 ))
                 .text(
-                    pos2(list.left() + 96.0, cy),
+                    pos2(list.left() + inset, cy),
                     Align2::LEFT_CENTER,
                     tr(key),
                     FontId::proportional(12.0),
@@ -263,7 +323,16 @@ pub(super) fn row_ui(
                 pos2(end - 36.0, r.bottom() - 2.0),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr_rect));
-            if let Some((v, gesture)) = crate::properties::value_fields(
+            if let mish_core::Value::Color(c) = value {
+                let id = egui::Id::unique(("tl-val", cx.comp_id, row.layer, i));
+                let encoded = cx.project.settings.working_space.is_none();
+                if let Some(c) = crate::properties::colour_button(&mut child, c, encoded) {
+                    let gesture = crate::properties::picker_gesture(&child, id);
+                    let v = mish_core::Value::Color(c);
+                    let cmd = crate::properties::set_command(cx.at(row.layer), ppath, prop, tau, v);
+                    cx.edits.push((cmd, Some(gesture)));
+                }
+            } else if let Some((v, gesture)) = crate::properties::value_fields(
                 &mut child,
                 egui::Id::unique(("tl-val", cx.comp_id, row.layer, i)),
                 key,

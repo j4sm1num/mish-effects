@@ -10,7 +10,7 @@ use crate::fields::{self, Format};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::text_panel::{self, Texts};
-use crate::timeline::{Edit, transform_props};
+use crate::timeline::{Edit, groups};
 use crate::widgets;
 use egui::{Align2, FontId, Sense, Ui, Vec2, pos2};
 use mish_anim::time::layer_time;
@@ -22,12 +22,22 @@ use mish_core::value::Value;
 use mish_core::{Id, Layer, Time};
 
 /// How each component of a property is shown and dragged.
-fn format_of(key: &str) -> Format {
+pub fn format_of(key: &str) -> Format {
     match key {
         "prop-scale" => Format::plain(0.5).suffix(" %"),
         "prop-rotation" => Format::plain(0.5).suffix("°"),
         "prop-opacity" => Format::plain(0.5).suffix(" %").range(0.0, 100.0),
         "prop-audio-levels" => Format::plain(0.1).suffix(" dB").range(-96.0, 48.0),
+        "prop-time-remap" => Format::plain(0.02).suffix(tr("unit-seconds")),
+        "prop-font-size" => Format::plain(0.5).suffix(" px").range(1.0, 2000.0),
+        "prop-leading" => Format::plain(0.5).range(0.1, 5000.0),
+        "prop-tracking" => Format::plain(1.0).range(-1000.0, 5000.0),
+        "prop-baseline-shift" => Format::plain(0.5).suffix(" px").range(-5000.0, 5000.0),
+        "prop-char-width" | "prop-char-height" => {
+            Format::plain(0.5).suffix(" %").range(1.0, 1000.0)
+        }
+        "prop-indent-left" | "prop-indent-right" | "prop-indent-first" | "prop-space-before"
+        | "prop-space-after" => Format::plain(0.5).suffix(" px").range(-10_000.0, 10_000.0),
         _ => Format::plain(1.0),
     }
 }
@@ -200,19 +210,25 @@ pub fn panel(
         ),
         _ => {}
     }
-    ui.add_space(8.0);
-    ui.label(
-        egui::RichText::new(tr("prop-transform").to_uppercase())
-            .size(11.0)
-            .color(p.text_faint),
-    );
-    ui.add_space(2.0);
-    for (key, path) in transform_props(l) {
-        let Some(prop) = l.props.get(&path) else {
-            continue;
-        };
-        if let Some(e) = property_row(ui, (comp_id, layer), at, key, &path, prop, l, tau) {
-            edits.push(e);
+    // The text has its own controls above.
+    for g in groups(l).into_iter().filter(|g| g.name != "prop-text") {
+        section(ui, g.name);
+        for (key, path) in g.props {
+            let Some(prop) = l.props.get(&path) else {
+                continue;
+            };
+            if let Some(e) = property_row(
+                ui,
+                ("properties", comp_id, layer),
+                at,
+                key,
+                &path,
+                prop,
+                l,
+                tau,
+            ) {
+                edits.push(e);
+            }
         }
     }
 }
@@ -376,11 +392,12 @@ fn solid_section(
     });
 }
 
-/// One property: stopwatch, name, fields. Also used by the timeline.
+/// One property: stopwatch, name, fields. The same property may be in two panels at once:
+/// `owner` has the panel, the composition and the layer.
 #[allow(clippy::too_many_arguments)]
 pub fn property_row(
     ui: &mut Ui,
-    owner: (Id, Id),
+    owner: (&str, Id, Id),
     at: LayerRef,
     key: &str,
     path: &[String],

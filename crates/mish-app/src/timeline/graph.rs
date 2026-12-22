@@ -193,7 +193,7 @@ fn label(v: f64, step: f64) -> String {
 pub fn shown(comp: &Comp, st: &TimelineState) -> Vec<(Id, Vec<String>, &'static str)> {
     let mut out = Vec::new();
     for (id, l) in comp.layers_in_order() {
-        for (key, p) in transform_props(l) {
+        for (key, p) in all_props(l) {
             let picked = if st.props.is_empty() {
                 st.selected.contains(&id) && l.props.get(&p).is_some_and(Property::is_animated)
             } else {
@@ -313,7 +313,11 @@ fn curves<'a>(comp: &'a Comp, st: &TimelineState, speed: bool) -> Vec<Curve<'a>>
                 single += 1;
                 (tr(key).to_owned(), ONE[(single - 1) % ONE.len()])
             } else {
-                let axis = ["X", "Y"][d];
+                let axis = if key == "prop-audio-levels" {
+                    [tr("audio-left"), tr("audio-right")][d]
+                } else {
+                    ["X", "Y"][d]
+                };
                 (format!("{} {axis}", tr(key)), [X, Y][d])
             };
             out.push(Curve {
@@ -757,15 +761,7 @@ fn keys(
                     st.keys.clear();
                     st.keys.insert(r.clone());
                 }
-                for (how, key) in PRESETS {
-                    if ui.button(tr(key)).clicked() {
-                        if let Some(cmd) = interpolation_command(cx.comp_id, cx.comp, &st.keys, how)
-                        {
-                            cx.edits.push((cmd, None));
-                        }
-                        ui.close();
-                    }
-                }
+                super::easing::key_menu(ui, st, cx);
             });
             if resp.clicked() {
                 if m.shift || m.command {

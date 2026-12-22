@@ -88,8 +88,7 @@ pub(super) fn drags(
         match &drag {
             // Released: moved keys stay selected at their new times.
             Drag::Keys { last, orig, .. } => {
-                let of = |r: &KeyRef| orig.iter().any(|(l, p, _)| *l == r.layer && *p == r.path);
-                st.keys = keyboard::follow_keys(cx.comp, &st.keys, *last, of);
+                st.keys = keyboard::follow_keys(cx.comp, &st.keys, orig, &st.keys, *last);
             }
             Drag::Order => arrange::order_drop(st, geo, cx, q.y, rows),
             _ => {}

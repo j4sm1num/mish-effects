@@ -6,7 +6,7 @@
 use crate::fields::{self, Format};
 use crate::i18n::tr;
 use crate::icons::Icon;
-use crate::properties::{colour_button, picker_gesture, set_command};
+use crate::properties::{colour_button, format_of, picker_gesture, set_command};
 use crate::timeline::Edit;
 use crate::widgets;
 use egui::{Ui, Vec2};
@@ -127,23 +127,23 @@ fn numbers(
     ui: &mut Ui,
     salt: &str,
     texts: &Texts<'_>,
-    set: &[(&str, &str, Format)],
+    set: &[(&str, &str)],
     edits: &mut Vec<Edit>,
 ) {
     let width = ((ui.available_width() - 2.0 * GAP) / 3.0).clamp(48.0, 110.0);
     for line in set.chunks(3) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            for (key, name, fmt) in line {
+            for (key, name) in line {
+                let fmt = format_of(key);
                 let Some((v, animated)) = texts.number(name) else {
                     continue;
                 };
                 let id = egui::Id::unique((salt, texts.comp_id, texts.layers[0].0, *name));
                 captioned(ui, key, width, |ui| {
                     if *name == props::LEADING {
-                        leading(ui, id, texts, v, animated, *fmt, width, edits);
-                    } else if let Some(c) =
-                        fields::number(ui, id, v, *fmt, width, animated, tr(key))
+                        leading(ui, id, texts, v, animated, fmt, width, edits);
+                    } else if let Some(c) = fields::number(ui, id, v, fmt, width, animated, tr(key))
                     {
                         texts.set(name, Value::Scalar(c.value), c.gesture, edits);
                     }
@@ -224,30 +224,13 @@ pub fn character(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edi
         }
     });
     ui.add_space(4.0);
-    let percent = Format::plain(0.5).suffix(" %").range(1.0, 1000.0);
     let set = [
-        (
-            "prop-font-size",
-            props::FONT_SIZE,
-            Format::plain(0.5).suffix(" px").range(1.0, 2000.0),
-        ),
-        (
-            "prop-leading",
-            props::LEADING,
-            Format::plain(0.5).range(0.1, 5000.0),
-        ),
-        (
-            "prop-tracking",
-            props::TRACKING,
-            Format::plain(1.0).range(-1000.0, 5000.0),
-        ),
-        (
-            "prop-baseline-shift",
-            props::BASELINE_SHIFT,
-            Format::plain(0.5).suffix(" px").range(-5000.0, 5000.0),
-        ),
-        ("prop-char-width", props::CHAR_WIDTH, percent),
-        ("prop-char-height", props::CHAR_HEIGHT, percent),
+        ("prop-font-size", props::FONT_SIZE),
+        ("prop-leading", props::LEADING),
+        ("prop-tracking", props::TRACKING),
+        ("prop-baseline-shift", props::BASELINE_SHIFT),
+        ("prop-char-width", props::CHAR_WIDTH),
+        ("prop-char-height", props::CHAR_HEIGHT),
     ];
     numbers(ui, salt, texts, &set, edits);
 }
@@ -272,13 +255,12 @@ pub fn justify(ui: &mut Ui, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
 fn paragraph(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
     ui.horizontal(|ui| justify(ui, texts, edits));
     ui.add_space(4.0);
-    let px = Format::plain(0.5).suffix(" px").range(-10_000.0, 10_000.0);
     let set = [
-        ("prop-indent-left", props::INDENT_LEFT, px),
-        ("prop-indent-right", props::INDENT_RIGHT, px),
-        ("prop-indent-first", props::INDENT_FIRST, px),
-        ("prop-space-before", props::SPACE_BEFORE, px),
-        ("prop-space-after", props::SPACE_AFTER, px),
+        ("prop-indent-left", props::INDENT_LEFT),
+        ("prop-indent-right", props::INDENT_RIGHT),
+        ("prop-indent-first", props::INDENT_FIRST),
+        ("prop-space-before", props::SPACE_BEFORE),
+        ("prop-space-after", props::SPACE_AFTER),
     ];
     numbers(ui, salt, texts, &set, edits);
 }

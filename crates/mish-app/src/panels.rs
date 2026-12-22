@@ -109,6 +109,7 @@ pub struct Panels<'a> {
     /// There is something to paste.
     pub can_paste: bool,
     pub columns: &'a mut crate::settings::Columns,
+    pub waves: &'a mut crate::waveforms::Waveforms,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
 }
@@ -424,6 +425,7 @@ impl TabViewer for Panels<'_> {
                                 keymap: self.keymap,
                                 can_paste: self.can_paste,
                                 columns: self.columns,
+                                waves: self.waves,
                                 run: &mut run,
                             },
                         );

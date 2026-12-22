@@ -83,6 +83,10 @@ fails when it is out of date.
 | Move Layer End to Current Time | `]` | `]` |
 | Trim Layer Start to Current Time | `⌥[` | `Alt+[` |
 | Trim Layer End to Current Time | `⌥]` | `Alt+]` |
+| Time Stretch |  |  |
+| Reverse Layer | `⌥⌘R` | `Ctrl+Alt+R` |
+| Time Remap |  |  |
+| Freeze Frame |  |  |
 | Show or Hide Layer | `⇧⌘H` | `Ctrl+Shift+H` |
 | Mute or Unmute Layer | `⇧⌘M` | `Ctrl+Shift+M` |
 | Solo |  |  |
@@ -104,6 +108,11 @@ fails when it is out of date.
 | Linear | `L` | `L` |
 | Auto Bezier | `⌥L` | `Alt+L` |
 | Hold | `H` | `H` |
+| Corner on the Path |  |  |
+| Smooth on the Path |  |  |
+| Rove in Time |  |  |
+| Separate X and Y Position |  |  |
+| Orient Along Path |  |  |
 | Previous Keyframe | `⌘←` | `Ctrl+←` |
 | Next Keyframe | `⌘→` | `Ctrl+→` |
 | Move Keyframes a Frame Earlier | `⌥←` | `Alt+←` |

@@ -270,6 +270,7 @@ pub(crate) mod tests {
         "null",
         "precompose",
         "source",
+        "stretch",
         "blend",
         "column",
         "label",

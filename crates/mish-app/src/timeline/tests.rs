@@ -121,3 +121,87 @@ fn ruler_steps_and_snapping() {
     assert_eq!(snap_to(11.2, &[0.0, 10.0, 12.0], 0.5), None);
     assert_eq!(short_time(25 * 61 + 3, FrameRate::FPS_25), "01:01:03");
 }
+
+#[test]
+fn keyframes_on_a_path_bend_and_rove() {
+    use mish_core::property::Keyframe;
+    use mish_core::value::Value;
+    let fr = FrameRate::FPS_25;
+    let mut c = comp(1);
+    let p = path(&[props::TRANSFORM, props::POSITION]);
+    let key = |f: i64| KeyRef {
+        layer: Id(1),
+        path: p.clone(),
+        time: fr.frame_to_time(f),
+    };
+    let mut position = Property::spatial(Value::Vec3([0.0; 3]));
+    // The middle one is close to the first, though half the time has passed.
+    for (f, x) in [(0, 0.0), (20, 10.0), (40, 100.0)] {
+        let v = Value::Vec3([x, 0.0, 0.0]);
+        position.set_key(Keyframe::linear(fr.frame_to_time(f), v, 1));
+    }
+    let l = c.layers.get_mut(&Id(1)).expect("layer");
+    l.props.insert(&p, position);
+    let apply = |c: &mut Comp, cmd: Option<Command>| {
+        let Some(Command::Batch { commands, .. }) = cmd else {
+            panic!("a batch");
+        };
+        for cmd in commands {
+            let Command::SetProperty { at, path, prop } = cmd else {
+                panic!("a property");
+            };
+            let l = c.layers.get_mut(&at.layer).expect("layer");
+            l.props.insert(&path, prop);
+        }
+    };
+    let keys = |c: &Comp| {
+        c.layers[&Id(1)]
+            .props
+            .get(&p)
+            .expect("position")
+            .keys
+            .clone()
+    };
+    let all: BTreeSet<KeyRef> = [0, 20, 40].map(key).into();
+    assert!(has_path_keys(&c, &all));
+    let smooth = path_key_command(Id(9), &c, &all, PathKey::Smooth);
+    apply(&mut c, smooth);
+    assert!(keys(&c).iter().all(|k| k.spatial_auto));
+    let straight = path_key_command(Id(9), &c, &[key(20)].into(), PathKey::Straight);
+    apply(&mut c, straight);
+    let auto: Vec<bool> = keys(&c).iter().map(|k| k.spatial_auto).collect();
+    assert_eq!(auto, [true, false, true]);
+
+    // Only the one in between can rove.
+    let rove = path_key_command(Id(9), &c, &all, PathKey::Roving);
+    apply(&mut c, rove);
+    let roving: Vec<bool> = keys(&c).iter().map(|k| k.roving).collect();
+    assert_eq!(roving, [false, true, false]);
+    let reached = mish_anim::key_times(c.layers[&Id(1)].props.get(&p).expect("position"))[1];
+    let reached = fr.time_to_frame(reached);
+    assert!(reached < 10, "{reached}");
+    let ends: BTreeSet<KeyRef> = [0, 40].map(key).into();
+    assert!(path_key_command(Id(9), &c, &ends, PathKey::Roving).is_none());
+
+    // Moved alone it is fixed where it was seen, and stays selected.
+    let mut st = TimelineState {
+        keys: [key(20)].into(),
+        ..TimelineState::default()
+    };
+    let fixed = nudge_keys(Id(9), &c, &mut st, 2);
+    let mut moved = c.clone();
+    apply(&mut moved, fixed);
+    let k = &keys(&moved)[1];
+    assert!(!k.roving);
+    assert_eq!(fr.time_to_frame(k.time), reached + 2);
+    assert!(st.keys.iter().all(|r| r.time == k.time));
+    // With the whole path it goes on roving.
+    st.keys = all.clone();
+    let together = nudge_keys(Id(9), &c, &mut st, 2);
+    apply(&mut c, together);
+    let now: Vec<(i64, bool)> = keys(&c)
+        .iter()
+        .map(|k| (fr.time_to_frame(k.time), k.roving))
+        .collect();
+    assert_eq!(now, [(2, false), (22, true), (42, false)]);
+}

@@ -26,7 +26,7 @@ impl MishApp {
     }
 
     /// The selected layers that are not locked, from the top.
-    fn free_selection(&self) -> Vec<(Id, &Layer)> {
+    pub(super) fn free_selection(&self) -> Vec<(Id, &Layer)> {
         let found = self.active_comp.and_then(|id| {
             let c = self.session.as_ref()?.doc.project().comp(id)?;
             Some((c, self.timelines.get(&id)?))

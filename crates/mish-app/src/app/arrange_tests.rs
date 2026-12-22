@@ -16,7 +16,7 @@ use mish_core::{Command, FrameRate, Id, LayerRef, Time, Value};
 pub(super) const COMP: Id = Id(1);
 pub(super) const A: Id = Id(2);
 pub(super) const B: Id = Id(3);
-const C: Id = Id(4);
+pub(super) const C: Id = Id(4);
 
 fn at(layer: Id) -> LayerRef {
     LayerRef { comp: COMP, layer }

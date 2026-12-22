@@ -19,6 +19,7 @@ struct World {
     area: Rect,
     run: Option<Action>,
     columns: crate::settings::Columns,
+    waves: crate::waveforms::Waveforms,
 }
 
 fn world(layers: usize) -> World {
@@ -64,6 +65,7 @@ fn world(layers: usize) -> World {
         area: Rect::NOTHING,
         run: None,
         columns: Default::default(),
+        waves: crate::waveforms::Waveforms::new(egui::Context::default()),
     }
 }
 
@@ -92,6 +94,7 @@ fn harness(w: World) -> Harness<'static, World> {
                         keymap: &Keymap::default(),
                         can_paste: false,
                         columns: &mut w.columns,
+                        waves: &mut w.waves,
                         run: &mut w.run,
                     },
                 );

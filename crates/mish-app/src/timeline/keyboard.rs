@@ -54,7 +54,7 @@ pub fn key_frame(comp: &Comp, st: &TimelineState, frame: i64, forward: bool) -> 
         .iter()
         .filter(|(id, _)| st.selected.is_empty() || st.selected.contains(id))
         .flat_map(|(_, l)| {
-            transform_props(l)
+            all_props(l)
                 .into_iter()
                 .filter_map(|(_, p)| l.props.get(&p))
                 .flat_map(|p| p.keys.iter())
@@ -85,6 +85,17 @@ pub(super) fn with_selected_keys(
     out
 }
 
+/// The times from which the picked keys of a property move; none for those that stay.
+fn origins(prop: &Property, picked: impl Fn(Time) -> bool) -> Vec<Option<Time>> {
+    let all = prop.keys.iter().all(|k| picked(k.time));
+    let times = mish_anim::key_times(prop);
+    let from = |(k, reached): (&mish_core::Keyframe, Time)| {
+        let own = if k.roving && !all { reached } else { k.time };
+        picked(k.time).then_some(own)
+    };
+    prop.keys.iter().zip(times).map(from).collect()
+}
+
 /// The command that moves the keys `picked` in `orig` by `delta` frames. Moved keys land
 /// on top of others at the same time, as in a paste.
 pub(super) fn moved_keys(
@@ -107,9 +118,12 @@ pub(super) fn moved_keys(
         };
         let mut next = prop.clone();
         mish_core::vector::retain(&mut next.keys, |k| !picked(k.time));
-        for k in prop.keys.iter().filter(|k| picked(k.time)) {
-            let mut k = k.clone();
-            k.time = shift_key(l, k.time, delta, fr);
+        for (mut k, from) in prop.keys.iter().cloned().zip(origins(prop, picked)) {
+            let Some(from) = from else { continue };
+            // A roving keyframe has no time of its own; moved without the others, it gets
+            // the one at which it was reached.
+            k.roving &= prop.keys.iter().all(|k| picked(k.time));
+            k.time = shift_key(l, from, delta, fr);
             next.set_key(k);
         }
         commands.push(Command::SetProperty {
@@ -127,22 +141,30 @@ pub(super) fn moved_keys(
     })
 }
 
-/// The selected keys `delta` frames later, where they stay selected.
+/// The selected keys after those `picked` in `orig` moved by `delta` frames: they stay
+/// selected.
 pub(super) fn follow_keys(
     comp: &Comp,
     keys: &BTreeSet<KeyRef>,
+    orig: &[(Id, Vec<String>, Property)],
+    picked: &BTreeSet<KeyRef>,
     delta: i64,
-    moved: impl Fn(&KeyRef) -> bool,
 ) -> BTreeSet<KeyRef> {
     let fr = comp.settings.frame_rate;
+    let moved = |r: &KeyRef| {
+        let l = comp.layers.get(&r.layer).filter(|_| picked.contains(r))?;
+        let same = |(l, p, _): &&(Id, Vec<String>, Property)| *l == r.layer && *p == r.path;
+        let (_, _, prop) = orig.iter().find(same)?;
+        let of = |t| KeyRef {
+            time: t,
+            ..r.clone()
+        };
+        let from = origins(prop, |t| picked.contains(&of(t)));
+        let from = from.get(prop.key_at(r.time)?).copied().flatten()?;
+        Some(of(shift_key(l, from, delta, fr)))
+    };
     keys.iter()
-        .map(|r| match comp.layers.get(&r.layer) {
-            Some(l) if moved(r) => KeyRef {
-                time: shift_key(l, r.time, delta, fr),
-                ..r.clone()
-            },
-            _ => r.clone(),
-        })
+        .map(|r| moved(r).unwrap_or_else(|| r.clone()))
         .collect()
 }
 
@@ -152,7 +174,7 @@ pub fn nudge_keys(comp_id: Id, comp: &Comp, st: &mut TimelineState, delta: i64) 
     keys.retain(|r| comp.layers.get(&r.layer).is_some_and(|l| !l.switches.lock));
     let orig = with_selected_keys(comp, &keys);
     let command = moved_keys(comp_id, comp, &orig, &keys, delta)?;
-    st.keys = follow_keys(comp, &st.keys, delta, |r| keys.contains(r));
+    st.keys = follow_keys(comp, &st.keys, &orig, &keys, delta);
     Some(command)
 }
 

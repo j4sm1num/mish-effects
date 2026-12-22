@@ -93,3 +93,125 @@ pub fn interpolation_command(
         commands,
     })
 }
+
+/// How a keyframe lies on a motion path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathKey {
+    /// A corner: straight to it and from it.
+    Straight,
+    /// The path bends smoothly through it.
+    Smooth,
+    /// Its time follows from an even speed between its neighbours; again to fix it.
+    Roving,
+}
+
+/// The selected keyframes of motion paths: layer, property and number.
+fn path_keys<'a>(
+    comp: &'a Comp,
+    keys: &'a BTreeSet<KeyRef>,
+) -> impl Iterator<Item = (&'a KeyRef, &'a Property, usize)> {
+    keys.iter().filter_map(|r| {
+        let l = comp.layers.get(&r.layer).filter(|l| !l.switches.lock)?;
+        let prop = l.props.get(&r.path).filter(|p| p.spatial)?;
+        Some((r, prop, prop.key_at(r.time)?))
+    })
+}
+
+pub fn has_path_keys(comp: &Comp, keys: &BTreeSet<KeyRef>) -> bool {
+    path_keys(comp, keys).next().is_some()
+}
+
+/// One undo step that sets how `keys` lie on their paths. The first and the last keyframe
+/// of a path cannot rove: they say when it begins and ends.
+pub fn path_key_command(
+    comp_id: Id,
+    comp: &Comp,
+    keys: &BTreeSet<KeyRef>,
+    how: PathKey,
+) -> Option<Command> {
+    let inner = |prop: &Property, i: usize| i > 0 && i + 1 < prop.keys.len();
+    let all_rove = path_keys(comp, keys)
+        .filter(|(_, p, i)| inner(p, *i))
+        .all(|(_, p, i)| p.keys[i].roving);
+    let mut out: Vec<(Id, Vec<String>, Property)> = Vec::new();
+    for (r, prop, i) in path_keys(comp, keys) {
+        if how == PathKey::Roving && !inner(prop, i) {
+            continue;
+        }
+        let same = |(l, p, _): &&mut (Id, Vec<String>, Property)| *l == r.layer && *p == r.path;
+        let next = match out.iter_mut().find(same) {
+            Some((_, _, next)) => next,
+            None => {
+                out.push((r.layer, r.path.clone(), prop.clone()));
+                let Some((_, _, next)) = out.last_mut() else {
+                    continue;
+                };
+                next
+            }
+        };
+        let Some(key) = next.keys.get_mut(i) else {
+            continue;
+        };
+        match how {
+            PathKey::Straight => {
+                key.spatial_auto = false;
+                key.spatial_in = [0.0; 3];
+                key.spatial_out = [0.0; 3];
+            }
+            PathKey::Smooth => key.spatial_auto = true,
+            PathKey::Roving => key.roving = !all_rove,
+        }
+    }
+    let commands: Vec<Command> = out
+        .into_iter()
+        .map(|(layer, path, prop)| Command::SetProperty {
+            at: LayerRef {
+                comp: comp_id,
+                layer,
+            },
+            path,
+            prop,
+        })
+        .collect();
+    (!commands.is_empty()).then(|| Command::Batch {
+        label: "cmd-keyframe-interpolation".into(),
+        commands,
+    })
+}
+
+/// The menu of a keyframe, for all selected ones.
+pub(super) fn key_menu(ui: &mut Ui, st: &TimelineState, cx: &mut Ctx<'_>) {
+    widgets::menu_frame(ui, 260.0);
+    let mut item = |ui: &mut Ui, a: Action| {
+        let keys = cx.keymap.first(a);
+        if widgets::menu_item(ui, tr(a.label_key()), keys, true).clicked() {
+            *cx.run = Some(a);
+            ui.close();
+        }
+    };
+    for a in [
+        Action::KeyLinear,
+        Action::KeyAuto,
+        Action::KeyEase,
+        Action::KeyEaseStrong,
+        Action::KeyEaseIn,
+        Action::KeyEaseOut,
+        Action::KeyHold,
+    ] {
+        item(ui, a);
+    }
+    if has_path_keys(cx.comp, &st.keys) {
+        ui.separator();
+        for a in [
+            Action::KeyPathLinear,
+            Action::KeyPathAuto,
+            Action::KeyRoving,
+        ] {
+            item(ui, a);
+        }
+    }
+    ui.separator();
+    for a in [Action::Cut, Action::Copy, Action::Delete] {
+        item(ui, a);
+    }
+}

@@ -116,6 +116,7 @@ impl MishApp {
         self.views.clear();
         self.timelines.clear();
         self.clipboard = None;
+        self.waves.clear();
         self.project_selected = None;
         self.playback = None;
         self.generation += 1;

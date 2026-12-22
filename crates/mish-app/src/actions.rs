@@ -262,6 +262,10 @@ actions! {
     EndHere = "layer.end-here", Layer, "action-end-here";
     TrimStart = "layer.trim-start", Layer, "action-trim-start";
     TrimEnd = "layer.trim-end", Layer, "action-trim-end";
+    StretchLayer = "layer.stretch", Layer, "action-stretch-layer";
+    ReverseLayer = "layer.reverse", Layer, "action-reverse-layer";
+    TimeRemap = "layer.time-remap", Layer, "action-time-remap";
+    FreezeFrame = "layer.freeze-frame", Layer, "action-freeze-frame";
     ToggleVideo = "layer.toggle-video", Layer, "action-toggle-video";
     ToggleSound = "layer.toggle-sound", Layer, "action-toggle-sound";
     ToggleSolo = "layer.toggle-solo", Layer, "action-toggle-solo";
@@ -278,6 +282,11 @@ actions! {
     KeyLinear = "key.linear", Anim, "action-key-linear";
     KeyAuto = "key.auto", Anim, "action-key-auto";
     KeyHold = "key.hold", Anim, "action-key-hold";
+    KeyPathLinear = "key.path-linear", Anim, "action-key-path-linear";
+    KeyPathAuto = "key.path-auto", Anim, "action-key-path-auto";
+    KeyRoving = "key.roving", Anim, "action-key-roving";
+    SeparatePosition = "layer.separate-position", Anim, "action-separate-position";
+    AutoOrient = "layer.auto-orient", Anim, "action-auto-orient";
     PrevKey = "key.previous", Anim, "action-prev-key";
     NextKey = "key.next", Anim, "action-next-key";
     KeysEarlier = "key.earlier", Anim, "action-keys-earlier";
@@ -410,6 +419,16 @@ impl Action {
             Action::ToggleVideo => keys![Chord::primary(H).shift()],
             Action::ToggleSound => keys![Chord::primary(M).shift()],
             Action::ToggleLock => keys![Chord::primary(L)],
+            // Time: R for reverse.
+            Action::ReverseLayer => keys![Chord::primary(R).alt()],
+            Action::StretchLayer
+            | Action::TimeRemap
+            | Action::FreezeFrame
+            | Action::KeyPathLinear
+            | Action::KeyPathAuto
+            | Action::KeyRoving
+            | Action::SeparatePosition
+            | Action::AutoOrient => keys![],
             Action::ToggleSolo
             | Action::ToggleShy
             | Action::ToggleCollapse

@@ -345,3 +345,59 @@ fn the_render_queue_writes_a_movie_in_the_background() {
     let probe = String::from_utf8_lossy(&o.stdout).trim().to_owned();
     assert_eq!(probe, "320,180,30", "{probe}");
 }
+
+#[test]
+fn the_waveform_of_a_layer_is_read_in_the_background() {
+    if !tools() {
+        return;
+    }
+    let dir = std::env::temp_dir().join("mish-app-wave");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let song = dir.join("half.wav");
+    // A tone for one second, then a second of silence.
+    let o = std::process::Command::new("ffmpeg")
+        .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+        .arg("aevalsrc='0.5*sin(2*PI*440*t)*lt(t,1)':s=48000:d=2")
+        .arg(&song)
+        .output()
+        .expect("ffmpeg");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let mut w = Window::new(Session::untitled());
+    w.step(egui::RawInput::default());
+    w.app.import(vec![song]);
+    w.settle(Duration::from_secs(20));
+    let project = |w: &Window| {
+        w.app
+            .session
+            .as_ref()
+            .expect("session")
+            .doc
+            .project()
+            .clone()
+    };
+    let item = *project(&w).items.keys().next().expect("imported");
+    w.app.handle_request(Request::CompFromFootage(item));
+    let comp = w.app.active_comp.expect("open");
+    let layer = project(&w).comp(comp).expect("comp").order[0];
+    let st = w.app.timelines.entry(comp).or_default();
+    st.expanded.insert(layer);
+    let start = Instant::now();
+    let wave = loop {
+        // Drawing its row is what asks for it.
+        w.step(egui::RawInput::default());
+        let p = project(&w);
+        let wave = w.app.waves.get(&p, item);
+        let columns = wave.map(|w| w.columns(0.0, 4800.0, 20));
+        if let Some(c) = columns.filter(|c| c[8][1] > 0.4) {
+            break c;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "no waveform");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(
+        wave[2..9]
+            .iter()
+            .all(|c| (c[1] - 0.5).abs() < 0.01 && c[0] < -0.49)
+    );
+    assert!(wave[11..].iter().all(|c| c[1].abs() < 0.01));
+}

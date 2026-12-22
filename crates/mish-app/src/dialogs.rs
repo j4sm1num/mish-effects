@@ -31,6 +31,7 @@ pub enum Dialog {
     /// A name for the workspace being saved.
     Workspace(String),
     Precompose(crate::precompose::Form),
+    Stretch(crate::stretch::Form),
 }
 
 /// What to do once the unsaved changes are dealt with.

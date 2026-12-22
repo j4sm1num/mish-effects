@@ -67,7 +67,7 @@ pub(super) fn bar_ui(
     }
     // Keys of a collapsed layer, as small marks on its bar.
     if !st.expanded.contains(&id) {
-        for (_, ppath) in transform_props(l) {
+        for (_, ppath) in all_props(l) {
             if let Some(prop) = l.props.get(&ppath) {
                 for k in &prop.keys {
                     let x = geo.x_of(fr.time_to_frame(comp_time(l, k.time)) as f64);
@@ -160,8 +160,10 @@ pub(super) fn keys_ui(
     let clip = row.intersect(geo.time);
     let painter = ui.painter().with_clip_rect(clip);
     let cy = row.center().y;
-    for k in &prop.keys {
-        let x = geo.x_of(fr.time_to_frame(comp_time(l, k.time)) as f64);
+    // A roving keyframe stands where the motion reaches it.
+    let times = mish_anim::key_times(prop);
+    for (k, reached) in prop.keys.iter().zip(times) {
+        let x = geo.x_of(fr.time_to_frame(comp_time(l, reached)) as f64);
         if x < clip.left() - 8.0 || x > clip.right() + 8.0 {
             continue;
         }
@@ -173,6 +175,7 @@ pub(super) fn keys_ui(
         let on = st.keys.contains(&r);
         let c = if on { p.accent } else { p.text_dim };
         let shape = match (k.in_interp, k.out_interp) {
+            _ if k.roving => egui::Shape::circle_filled(pos2(x, cy), 3.0, c),
             (_, mish_core::property::Interp::Hold) => egui::Shape::rect_filled(
                 Rect::from_center_size(pos2(x, cy), Vec2::splat(8.0)),
                 CornerRadius::same(1),
@@ -225,14 +228,7 @@ pub(super) fn keys_ui(
                 st.keys.clear();
                 st.keys.insert(r.clone());
             }
-            for (how, key) in graph::PRESETS {
-                if ui.button(tr(key)).clicked() {
-                    if let Some(c) = interpolation_command(cx.comp_id, cx.comp, &st.keys, how) {
-                        cx.edits.push((c, None));
-                    }
-                    ui.close();
-                }
-            }
+            easing::key_menu(ui, st, cx);
         });
         if resp.clicked() {
             if m.shift || m.command {

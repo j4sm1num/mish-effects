@@ -33,8 +33,12 @@ impl Bench {
     /// Click a number field and type into it.
     fn enter(&mut self, label: &str, text: &str) {
         // The row's caption has the same name.
-        let field = self.h.get_by_role_and_label(egui::Role::Slider, label);
-        let at = field.rect().center();
+        // The Properties panel, on the right, may have the field too.
+        let fields = self.h.get_all_by_role_and_label(egui::Role::Slider, label);
+        let at = fields
+            .map(|f| f.rect().center())
+            .min_by(|a, b| a.x.total_cmp(&b.x))
+            .expect("the field");
         self.click(at, Modifiers::NONE);
         self.h.event(egui::Event::Text(text.into()));
         self.h.run_steps(2);
