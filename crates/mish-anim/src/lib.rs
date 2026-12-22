@@ -5,6 +5,7 @@
 //! (see [`ops`]).
 #![forbid(unsafe_code)]
 
+pub mod arrange;
 pub mod curve;
 pub mod eval;
 pub mod ops;
