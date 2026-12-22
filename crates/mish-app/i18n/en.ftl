@@ -32,6 +32,7 @@ action-new-comp = New Composition
 action-comp-settings = Composition Settings
 action-new-text = New Text Layer
 action-new-solid = New Solid Layer
+action-split-layer = Split Layer at Current Frame
 action-key-ease = Ease In and Out
 action-key-ease-in = Ease In
 action-key-ease-out = Ease Out
@@ -122,6 +123,7 @@ cmd-project-settings = Project Settings
 cmd-remove-property = Remove Property
 cmd-rename = Rename
 cmd-reorder-layers = Reorder Layers
+cmd-split-layer = Split Layer
 cmd-replace-source = Replace Source
 cmd-separate-dimensions = Separate Dimensions
 cmd-track-matte = Track Matte
@@ -348,6 +350,7 @@ status-no-media = Footage cannot be shown: the media helper is missing
 status-version = v{ $version }  pre-alpha
 status-opening = Opening { $path }…
 status-open-failed = Could not open { $path }: { $why }
+status-nothing-to-split = Select a layer that crosses the current frame, then split it
 status-importing = Reading { $n ->
         [one] one file
        *[other] { $n } files

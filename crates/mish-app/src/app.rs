@@ -132,6 +132,8 @@ mod region_tests;
 #[cfg(test)]
 mod scenario;
 #[cfg(test)]
+mod split_tests;
+#[cfg(test)]
 mod text_tests;
 #[cfg(test)]
 mod update_tests;
@@ -416,6 +418,7 @@ impl MishApp {
                 self.zoom(a);
             }
             Action::Delete => self.delete_selection(),
+            Action::SplitLayer => self.split_layers(),
             Action::SelectAll | Action::Deselect => {
                 let Some((id, _, _)) = self.comp_info() else {
                     return;
@@ -588,6 +591,38 @@ impl MishApp {
         st.selected.clear();
     }
 
+    /// Cut the selected layers in two at the current frame; the parts after it are selected.
+    fn split_layers(&mut self) {
+        let (Some((id, _, _)), Some(s)) = (self.comp_info(), &mut self.session) else {
+            return;
+        };
+        let p = s.doc.project();
+        let Some(c) = p.comp(id) else { return };
+        let frame = self.times.get(&id).copied().unwrap_or(0);
+        let t = c.settings.frame_rate.frame_to_time(frame);
+        let st = self.timelines.entry(id).or_default();
+        let selected: Vec<Id> = st.selected.iter().copied().collect();
+        let (commands, new) = match mish_anim::ops::split_layers(p, id, &selected, t) {
+            Ok(cut) if !cut.1.is_empty() => cut,
+            // The keys were pressed for something: say what is missing.
+            _ => {
+                self.notice = Some(tr("status-nothing-to-split").to_owned());
+                return;
+            }
+        };
+        s.apply_in(
+            mish_core::Command::Batch {
+                label: "cmd-split-layer".into(),
+                commands,
+            },
+            None,
+        );
+        self.notice = None;
+        st.keys.clear();
+        st.props.clear();
+        st.selected = new.into_iter().collect();
+    }
+
     /// Set the interpolation of the selected keyframes.
     fn interpolate(&mut self, a: Action) {
         use crate::timeline::{Interpolation, interpolation_command};
@@ -730,7 +765,7 @@ impl MishApp {
                 .active_comp
                 .and_then(|id| self.timelines.get(&id))
                 .is_some_and(|t| !t.selected.is_empty() || !t.keys.is_empty()),
-            Action::SelectAll | Action::Deselect => self.comp_info().is_some(),
+            Action::SelectAll | Action::Deselect | Action::SplitLayer => self.comp_info().is_some(),
             Action::KeyEase
             | Action::KeyEaseIn
             | Action::KeyEaseOut
@@ -995,6 +1030,8 @@ impl MishApp {
                 ui.menu_button(tr("menu-layer"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::NewText));
                     clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::SplitLayer));
                 });
                 ui.menu_button(tr("menu-anim"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEase));

@@ -2,7 +2,7 @@
 //! Time remap, freeze frame, reverse and separate dimensions, through real commands.
 
 use mish_anim::{ops, scalar_at, source_seconds, transform_at};
-use mish_core::layer::{LayerKind, props};
+use mish_core::layer::{LayerKind, MatteMode, Switch, TrackMatte, props};
 use mish_core::project::CompSettings;
 use mish_core::property::path;
 use mish_core::{
@@ -217,4 +217,106 @@ fn nesting_and_parent_cycles_are_refused() {
         parent: Some(at.layer),
     };
     assert_eq!(back.apply(&mut p), Err(CmdError::Cycle));
+}
+
+fn add(p: &mut Project, comp: Id, l: Layer) -> LayerRef {
+    let id = p.peek_id();
+    Command::AddLayer {
+        comp,
+        id,
+        index: 0,
+        layer: Box::new(l),
+    }
+    .apply(p)
+    .expect("layer");
+    LayerRef { comp, layer: id }
+}
+
+/// Split and apply; the new parts.
+fn split(p: &mut Project, at: LayerRef, t: Time) -> Vec<Id> {
+    let (commands, new) = ops::split_layers(p, at.comp, &[at.layer], t).expect("build");
+    for c in commands {
+        c.apply(p).expect("apply");
+    }
+    new
+}
+
+#[test]
+fn a_split_layer_goes_on_in_the_part_above_it() {
+    let (mut p, at) = setup();
+    let over = add(
+        &mut p,
+        at.comp,
+        Layer::new("over", LayerKind::Null, Time(0), Time(S)),
+    );
+    let before = layer(&p, at).clone();
+    let new = split(&mut p, at, Time(3 * S));
+    let [part] = new[..] else {
+        panic!("one new part: {new:?}")
+    };
+    let c = p.comp(at.comp).expect("comp");
+    let order: Vec<Id> = c.order.iter().copied().collect();
+    assert_eq!(order, [over.layer, part, at.layer]);
+    let (first, rest) = (&c.layers[&at.layer], &c.layers[&part]);
+    assert_eq!((first.in_point, first.out_point), (Time(S), Time(3 * S)));
+    assert_eq!((rest.in_point, rest.out_point), (Time(3 * S), Time(5 * S)));
+    // Everything else is as it was, the start of the source included.
+    for l in [first, rest] {
+        let mut l = l.clone();
+        (l.in_point, l.out_point) = (before.in_point, before.out_point);
+        assert_eq!(l, before);
+    }
+}
+
+#[test]
+fn only_unlocked_layers_that_the_time_crosses_are_split() {
+    let (mut p, at) = setup();
+    let same = p.clone();
+    for t in [0, 1, 5, 6] {
+        assert!(split(&mut p, at, Time(t * S)).is_empty(), "at {t} s");
+    }
+    assert_eq!(p, same);
+    Command::SetSwitch {
+        at,
+        switch: Switch::Lock,
+        on: true,
+    }
+    .apply(&mut p)
+    .expect("lock");
+    assert!(split(&mut p, at, Time(3 * S)).is_empty());
+}
+
+#[test]
+fn parts_keep_their_parent_and_matte_together() {
+    let (mut p, matte) = setup();
+    let uses = |p: &mut Project, name: &str, from: i64, to: i64| {
+        let mut l = Layer::new(name, LayerKind::Null, Time(from * S), Time(to * S));
+        l.track_matte = Some(TrackMatte {
+            layer: matte.layer,
+            mode: MatteMode::Luma,
+        });
+        l.parent = Some(matte.layer);
+        add(p, matte.comp, l)
+    };
+    let across = uses(&mut p, "across", 1, 5);
+    let early = uses(&mut p, "early", 1, 2);
+    let late = uses(&mut p, "late", 4, 5);
+    // Only the matte is asked for; the layer it cuts through goes with it.
+    let new = split(&mut p, matte, Time(3 * S));
+    assert_eq!(new.len(), 2);
+    let c = p.comp(matte.comp).expect("comp");
+    let part = |name: &str| {
+        let id = new.iter().find(|id| c.layers[*id].name == name);
+        *id.expect(name)
+    };
+    let refs = |id: Id| {
+        let l = &c.layers[&id];
+        (l.track_matte.expect("matte").layer, l.parent)
+    };
+    let (old, rest) = (matte.layer, part("l"));
+    assert_eq!(refs(across.layer), (old, Some(old)));
+    assert_eq!(refs(part("across")), (rest, Some(rest)));
+    assert_eq!(refs(early.layer), (old, Some(old)));
+    // The parent moves a layer at any time, so it need not change.
+    assert_eq!(refs(late.layer), (rest, Some(old)));
 }

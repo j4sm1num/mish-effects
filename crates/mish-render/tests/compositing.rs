@@ -435,3 +435,59 @@ fn the_engine_recovers_from_a_lost_device() {
     assert_eq!(e.stats.device_recoveries, 1);
     assert_eq!(before, after);
 }
+
+#[test]
+fn splitting_layers_changes_no_pixel() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let c = b.comp(32, 16, [0.1, 0.2, 0.3]);
+    b.solid(c, [1.0, 0.0, 0.0, 1.0], 20, 16, [0.0, 0.0]);
+    // A matte that moves, a layer it cuts out, and a child of the matte in another mode.
+    let m = b.solid(c, [1.0; 4], 8, 8, [0.0, 4.0]);
+    b.key(m, props::POSITION, Time(0), Value::Vec3([0.0, 4.0, 0.0]));
+    b.key(m, props::POSITION, Time(S), Value::Vec3([24.0, 4.0, 0.0]));
+    b.ap(Command::SetSwitch {
+        at: m,
+        switch: Switch::Visible,
+        on: false,
+    });
+    let l = b.solid(c, [0.0, 1.0, 0.0, 0.7], 32, 16, [0.0, 0.0]);
+    b.ap(Command::SetTrackMatte {
+        at: l,
+        matte: Some(TrackMatte {
+            layer: m.layer,
+            mode: MatteMode::Alpha,
+        }),
+    });
+    let child = b.solid(c, [0.2, 0.2, 0.9, 1.0], 6, 6, [1.0, 1.0]);
+    b.ap(Command::SetParent {
+        at: child,
+        parent: Some(m.layer),
+    });
+    b.ap(Command::SetBlendMode {
+        at: child,
+        mode: BlendMode::Screen,
+    });
+    let frames = [0, 10, 14, 15, 16, 29];
+    let before: Vec<_> = frames
+        .iter()
+        .map(|f| render(&mut e, b.p(), c, *f).1)
+        .collect();
+    assert_ne!(before[1], before[4], "the picture moves");
+    // Frame 15: the matte alone, then the child.
+    for at in [m, child] {
+        let t = Time(S / 2);
+        let (commands, new) =
+            mish_anim::ops::split_layers(b.p(), c, &[at.layer], t).expect("split");
+        assert!(!new.is_empty());
+        for cmd in commands {
+            b.ap(cmd);
+        }
+    }
+    assert_eq!(b.p().comp(c).expect("comp").layers.len(), 7);
+    for (f, px) in frames.iter().zip(&before) {
+        assert_eq!(&render(&mut e, b.p(), c, *f).1, px, "frame {f}");
+    }
+}

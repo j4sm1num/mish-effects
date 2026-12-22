@@ -330,6 +330,39 @@ mod tests {
     }
 
     #[test]
+    fn splitting_a_layer_changes_no_sample() {
+        let (mut d, foot, comp) = project();
+        let mut l = Layer::new("a", LayerKind::Footage { item: foot }, Time(0), Time(4 * S));
+        l.start_time = Time(S / 2);
+        add_layer(&mut d, comp, Id(3), l.with_audio());
+        let mix = |d: &Doc| {
+            let mut out = vec![0.0f32; 2 * 48_000];
+            // The cut falls inside the second block.
+            for (i, block) in out.chunks_mut(2 * 1000).enumerate() {
+                let from = 48_000 + 1000 * i as i64;
+                Mixer::new(48_000).expect("rate").render(
+                    d.project(),
+                    comp,
+                    from,
+                    block,
+                    &Ramp { len: 1_000_000 },
+                );
+            }
+            out
+        };
+        let before = mix(&d);
+        let t = Time(S + S / 48_000 * 1500);
+        let (commands, new) =
+            mish_anim::ops::split_layers(d.project(), comp, &[Id(3)], t).expect("split");
+        assert_eq!(new.len(), 1);
+        for c in commands {
+            d.apply(c).expect("apply");
+        }
+        assert!(before.iter().any(|v| *v != 0.0));
+        assert_eq!(mix(&d), before);
+    }
+
+    #[test]
     fn levels_mute_and_solo() {
         let m = Mixer::new(48_000).unwrap();
         let (mut d, foot, comp) = project();

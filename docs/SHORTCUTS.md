@@ -56,6 +56,7 @@ fails when it is out of date.
 |---|---|---|
 | New Text Layer | `⌥⌘T` | `Ctrl+Alt+T` |
 | New Solid Layer | `⌥⌘S` | `Ctrl+Alt+S` |
+| Split Layer at Current Frame | `⌘B` | `Ctrl+B` |
 
 ### Animation
 

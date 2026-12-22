@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Commands that need evaluation to build: time remap, freeze frame, reverse,
-//! separate dimensions, keyframe at the current time.
+//! separate dimensions, keyframe at the current time, splitting layers.
 
 use crate::eval::{scalar_at, value_at, vec3_at};
 use crate::time::{layer_time, source_seconds};
-use mish_core::layer::props;
+use mish_core::layer::{TrackMatte, props};
 use mish_core::property::{path, temporal_dims};
 use mish_core::{
-    CmdError, Command, Interp, Keyframe, Layer, LayerRef, Project, Property, Time, Value,
+    CmdError, Command, Id, Interp, Keyframe, Layer, LayerRef, Project, Property, Time, Value,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 fn layer(p: &Project, at: LayerRef) -> Result<&Layer, CmdError> {
     p.comp(at.comp)
@@ -83,6 +84,95 @@ pub fn reverse_layer(p: &Project, at: LayerRef) -> Result<Command, CmdError> {
         start_time: start,
         stretch,
     })
+}
+
+/// Cut layers in two at composition time `t`: each keeps its part before `t`, and a copy
+/// right above it takes the rest. Neither the picture nor the sound changes: keyframes,
+/// markers and the source stay where they were in time.
+///
+/// Layers that use a cut layer as their matte are cut with it, or moved to the new part if
+/// they start later; otherwise they would lose the matte halfway. Layers that `t` does not
+/// cross and locked ones are left alone. Returns the commands and the ids of the new parts,
+/// both empty if there is nothing to cut.
+// NOTE: a locked layer cannot be changed, so one whose matte is cut loses it after `t`.
+pub fn split_layers(
+    p: &Project,
+    comp: Id,
+    layers: &[Id],
+    t: Time,
+) -> Result<(Vec<Command>, Vec<Id>), CmdError> {
+    let c = p.comp(comp).ok_or(CmdError::NotComp(comp))?;
+    let crossed = |l: &Layer| !l.switches.lock && l.in_point < t && t < l.out_point;
+    let mut cut: BTreeSet<Id> = layers
+        .iter()
+        .copied()
+        .filter(|id| c.layers.get(id).is_some_and(crossed))
+        .collect();
+    // A matte may have a matte of its own.
+    loop {
+        let before = cut.len();
+        for (id, l) in &c.layers {
+            if crossed(l) && l.track_matte.is_some_and(|m| cut.contains(&m.layer)) {
+                cut.insert(*id);
+            }
+        }
+        if cut.len() == before {
+            break;
+        }
+    }
+    let mut next = p.peek_id().0;
+    let mut new = BTreeMap::new();
+    let mut commands = Vec::new();
+    for (n, id) in c.order.iter().enumerate() {
+        let Some(l) = c.layers.get(id).filter(|_| cut.contains(id)) else {
+            continue;
+        };
+        commands.push(Command::SetTiming {
+            at: LayerRef { comp, layer: *id },
+            in_point: l.in_point,
+            out_point: t,
+            start_time: l.start_time,
+            stretch: l.stretch,
+        });
+        let mut rest = l.clone();
+        rest.in_point = t;
+        commands.push(Command::AddLayer {
+            comp,
+            id: Id(next),
+            // The parts added so far are all above this layer.
+            index: n + new.len(),
+            layer: Box::new(rest),
+        });
+        new.insert(*id, Id(next));
+        next += 1;
+    }
+    // References among the new parts, once all of them exist.
+    for (id, l) in &c.layers {
+        let part = new.get(id).copied();
+        let at = LayerRef {
+            comp,
+            layer: part.unwrap_or(*id),
+        };
+        if part.is_some()
+            && let Some(parent) = l.parent.and_then(|x| new.get(&x))
+        {
+            commands.push(Command::SetParent {
+                at,
+                parent: Some(*parent),
+            });
+        }
+        let later = !l.switches.lock && l.in_point >= t;
+        if (part.is_some() || later)
+            && let Some(m) = l.track_matte
+            && let Some(matte) = new.get(&m.layer)
+        {
+            commands.push(Command::SetTrackMatte {
+                at,
+                matte: Some(TrackMatte { layer: *matte, ..m }),
+            });
+        }
+    }
+    Ok((commands, new.into_values().collect()))
 }
 
 /// Keyframe at composition time `t` holding the current value.

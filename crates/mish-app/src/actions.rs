@@ -219,6 +219,7 @@ actions! {
     CompSettings = "comp.settings", Comp, "action-comp-settings";
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
+    SplitLayer = "layer.split", Layer, "action-split-layer";
     KeyEase = "key.ease", Anim, "action-key-ease";
     KeyEaseIn = "key.ease-in", Anim, "action-key-ease-in";
     KeyEaseOut = "key.ease-out", Anim, "action-key-ease-out";
@@ -302,6 +303,8 @@ impl Action {
             // Layers: the primary key and Alt with the first letter, T for text, S for solid.
             Action::NewText => keys![Chord::primary(T).alt()],
             Action::NewSolid => keys![Chord::primary(S).alt()],
+            // B for the blade that cuts a layer in two.
+            Action::SplitLayer => keys![Chord::primary(B)],
             // Keyframes: E eases (Shift into the key, Alt out of it, both for a strong
             // ease); L linear, with Alt auto; H hold.
             Action::KeyEase => keys![Chord::key(E)],

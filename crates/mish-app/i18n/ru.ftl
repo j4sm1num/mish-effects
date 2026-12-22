@@ -33,6 +33,7 @@ action-new-comp = Новая композиция
 action-comp-settings = Настройки композиции
 action-new-text = Новый текстовый слой
 action-new-solid = Новый сплошной слой
+action-split-layer = Разрезать слой на текущем кадре
 action-key-ease = Плавно
 action-key-ease-in = Плавный вход
 action-key-ease-out = Плавный выход
@@ -123,6 +124,7 @@ cmd-project-settings = Настройки проекта
 cmd-remove-property = Удаление свойства
 cmd-rename = Переименование
 cmd-reorder-layers = Порядок слоёв
+cmd-split-layer = Разрезание слоя
 cmd-replace-source = Замена источника
 cmd-separate-dimensions = Разделение измерений
 cmd-track-matte = Матте слоя
@@ -351,6 +353,7 @@ status-no-media = Футаж не показывается: нет помощн�
 status-version = v{ $version }  пре-альфа
 status-opening = Открытие { $path }…
 status-open-failed = Не удалось открыть { $path }: { $why }
+status-nothing-to-split = Выделите слой, через который проходит текущий кадр, и повторите
 status-importing = Чтение { $n ->
         [one] { $n } файла
        *[other] { $n } файлов
