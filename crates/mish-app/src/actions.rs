@@ -240,6 +240,8 @@ actions! {
     SaveAs = "file.save-as", File, "action-save-as";
     Versions = "file.versions", File, "action-versions";
     Import = "file.import", File, "action-import";
+    ImportFolder = "file.import-folder", File, "action-import-folder";
+    NewFolder = "file.new-folder", File, "action-new-folder";
     Export = "file.export", File, "action-export";
     NewComp = "comp.new", Comp, "action-new-comp";
     CompSettings = "comp.settings", Comp, "action-comp-settings";
@@ -393,6 +395,8 @@ impl Action {
             Action::Save => keys![Chord::primary(S)],
             Action::SaveAs => keys![Chord::primary(S).shift()],
             Action::Import => keys![Chord::primary(I)],
+            Action::ImportFolder => keys![Chord::primary(I).shift()],
+            Action::NewFolder => keys![Chord::primary(N).shift()],
             Action::Export => keys![Chord::primary(E)],
             // Compositions: the primary key and Alt, N for new, C for its settings.
             Action::NewComp => keys![Chord::primary(N).alt()],

@@ -36,6 +36,8 @@ fails when it is out of date.
 | Save As | `⇧⌘S` | `Ctrl+Shift+S` |
 | Recover an Earlier Version |  |  |
 | Import | `⌘I` | `Ctrl+I` |
+| Import Folder | `⇧⌘I` | `Ctrl+Shift+I` |
+| New Folder | `⇧⌘N` | `Ctrl+Shift+N` |
 | Export | `⌘E` | `Ctrl+E` |
 
 ### Edit

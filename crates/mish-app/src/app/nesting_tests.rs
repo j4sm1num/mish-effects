@@ -113,11 +113,11 @@ fn items_become_layers_and_replace_what_layers_show() {
 
     // What is selected in the Project panel takes the place of the source.
     assert!(!h.state().enabled(Action::ReplaceSource));
-    h.state_mut().project_selected = Some(two);
+    h.state_mut().project.choose([two]);
     press(&mut h, cmd_with(Modifiers::ALT), Key::V);
     assert_eq!(stack(&h), "A [two.mov] B C");
     // The composition itself does not.
-    h.state_mut().project_selected = Some(COMP);
+    h.state_mut().project.choose([COMP]);
     assert!(!h.state().enabled(Action::ReplaceSource));
 
     // The source alone goes into a composition as large as it is.

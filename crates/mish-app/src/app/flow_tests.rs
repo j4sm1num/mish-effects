@@ -128,7 +128,7 @@ fn dropped_footage_becomes_a_composition_that_saves_and_opens() {
     let m = f.meta.clone().expect("meta");
     assert_eq!((m.width, m.height), (320, 180));
     assert!(m.has_audio);
-    assert_eq!(w.app.project_selected, Some(item));
+    assert_eq!(w.app.project.main(), Some(item));
     assert_eq!(s.doc.undo_labels().last(), Some("cmd-import"));
 
     // A composition from it: its size, rate and length, with the clip as a layer.

@@ -26,6 +26,7 @@ mod perf;
 mod playback;
 mod precompose;
 mod preview_panel;
+mod project_panel;
 mod properties;
 mod queue;
 mod queue_panel;

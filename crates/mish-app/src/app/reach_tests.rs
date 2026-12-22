@@ -8,11 +8,8 @@ use mish_core::layer::Switch;
 use std::path::Path;
 
 /// Commands without a control yet, and what they wait for.
-const WAITING: [(&str, &str); 5] = [
+const WAITING: [(&str, &str); 2] = [
     ("SetProjectSettings", "the project settings window"),
-    ("AddFolder", "folders in the Project panel"),
-    ("MoveItem", "folders in the Project panel"),
-    ("RemoveItem", "deleting items in the Project panel"),
     ("SetFootage", "the footage interpretation window"),
 ];
 

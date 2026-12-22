@@ -14,6 +14,7 @@ pub mod client;
 pub mod frame;
 pub mod proto;
 pub mod resample;
+pub mod sequences;
 pub mod shm;
 pub mod source;
 

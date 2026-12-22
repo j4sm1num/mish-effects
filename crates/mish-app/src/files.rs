@@ -6,7 +6,10 @@
 use crate::i18n::tr;
 use crate::session::{Access, OpenError, Session};
 use mish_core::project::Footage;
+use mish_core::{FrameRate, Id};
 use mish_media::client::{MediaClient, OpenOptions};
+use mish_media::sequences::{self, Found};
+use mish_media::source::sequence_frame_path;
 use mish_project::store::Store;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -72,14 +75,200 @@ pub fn pick_media() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+pub fn pick_folders() -> Vec<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title(tr("dialog-import-folder-title"))
+        .pick_folders()
+        .unwrap_or_default()
+}
+
+/// Something found to import.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    /// The folder it goes into, an index into [`Plan::folders`].
+    pub folder: Option<usize>,
+    pub found: Found,
+    /// The pictures to import if a sequence is not wanted as one.
+    pub alone: Vec<PathBuf>,
+}
+
+/// What there is to import: files and the folders they were in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    /// The folder of the project that everything goes into.
+    pub into: Option<Id>,
+    /// Names of the folders, each with the one it is in, which comes before it.
+    pub folders: Vec<(String, Option<usize>)>,
+    pub entries: Vec<Entry>,
+    /// Folders that could not be read.
+    pub failed: Vec<(PathBuf, String)>,
+}
+
+/// How deep folders in folders are followed.
+const MAX_DEPTH: usize = 32;
+
+impl Plan {
+    /// Look through what the user chose. Files are taken as they are; of folders, the files
+    /// that can be imported.
+    pub fn look(paths: Vec<PathBuf>, into: Option<Id>) -> Plan {
+        let mut plan = Plan {
+            into,
+            ..Plan::default()
+        };
+        let (dirs, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.is_dir());
+        match files.as_slice() {
+            // One frame stands for its sequence.
+            [one] => plan.entries.push(Entry {
+                folder: None,
+                found: sequences::around(one).unwrap_or_else(|| Found::File(one.clone())),
+                alone: files,
+            }),
+            _ => plan.add(None, &files),
+        }
+        for d in dirs {
+            plan.add_folder(&d, None, 0);
+        }
+        plan.drop_empty();
+        plan
+    }
+
+    fn add(&mut self, folder: Option<usize>, files: &[PathBuf]) {
+        for found in sequences::group(files) {
+            let alone = match &found {
+                Found::File(_) => Vec::new(),
+                Found::Sequence { first, range } => (range[0]..=range[1])
+                    .filter_map(|n| sequence_frame_path(first, n))
+                    .collect(),
+            };
+            self.entries.push(Entry {
+                folder,
+                found,
+                alone,
+            });
+        }
+    }
+
+    fn add_folder(&mut self, dir: &Path, parent: Option<usize>, depth: usize) {
+        let list = match std::fs::read_dir(dir) {
+            Ok(l) => l,
+            Err(e) => {
+                self.failed.push((dir.to_owned(), e.to_string()));
+                return;
+            }
+        };
+        let (mut files, mut dirs) = (Vec::new(), Vec::new());
+        for e in list.flatten() {
+            let path = e.path();
+            // Links to folders are not followed: they can lead back here.
+            let link = e.file_type().is_ok_and(|t| t.is_symlink());
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            } else if !path.is_dir() {
+                let known = |x: &str| MEDIA.iter().any(|m| x.eq_ignore_ascii_case(m));
+                let kind = path.extension().and_then(|x| x.to_str());
+                if kind.is_some_and(known) {
+                    files.push(path);
+                }
+            } else if !link && depth < MAX_DEPTH {
+                dirs.push(path);
+            }
+        }
+        files.sort();
+        dirs.sort();
+        // A whole disk has no name.
+        let name = dir.file_name().unwrap_or(dir.as_os_str());
+        self.folders
+            .push((name.to_string_lossy().into_owned(), parent));
+        let me = Some(self.folders.len() - 1);
+        self.add(me, &files);
+        for d in dirs {
+            self.add_folder(&d, me, depth + 1);
+        }
+    }
+
+    /// Folders with nothing to import in them are left out.
+    fn drop_empty(&mut self) {
+        let used = used_folders(&self.folders, self.entries.iter().map(|e| e.folder));
+        let mut to = vec![None; self.folders.len()];
+        let mut kept = Vec::new();
+        for (i, (name, parent)) in std::mem::take(&mut self.folders).into_iter().enumerate() {
+            if used[i] {
+                to[i] = Some(kept.len());
+                kept.push((name, parent.and_then(|p: usize| to[p])));
+            }
+        }
+        self.folders = kept;
+        for e in &mut self.entries {
+            e.folder = e.folder.and_then(|f| to[f]);
+        }
+    }
+
+    /// The sequences found: the file of the first frame, and the numbers.
+    pub fn sequences(&self) -> impl Iterator<Item = (&Path, [u32; 2])> {
+        self.entries.iter().filter_map(|e| match &e.found {
+            Found::Sequence { first, range } => Some((first.as_path(), *range)),
+            Found::File(_) => None,
+        })
+    }
+
+    /// Import the pictures of all sequences one by one.
+    pub fn separate(&mut self) {
+        let entries = std::mem::take(&mut self.entries);
+        self.entries = entries
+            .into_iter()
+            .flat_map(|e| match e.found {
+                Found::File(_) => vec![e],
+                Found::Sequence { .. } => e
+                    .alone
+                    .into_iter()
+                    .map(|f| Entry {
+                        folder: e.folder,
+                        found: Found::File(f),
+                        alone: Vec::new(),
+                    })
+                    .collect(),
+            })
+            .collect();
+    }
+}
+
+/// Which folders have something in them, themselves or further down.
+pub fn used_folders(
+    folders: &[(String, Option<usize>)],
+    of: impl Iterator<Item = Option<usize>>,
+) -> Vec<bool> {
+    let mut used = vec![false; folders.len()];
+    for f in of {
+        let mut up = f;
+        while let Some(i) = up {
+            used[i] = true;
+            up = folders[i].1;
+        }
+    }
+    used
+}
+
 /// A file read for import: its footage item and name, or why it could not be read.
-pub type Imported = (PathBuf, Result<(String, Footage), String>);
+pub struct Imported {
+    pub folder: Option<usize>,
+    pub path: PathBuf,
+    pub result: Result<(String, Footage), String>,
+}
+
+/// Everything read for one import.
+pub struct Batch {
+    pub into: Option<Id>,
+    pub folders: Vec<(String, Option<usize>)>,
+    pub files: Vec<Imported>,
+}
 
 pub enum Done {
     Opened(PathBuf, Result<Box<Session>, OpenError>),
     /// Projects never saved that a killed program left behind.
     LeftBehind(Vec<Session>),
-    Imported(Vec<Imported>),
+    /// What there is to import.
+    Found(Plan),
+    Imported(Batch),
 }
 
 /// Background work started from the interface.
@@ -160,28 +349,42 @@ impl Jobs {
         });
     }
 
+    /// Look for files to import in what the user chose, to go into a folder of the project.
+    pub fn look(&mut self, paths: Vec<PathBuf>, into: Option<Id>) {
+        self.spawn(move || Done::Found(Plan::look(paths, into)));
+    }
+
     /// Read media files for import. `managed`: the project manages colour, so files'
-    /// colour tags are used.
-    pub fn import(&mut self, paths: Vec<PathBuf>, managed: bool) {
+    /// colour tags are used. `rate` is how fast sequences play.
+    pub fn import(&mut self, plan: Plan, managed: bool, rate: FrameRate) {
         self.spawn(move || {
-            let mut client = match MediaClient::new() {
-                Ok(c) => c,
-                Err(e) => {
-                    let why = e.to_string();
-                    return Done::Imported(
-                        paths.into_iter().map(|p| (p, Err(why.clone()))).collect(),
-                    );
-                }
-            };
-            Done::Imported(
-                paths
-                    .into_iter()
-                    .map(|p| {
-                        let r = read(&mut client, &p, managed);
-                        (p, r)
-                    })
-                    .collect(),
-            )
+            let mut client = MediaClient::new().map_err(|e| e.to_string());
+            let mut files: Vec<Imported> = Vec::new();
+            for e in plan.entries {
+                let (path, sequence) = match e.found {
+                    Found::File(f) => (f, None),
+                    Found::Sequence { first, range } => (first, Some((range, rate))),
+                };
+                let result = match &mut client {
+                    Ok(c) => read(c, &path, sequence, managed),
+                    Err(why) => Err(why.clone()),
+                };
+                files.push(Imported {
+                    folder: e.folder,
+                    path,
+                    result,
+                });
+            }
+            files.extend(plan.failed.into_iter().map(|(path, why)| Imported {
+                folder: None,
+                path,
+                result: Err(why),
+            }));
+            Done::Imported(Batch {
+                into: plan.into,
+                folders: plan.folders,
+                files,
+            })
         });
     }
 
@@ -193,22 +396,88 @@ impl Jobs {
     }
 }
 
-fn read(client: &mut MediaClient, path: &Path, managed: bool) -> Result<(String, Footage), String> {
+fn read(
+    client: &mut MediaClient,
+    path: &Path,
+    sequence: Option<([u32; 2], FrameRate)>,
+    managed: bool,
+) -> Result<(String, Footage), String> {
     let abs = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let range = sequence.map(|(r, _)| r);
     let (h, info) = client
         .open(
             &abs,
             OpenOptions {
-                sequence: None,
+                sequence: range,
                 hardware: false,
             },
         )
         .map_err(|e| e.to_string())?;
     client.close(h);
-    let footage = mish_media::source::footage_for(&abs.to_string_lossy(), None, &info, managed);
+    let file = abs.to_string_lossy();
+    let mut footage = mish_media::source::footage_for(&file, range, &info, managed);
+    if let Some((range, rate)) = sequence {
+        // Pictures have no rate of their own.
+        footage.frame_rate = Some(rate);
+        if let Some(m) = &mut footage.meta {
+            m.frame_rate = rate;
+            m.duration = rate.frame_to_time(m.frames as i64);
+        }
+        return Ok((sequences::name(&abs, range), footage));
+    }
     let name = abs
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     Ok((name, footage))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_looked_through_with_the_folders_in_it() {
+        let dir = std::env::temp_dir().join(format!("mish-look-{}", std::process::id()));
+        for d in ["shots/plates", "shots/notes", "shots/empty"] {
+            std::fs::create_dir_all(dir.join(d)).expect("dir");
+        }
+        let files = [
+            "shots/b.mov",
+            "shots/.hidden.mov",
+            "shots/plates/p_01.png",
+            "shots/plates/p_02.png",
+            "shots/plates/p_03.png",
+            "shots/notes/read me.txt",
+        ];
+        for f in files {
+            std::fs::write(dir.join(f), b"").expect("write");
+        }
+        let mut plan = Plan::look(vec![dir.join("shots")], None);
+        let one = Plan::look(vec![dir.join("shots/plates/p_02.png")], None);
+        let gone = Plan::look(vec![dir.join("shots/notes")], None);
+        std::fs::remove_dir_all(&dir).expect("remove");
+        let folders = [("shots".to_owned(), None), ("plates".to_owned(), Some(0))];
+        assert_eq!(plan.folders, folders, "without the empty ones");
+        assert_eq!(plan.entries.len(), 2);
+        assert_eq!(plan.entries[0].folder, Some(0));
+        assert_eq!(plan.entries[1].folder, Some(1));
+        assert_eq!(
+            plan.sequences().map(|(_, r)| r).collect::<Vec<_>>(),
+            [[1, 3]]
+        );
+        plan.separate();
+        assert_eq!(plan.entries.len(), 4);
+        assert!(plan.entries[1..].iter().all(|e| e.folder == Some(1)));
+        // One frame stands for the sequence, and for itself if that is not wanted.
+        assert_eq!(one.sequences().next().map(|(_, r)| r), Some([1, 3]));
+        let mut one = one;
+        one.separate();
+        let alone = Found::File(dir.join("shots/plates/p_02.png"));
+        assert_eq!(
+            one.entries.iter().map(|e| &e.found).collect::<Vec<_>>(),
+            [&alone]
+        );
+        assert!(gone.entries.is_empty() && gone.folders.is_empty());
+    }
 }

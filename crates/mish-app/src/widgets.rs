@@ -191,10 +191,17 @@ pub struct Row<'a> {
     pub name: &'a str,
     pub detail: &'a str,
     pub selected: bool,
+    /// What the row stands for is open in another panel.
+    pub open: bool,
     pub alternate: bool,
 }
 
 impl Row<'_> {
+    /// Where the name starts, from the left of the row.
+    pub fn name_at(depth: usize) -> f32 {
+        8.0 + depth as f32 * 16.0 + 16.0 + ICON + 8.0
+    }
+
     pub fn show(self, ui: &mut Ui) -> Response {
         let p = palette(ui);
         let width = ui.available_width();
@@ -217,7 +224,7 @@ impl Row<'_> {
             Color32::TRANSPARENT
         };
         painter.rect_filled(rect, CornerRadius::ZERO, bg);
-        if self.selected {
+        if self.open {
             let bar = Rect::from_min_size(rect.min, Vec2::new(2.0, rect.height()));
             painter.rect_filled(bar, CornerRadius::ZERO, p.accent);
         }
@@ -281,7 +288,7 @@ impl Row<'_> {
             egui::pos2(x, rect.top()),
             egui::pos2(rect.right() - 8.0 - detail_w, rect.bottom()),
         );
-        let font = if self.selected {
+        let font = if self.open {
             FontId::new(13.0, FontFamily::Name(SEMIBOLD.into()))
         } else {
             FontId::proportional(13.0)

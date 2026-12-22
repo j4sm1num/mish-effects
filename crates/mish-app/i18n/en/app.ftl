@@ -62,6 +62,12 @@ status-open-failed = Could not open { $path }: { $why }
 status-nothing-to-paste = These keyframes do not fit: select a layer with the same property, not locked
 status-all-locked = Nothing changed: the selected layers are locked
 status-nothing-to-split = Select a layer that crosses the current frame, then split it
+status-looking = Looking for files to import…
+status-nothing-to-import = There is nothing to import: no video, image or audio files
+status-items-deleted = { $n ->
+        [one] { $n } item
+       *[other] { $n } items
+    } deleted. Undo brings them back
 status-importing = Reading { $n ->
         [one] one file
        *[other] { $n } files
@@ -102,6 +108,7 @@ ago-days = { $n ->
 dialog-open-title = Open a project
 dialog-save-title = Save the project
 dialog-import-title = Import files
+dialog-import-folder-title = Import a folder
 dialog-export-title = Export the composition
 dialog-filter-project = MISH project
 dialog-filter-media = Video, image and audio files

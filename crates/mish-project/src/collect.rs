@@ -20,6 +20,9 @@ pub struct CollectReport {
     pub missing: Vec<String>,
 }
 
+// FIXME(TopNots): only a number at the end of the name is seen, while a sequence may have it
+// anywhere (`source::frame_number` in `mish-media`): of `shot_0001_left.exr` only the first
+// frame is copied. Needed before the window offers collecting files.
 /// Split "shot_0012.exr" into ("shot_", "0012", ".exr").
 fn sequence_pattern(name: &str) -> Option<(String, String)> {
     let (stem, ext) = name.rsplit_once('.').map_or((name, ""), |(s, e)| (s, e));

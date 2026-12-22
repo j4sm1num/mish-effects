@@ -9,6 +9,7 @@ use crate::files::Jobs;
 use crate::i18n::{self, Lang, tr};
 use crate::panels::{Panel, Panels};
 use crate::playback::Playback;
+use crate::project_panel::ProjectState;
 use crate::queue::Queue;
 use crate::session::Session;
 use crate::settings::Settings;
@@ -112,7 +113,7 @@ pub struct MishApp {
     /// Counts projects opened in this window, so their frames are never mixed up.
     generation: u64,
     /// The item selected in the Project panel.
-    project_selected: Option<Id>,
+    project: ProjectState,
     ctx: egui::Context,
     playback: Option<Playback>,
     /// Project revision the playback was last given.
@@ -153,6 +154,9 @@ mod flow_tests;
 mod focus_tests;
 #[cfg(test)]
 mod handle_tests;
+mod items;
+#[cfg(test)]
+mod items_tests;
 mod menus;
 mod navigate;
 mod nesting;
@@ -328,7 +332,7 @@ impl MishApp {
             notice: None,
             allow_close: false,
             generation: 0,
-            project_selected: None,
+            project: ProjectState::default(),
             ctx: cc.egui_ctx.clone(),
             playback: None,
             played_revision: 0,
@@ -477,7 +481,7 @@ impl eframe::App for MishApp {
             times: &mut self.times,
             timelines: &mut self.timelines,
             generation: self.generation,
-            project_selected: &mut self.project_selected,
+            project: &mut self.project,
             requests: Vec::new(),
             playing: self.playback.is_some(),
             queue: &mut self.queue,

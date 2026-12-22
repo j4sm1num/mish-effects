@@ -5,12 +5,16 @@
 use super::MishApp;
 use crate::actions::Action;
 use crate::dialogs::{self, After, Dialog};
+use crate::files;
 use crate::i18n::{command_label, tr, trf};
 use crate::workspace::Workspaces;
 use mish_core::Id;
 
 impl MishApp {
     pub(super) fn run(&mut self, a: Action) {
+        if self.on_items() && self.run_on_items(a) {
+            return;
+        }
         match a {
             Action::NewProject => self.leave(After::New),
             Action::OpenProject => self.open_dialog(),
@@ -22,6 +26,8 @@ impl MishApp {
             }
             Action::Versions => self.versions_dialog(),
             Action::Import => self.import_dialog(),
+            Action::ImportFolder => self.import(files::pick_folders()),
+            Action::NewFolder => self.new_folder(),
             Action::Export => self.export_dialog(),
             Action::NewComp => {
                 self.dialog = Dialog::Comp(dialogs::CompForm::new(self.new_comp_name()));
@@ -190,8 +196,18 @@ impl MishApp {
     /// Whether an action can run now; menus grey out the others.
     pub(super) fn enabled(&self, a: Action) -> bool {
         let s = self.session.as_ref();
+        if self.on_items()
+            && let Some(on) = self.enabled_on_items(a)
+        {
+            return on;
+        }
         match a {
-            Action::Save | Action::SaveAs | Action::Import | Action::NewComp => s.is_some(),
+            Action::Save
+            | Action::SaveAs
+            | Action::Import
+            | Action::ImportFolder
+            | Action::NewFolder
+            | Action::NewComp => s.is_some(),
             Action::Export => self.comp_info().is_some(),
             Action::Versions => {
                 self.store.is_some()
@@ -308,6 +324,7 @@ impl MishApp {
                 Some(l) => trf("action-redo-what", &[("what", command_label(l).into())]),
                 None => tr(a.label_key()).to_owned(),
             },
+            Action::RenameLayer if self.on_items() => tr("project-rename").to_owned(),
             Action::Settings
             | Action::Palette
             | Action::Shortcuts
@@ -316,6 +333,7 @@ impl MishApp {
             | Action::SaveAs
             | Action::Versions
             | Action::Import
+            | Action::ImportFolder
             | Action::Export
             | Action::NewComp
             | Action::WorkspaceSave

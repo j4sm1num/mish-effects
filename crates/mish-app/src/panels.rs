@@ -3,6 +3,7 @@
 
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
+use crate::project_panel::{self, ProjectState};
 use crate::region;
 use crate::session::Session;
 use crate::text_panel;
@@ -10,11 +11,10 @@ use crate::theme;
 use crate::timeline::{self, TimelineState};
 use crate::viewer::{self, FrameKey, View, Viewer};
 use crate::viewport;
-use crate::widgets::{self, Lead, Row};
+use crate::widgets::{self, Lead};
 use egui::{Align2, CornerRadius, FontFamily, FontId, Rect, Stroke, Vec2};
 use egui_dock::TabViewer;
-use mish_core::project::ItemKind;
-use mish_core::{Id, Project};
+use mish_core::Id;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -96,7 +96,7 @@ pub struct Panels<'a> {
     pub views: &'a mut HashMap<Id, View>,
     pub times: &'a mut HashMap<Id, i64>,
     pub generation: u64,
-    pub project_selected: &'a mut Option<Id>,
+    pub project: &'a mut ProjectState,
     /// What the panels ask of the window.
     pub requests: Vec<Request>,
     /// Playback is running.
@@ -121,6 +121,8 @@ pub enum Request {
     CompFromFootage(Id),
     AddToComp(Id),
     CompSettings(Id),
+    /// Delete what is selected in the Project panel.
+    DeleteItems,
     HidePanel(Panel),
 }
 
@@ -179,143 +181,6 @@ pub fn timecode(frames: i64, rate: f64) -> String {
     format!("{}:{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60, ff)
 }
 
-/// What the project tree needs to change selection and ask for work.
-struct Tree<'a> {
-    active: &'a mut Option<Id>,
-    selected: &'a mut Option<Id>,
-    requests: &'a mut Vec<Request>,
-    row: usize,
-}
-
-/// Project items under `parent`, folders first, then by name.
-fn item_tree(ui: &mut egui::Ui, p: &Project, parent: Option<Id>, depth: usize, t: &mut Tree<'_>) {
-    let mut items: Vec<_> = p.items.iter().filter(|(_, i)| i.parent == parent).collect();
-    items.sort_by_key(|(id, i)| {
-        (
-            !matches!(i.kind, ItemKind::Folder),
-            i.name.to_lowercase(),
-            **id,
-        )
-    });
-    for (id, item) in items {
-        t.row += 1;
-        let alternate = t.row.is_multiple_of(2);
-        match &item.kind {
-            ItemKind::Folder => {
-                let key = egui::Id::unique(("folder-open", id));
-                let open = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(true);
-                let r = Row {
-                    depth,
-                    fold: Some(open),
-                    lead: Lead::Icon(if open { Icon::FolderOpen } else { Icon::Folder }),
-                    name: &item.name,
-                    detail: "",
-                    selected: *t.selected == Some(*id),
-                    alternate,
-                }
-                .show(ui);
-                if r.clicked() {
-                    ui.data_mut(|d| d.insert_temp(key, !open));
-                    *t.selected = Some(*id);
-                }
-                if open {
-                    item_tree(ui, p, Some(*id), depth + 1, t);
-                }
-            }
-            ItemKind::Comp(c) => {
-                let s = &c.settings;
-                let rate = s.frame_rate.as_f64();
-                let detail = format!(
-                    "{}×{}  {}  {}",
-                    s.width,
-                    s.height,
-                    fps(rate),
-                    timecode(s.duration_frames(), rate)
-                );
-                let r = Row {
-                    depth,
-                    fold: None,
-                    lead: Lead::Icon(Icon::Comp),
-                    name: &item.name,
-                    detail: &detail,
-                    selected: *t.active == Some(*id) || *t.selected == Some(*id),
-                    alternate,
-                }
-                .show(ui);
-                if r.clicked() {
-                    *t.active = Some(*id);
-                    *t.selected = Some(*id);
-                }
-                let fits = t
-                    .active
-                    .is_some_and(|open| mish_anim::nesting::can_show(p, open, *id));
-                r.context_menu(|ui| {
-                    if ui.button(tr("project-open-comp")).clicked() {
-                        *t.active = Some(*id);
-                        ui.close();
-                    }
-                    let add = egui::Button::new(tr("project-add-to-comp"));
-                    if ui.add_enabled(fits, add).clicked() {
-                        t.requests.push(Request::AddToComp(*id));
-                        ui.close();
-                    }
-                    if ui
-                        .button(format!("{}…", tr("action-comp-settings")))
-                        .clicked()
-                    {
-                        t.requests.push(Request::CompSettings(*id));
-                        ui.close();
-                    }
-                });
-            }
-            ItemKind::Footage(f) => {
-                let detail = match &f.meta {
-                    Some(m) if m.has_video => {
-                        format!("{}×{}  {}", m.width, m.height, fps(m.frame_rate.as_f64()))
-                    }
-                    Some(m) if m.has_audio => tr("footage-audio").to_owned(),
-                    _ => String::new(),
-                };
-                let r = Row {
-                    depth,
-                    fold: None,
-                    lead: Lead::Icon(Icon::Footage),
-                    name: &item.name,
-                    detail: &detail,
-                    selected: *t.selected == Some(*id),
-                    alternate,
-                }
-                .show(ui)
-                .on_hover_text(&f.path);
-                if r.clicked() {
-                    *t.selected = Some(*id);
-                }
-                // Double click puts it in the open composition, or makes one for it.
-                if r.double_clicked() {
-                    t.requests.push(match t.active {
-                        Some(_) => Request::AddToComp(*id),
-                        None => Request::CompFromFootage(*id),
-                    });
-                }
-                let has_comp = t.active.is_some();
-                r.context_menu(|ui| {
-                    if ui
-                        .add_enabled(has_comp, egui::Button::new(tr("project-add-to-comp")))
-                        .clicked()
-                    {
-                        t.requests.push(Request::AddToComp(*id));
-                        ui.close();
-                    }
-                    if ui.button(tr("project-comp-from-footage")).clicked() {
-                        t.requests.push(Request::CompFromFootage(*id));
-                        ui.close();
-                    }
-                });
-            }
-        }
-    }
-}
-
 impl TabViewer for Panels<'_> {
     type Tab = Panel;
 
@@ -354,26 +219,15 @@ impl TabViewer for Panels<'_> {
                 tr("empty-no-project"),
                 tr("empty-open-hint"),
             ),
-            (Panel::Project, Some(s)) if s.doc.project().items.is_empty() => widgets::empty(
-                ui,
-                Icon::Folder,
-                tr("empty-project"),
-                tr("empty-project-hint"),
-            ),
             (Panel::Project, Some(s)) => {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        let mut t = Tree {
-                            active: self.active_comp,
-                            selected: self.project_selected,
-                            requests: &mut self.requests,
-                            row: 0,
-                        };
-                        item_tree(ui, s.doc.project(), None, 0, &mut t);
-                        crate::focus::follow(ui);
-                    });
+                let mut cx = project_panel::Ctx {
+                    project: s.doc.project(),
+                    active: self.active_comp,
+                    requests: &mut self.requests,
+                    edits: &mut self.pending,
+                    keymap: self.keymap,
+                };
+                project_panel::show(ui, self.project, &mut cx);
             }
             (Panel::Composition, s) => {
                 let comp = s.and_then(|s| {

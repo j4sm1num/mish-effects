@@ -116,7 +116,7 @@ impl MishApp {
 
     /// The item selected in the Project panel, if layers can show it.
     fn new_source(&self) -> Option<Id> {
-        let (comp, item) = (self.active_comp?, self.project_selected?);
+        let (comp, item) = (self.active_comp?, self.project.main()?);
         let p = self.session.as_ref()?.doc.project();
         nesting::can_show(p, comp, item).then_some(item)
     }

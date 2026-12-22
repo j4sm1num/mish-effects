@@ -38,7 +38,9 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::SaveAs));
                     clicked = clicked.or(self.menu_item(ui, Action::Versions));
                     ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::NewFolder));
                     clicked = clicked.or(self.menu_item(ui, Action::Import));
+                    clicked = clicked.or(self.menu_item(ui, Action::ImportFolder));
                     clicked = clicked.or(self.menu_item(ui, Action::Export));
                 });
                 ui.menu_button(tr("menu-edit"), |ui| {

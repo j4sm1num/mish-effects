@@ -40,6 +40,17 @@ pub enum Dialog {
     Workspace(String),
     Precompose(crate::precompose::Form),
     Stretch(crate::stretch::Form),
+    /// Numbered pictures were found among the files to import.
+    Sequences(SequencesForm),
+    /// Deleting items takes layers along.
+    DeleteItems(crate::project_panel::Deletion),
+}
+
+/// What to do with numbered pictures.
+#[derive(Clone, Debug)]
+pub struct SequencesForm {
+    pub plan: crate::files::Plan,
+    pub rate: FrameRate,
 }
 
 /// What to do once the unsaved changes are dealt with.
@@ -143,9 +154,7 @@ impl CompForm {
         let usual = RATES.map(|(r, label)| (r, label.to_owned()));
         let mut all = usual.to_vec();
         if !all.iter().any(|(r, _)| *r == own) {
-            let label = format!("{:.3}", own.as_f64());
-            let label = label.trim_end_matches('0').trim_end_matches('.');
-            all.push((own, label.to_owned()));
+            all.push((own, trim_rate(own)));
         }
         all
     }
@@ -170,6 +179,12 @@ impl CompForm {
             ..self.base.clone()
         }
     }
+}
+
+/// A frame rate as a number: `23.976`, `12.5`, `12`.
+fn trim_rate(r: FrameRate) -> String {
+    let label = format!("{:.3}", r.as_f64());
+    label.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// A new composition's settings: full HD, 29.97 fps, ten seconds, dark grey.
@@ -1010,6 +1025,105 @@ pub fn in_use(ctx: &egui::Context, path: &Path) -> Outcome {
                 let copy =
                     egui::Button::new(egui::RichText::new(tr("in-use-copy")).color(Color32::BLACK));
                 if ui.add(copy.fill(LEMON)).clicked() {
+                    out = Outcome::Accept;
+                }
+                if ui.button(tr("button-cancel")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// Numbered pictures: movies or pictures. [`Outcome::Accept`] for sequences,
+/// [`Outcome::Discard`] for separate pictures.
+pub fn sequences(ctx: &egui::Context, f: &mut SequencesForm) -> Outcome {
+    const SHOWN: usize = 6;
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("sequences"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(480.0);
+            let p = widgets::palette(ui);
+            let all: Vec<_> = f.plan.sequences().collect();
+            let n = |n: usize| [("n", (n as i64).into())];
+            title(ui, tr("project-sequences-title"));
+            ui.add_space(4.0);
+            let body = trf("project-sequences-body", &n(all.len()));
+            ui.label(egui::RichText::new(body).color(p.text_dim));
+            ui.add_space(8.0);
+            for (first, range) in all.iter().take(SHOWN) {
+                let frames = (range[1] - range[0]) as usize + 1;
+                ui.horizontal(|ui| {
+                    let count = trf("comp-frames", &n(frames));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(count).color(p.text_dim));
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let name = mish_media::sequences::name(first, *range);
+                            ui.add(egui::Label::new(name).truncate());
+                        });
+                    });
+                });
+            }
+            if all.len() > SHOWN {
+                let more = trf("project-sequences-more", &n(all.len() - SHOWN));
+                ui.label(egui::RichText::new(more).color(p.text_dim));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let label = ui.label(tr("comp-rate"));
+                let own = trim_rate(f.rate);
+                let usual = RATES.iter().find(|(r, _)| *r == f.rate);
+                egui::ComboBox::from_id_salt("sequence_rate")
+                    .selected_text(usual.map_or(own.as_str(), |(_, l)| l))
+                    .show_ui(ui, |ui| {
+                        for (r, text) in RATES {
+                            ui.selectable_value(&mut f.rate, r, text);
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+            });
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let text = trf("project-sequences-join", &n(all.len()));
+                let join = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
+                if ui.add(join.fill(LEMON)).clicked() {
+                    out = Outcome::Accept;
+                }
+                if ui.button(tr("project-sequences-separate")).clicked() {
+                    out = Outcome::Discard;
+                }
+                if ui.button(tr("button-cancel")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// Deleting items that layers show takes the layers along.
+pub fn delete_items(ctx: &egui::Context, d: &crate::project_panel::Deletion) -> Outcome {
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("delete-items"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(420.0);
+            let n = |n: usize| [("n", (n as i64).into())];
+            title(ui, &trf("project-delete-title", &n(d.items)));
+            ui.add_space(4.0);
+            let body = trf("project-delete-body", &n(d.layers));
+            ui.label(egui::RichText::new(body).color(widgets::palette(ui).text_dim));
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let text = egui::RichText::new(tr("project-delete-all")).color(Color32::BLACK);
+                if ui.add(egui::Button::new(text).fill(LEMON)).clicked() {
                     out = Outcome::Accept;
                 }
                 if ui.button(tr("button-cancel")).clicked() {

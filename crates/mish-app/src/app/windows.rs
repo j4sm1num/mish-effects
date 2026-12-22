@@ -93,6 +93,29 @@ impl MishApp {
                 }
                 o
             }
+            Dialog::Sequences(form) => {
+                let o = dialogs::sequences(ctx, form);
+                if matches!(o, Outcome::Accept | Outcome::Discard) {
+                    let mut form = form.clone();
+                    self.dialog = Dialog::None;
+                    if o == Outcome::Discard {
+                        form.plan.separate();
+                    }
+                    self.read_found(form.plan, form.rate);
+                    return;
+                }
+                o
+            }
+            Dialog::DeleteItems(d) => {
+                let o = dialogs::delete_items(ctx, d);
+                if o == Outcome::Accept {
+                    let d = std::mem::take(d);
+                    self.dialog = Dialog::None;
+                    self.apply_deletion(d);
+                    return;
+                }
+                o
+            }
             Dialog::Workspace(name) => {
                 let known = &self.settings.workspaces;
                 let o = dialogs::workspace(ctx, name, |n| known.has_own(n));

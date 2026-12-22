@@ -43,3 +43,27 @@ comp-default-name = Композиция { $n }
 project-open-comp = Открыть
 project-add-to-comp = Добавить в композицию
 project-comp-from-footage = Новая композиция из футажа
+project-rename = Переименовать
+project-search = Поиск
+project-search-clear = Очистить поиск
+project-nothing-found = Ничего не найдено
+project-folder-name = Новая папка
+project-sequences-title = Пронумерованные изображения
+project-sequences-body = Похоже, это кадры видео. Найдено секвенций: { $n }.
+project-sequences-more = и ещё { $n }
+project-sequences-join = { $n ->
+        [one] Импортировать секвенцию
+       *[other] Импортировать секвенции
+    }
+project-sequences-separate = Отдельными картинками
+project-delete-title = Удалить { $n ->
+        [one] { $n } элемент
+        [few] { $n } элемента
+       *[many] { $n } элементов
+    }?
+project-delete-body = { $n ->
+        [one] Вместе с этим удалится { $n } слой, который это показывает.
+        [few] Вместе с этим удалятся { $n } слоя, которые это показывают.
+       *[many] Вместе с этим удалятся { $n } слоёв, которые это показывают.
+    } Отмена вернёт всё обратно.
+project-delete-all = Удалить всё

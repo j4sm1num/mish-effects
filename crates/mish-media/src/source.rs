@@ -125,6 +125,14 @@ pub fn audio_sample(info: &MediaInfo, footage: &Footage, seconds: f64, rate: u32
 /// The file for frame `number` of an image sequence whose frames are named like `path`:
 /// the last run of digits in the file name is replaced, keeping its width.
 pub fn sequence_frame_path(path: &Path, number: u32) -> Option<PathBuf> {
+    let (before, digits, after) = frame_number(path)?;
+    let width = digits.len();
+    Some(path.with_file_name(format!("{before}{number:0width$}{after}")))
+}
+
+/// The number in a file name that tells the frames of a sequence apart, the last run of
+/// digits, with what is before and after it.
+pub fn frame_number(path: &Path) -> Option<(&str, &str, &str)> {
     let name = path.file_name()?.to_str()?;
     let stem_end = name.rfind('.').unwrap_or(name.len());
     let stem = &name[..stem_end];
@@ -137,15 +145,7 @@ pub fn sequence_frame_path(path: &Path, number: u32) -> Option<PathBuf> {
         .take_while(u8::is_ascii_digit)
         .count();
     let start = end - digits;
-    let width = end - start;
-    let new = format!(
-        "{}{:0width$}{}",
-        &name[..start],
-        number,
-        &name[end..],
-        width = width
-    );
-    Some(path.with_file_name(new))
+    Some((&name[..start], &name[start..end], &name[end..]))
 }
 
 /// The footage item for a file just opened: its interpretation from what the file says.

@@ -64,6 +64,13 @@ status-open-failed = Не удалось открыть { $path }: { $why }
 status-nothing-to-paste = Эти ключи некуда вставить: выделите незаблокированный слой с таким же свойством
 status-all-locked = Ничего не изменилось: выделенные слои заблокированы
 status-nothing-to-split = Выделите слой, через который проходит текущий кадр, и повторите
+status-looking = Поиск файлов для импорта…
+status-nothing-to-import = Импортировать нечего: нет видео, изображений и звука
+status-items-deleted = Удалено: { $n ->
+        [one] { $n } элемент
+        [few] { $n } элемента
+       *[many] { $n } элементов
+    }. Отмена вернёт всё обратно
 status-importing = Чтение { $n ->
         [one] { $n } файла
        *[other] { $n } файлов
@@ -109,6 +116,7 @@ ago-days = { $n ->
 dialog-open-title = Открыть проект
 dialog-save-title = Сохранить проект
 dialog-import-title = Импорт файлов
+dialog-import-folder-title = Импорт папки
 dialog-export-title = Экспорт композиции
 dialog-filter-project = Проект MISH
 dialog-filter-media = Видео, изображения и звук

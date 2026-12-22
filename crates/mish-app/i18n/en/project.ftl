@@ -39,3 +39,28 @@ comp-default-name = Composition { $n }
 project-open-comp = Open
 project-add-to-comp = Add to Composition
 project-comp-from-footage = New Composition from Footage
+project-rename = Rename
+project-search = Search
+project-search-clear = Clear the search
+project-nothing-found = Nothing found
+project-folder-name = New Folder
+project-sequences-title = Numbered Pictures
+project-sequences-body = { $n ->
+        [one] These pictures look like the frames of one video.
+       *[other] These pictures look like the frames of { $n } videos.
+    }
+project-sequences-more = and { $n } more
+project-sequences-join = { $n ->
+        [one] Import as Sequence
+       *[other] Import as Sequences
+    }
+project-sequences-separate = As Separate Pictures
+project-delete-title = Delete { $n ->
+        [one] { $n } item
+       *[other] { $n } items
+    }?
+project-delete-body = { $n ->
+        [one] { $n } layer shows what you are deleting, and will be deleted too.
+       *[other] { $n } layers show what you are deleting, and will be deleted too.
+    } Undo brings everything back.
+project-delete-all = Delete All

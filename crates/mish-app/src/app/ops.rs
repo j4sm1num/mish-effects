@@ -156,26 +156,6 @@ impl MishApp {
         }
     }
 
-    pub(super) fn import_dialog(&mut self) {
-        let paths = files::pick_media();
-        self.import(paths);
-    }
-
-    pub(super) fn import(&mut self, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
-        }
-        let managed = self
-            .session
-            .as_ref()
-            .is_some_and(|s| s.doc.project().settings.working_space.is_some());
-        self.notice = Some(trf(
-            "status-importing",
-            &[("n", (paths.len() as i64).into())],
-        ));
-        self.jobs.import(paths, managed);
-    }
-
     /// A different project: views, times and selections start over.
     pub(super) fn replace_session(&mut self, s: Session) {
         let p = s.doc.project();
@@ -195,7 +175,7 @@ impl MishApp {
         self.timelines.clear();
         self.clipboard = None;
         self.waves.clear();
-        self.project_selected = None;
+        self.project = Default::default();
         self.playback = None;
         self.generation += 1;
     }
@@ -228,7 +208,8 @@ impl MishApp {
                         ],
                     ));
                 }
-                files::Done::Imported(list) => self.add_imported(list),
+                files::Done::Found(plan) => self.import_found(plan),
+                files::Done::Imported(batch) => self.add_imported(batch),
             }
         }
         // After the first-run questions, or whatever else is open.
@@ -236,60 +217,6 @@ impl MishApp {
             self.offer_left = false;
             self.dialog = Dialog::Versions(VersionsState::default());
         }
-    }
-
-    fn add_imported(&mut self, list: Vec<files::Imported>) {
-        let Some(s) = &mut self.session else {
-            return;
-        };
-        let mut next = s.doc.project().peek_id().0;
-        let mut commands = Vec::new();
-        let mut failed = Vec::new();
-        let mut last = None;
-        for (path, r) in list {
-            match r {
-                Ok((name, footage)) => {
-                    let id = Id(next);
-                    next += 1;
-                    last = Some(id);
-                    commands.push(Command::AddFootage {
-                        id,
-                        name,
-                        parent: None,
-                        footage,
-                    });
-                }
-                Err(e) => failed.push(format!(
-                    "{}: {e}",
-                    path.file_name().map_or_else(
-                        || path.display().to_string(),
-                        |n| n.to_string_lossy().into_owned()
-                    )
-                )),
-            }
-        }
-        let added = commands.len();
-        if added > 0 {
-            s.apply_in(
-                Command::Batch {
-                    label: "cmd-import".into(),
-                    commands,
-                },
-                None,
-            );
-            self.project_selected = last;
-        }
-        self.notice = if failed.is_empty() {
-            Some(trf("status-imported", &[("n", (added as i64).into())]))
-        } else {
-            Some(trf(
-                "status-import-failed",
-                &[
-                    ("n", (failed.len() as i64).into()),
-                    ("why", failed.join("; ").into()),
-                ],
-            ))
-        };
     }
 
     /// A name for a new composition that no item has yet.
@@ -346,11 +273,12 @@ impl MishApp {
             }
             None => {
                 let id = s.doc.project().peek_id();
+                let parent = self.project.folder(s.doc.project());
                 s.apply_in(
                     Command::AddComp {
                         id,
                         name,
-                        parent: None,
+                        parent,
                         settings,
                     },
                     None,
@@ -476,6 +404,7 @@ impl MishApp {
             Request::CompFromFootage(item) => self.comp_from_footage(item),
             Request::AddToComp(item) => self.add_to_comp(item),
             Request::CompSettings(id) => self.comp_settings_dialog(id),
+            Request::DeleteItems => self.delete_items(),
             Request::HidePanel(p) => self.show_panel(p, false),
         }
     }
@@ -519,7 +448,7 @@ impl MishApp {
         };
         let comp = p.peek_id();
         let layer = mish_media::source::footage_layer(&it.name, item, &m, &settings);
-        let name = it.name.clone();
+        let (name, parent) = (it.name.clone(), it.parent);
         s.apply_in(
             Command::Batch {
                 label: "cmd-new-composition".into(),
@@ -527,7 +456,7 @@ impl MishApp {
                     Command::AddComp {
                         id: comp,
                         name,
-                        parent: None,
+                        parent,
                         settings,
                     },
                     Command::AddLayer {
