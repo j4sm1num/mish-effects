@@ -20,6 +20,12 @@ done
 # Deduplicate "-p name" pairs.
 read -r -a pkgs <<< "$(printf '%s ' "${pkgs[@]}" | awk '{for(i=1;i<=NF;i++){k=$i" "$(i+1); if($i=="-p"){if(!s[k]++){printf "%s ",k}; i++} else printf "%s ",$i}}')"
 
+# On Windows the media helper finds the FFmpeg libraries through PATH only.
+if command -v cygpath >/dev/null; then
+  ffmpeg=$(cygpath -u "${FFMPEG_DIR:-C:/ffmpeg}")/bin
+  [ -d "$ffmpeg" ] && PATH="$ffmpeg:$PATH"
+fi
+
 cargo fmt --all --check
 cargo clippy "${pkgs[@]}" --all-targets -- -D warnings
 cargo test "${pkgs[@]}" --quiet
