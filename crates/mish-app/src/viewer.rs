@@ -10,11 +10,10 @@ use crate::worker::Worker;
 use eframe::egui_wgpu;
 use eframe::wgpu;
 use mish_core::{Id, Project};
-use mish_render::{
-    CancelToken, Engine, FootageMedia, Latest, Look, NoMedia, Output, RenderSettings,
-};
+use mish_render::{CancelToken, Engine, FootageMedia, Look, NoMedia, Output, RenderSettings};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
 
 /// What a frame on screen was made from. A new request is sent only when this changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +36,44 @@ struct Job {
     key: FrameKey,
     project: Project,
     cancel: CancelToken,
+}
+
+/// How long the picture may stand still while newer frames are asked for, before the one
+/// being rendered is let through.
+const PATIENCE: Duration = Duration::from_millis(120);
+
+/// The renders asked for and not finished. A newer request cancels them, so the frame on
+/// screen follows the hand; but when every frame takes longer than the time between
+/// requests, as in playback of a heavy composition, none would ever be finished. Then the
+/// one in progress is left to finish and is shown late.
+#[derive(Debug, Default)]
+struct Pending {
+    tokens: Vec<CancelToken>,
+    /// Since when there is something newer to show than the frame on screen.
+    since: Option<Instant>,
+}
+
+impl Pending {
+    fn ask(&mut self, now: Instant) -> CancelToken {
+        let since = *self.since.get_or_insert(now);
+        if now.duration_since(since) < PATIENCE {
+            self.cancel();
+        }
+        let t = CancelToken::new();
+        self.tokens.push(t.clone());
+        t
+    }
+
+    /// A frame came; `newest` if nothing newer was asked for.
+    fn shown(&mut self, now: Instant, newest: bool) {
+        self.since = (!newest).then_some(now);
+        // The render thread cancels the tokens of the requests it is done with.
+        self.tokens.retain(|t| !t.is_cancelled());
+    }
+
+    fn cancel(&mut self) {
+        self.tokens.drain(..).for_each(|t| t.cancel());
+    }
 }
 
 struct Done {
@@ -69,7 +106,7 @@ pub struct Viewer {
     /// The render thread, waited for on closing.
     thread: Option<Worker>,
     done: Receiver<Done>,
-    latest: Arc<Latest>,
+    pending: Pending,
     render_state: egui_wgpu::RenderState,
     shown: Option<Shown>,
     /// A copy of a frame, to compare with.
@@ -111,6 +148,7 @@ impl Viewer {
             while let Ok(mut job) = rx.recv() {
                 // Only the newest request matters.
                 while let Ok(newer) = rx.try_recv() {
+                    job.cancel.cancel();
                     job = newer;
                 }
                 if job.cancel.is_cancelled() {
@@ -120,6 +158,7 @@ impl Viewer {
                 if job.cancel.is_cancelled() {
                     continue;
                 }
+                job.cancel.cancel();
                 if tx
                     .send(Done {
                         key: job.key,
@@ -140,7 +179,7 @@ impl Viewer {
             jobs: Some(jobs),
             thread,
             done,
-            latest: Arc::new(Latest::default()),
+            pending: Pending::default(),
             render_state,
             shown: None,
             snapshot: None,
@@ -157,13 +196,16 @@ impl Viewer {
             return;
         }
         self.asked = Some(key);
-        let cancel = self.latest.begin();
-        if let Some(jobs) = &self.jobs {
-            let _ = jobs.send(Job {
-                key,
-                project: project.clone(),
-                cancel,
-            });
+        let cancel = self.pending.ask(Instant::now());
+        let job = Job {
+            key,
+            project: project.clone(),
+            cancel,
+        };
+        if self.jobs.as_ref().is_some_and(|j| j.send(job).is_err()) {
+            // The thread is gone, so nothing more will come: do not look busy for ever.
+            self.jobs = None;
+            self.error = Some(crate::i18n::tr("viewer-stopped").to_owned());
         }
     }
 
@@ -177,6 +219,8 @@ impl Viewer {
         let Some(d) = newest else {
             return;
         };
+        self.pending
+            .shown(Instant::now(), self.asked == Some(d.key));
         match d.result {
             Ok((texture, w, h)) => {
                 // The output holds display values, and egui draws its textures as they
@@ -367,7 +411,7 @@ impl Viewer {
 impl Drop for Viewer {
     fn drop(&mut self) {
         // Cancel the frame in progress and let the thread run out of work, then wait.
-        self.latest.begin();
+        self.pending.cancel();
         self.jobs = None;
         self.thread = None;
         for s in [self.shown.take(), self.snapshot.take()]
@@ -531,6 +575,29 @@ pub fn auto_downsample(zoom: f32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heavy_frames_are_shown_while_newer_ones_are_asked_for() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut p = Pending::default();
+        // Dragging: the newer request wins.
+        let a = p.ask(at(0));
+        let b = p.ask(at(33));
+        assert!(a.is_cancelled() && !b.is_cancelled());
+        // Nothing came for a while: the frame in progress is left alone.
+        let c = p.ask(at(PATIENCE.as_millis() as u64 + 10));
+        assert!(!b.is_cancelled() && !c.is_cancelled());
+        // It is shown late, and the wait starts over for the next one.
+        b.cancel();
+        p.shown(at(200), false);
+        assert_eq!(p.tokens.len(), 1);
+        let d = p.ask(at(233));
+        assert!(c.is_cancelled() && !d.is_cancelled());
+        // Closing stops everything.
+        p.cancel();
+        assert!(d.is_cancelled());
+    }
 
     #[test]
     fn zoom_keeps_the_point_under_the_cursor() {

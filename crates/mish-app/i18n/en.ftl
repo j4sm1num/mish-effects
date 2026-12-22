@@ -228,6 +228,7 @@ viewer-frame = frame { $n }
 viewer-res-full = Full
 viewer-res-part = 1/{ $d }
 viewer-rendering = Rendering…
+viewer-stopped = The picture cannot be rendered any more. Save the project and start the program again.
 viewer-no-frame = No frame on screen to take a snapshot of yet
 viewer-channel = Channel
 viewer-channel-is = Channel: { $channel }

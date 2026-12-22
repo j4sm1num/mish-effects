@@ -229,6 +229,7 @@ viewer-frame = кадр { $n }
 viewer-res-full = Полное
 viewer-res-part = 1/{ $d }
 viewer-rendering = Отрисовка…
+viewer-stopped = Картинка больше не отрисовывается. Сохраните проект и перезапустите программу.
 viewer-no-frame = В окне ещё нет кадра для снимка
 viewer-channel = Канал
 viewer-channel-is = Канал: { $channel }
