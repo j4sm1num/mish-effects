@@ -7,12 +7,14 @@
 //! rely on. Building a plan touches no GPU, so it is tested without one.
 
 use crate::blend::{BlendMode, BlendParams};
+use crate::vector::{self, MaskPlan, Place, ShapePlan};
 use mish_anim::time::{is_active, layer_time, source_seconds};
 use mish_anim::transform::{Mat4, transform_at, world_matrix};
 use mish_color::Conversion;
 use mish_core::layer::{LayerKind, MatteMode, props};
 use mish_core::project::{AlphaMode, BitDepth, ItemKind};
 use mish_core::{Comp, Id, Layer, Project, Time};
+use mish_vector::kurbo::{Affine as Map, Rect};
 
 /// Largest number of motion blur samples (the shader's array size).
 pub const MAX_SAMPLES: usize = 64;
@@ -173,6 +175,8 @@ pub enum SourcePlan {
     Group(Vec<LayerPlan>),
     /// A text layer, rasterised by the engine.
     Text(TextPlan),
+    /// The shapes of a shape layer.
+    Shapes(Box<ShapePlan>),
 }
 
 /// What a text layer draws: its text and style at this time, and the colour.
@@ -207,6 +211,8 @@ pub struct LayerPlan {
     pub layer: Id,
     pub source: SourcePlan,
     pub samples: Vec<Sample>,
+    /// What the layer's masks leave of it.
+    pub masks: Option<Box<MaskPlan>>,
     /// Adjustment layer: the source decides coverage, the color comes from below.
     pub adjustment: bool,
     pub blend: BlendParams,
@@ -325,6 +331,15 @@ fn invert(m: &Affine) -> Option<Affine> {
     Some([a, b, -(a * m[2] + b * m[5]), d, e, -(d * m[2] + e * m[5])])
 }
 
+fn map_of(m: &Affine) -> Map {
+    Map::new([m[0], m[3], m[1], m[4], m[2], m[5]])
+}
+
+fn affine_from(m: Map) -> Affine {
+    let c = m.as_coeffs();
+    [c[0], c[2], c[4], c[1], c[3], c[5]]
+}
+
 fn scale_affine_xy(sx: f64, sy: f64) -> Affine {
     [sx, 0.0, 0.0, 0.0, sy, 0.0]
 }
@@ -338,6 +353,8 @@ struct Outer {
     t: Time,
     /// The render target's corner in the whole frame, in render pixels.
     origin: [u32; 2],
+    /// Size of the render target.
+    view: [u32; 2],
 }
 
 struct Ctx<'a> {
@@ -420,6 +437,7 @@ fn plan_comp(
             opacity: 1.0,
             t,
             origin: [left, top],
+            view: [width, height],
         })
         .collect();
     let ops = plan_layers(ctx, comp, &outer, depth)?;
@@ -561,12 +579,36 @@ fn plan_layer(
                     matte: None,
                     ..blend
                 };
-                plan_layer_body(ctx, id, layer, &per, plain, None, depth, f, par_of(comp))
+                let par = par_of(comp);
+                plan_layer_body(
+                    ctx,
+                    id,
+                    layer,
+                    &per,
+                    plain,
+                    None,
+                    depth,
+                    f,
+                    par,
+                    outer[0].view,
+                )
             }
             _ => Ok(Vec::new()),
         };
     }
-    plan_layer_body(ctx, id, layer, &per, blend, matte, depth, f, par_of(comp))
+    let par = par_of(comp);
+    plan_layer_body(
+        ctx,
+        id,
+        layer,
+        &per,
+        blend,
+        matte,
+        depth,
+        f,
+        par,
+        outer[0].view,
+    )
 }
 
 /// Pixel aspect ratio of a composition.
@@ -590,10 +632,19 @@ fn plan_layer_body(
     depth: usize,
     f: f64,
     comp_par: f64,
+    view: [u32; 2],
 ) -> Result<Vec<LayerPlan>, PlanError> {
     let center = per[per.len() / 2].2;
     // Horizontal stretch of source pixels in composition pixels (pixel aspect ratios).
     let mut aspect = 1.0;
+    let place = Place {
+        to_render: per.iter().map(|(m, _, _)| map_of(m)).collect(),
+        view: view.map(f64::from),
+    };
+    // The maps of shapes come with their picture.
+    let mut own_maps = None;
+    // Where in the layer its picture is, if that is known.
+    let mut area = None;
     let (source, src_scale) = match &layer.kind {
         LayerKind::Solid {
             color,
@@ -602,6 +653,7 @@ fn plan_layer_body(
         } => {
             let [r, g, b] = working_color(ctx, [color[0], color[1], color[2]]);
             let a = color[3].clamp(0.0, 1.0);
+            area = Some(Rect::new(0.0, 0.0, f64::from(*width), f64::from(*height)));
             (
                 SourcePlan::Solid {
                     color: [r * a, g * a, b * a, a],
@@ -615,7 +667,8 @@ fn plan_layer_body(
             let simple = blend.mode == BlendMode::Normal
                 && blend.matte.is_none()
                 && !blend.preserve_transparency
-                && !layer.switches.adjustment;
+                && !layer.switches.adjustment
+                && layer.masks.is_empty();
             if layer.switches.collapse {
                 let inner: Vec<Outer> = per
                     .iter()
@@ -624,6 +677,7 @@ fn plan_layer_body(
                         opacity: *o,
                         t: time_from_seconds(source_seconds(layer, *t)),
                         origin: blend.origin,
+                        view,
                     })
                     .collect();
                 let nested = ctx.project.comp(*item).ok_or(PlanError::NoComp(*item))?;
@@ -636,6 +690,10 @@ fn plan_layer_body(
             } else {
                 let t = time_from_seconds(source_seconds(layer, center));
                 let p = plan_comp(ctx, *item, t, false, depth + 1)?;
+                if let Some(c) = ctx.project.comp(*item) {
+                    let s = &c.settings;
+                    area = Some(Rect::new(0.0, 0.0, f64::from(s.width), f64::from(s.height)));
+                }
                 (SourcePlan::Comp(Box::new(p)), f)
             }
         }
@@ -647,6 +705,10 @@ fn plan_layer_body(
             if pn > 0 && pd > 0 && comp_par > 0.0 {
                 aspect = f64::from(pn) / f64::from(pd) / comp_par;
             }
+            area = fp.meta.as_ref().map(|m| {
+                let wide = f64::from(m.width) * aspect;
+                Rect::new(0.0, 0.0, wide, f64::from(m.height))
+            });
             let (conversion, linearize) = match (&ctx.color, &fp.color_space) {
                 (WorkingColor::Managed { config, space }, Some(from)) if from != space => (
                     Some(Conversion::Spaces {
@@ -707,11 +769,41 @@ fn plan_layer_body(
                 1.0 / scale,
             )
         }
-        // Nulls, cameras and lights never draw. Shapes and 3D models arrive with their
-        // phases (docs/PARITY.md).
+        LayerKind::Shape => {
+            let linear = matches!(ctx.color, WorkingColor::Unmanaged { linear: true });
+            let tau = layer_time(layer, center);
+            let Some((plan, maps)) = vector::plan_shapes(layer, tau, &place, linear) else {
+                return Ok(Vec::new());
+            };
+            own_maps = Some((plan.grid.to_px.inverse(), maps));
+            (SourcePlan::Shapes(Box::new(plan)), 1.0)
+        }
+        // Nulls, cameras and lights never draw. 3D models arrive with their phase
+        // (docs/PARITY.md).
         _ => return Ok(Vec::new()),
     };
-    let samples: Vec<Sample> = if src_scale == 0.0 {
+    // From the source to the layer, for the masks.
+    let to_layer = match &own_maps {
+        Some((to_layer, _)) => Some(*to_layer),
+        None if src_scale == 0.0 => None,
+        None => Some(Map::scale_non_uniform(src_scale * aspect, src_scale)),
+    };
+    let masks = if layer.masks.is_empty() {
+        None
+    } else {
+        let tau = layer_time(layer, center);
+        vector::plan_masks(layer, tau, &place, area, to_layer).map(Box::new)
+    };
+    let samples: Vec<Sample> = if let Some((_, maps)) = &own_maps {
+        let each = maps.iter().zip(per);
+        each.filter(|(m, _)| m.is_finite())
+            .map(|(m, (_, opacity, _))| Sample {
+                inv: affine_from(*m),
+                opacity: *opacity,
+                lod: 0.0,
+            })
+            .collect()
+    } else if src_scale == 0.0 {
         // A group is already in render pixels.
         per.iter()
             .take(1)
@@ -747,6 +839,7 @@ fn plan_layer_body(
         layer: id,
         source,
         samples,
+        masks,
         adjustment: layer.switches.adjustment,
         blend,
         matte,
@@ -767,6 +860,7 @@ impl LayerPlan {
                 opacity: 1.0,
                 lod: 0.0,
             }],
+            masks: None,
             adjustment: false,
             blend: BlendParams {
                 mode: BlendMode::Normal,
@@ -788,6 +882,7 @@ impl LayerPlan {
             k.f64s(&s.inv);
             k.f64s(&[s.opacity, s.lod]);
         }
+        k.u64(self.masks.as_ref().map_or(0, |m| m.full_key()));
         k.u64(u64::from(self.adjustment));
         k.u64(self.blend.mode.index().into());
         k.u64(self.blend.seed.into());
@@ -847,6 +942,10 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
             k.f64s(&t.style.numbers());
             k.f64s(&[t.scale]);
             k.f64s(&t.color);
+        }
+        SourcePlan::Shapes(s) => {
+            k.u64(6);
+            k.u64(s.key);
         }
     }
 }

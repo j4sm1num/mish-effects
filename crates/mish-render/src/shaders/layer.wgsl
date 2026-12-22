@@ -13,6 +13,10 @@ struct LayerU {
     levels: u32,
     solid: vec4<f32>,
     size: vec4<f32>,
+    // x: 0 no masks, 1 looked up by the pixel of the frame, 2 by the place in the source
+    mask: vec4<u32>,
+    m0: vec4<f32>,
+    m1: vec4<f32>,
 };
 
 struct Sample {
@@ -30,6 +34,35 @@ struct Samples {
 @group(0) @binding(1) var<uniform> ss: Samples;
 @group(0) @binding(2) var src: texture_2d<f32>;
 @group(0) @binding(3) var below: texture_2d<f32>;
+@group(0) @binding(4) var masks: texture_2d<f32>;
+
+fn mask_texel(c: vec2<i32>) -> f32 {
+    // Past the end what was at it goes on.
+    let last = vec2<i32>(textureDimensions(masks)) - 1;
+    return textureLoad(masks, clamp(c, vec2<i32>(0), last), 0).x;
+}
+
+// What the masks leave at pixel `p` of the frame, which is at `q` in the source.
+fn left_by_masks(p: vec2<f32>, q: vec2<f32>) -> f32 {
+    if (lu.mask.x == 0u) {
+        return 1.0;
+    }
+    var at = p;
+    if (lu.mask.x == 2u) {
+        at = q;
+    }
+    let v = vec3<f32>(at, 1.0);
+    let c = vec2<f32>(dot(lu.m0.xyz, v), dot(lu.m1.xyz, v)) - 0.5;
+    if (lu.mask.x == 1u) {
+        return mask_texel(vec2<i32>(round(c)));
+    }
+    let f = floor(c);
+    let i = vec2<i32>(f);
+    let t = c - f;
+    let a = mix(mask_texel(i), mask_texel(i + vec2<i32>(1, 0)), t.x);
+    let b = mix(mask_texel(i + vec2<i32>(0, 1)), mask_texel(i + vec2<i32>(1, 1)), t.x);
+    return mix(a, b, t.y);
+}
 
 fn texel(c: vec2<i32>, dims: vec2<i32>, level: i32) -> vec4<f32> {
     if (c.x < 0 || c.y < 0 || c.x >= dims.x || c.y >= dims.y) {
@@ -78,7 +111,7 @@ fn fs_layer(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let ip = vec2<i32>(pos.xy);
     var acc = vec4<f32>(0.0);
     if (lu.kind == 2u) {
-        acc = textureLoad(src, ip, 0) * ss.s[0].r0.w;
+        acc = textureLoad(src, ip, 0) * (ss.s[0].r0.w * left_by_masks(pos.xy, pos.xy));
     } else {
         let p = vec3<f32>(pos.xy, 1.0);
         for (var i = 0u; i < lu.n; i = i + 1u) {
@@ -90,7 +123,7 @@ fn fs_layer(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             } else {
                 v = sample_texture(q, s.r1.w);
             }
-            acc = acc + v * s.r0.w;
+            acc = acc + v * (s.r0.w * left_by_masks(pos.xy, q));
         }
         acc = acc / f32(max(lu.n, 1u));
     }

@@ -11,6 +11,7 @@ publish.workspace = true
 mish-core = { workspace = true }
 mish-anim = { workspace = true }
 mish-text = { workspace = true }
+mish-vector = { workspace = true }
 mish-color = { workspace = true }
 mish-gpu = { workspace = true }
 mish-media = { workspace = true }

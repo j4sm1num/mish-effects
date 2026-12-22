@@ -7,12 +7,15 @@
 //! from a pool; finished composites go into a cache keyed by the plan's hashes, so a later
 //! render that shares a prefix of layers starts from the cached composite.
 
+mod drawing;
+
 use crate::blend::BlendParams;
 use crate::plan::{CompPlan, Depth, FootagePlan, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
 use mish_color::{ColorEngine, Conversion, LutFormat};
 use mish_core::Id;
 use mish_core::project::AlphaMode;
 use mish_gpu::{Gpu, GpuError};
+use mish_vector::kurbo::Affine;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -220,6 +223,11 @@ struct LayerU {
     levels: u32,
     solid: [f32; 4],
     size: [f32; 4],
+    /// 0 none, 1 by the pixel of the frame, 2 by the place in the source.
+    mask: [u32; 4],
+    /// The map onto the masks.
+    m0: [f32; 4],
+    m1: [f32; 4],
 }
 
 #[repr(C)]
@@ -269,6 +277,9 @@ struct Pool {
 }
 
 const POOL_PER_KEY: usize = 8;
+/// Spare textures of more sizes than this are dropped: moving shapes and masks leave one of
+/// another size behind with every frame.
+const POOL_KEYS: usize = 48;
 
 /// Finished composites by key, least recently used dropped first.
 #[derive(Debug)]
@@ -381,6 +392,7 @@ pub struct Engine {
     pool: Pool,
     cache: Cache,
     dummy: wgpu::Texture,
+    vector: drawing::VectorPipes,
     /// Text masks by text, style and scale, most recently used last.
     texts: Vec<(u64, Arc<mish_text::Raster>)>,
     /// Keep every intermediate composite in the cache (on by default).
@@ -441,6 +453,7 @@ fn layouts(d: &wgpu::Device) -> Layouts {
                 uniform_entry(1),
                 tex_entry(2),
                 tex_entry(3),
+                tex_entry(4),
             ],
         ),
         blend: make(
@@ -593,11 +606,13 @@ impl Engine {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
+        let vector = drawing::VectorPipes::new(&gpu.device);
         Engine {
             gpu,
             factory,
             color,
             layouts,
+            vector,
             pipes: HashMap::new(),
             converts: HashMap::new(),
             pool: Pool::default(),
@@ -827,6 +842,9 @@ impl Engine {
                 format: t.format(),
                 levels: t.mip_level_count(),
             };
+            if self.pool.free.len() >= POOL_KEYS && !self.pool.free.contains_key(&key) {
+                self.pool.free.clear();
+            }
             let v = self.pool.free.entry(key).or_default();
             if v.len() < POOL_PER_KEY {
                 v.push(t);
@@ -1123,6 +1141,10 @@ impl Engine {
                 }
                 None => (0, None, [0.0; 4], [0.0; 4]),
             },
+            SourcePlan::Shapes(s) => {
+                let t = self.shape_source(s, format, run);
+                (1, Some(t), [0.0; 4], [0.0; 4])
+            }
             SourcePlan::Group(ops) => {
                 let group = CompPlan {
                     key: op.key,
@@ -1136,6 +1158,7 @@ impl Engine {
                 (2, Some(self.render_comp(&group, run)?), [0.0; 4], [0.0; 4])
             }
         };
+        let masks = op.masks.as_ref().map(|m| self.mask_picture(m, run));
         self.stats.layer_passes += 1;
         let n = op.samples.len().min(MAX_SAMPLES);
         let levels = src.as_ref().map_or(1, |s| s.tex().mip_level_count());
@@ -1146,7 +1169,31 @@ impl Engine {
             levels,
             solid,
             size,
+            mask: [0; 4],
+            m0: [0.0; 4],
+            m1: [0.0; 4],
         };
+        let mut u = u;
+        if let Some(m) = &op.masks {
+            let map = match m.lookup {
+                crate::vector::Lookup::Pixel([x, y]) => {
+                    u.mask[0] = 1;
+                    Affine::translate((-x, -y))
+                }
+                crate::vector::Lookup::Source(map) => {
+                    u.mask[0] = 2;
+                    // From the pixels of the text as it was drawn to those it was planned in.
+                    match text_fix {
+                        Some((o, actual, planned)) => {
+                            map * Affine::scale(planned / actual)
+                                * Affine::translate((o[0] * actual, o[1] * actual))
+                        }
+                        None => map,
+                    }
+                }
+            };
+            (u.m0, u.m1) = drawing::rows(map);
+        }
         let mut samples = [SampleU {
             r0: [0.0; 4],
             r1: [0.0; 4],
@@ -1181,6 +1228,7 @@ impl Engine {
         });
         let src_view = full_view(src.as_ref().map_or(&self.dummy, Held::tex));
         let below_view = full_view(below);
+        let mask_view = full_view(masks.as_ref().map_or(&self.dummy, Held::tex));
         let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("layer"),
             layout: &self.layouts.layer,
@@ -1201,6 +1249,10 @@ impl Engine {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&below_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&mask_view),
+                },
             ],
         });
         let out = self.acquire(w, h, format, 1);
@@ -1213,8 +1265,8 @@ impl Engine {
             &target,
             wgpu::Color::TRANSPARENT,
         );
-        if let Some(s) = src {
-            self.release(s);
+        for h in src.into_iter().chain(masks) {
+            self.release(h);
         }
         Ok(Held::Pooled(out))
     }

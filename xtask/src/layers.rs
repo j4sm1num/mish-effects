@@ -61,6 +61,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "mish-anim",
             "mish-color",
             "mish-gpu",
+            "mish-vector",
             "mish-text",
             "mish-render",
             "mish-media",

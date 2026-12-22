@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! One scene, the same pixels on every backend.
+//! Two scenes, the same pixels on every backend.
 //!
 //! `examples/compositing.mish` uses every feature of the compositor: blending modes, a
 //! track matte from a lower layer, a collapsed and a minified nested composition, an
@@ -8,8 +8,11 @@
 //! on Metal (macOS), Vulkan (Linux, lavapipe) and DX12 (Windows, WARP) and compares with
 //! the same 1/1024 tolerance as the blending modes, so the backends agree within it.
 //!
-//! The reference changes only in its own commit that says why. To write it:
-//! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden`.
+//! `examples/shapes.mish` has every kind of shape, fills, strokes, dashes, both gradients,
+//! groups, a path that changes and a mask with a soft edge.
+//!
+//! A reference changes only in its own commit that says why. To write one:
+//! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden -- <name of the test>`.
 
 mod common;
 
@@ -26,24 +29,33 @@ fn root() -> PathBuf {
 
 #[test]
 fn compositing_example_matches_the_reference_on_this_backend() {
+    matches("compositing", "Main");
+}
+
+#[test]
+fn shapes_example_matches_the_reference_on_this_backend() {
+    matches("shapes", "Shapes");
+}
+
+fn matches(example: &str, comp: &str) {
     let Some(mut e) = common::engine() else {
         return;
     };
-    let path = root().join("../../examples/compositing.mish");
+    let path = root().join(format!("../../examples/{example}.mish"));
     let mut project = mish_project::load(&path).expect("example loads");
     let mut settings = project.settings.clone();
     settings.bit_depth = BitDepth::Sixteen;
     Command::SetProjectSettings { settings }
         .apply(&mut project)
         .expect("settings");
-    let (id, _, _) = project.find_comp("Main").expect("Main");
+    let (id, _, _) = project.find_comp(comp).expect("the composition");
     let quarter = RenderSettings {
         downsample: 4,
         ..RenderSettings::default()
     };
     let (w, px) = common::render_with(&mut e, &project, id, 20, &quarter);
     let h = px.len() as u32 / 4 / w;
-    let golden = root().join("tests/golden/compositing-f20-quarter.png");
+    let golden = root().join(format!("tests/golden/{example}-f20-quarter.png"));
 
     if std::env::var_os("MISH_UPDATE_GOLDEN").is_some() {
         let data: Vec<u16> = px
@@ -51,7 +63,7 @@ fn compositing_example_matches_the_reference_on_this_backend() {
             .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16)
             .collect();
         let img = image::ImageBuffer::<image::Rgba<u16>, _>::from_raw(w, h, data).expect("buffer");
-        std::fs::create_dir_all(golden.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(root().join("tests/golden")).expect("directory");
         img.save(&golden).expect("write golden");
         eprintln!("wrote {} on {}", golden.display(), e.gpu().describe());
         return;

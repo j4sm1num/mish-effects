@@ -12,6 +12,7 @@ pub mod blend;
 pub mod engine;
 pub mod footage;
 pub mod plan;
+pub mod vector;
 
 pub use engine::{
     CancelToken, Channel, Engine, Frame, Image, Latest, Look, Media, NoMedia, Output, RenderError,
