@@ -8,7 +8,7 @@
 <p align="center"><em>Motion graphics and compositing. GPU-first, written in Rust.</em></p>
 
 <p align="center">
-  <a href="https://github.com/j4sm1num/mish-effects/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/j4sm1num/mish-effects/actions/workflows/ci.yml/badge.svg?branch=test"></a>
+  <a href="https://github.com/j4sm1num/mish-effects/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/check-runs/j4sm1num/mish-effects/main?label=CI"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-0E2A2B"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-0E2A2B">
   <img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-E6FF5C">

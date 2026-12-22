@@ -1,13 +1,15 @@
-# Branch flow: work lands on `test`. Every push to `test` runs CI on four targets;
-# when all pass, the same commit is fast-forwarded to `main`. `main` never gets
-# merge commits or commits of its own, so its history is exactly `test`'s.
+# Branch flow: every developer has a branch of their own, `dev/<login>`. A push to it runs CI
+# on four targets; when all pass, the same commit is fast-forwarded to `main`. So `main`
+# only ever has commits that were tested as they are, and a red branch holds up nobody
+# else. A branch that `main` has left behind takes it in first: `git merge origin/main`.
+# `test`, where all work landed before, goes on working until nobody uses it.
 name: ci
 
 on:
   push:
-    branches: [test]
+    branches: ["dev/**", test]
   pull_request:
-    branches: [test]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +28,24 @@ env:
   MISH_REQUIRE_FFMPEG: "1"
 
 jobs:
+  # Before the long part: is there anything to test, and could it go to `main` afterwards?
+  start:
+    name: Anything new
+    runs-on: ubuntu-24.04
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare with main
+        id: look
+        run: scripts/ci-compare-main.sh
+
   ci:
+    needs: start
+    if: needs.start.outputs.new == 'true'
     timeout-minutes: 60
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -89,13 +108,10 @@ jobs:
   promote:
     name: Fast-forward main
     needs: ci
-    if: github.event_name == 'push' && github.ref == 'refs/heads/test'
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency:
-      group: promote-main
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,12 +120,7 @@ jobs:
 
       - name: Push the tested commit to main (fast-forward only)
         run: |
-          git fetch origin main || true
-          if git rev-parse --verify -q origin/main >/dev/null; then
-            if ! git merge-base --is-ancestor origin/main "$GITHUB_SHA"; then
-              echo "::error::main has commits that are not on test; refusing to rewrite main."
-              exit 1
-            fi
-          fi
+          # `main` may have moved on while this commit was tested.
+          scripts/ci-compare-main.sh
           # A plain push (no --force) is rejected by the server unless it is a fast-forward.
           git push origin "$GITHUB_SHA:refs/heads/main"

@@ -23,7 +23,10 @@ Remove the note in the commit that settles it. A note does not replace the work:
 
 ## Branches
 
-- `test`: all work lands here (directly or through pull requests into `test`).
-- `main`: updated only by CI. When every CI job passes on a push to `test`, the same commit is fast-forwarded to `main`. Never commit to `main` directly; if `main` ever has commits that `test` lacks, promotion stops with an error.
+- `dev/<login>`: every developer has one and pushes only there. A push runs CI on four systems; another push to the same branch replaces the run. When all of it passes, CI moves `main` to the same commit. What is red in one branch holds up nobody else.
+- `main`: updated only by CI, so it only has commits that were tested as they are. Never commit to it directly.
+- When `main` has moved on, CI says so at once and does not take the branch. Take `main` in and push again: `git fetch && git merge origin/main && git push`. Do not rebase what is pushed already.
+- Do this also before starting something, and push often and little: what two people change in the same place shows only when one of them takes in the other's work.
+- Pull requests from outside go to `main`. They are not merged there: a developer takes them into their own branch, and GitHub marks them as merged once CI has moved `main`.
 
 Architecture and rules: `docs/ARCHITECTURE.md`, roadmap: `docs/ROADMAP.md`, decisions: `docs/adr/`, feature status: `docs/PARITY.md`.
