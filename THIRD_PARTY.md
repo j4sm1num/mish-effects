@@ -13,6 +13,8 @@ MISH Effects распространяется под GPL-3.0-only (файл `LIC
 | rquickjs / QuickJS | MIT | эксперимент, позже mish-expr |
 | resvg | Apache-2.0 OR MIT | `cargo xtask icons`, иконки интерфейса |
 | ron | MIT OR Apache-2.0 | настройки окна и темы (eframe) |
+| ureq, rustls, rustls-platform-verifier | MIT OR Apache-2.0 (rustls ещё ISC) | проверка обновлений по HTTPS |
+| aws-lc-rs, aws-lc-sys (AWS-LC) | ISC, Apache-2.0, MIT, BSD-3-Clause | шифрование соединения для проверки обновлений |
 | IBM Plex Sans, IBM Plex Mono (`assets/fonts`) | OFL-1.1, текст лицензии в `assets/fonts/OFL.txt` | шрифты интерфейса, буквы надписи |
 | imbl, imbl-sized-chunks | MPL-2.0+ | модель проекта (неизменяемые коллекции для undo) |
 

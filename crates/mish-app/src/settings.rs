@@ -7,6 +7,7 @@
 
 use crate::i18n::Lang;
 use crate::theme::Theme;
+use crate::updates;
 use crate::workspace::Workspaces;
 use mish_core::Time;
 use serde::{Deserialize, Serialize};
@@ -94,6 +95,8 @@ pub struct Settings {
     /// The first-run questions were answered.
     pub welcomed: bool,
     pub preview: Preview,
+    /// When to look for updates; `None` until the user has said.
+    pub updates: Option<updates::Mode>,
 }
 
 impl Default for Settings {
@@ -106,6 +109,7 @@ impl Default for Settings {
             workspaces: Workspaces::default(),
             welcomed: false,
             preview: Preview::default(),
+            updates: None,
         }
     }
 }
@@ -167,7 +171,15 @@ impl Settings {
                 s.preview.downsample = 0;
             }
         }
+        if let Some(v) = field("updates") {
+            s.updates = serde_json::from_value(v).unwrap_or(None);
+        }
         s
+    }
+
+    /// Every first-run question has an answer, also those that came with a newer version.
+    pub fn answered(&self) -> bool {
+        self.welcomed && self.updates.is_some()
     }
 
     /// The language to show: the chosen one, or the system's.
@@ -191,6 +203,9 @@ mod tests {
         s.shortcuts
             .insert("app.palette".into(), vec!["Primary+P".into()]);
         s.welcomed = true;
+        assert!(!s.answered(), "nobody chose how to look for updates");
+        s.updates = Some(updates::Mode::AtStart);
+        assert!(s.answered());
         let json = serde_json::to_string(&s).expect("json");
         assert_eq!(Settings::from_json(&json), s);
     }
@@ -198,13 +213,14 @@ mod tests {
     #[test]
     fn broken_fields_fall_back_one_by_one() {
         let s = Settings::from_json(
-            r#"{"language":"klingon","theme":"black","scale":9,"shortcuts":5,"welcomed":true}"#,
+            r#"{"language":"klingon","theme":"black","scale":9,"shortcuts":5,"welcomed":true,"updates":"hourly"}"#,
         );
         assert_eq!(s.language, None);
         assert_eq!(s.theme, Theme::Black);
         assert_eq!(s.scale, SCALE_MAX);
         assert!(s.shortcuts.is_empty());
         assert!(s.welcomed);
+        assert_eq!(s.updates, None);
         assert_eq!(Settings::from_json("not json"), Settings::default());
         assert_eq!(Settings::from_json("[]"), Settings::default());
     }

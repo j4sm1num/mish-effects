@@ -115,5 +115,6 @@ fails when it is out of date.
 | Action | macOS | Windows, Linux |
 |---|---|---|
 | Keyboard Shortcuts | `⌘/` | `Ctrl+/` |
+| Check for Updates |  |  |
 
 <!-- table:end -->

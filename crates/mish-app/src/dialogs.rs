@@ -7,6 +7,7 @@ use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, Icon};
 use crate::settings::{SCALE_MAX, SCALE_MIN, Settings};
 use crate::theme::{LEMON, MEDIUM, SEMIBOLD, Theme};
+use crate::updates::{self, Mode, Problem, Release, State};
 use crate::widgets::{self, ROW};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Sense, Stroke, Ui, Vec2,
@@ -25,6 +26,8 @@ pub enum Dialog {
     /// The project has unsaved changes and is about to be closed.
     Unsaved(After),
     Comp(CompForm),
+    /// What the check for updates found.
+    Update,
     /// A name for the workspace being saved.
     Workspace(String),
 }
@@ -409,6 +412,12 @@ pub fn settings(ctx: &egui::Context, s: &mut Settings) -> Outcome {
                     out = Outcome::Open(Dialog::Shortcuts(ShortcutsState::default()));
                 }
             });
+            section(ui, tr("settings-updates"));
+            update_choice(ui, s);
+            ui.add_space(4.0);
+            if ui.button(tr("update-check-now")).clicked() {
+                out = Outcome::Run(Action::CheckUpdates);
+            }
             ui.add_space(12.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button(tr("button-close")).clicked() {
@@ -420,6 +429,25 @@ pub fn settings(ctx: &egui::Context, s: &mut Settings) -> Outcome {
         out = Outcome::Close;
     }
     out
+}
+
+/// When to look for updates, and what the request gives away.
+fn update_choice(ui: &mut Ui, s: &mut Settings) {
+    ui.horizontal_wrapped(|ui| {
+        for (mode, key) in [
+            (Mode::AtStart, "update-at-start"),
+            (Mode::Manual, "update-manual"),
+        ] {
+            if ui.radio(s.updates == Some(mode), tr(key)).clicked() {
+                s.updates = Some(mode);
+            }
+        }
+    });
+    ui.label(
+        egui::RichText::new(tr("update-privacy"))
+            .size(11.0)
+            .color(widgets::palette(ui).text_faint),
+    );
 }
 
 fn language_choice(ui: &mut Ui, s: &mut Settings, offer_system: bool) {
@@ -727,7 +755,9 @@ pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle
             language_choice(ui, s, false);
             section(ui, tr("settings-theme"));
             theme_choice(ui, s);
-            ui.add_space(4.0);
+            section(ui, tr("settings-updates"));
+            update_choice(ui, s);
+            ui.add_space(8.0);
             ui.label(
                 egui::RichText::new(tr("welcome-later"))
                     .size(11.0)
@@ -740,13 +770,122 @@ pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle
                 )
                 .fill(LEMON)
                 .min_size(Vec2::new(96.0, 28.0));
-                if ui.add(start).clicked() {
+                // Going online is the user's choice, so none is made for them.
+                let ready = s.updates.is_some();
+                let start = ui
+                    .add_enabled(ready, start)
+                    .on_disabled_hover_text(tr("welcome-choose"));
+                if start.clicked() {
                     out = Outcome::Close;
                 }
             });
         });
     // The questions are answered with the button only, so the first choice is deliberate.
     out
+}
+
+/// The check for updates: under way, nothing new, what is new, or why it failed.
+pub fn update(ctx: &egui::Context, state: &State) -> Outcome {
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("update"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(480.0);
+            let p = widgets::palette(ui);
+            let dim = |text: String| egui::RichText::new(text).color(p.text_dim);
+            let have = trf(
+                "update-have",
+                &[("version", updates::current().to_string().into())],
+            );
+            // The button that goes on, if there is one.
+            let mut main = None;
+            match state {
+                State::Unknown | State::Checking => {
+                    title(ui, tr("update-checking"));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(14.0).color(p.text_dim));
+                        ui.label(dim(have));
+                    });
+                }
+                State::Newest => {
+                    title(ui, tr("update-newest"));
+                    ui.add_space(4.0);
+                    ui.label(dim(have));
+                }
+                State::Found(list) => {
+                    if let Some(r) = list.first() {
+                        let version = r.version.to_string();
+                        title(ui, &trf("update-found", &[("version", version.into())]));
+                    }
+                    ui.add_space(4.0);
+                    ui.label(dim(have));
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            for r in list {
+                                release_notes(ui, r);
+                            }
+                        });
+                    main = Some((tr("update-open-page"), Outcome::Accept));
+                }
+                State::Failed(problem) => {
+                    title(ui, tr("update-failed"));
+                    ui.add_space(4.0);
+                    let (text, why) = match problem {
+                        Problem::NoConnection(why) => (tr("update-no-connection"), why.as_str()),
+                        Problem::TooMany => (tr("update-too-many"), ""),
+                        Problem::BadAnswer(why) => (tr("update-bad-answer"), why.as_str()),
+                    };
+                    ui.label(dim(text.to_owned()));
+                    if !why.is_empty() {
+                        ui.label(egui::RichText::new(why).size(11.0).color(p.text_faint));
+                    }
+                    main = Some((tr("update-again"), Outcome::Run(Action::CheckUpdates)));
+                }
+            }
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some((text, then)) = main {
+                    let b = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
+                    if ui.add(b.fill(LEMON)).clicked() {
+                        out = then;
+                    }
+                }
+                if ui.button(tr("button-close")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// One version's changes. Of Markdown only headings and list items are told apart.
+fn release_notes(ui: &mut Ui, r: &Release) {
+    let p = widgets::palette(ui);
+    section(ui, &r.version.to_string());
+    if r.notes.trim().is_empty() {
+        ui.label(egui::RichText::new(tr("update-no-notes")).color(p.text_dim));
+    }
+    for line in r.notes.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if line.starts_with('#') {
+            let text = egui::RichText::new(line.trim_start_matches('#').trim())
+                .font(FontId::new(13.0, FontFamily::Name(MEDIUM.into())));
+            ui.label(text.color(p.text));
+        } else if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            ui.horizontal_top(|ui| {
+                ui.label(egui::RichText::new("•").color(p.text_faint));
+                ui.add(egui::Label::new(egui::RichText::new(item).color(p.text)).wrap());
+            });
+        } else {
+            ui.label(egui::RichText::new(line).color(p.text));
+        }
+    }
 }
 
 /// Unsaved changes: save, discard or stay.

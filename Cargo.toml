@@ -32,7 +32,7 @@ mish-export = { path = "crates/mish-export" }
 
 # External. wgpu, egui and vello move together only (docs/ARCHITECTURE.md).
 wgpu = "30"
-eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "wayland", "x11", "persistence"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "wayland", "x11", "persistence", "links"] }
 egui = "0.38"
 egui_dock = "0.23"
 pollster = "0.4"
@@ -53,6 +53,10 @@ sys-locale = "0.3"
 egui_kittest = "0.38"
 rfd = "0.18"
 winresource = "0.1"
+# The update check. The system decides which certificates to trust; no OpenSSL.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip", "win-system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+semver = "1"
 harfrust = "0.16"
 skrifa = "0.50"
 tiny-skia = "0.12"

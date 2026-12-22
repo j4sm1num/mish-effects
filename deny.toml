@@ -49,3 +49,9 @@ unknown-git = "deny"
 [[licenses.exceptions]]
 crate = "epaint_default_fonts"
 allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+# Certificates for systems without their own list (Android, WebAssembly); never built into
+# our programs, which ask the system. The license covers data and allows any use.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]

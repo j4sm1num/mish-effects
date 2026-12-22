@@ -33,6 +33,7 @@ mod settings;
 mod text_panel;
 mod theme;
 mod timeline;
+mod updates;
 mod viewer;
 mod viewport;
 mod widgets;

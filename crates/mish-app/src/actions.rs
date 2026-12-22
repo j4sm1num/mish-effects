@@ -259,6 +259,7 @@ actions! {
     WorkspaceReset = "workspace.reset", Window, "action-workspace-reset";
     WorkspaceSave = "workspace.save-as", Window, "action-workspace-save";
     Shortcuts = "app.shortcuts", Help, "action-shortcuts";
+    CheckUpdates = "app.check-updates", Help, "action-check-updates";
 }
 
 impl Action {
@@ -330,6 +331,7 @@ impl Action {
             Action::Snapshot => keys![Chord::primary(P).shift()],
             Action::Compare => keys![Chord::primary(P).alt()],
             Action::Shortcuts => keys![Chord::primary(Slash)],
+            Action::CheckUpdates => keys![],
             // Workspaces: the primary key and Alt with 1 to 4, and 0 for the way it was.
             Action::WorkspaceStandard => keys![Chord::primary(Num1).alt()],
             Action::WorkspaceAnimation => keys![Chord::primary(Num2).alt()],

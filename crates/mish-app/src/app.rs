@@ -14,6 +14,7 @@ use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{self, LEMON, Theme};
 use crate::timeline::TimelineState;
+use crate::updates::{self, Mode, Updates};
 use crate::viewer::{View, Viewer};
 use crate::widgets;
 use crate::workspace::{Preset, Workspace, Workspaces};
@@ -114,6 +115,7 @@ pub struct MishApp {
     queue: Queue,
     probe: crate::info::Probe,
     meter: crate::audio_panel::Meter,
+    updates: Updates,
 }
 
 #[cfg(test)]
@@ -131,6 +133,8 @@ mod region_tests;
 mod scenario;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod update_tests;
 #[cfg(test)]
 mod viewer_tests;
 #[cfg(test)]
@@ -151,6 +155,7 @@ impl MishApp {
             Some(s) => Settings::load(s),
             None => Settings {
                 welcomed: true,
+                updates: Some(Mode::Manual),
                 ..Settings::default()
             },
         };
@@ -232,7 +237,7 @@ impl MishApp {
             Some("unsaved") => Dialog::Unsaved(After::Quit),
             Some("graph" | "speed") => Dialog::None,
             _ if shown.is_some() => Dialog::None,
-            _ if settings.welcomed => Dialog::None,
+            _ if settings.answered() => Dialog::None,
             _ => Dialog::Welcome,
         };
         let mut media_problem = None;
@@ -278,8 +283,13 @@ impl MishApp {
             queue: Queue::new(cc.egui_ctx.clone()),
             probe: Default::default(),
             meter: Default::default(),
+            updates: Updates::new(cc.egui_ctx.clone()),
         };
         app.apply_settings(&cc.egui_ctx);
+        // Asked for by the user on the first run or in the settings.
+        if app.settings.answered() && app.settings.updates == Some(Mode::AtStart) {
+            app.updates.check();
+        }
         app
     }
 
@@ -398,6 +408,10 @@ impl MishApp {
             Action::Settings => self.dialog = Dialog::Settings,
             Action::Palette => self.dialog = Dialog::Palette(Default::default()),
             Action::Shortcuts => self.dialog = Dialog::Shortcuts(Default::default()),
+            Action::CheckUpdates => {
+                self.updates.check();
+                self.dialog = Dialog::Update;
+            }
             Action::ZoomIn | Action::ZoomOut | Action::ZoomFit | Action::Zoom100 => {
                 self.zoom(a);
             }
@@ -703,6 +717,7 @@ impl MishApp {
             Action::Settings
             | Action::Palette
             | Action::Shortcuts
+            | Action::CheckUpdates
             | Action::WorkspaceStandard
             | Action::WorkspaceAnimation
             | Action::WorkspaceText
@@ -761,6 +776,7 @@ impl MishApp {
             Action::Settings
             | Action::Palette
             | Action::Shortcuts
+            | Action::CheckUpdates
             | Action::OpenProject
             | Action::SaveAs
             | Action::Import
@@ -869,6 +885,17 @@ impl MishApp {
                 let o = dialogs::welcome(ctx, &mut self.settings, &logo);
                 if o == Outcome::Close {
                     self.settings.welcomed = true;
+                    if self.settings.updates == Some(Mode::AtStart) {
+                        self.updates.check();
+                    }
+                }
+                o
+            }
+            Dialog::Update => {
+                let o = dialogs::update(ctx, self.updates.state());
+                if o == Outcome::Accept {
+                    let page = self.updates.newer().map(|r| r.page.as_str());
+                    ctx.open_url(egui::OpenUrl::new_tab(page.unwrap_or(updates::PAGE)));
                 }
                 o
             }
@@ -1011,6 +1038,8 @@ impl MishApp {
                 ui.menu_button(tr("menu-window"), |ui| self.window_menu(ui));
                 ui.menu_button(tr("menu-help"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Shortcuts));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::CheckUpdates));
                 });
                 if let Some(s) = &self.session {
                     ui.add_space(12.0);
@@ -1066,8 +1095,9 @@ impl MishApp {
         self.session.as_ref().is_some_and(Session::is_dirty)
     }
 
-    fn status_bar(&self, ui: &mut egui::Ui) {
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
         let p = self.theme().palette();
+        let mut show_update = false;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let software = self.adapter.is_empty() || self.adapter.starts_with('!');
@@ -1115,8 +1145,17 @@ impl MishApp {
                     &[("version", env!("CARGO_PKG_VERSION").into())],
                 );
                 ui.label(egui::RichText::new(version).size(11.0).color(p.text_faint));
+                if let Some(r) = self.updates.newer() {
+                    ui.add_space(8.0);
+                    let text = trf("update-found", &[("version", r.version.to_string().into())]);
+                    let text = egui::RichText::new(text).size(11.0).color(p.text);
+                    show_update = ui.link(text).clicked();
+                }
             });
         });
+        if show_update && !self.dialog.is_open() {
+            self.dialog = Dialog::Update;
+        }
     }
 }
 
@@ -1128,6 +1167,7 @@ impl eframe::App for MishApp {
             v.poll();
         }
         self.poll_jobs();
+        self.updates.poll();
         self.queue.poll();
         self.follow_playback(&ctx);
         self.handle_drops(&ctx);

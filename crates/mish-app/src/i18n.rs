@@ -273,6 +273,7 @@ pub(crate) mod tests {
         "size",
         "solid",
         "unit",
+        "update",
         "unsaved",
         "app",
         "button",

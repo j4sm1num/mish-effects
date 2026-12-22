@@ -123,4 +123,4 @@ Targets, not results. Reference machines: an Apple M-series Mac with 16 GB, a PC
 - **Projects.** Opening a project never runs anything. Scripts need consent. Paths from archives cannot escape the allowed folders.
 - **User data.** Atomic writes, a command journal, autosave history, integrity checks on open. An older version never damages a file from a newer one.
 - **Supply chain.** `cargo deny` for licenses and advisories, pinned versions, SBOMs and signed releases.
-- **Privacy.** No telemetry. Crash reports are saved locally and sent only by the user after seeing the content. The program does not go online without a user action.
+- **Privacy.** No telemetry. Crash reports are saved locally and sent only by the user after seeing the content. The program goes online only to look for updates: when asked to, or at start if the user chose that on the first run. The request to GitHub says nothing about the user or their projects.
