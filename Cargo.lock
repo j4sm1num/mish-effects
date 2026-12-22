@@ -5893,6 +5893,7 @@ dependencies = [
  "image",
  "resvg",
  "serde_json",
+ "yaml-rust2",
 ]
 
 [[package]]

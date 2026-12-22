@@ -20,3 +20,4 @@
 - Rectangles, ellipses, polygons and stars become paths (Ctrl+Alt+B, ⌘⌥B) without a change to the picture, also while they move.
 - Several selected vertices have a box around them, to scale and turn them together, and their position, size and turn as numbers in the Properties panel.
 - Shapes are drawn the same on every system: the tips of outlined stars depended on the last bit of a number, by twice what a pixel may be off.
+- Installers carry conda-forge's FFmpeg on every system, and the source of every library in them is known, checked and kept: `cargo xtask sources` puts it into one archive for a release (ADR 013).

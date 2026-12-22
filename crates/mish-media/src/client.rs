@@ -18,6 +18,11 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+/// Where distributions keep the drivers for video decoding on the GPU.
+#[cfg(target_os = "linux")]
+const VA_DRIVERS: &str = "/usr/lib/x86_64-linux-gnu/dri:/usr/lib/aarch64-linux-gnu/dri:\
+/usr/lib64/dri:/usr/lib64/dri-nonfree:/usr/lib/dri:/usr/lib/dri-freeworld";
+
 /// Name of the helper executable, without the platform suffix.
 pub const HELPER_NAME: &str = "mish-media-helper";
 /// Environment variable that points at the helper explicitly.
@@ -247,6 +252,12 @@ impl MediaClient {
             use std::os::windows::process::CommandExt;
             // CREATE_NO_WINDOW: the application has no console, so the helper would open one.
             command.creation_flags(0x0800_0000);
+        }
+        // The packages have a libva of their own, which looks for the graphics drivers where
+        // it was built. They are the system's.
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("LIBVA_DRIVERS_PATH").is_none() {
+            command.env("LIBVA_DRIVERS_PATH", VA_DRIVERS);
         }
         let mut child = command.spawn().map_err(MediaError::Spawn)?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {

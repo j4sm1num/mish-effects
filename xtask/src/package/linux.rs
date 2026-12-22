@@ -6,7 +6,7 @@
 //! `.mish` files are where every desktop looks for them.
 
 use super::{
-    Job, PROGRAMS, copy, copy_tree, entries, files_below, licenses, make_dir, tool, write,
+    Job, PROGRAMS, copy, copy_tree, entries, files_below, licenses, make_dir, sources, tool, write,
 };
 use crate::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,7 +66,17 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
         .ok_or("FFMPEG_DIR has to name the FFmpeg the media helper was built with")?;
     let mut libs: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut system: BTreeSet<String> = BTreeSet::new();
-    let mut open: Vec<PathBuf> = PROGRAMS.iter().map(|p| home.join(p)).collect();
+    // Only the media helper uses them: what the other programs need is the system's, even if
+    // the same is there, like the compiler's runtime.
+    let helper = home.join("mish-media-helper");
+    for p in PROGRAMS
+        .iter()
+        .map(|p| home.join(p))
+        .filter(|p| *p != helper)
+    {
+        system.extend(needed(&tool("readelf", &[&"-d", &p])?));
+    }
+    let mut open = vec![helper.clone()];
     while let Some(file) = open.pop() {
         for name in needed(&tool("readelf", &[&"-d", &file])?) {
             let theirs = from.join(&name);
@@ -85,7 +95,6 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
         return Err(format!("no FFmpeg libraries from {}", from.display()));
     }
     // They find each other in their own folder, whatever the system has.
-    let helper = home.join("mish-media-helper");
     tool(
         "patchelf",
         &[&"--force-rpath", &"--set-rpath", &"$ORIGIN/lib", &helper],
@@ -133,11 +142,12 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
 
     let arch = std::env::consts::ARCH;
     let base = format!("mish-effects-{}-linux-{arch}", job.version);
-    let made = vec![
+    let mut made = vec![
         deb(job, &stage, &base, &depends(&system, glibc)?)?,
         rpm(job, &stage, &base)?,
         archive(job, &stage, &base)?,
     ];
+    made.extend(sources::recipes(job, &real)?);
     println!(
         "package: {} libraries inside, runs with glibc {}.{} and later",
         real.len(),

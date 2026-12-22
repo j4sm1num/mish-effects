@@ -19,14 +19,15 @@ Settings stay in the system's settings folder (`mish-effects`).
 
 The application, the command line tool and the media helper, with the FFmpeg libraries the
 helper was built with. The machine's own FFmpeg is never used, and nothing else has to be
-installed. The code is in `xtask/src/package.rs` and one file per system next to it; menu
+installed. For a package that is passed on they are conda-forge's (`MISH_FFMPEG=conda` in
+`scripts/ci-ffmpeg.sh`), which say where the source of each library is; next to the
+installer is a `-library-recipes.tar.gz` with that ([ADR 013](adr/013-libraries-and-their-source.md)). The code is in `xtask/src/package.rs` and one file per system next to it; menu
 entry, file type and `Info.plist` are in `packaging/`.
 
 - **macOS.** Every library the programs reach outside the system goes into
   `Contents/Frameworks`, all references are turned to it, and the task fails if one still
   points out of the application. `LSMinimumSystemVersion` is the newest system any part
-  asks for. Homebrew's FFmpeg asks for the system it was built on, so packages for others
-  are built with conda-forge's (`MISH_FFMPEG=conda` in `scripts/ci-ffmpeg.sh`).
+  asks for; Homebrew's FFmpeg asks for the system it was built on.
 - **Linux.** Programs and libraries are in `/usr/lib/mish-effects`. `FFMPEG_DIR` has to
   name the FFmpeg used for the build. The package asks for the glibc its parts ask for, so
   it is built on the oldest system there is; an unknown system library stops the task.
@@ -66,7 +67,16 @@ powershell -ExecutionPolicy Bypass -File scripts/package-smoke-windows.ps1 (Get-
   Security first. Notarization is not done yet.
   The Windows installer is not signed either: SmartScreen warns about it until it is.
 - **Source of the libraries.** FFmpeg, x264 and x265 are under the GPL: whoever gets the
-  installer must be able to get their source for the same versions. Their licenses are in
-  the package; the source archives have to be put next to the installers.
+  installer must be able to get the source of everything linked together there, in the same
+  versions. Start the `package` workflow by hand: its last job makes
+  `mish-effects-<version>-library-sources.tar` from the recipes of all installers. Attach
+  it to the same release. On one machine:
+
+  ```sh
+  cargo xtask sources path/to/*-library-recipes.tar.gz
+  ```
+
+  An archive that its authors no longer give out, or have packed again, stops it: see
+  `ELSEWHERE` and `PACKED_AGAIN` in `xtask/src/package/sources.rs`.
 - **Later** (docs/ROADMAP.md, phase 16): one image for both kinds of Mac, AppImage,
   Flatpak, ARM Linux, updates.

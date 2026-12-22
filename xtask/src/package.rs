@@ -3,11 +3,14 @@
 //! (docs/PACKAGING.md). macOS gets an application in a disk image, Linux a .deb, an .rpm
 //! and an archive, Windows an installer. FFmpeg's libraries go in, so nothing else has to be installed.
 
+mod conda;
 mod linux;
 mod macos;
+pub mod sources;
 mod windows;
 
 use crate::{Result, cargo, step};
+use conda::Environment;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -139,8 +142,10 @@ fn licenses(job: &Job, libs: &[PathBuf], dir: &Path) -> Result {
         &job.root.join("assets/fonts/OFL.txt"),
         &dir.join("IBM-Plex-OFL.txt"),
     )?;
+    let env = libs.first().map(|l| Environment::around(l)).transpose()?;
+    let env = env.flatten();
     for lib in libs {
-        let found = license_files(lib)?;
+        let found = license_files(lib, env.as_ref())?;
         if found.is_empty() {
             return Err(format!("no license found for {}", lib.display()));
         }
@@ -166,43 +171,22 @@ fn is_license(p: &Path) -> bool {
             .any(|k| n.starts_with(k))
 }
 
-/// The license files of the package a library came from: next to its `lib` folder
-/// (Homebrew, the Linux and Windows builds of FFmpeg), or in conda's package.
-fn license_files(lib: &Path) -> Result<Vec<PathBuf>> {
+/// The license files of the package a library came from: in conda's package, or next to its
+/// `lib` folder (Homebrew, other builds of FFmpeg).
+fn license_files(lib: &Path, env: Option<&Environment>) -> Result<Vec<PathBuf>> {
+    if let Some(env) = env {
+        let mut found = Vec::new();
+        if let Some(p) = env.owner(lib) {
+            files_below(&p.dir.join("info/licenses"), &mut found)?;
+            found.extend(p.licenses.iter().filter(|f| f.is_file()).cloned());
+        }
+        return Ok(found);
+    }
     let Some(home) = lib.parent().and_then(Path::parent) else {
         return Ok(Vec::new());
     };
-    let meta = home.join("conda-meta");
-    if !meta.is_dir() {
-        return Ok(entries(home)?
-            .into_iter()
-            .filter(|p| is_license(p))
-            .collect());
-    }
-    let name = format!(
-        "lib/{}",
-        lib.file_name().unwrap_or_default().to_string_lossy()
-    );
-    for m in entries(&meta)? {
-        if m.extension().is_none_or(|e| e != "json") {
-            continue;
-        }
-        let v: serde_json::Value =
-            serde_json::from_str(&read(&m)?).map_err(|e| format!("{}: {e}", m.display()))?;
-        let has = v["files"]
-            .as_array()
-            .is_some_and(|f| f.iter().any(|f| *f == name));
-        let source = v["link"]["source"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .or(v["extracted_package_dir"].as_str());
-        if let (true, Some(dir)) = (has, source) {
-            let mut found = Vec::new();
-            files_below(&Path::new(dir).join("info/licenses"), &mut found)?;
-            return Ok(found);
-        }
-    }
-    Ok(Vec::new())
+    let all = entries(home)?.into_iter();
+    Ok(all.filter(|p| is_license(p)).collect())
 }
 
 fn files_below(dir: &Path, out: &mut Vec<PathBuf>) -> Result {

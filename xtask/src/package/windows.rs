@@ -5,7 +5,7 @@
 //! Windows looks for a program's libraries in the program's own folder first, so the
 //! machine's own FFmpeg does not matter.
 
-use super::{Job, PROGRAMS, copy, licenses, make_dir, tool};
+use super::{Job, PROGRAMS, copy, licenses, make_dir, sources, tool};
 use crate::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -134,7 +134,11 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
         ],
     )?;
     println!("package: {count} libraries inside, runs on Windows 10 and later");
-    Ok(vec![job.out.join(name + ".exe")])
+    let made = job.out.join(name + ".exe");
+    Ok([Some(made), sources::recipes(job, &real)?]
+        .into_iter()
+        .flatten()
+        .collect())
 }
 
 fn file_name(p: &Path) -> String {
