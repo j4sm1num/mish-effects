@@ -39,7 +39,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 - **Media:** H.264, HEVC, AV1, VP9, ProRes, DNxHR and more, decoded in hardware where possible, in a process of its own, so a broken file does not take the project down. Frame-accurate, also with a variable frame rate.
 - **Sound:** plays in step with the picture, with keyframed levels, meters and waveforms in the timeline.
 - **Export:** H.264, HEVC, ProRes, PNG, EXR and WAV from a render queue or the command line.
-- **Safety:** every edit goes into a journal next to the project and is there again after a crash.
+- **Safety:** every edit goes into a journal and is there again after a crash, also in a project that was never saved. Earlier versions are kept while you work and with every save. A project open in another window opens as a copy.
 
 In the engine, but without a control in the window until version 0.1: 16 and 32 bits, colour management with ACES 1.3 and 2.0, interpretation of footage and proxies.
 

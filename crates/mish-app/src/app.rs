@@ -21,14 +21,20 @@ use crate::workspace::{Preset, Workspace, Workspaces};
 use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Vec2};
 use egui_dock::{DockArea, DockState};
 use mish_core::Id;
+use mish_project::store::Store;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
+use std::time::Duration;
 
 /// What the command line asked for.
 #[derive(Default)]
 pub struct Launch {
     pub session: Option<Session>,
+    /// The program's data folder, for earlier versions and projects never saved.
+    pub store: Option<Store>,
+    /// The project asked for is open in another window.
+    pub in_use: Option<PathBuf>,
     /// The GPU line of the status bar.
     pub adapter: String,
     pub screenshot: Option<PathBuf>,
@@ -125,6 +131,13 @@ pub struct MishApp {
     waves: crate::waveforms::Waveforms,
     /// The unsaved changes are given up once the project is replaced or the window closes.
     abandon: bool,
+    store: Option<Store>,
+    /// What to do once the save under way has worked.
+    after_save: Option<After>,
+    /// Projects never saved, left behind by a killed program.
+    left_behind: Vec<Session>,
+    /// They are still to be shown to the user.
+    offer_left: bool,
 }
 
 #[cfg(test)]
@@ -154,6 +167,8 @@ mod region_tests;
 mod retime;
 #[cfg(test)]
 mod retime_tests;
+#[cfg(test)]
+mod safety_tests;
 #[cfg(test)]
 mod scenario;
 #[cfg(test)]
@@ -264,6 +279,7 @@ impl MishApp {
             Some("unsaved") => Dialog::Unsaved(After::Quit),
             Some("graph" | "speed") => Dialog::None,
             _ if shown.is_some() => Dialog::None,
+            _ if launch.in_use.is_some() => Dialog::InUse(launch.in_use.unwrap_or_default()),
             _ if settings.answered() => Dialog::None,
             _ => Dialog::Welcome,
         };
@@ -280,7 +296,11 @@ impl MishApp {
         });
         let mut app = MishApp {
             dock,
-            session: Some(launch.session.unwrap_or_else(Session::untitled)),
+            session: Some(
+                launch
+                    .session
+                    .unwrap_or_else(|| Session::untitled_in(launch.store.clone())),
+            ),
             active_comp,
             adapter: launch.adapter,
             screenshot: launch.screenshot,
@@ -317,8 +337,15 @@ impl MishApp {
             clipboard_keys: ClipboardKeys::default(),
             waves: crate::waveforms::Waveforms::new(cc.egui_ctx.clone()),
             abandon: false,
+            store: launch.store,
+            after_save: None,
+            left_behind: Vec::new(),
+            offer_left: false,
         };
         app.apply_settings(&cc.egui_ctx);
+        if let Some(store) = app.store.clone() {
+            app.jobs.look_for_unsaved(store);
+        }
         // Asked for by the user on the first run or in the settings.
         if app.settings.answered() && app.settings.updates == Some(Mode::AtStart) {
             app.updates.check();
@@ -372,6 +399,7 @@ impl MishApp {
             Action::SaveAs => {
                 self.save_as();
             }
+            Action::Versions => self.versions_dialog(),
             Action::Import => self.import_dialog(),
             Action::Export => self.export_dialog(),
             Action::NewComp => {
@@ -790,6 +818,10 @@ impl MishApp {
         match a {
             Action::Save | Action::SaveAs | Action::Import | Action::NewComp => s.is_some(),
             Action::Export => self.comp_info().is_some(),
+            Action::Versions => {
+                self.store.is_some()
+                    && (!self.left_behind.is_empty() || s.is_some_and(|s| s.path.is_some()))
+            }
             Action::NewProject | Action::OpenProject => !self.jobs.busy(),
             Action::CompSettings
             | Action::NewText
@@ -907,6 +939,7 @@ impl MishApp {
             | Action::CheckUpdates
             | Action::OpenProject
             | Action::SaveAs
+            | Action::Versions
             | Action::Import
             | Action::Export
             | Action::NewComp
@@ -990,7 +1023,7 @@ impl MishApp {
                     Outcome::Save => {
                         self.dialog = Dialog::None;
                         if self.save() {
-                            self.go(after);
+                            self.after_save = Some(after);
                         }
                         return;
                     }
@@ -1002,6 +1035,27 @@ impl MishApp {
                     }
                     o => o,
                 }
+            }
+            Dialog::InUse(path) => {
+                let path = path.clone();
+                let o = dialogs::in_use(ctx, &path);
+                if o == Outcome::Accept {
+                    self.dialog = Dialog::None;
+                    self.leave(After::Copy {
+                        source: path.clone(),
+                        original: path,
+                    });
+                    return;
+                }
+                o
+            }
+            Dialog::Versions(st) => {
+                let o = dialogs::versions(ctx, st, &self.left_behind);
+                if let Some(choice) = st.choice.take() {
+                    self.recover(choice);
+                    return;
+                }
+                o
             }
             Dialog::Comp(form) => {
                 let o = dialogs::comp(ctx, form);
@@ -1137,6 +1191,7 @@ impl MishApp {
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Save));
                     clicked = clicked.or(self.menu_item(ui, Action::SaveAs));
+                    clicked = clicked.or(self.menu_item(ui, Action::Versions));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Import));
                     clicked = clicked.or(self.menu_item(ui, Action::Export));
@@ -1404,6 +1459,7 @@ impl eframe::App for MishApp {
             v.poll();
         }
         self.poll_jobs();
+        self.poll_save();
         self.updates.poll();
         self.queue.poll();
         self.follow_playback(&ctx);
@@ -1484,6 +1540,11 @@ impl eframe::App for MishApp {
                 s.apply_in(cmd, gesture);
             }
             s.flush_journal();
+            let minutes = self.settings.version_minutes;
+            let every = Duration::from_secs(u64::from(minutes) * 60);
+            if let Some(wait) = s.keep_version(every) {
+                ctx.request_repaint_after(wait);
+            }
         }
         for r in requests {
             self.handle_request(r);

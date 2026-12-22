@@ -28,6 +28,7 @@ action-save = Save
 action-new-project = New Project
 action-open = Open Project
 action-save-as = Save As
+action-versions = Recover an Earlier Version
 action-import = Import
 action-export = Export
 action-new-comp = New Composition
@@ -430,6 +431,8 @@ status-undone = Undone: { $what }
 status-redone = Redone: { $what }
 status-saved = Saved { $path }
 status-save-failed = Could not save: { $why }
+status-saving = Saving { $path }…
+status-save-in-use = Not saved: { $path } is open in another window
 status-journal-failed = Crash journal unavailable: { $why }
 status-software-gpu = Software rendering, no hardware GPU found · { $adapter }
 status-no-gpu = No GPU renderer
@@ -466,6 +469,34 @@ unsaved-title = Save changes to { $name }?
 unsaved-body = Your changes will be lost if you do not save them.
 unsaved-save = Save
 unsaved-discard = Don't Save
+copy-name = { $name } (copy)
+in-use-title = { $name } is open in another window
+in-use-body = Two windows would overwrite each other's work. You can open a copy as it was last saved; the project itself stays as it is.
+in-use-copy = Open a Copy
+unsaved-found-title = Projects That Were Never Saved
+unsaved-found-body = The program closed before these projects were saved. Everything done in them is here.
+unsaved-found-open = Open
+unsaved-found-delete = Delete
+unsaved-found-sure = Delete for good?
+unsaved-found-later = Later
+versions-title = Earlier Versions
+versions-body = A version opens as a copy, and the project stays as it is. Save the copy where you like.
+versions-none = There are none yet. One is kept with every save, and while you work.
+versions-open = Open a Copy
+size-kb = { $n } KB
+ago-now = just now
+ago-minutes = { $n ->
+        [one] a minute ago
+       *[other] { $n } minutes ago
+    }
+ago-hours = { $n ->
+        [one] an hour ago
+       *[other] { $n } hours ago
+    }
+ago-days = { $n ->
+        [one] a day ago
+       *[other] { $n } days ago
+    }
 dialog-open-title = Open a project
 dialog-save-title = Save the project
 dialog-import-title = Import files
@@ -544,6 +575,13 @@ settings-scale = Interface scale
 settings-scale-reset = Reset
 settings-keyboard = Keyboard
 settings-edit-shortcuts = Edit shortcuts…
+settings-versions = Earlier versions of projects
+settings-versions-every = { $n ->
+        [0] Only when saving
+        [one] Every minute
+       *[other] Every { $n } min
+    }
+settings-versions-hint = Kept in the program's own folder. Your project file changes only when you save it.
 settings-updates = Check for updates
 
 theme-graphite = Graphite

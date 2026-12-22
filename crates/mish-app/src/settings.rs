@@ -21,6 +21,10 @@ const OLD_THEME_KEY: &str = "theme";
 pub const SCALE_MIN: f32 = 1.0;
 pub const SCALE_MAX: f32 = 3.0;
 
+/// Minutes between earlier versions of a project that can be chosen; 0 keeps only those
+/// that were saved.
+pub const VERSION_MINUTES: [u32; 5] = [0, 1, 5, 15, 30];
+
 /// What playback runs over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -120,6 +124,8 @@ pub struct Settings {
     pub columns: Columns,
     /// When to look for updates; `None` until the user has said.
     pub updates: Option<updates::Mode>,
+    /// Keep a version of a changed project this often; one of [`VERSION_MINUTES`].
+    pub version_minutes: u32,
 }
 
 impl Default for Settings {
@@ -134,6 +140,7 @@ impl Default for Settings {
             preview: Preview::default(),
             columns: Columns::default(),
             updates: None,
+            version_minutes: 5,
         }
     }
 }
@@ -198,6 +205,13 @@ impl Settings {
         if let Some(v) = field("updates") {
             s.updates = serde_json::from_value(v).unwrap_or(None);
         }
+        let minutes = field("version_minutes").and_then(|v| v.as_u64());
+        if let Some(m) = VERSION_MINUTES
+            .iter()
+            .find(|m| Some(u64::from(**m)) == minutes)
+        {
+            s.version_minutes = *m;
+        }
         s
     }
 
@@ -228,6 +242,7 @@ mod tests {
             .insert("app.palette".into(), vec!["Primary+P".into()]);
         s.welcomed = true;
         assert!(!s.answered(), "nobody chose how to look for updates");
+        s.version_minutes = 0;
         s.updates = Some(updates::Mode::AtStart);
         assert!(s.answered());
         let json = serde_json::to_string(&s).expect("json");
@@ -237,7 +252,7 @@ mod tests {
     #[test]
     fn broken_fields_fall_back_one_by_one() {
         let s = Settings::from_json(
-            r#"{"language":"klingon","theme":"black","scale":9,"shortcuts":5,"welcomed":true,"updates":"hourly"}"#,
+            r#"{"language":"klingon","theme":"black","scale":9,"shortcuts":5,"welcomed":true,"updates":"hourly","version_minutes":7}"#,
         );
         assert_eq!(s.language, None);
         assert_eq!(s.theme, Theme::Black);
@@ -245,6 +260,7 @@ mod tests {
         assert!(s.shortcuts.is_empty());
         assert!(s.welcomed);
         assert_eq!(s.updates, None);
+        assert_eq!(s.version_minutes, 5);
         assert_eq!(Settings::from_json("not json"), Settings::default());
         assert_eq!(Settings::from_json("[]"), Settings::default());
     }

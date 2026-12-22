@@ -4,9 +4,10 @@
 //! are read; results come back through [`Jobs::poll`].
 
 use crate::i18n::tr;
-use crate::session::Session;
+use crate::session::{Access, OpenError, Session};
 use mish_core::project::Footage;
 use mish_media::client::{MediaClient, OpenOptions};
+use mish_project::store::Store;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -24,7 +25,8 @@ pub fn pick_project() -> Option<PathBuf> {
         .pick_file()
 }
 
-pub fn pick_save(current: Option<&Path>) -> Option<PathBuf> {
+/// Where to save; `title` names a project that has no file yet.
+pub fn pick_save(current: Option<&Path>, title: &str) -> Option<PathBuf> {
     let mut d = rfd::FileDialog::new()
         .set_title(tr("dialog-save-title"))
         .add_filter(tr("dialog-filter-project"), &["mish"]);
@@ -37,7 +39,7 @@ pub fn pick_save(current: Option<&Path>) -> Option<PathBuf> {
                 d = d.set_file_name(name.to_string_lossy());
             }
         }
-        None => d = d.set_file_name(format!("{}.mish", tr("untitled"))),
+        None => d = d.set_file_name(format!("{title}.mish")),
     }
     d.save_file().map(|p| {
         if p.extension().is_some() {
@@ -74,7 +76,9 @@ pub fn pick_media() -> Vec<PathBuf> {
 pub type Imported = (PathBuf, Result<(String, Footage), String>);
 
 pub enum Done {
-    Opened(PathBuf, Result<Box<Session>, String>),
+    Opened(PathBuf, Result<Box<Session>, OpenError>),
+    /// Projects never saved that a killed program left behind.
+    LeftBehind(Vec<Session>),
     Imported(Vec<Imported>),
 }
 
@@ -116,15 +120,42 @@ impl Jobs {
         }
     }
 
+    /// Open a copy of a project that has no file: of `source`, which is `original` or an
+    /// earlier version of it.
+    pub fn open_copy(
+        &mut self,
+        source: PathBuf,
+        original: PathBuf,
+        name: String,
+        store: Option<Store>,
+    ) {
+        self.spawn(move || {
+            let r = Session::copy(&source, &original, name, store).map(Box::new);
+            Done::Opened(source, r)
+        });
+    }
+
+    /// Look for projects that were never saved.
+    pub fn look_for_unsaved(&mut self, store: Store) {
+        self.spawn(move || {
+            let places = store.left_behind().into_iter();
+            Done::LeftBehind(
+                places
+                    .filter_map(|p| Session::left_behind(p, store.clone()))
+                    .collect(),
+            )
+        });
+    }
+
     /// Open a project; `saved` leaves out changes a journal has that were not saved.
-    pub fn open(&mut self, path: PathBuf, saved: bool) {
+    pub fn open(&mut self, path: PathBuf, saved: bool, access: Access) {
         self.spawn(move || {
             let open = if saved {
                 Session::open_saved
             } else {
                 Session::open
             };
-            let r = open(&path).map(Box::new);
+            let r = open(&path, &access).map(Box::new);
             Done::Opened(path, r)
         });
     }

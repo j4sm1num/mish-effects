@@ -82,7 +82,7 @@ fn a_timeline_of_500_layers_stays_within_the_frame_budget() {
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join("500-layers.mish");
     mish_project::save(&project(500), &file).expect("save");
-    let session = Session::open(&file).expect("open");
+    let session = Session::open(&file, &crate::session::Access::default()).expect("open");
 
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
@@ -90,6 +90,8 @@ fn a_timeline_of_500_layers_stays_within_the_frame_budget() {
         &cc,
         Launch {
             session: Some(session),
+            store: None,
+            in_use: None,
             adapter: "test".into(),
             screenshot: None,
             theme: None,

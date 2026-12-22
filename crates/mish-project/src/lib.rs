@@ -6,13 +6,15 @@
 //! Saving is atomic: the new file is written next to the old one, flushed to disk and
 //! renamed over it, so a crash leaves either the old or the new project, never a mix.
 //! Between saves, every change is appended to a journal (see [`journal`]) and can be
-//! replayed after a crash.
+//! replayed after a crash. Earlier versions and projects never saved are kept in the
+//! program's own data folder (see [`store`]).
 #![forbid(unsafe_code)]
 
 pub mod collect;
 pub mod journal;
 pub mod paths;
 pub mod relink;
+pub mod store;
 
 use mish_core::project::{Comp, CompSettings, Item, ItemKind};
 use mish_core::{CmdError, FrameRate, Id, Project, Time};

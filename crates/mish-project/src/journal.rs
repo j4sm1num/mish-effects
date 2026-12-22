@@ -8,9 +8,11 @@
 //! is not replayed.
 //!
 //! A program with a window writes through a [`Writer`]: flushing to disk takes
-//! milliseconds, which a drag that changes the project on every frame does not have.
+//! milliseconds, which a drag that changes the project on every frame does not have. The
+//! writer saves the project too, so a save and the changes around it stay in order.
 
-use crate::{LoadError, base_dir, from_bytes};
+use crate::store::History;
+use crate::{LoadError, base_dir, from_bytes, to_bytes, write_atomic};
 use mish_core::{Doc, Event, Project};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
@@ -19,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
+use std::time::SystemTime;
 
 pub const JOURNAL_VERSION: u32 = 1;
 
@@ -67,7 +70,7 @@ impl Journal {
         };
         let mut line = serde_json::to_vec(&header).map_err(std::io::Error::other)?;
         line.push(b'\n');
-        crate::write_atomic(path, &line)?;
+        write_atomic(path, &line)?;
         Journal::append_to(path, line.len() as u64)
     }
 
@@ -147,13 +150,35 @@ enum Op {
     Start(PathBuf, Option<Arc<Vec<u8>>>),
     Resume(PathBuf, u64),
     Append(Vec<Event>),
+    Save(Save),
+    Keep(Project, PathBuf, History),
     Discard,
     Settle(Sender<()>),
 }
 
-/// Writes a journal on a thread of its own, in the order it is asked to. Events that could
-/// not be written (a full disk, a folder that is not writable) are kept and tried again
-/// with the next ones.
+/// A project to be saved.
+#[derive(Debug)]
+pub struct Save {
+    /// As it was when it was asked for; changes made since come after it.
+    pub project: Project,
+    pub path: PathBuf,
+    /// The caller's name for this state, given back in [`Saved`].
+    pub revision: u64,
+    /// Where the versions before and after go.
+    pub history: Option<History>,
+}
+
+/// How a save ended.
+#[derive(Debug)]
+pub struct Saved {
+    pub path: PathBuf,
+    pub revision: u64,
+    pub result: Result<(), String>,
+}
+
+/// Writes a journal and saves the project on a thread of its own, in the order it is asked
+/// to. Events that could not be written (a full disk, a folder that is not writable) are
+/// kept and tried again with the next ones.
 #[derive(Debug, Default)]
 pub struct Writer {
     worker: Option<Worker>,
@@ -163,11 +188,12 @@ pub struct Writer {
 struct Worker {
     ops: Sender<Op>,
     problems: Receiver<String>,
+    saved: Receiver<Saved>,
     thread: JoinHandle<()>,
 }
 
 impl Writer {
-    /// A fresh journal at `path`; see [`Journal::create`].
+    /// A fresh journal at `path`, made when the first events come; see [`Journal::create`].
     pub fn start(&mut self, path: PathBuf, base: Option<Arc<Vec<u8>>>) {
         self.send(Op::Start(path, base));
     }
@@ -181,7 +207,29 @@ impl Writer {
         self.send(Op::Append(events));
     }
 
-    /// Remove the journal: its events are saved, or not wanted.
+    /// Save the project. If that works, the journal ends, for all its events are in the
+    /// file, and events that come later start one next to the saved file. If not, the
+    /// journal goes on.
+    pub fn save(&mut self, what: Save) {
+        self.send(Op::Save(what));
+    }
+
+    /// A save that ended since the last call, oldest first.
+    pub fn saved(&self) -> Option<Saved> {
+        self.worker.as_ref()?.saved.try_recv().ok()
+    }
+
+    /// There is no thread to do the work: it could not start, or it failed.
+    pub fn has_stopped(&self) -> bool {
+        self.worker.as_ref().is_none_or(|w| w.thread.is_finished())
+    }
+
+    /// Put the project as it is now, whose file is `path`, among its earlier versions.
+    pub fn keep(&mut self, project: Project, path: PathBuf, history: History) {
+        self.send(Op::Keep(project, path, history));
+    }
+
+    /// Remove the journal: its events are not wanted.
     pub fn discard(&mut self) {
         self.send(Op::Discard);
     }
@@ -204,13 +252,15 @@ impl Writer {
         if self.worker.is_none() {
             let (ops, rx) = mpsc::channel();
             let (tx, problems) = mpsc::channel();
+            let (saves, saved) = mpsc::channel();
             let started = std::thread::Builder::new()
                 .name("mish-journal".into())
-                .spawn(move || write_loop(&rx, &tx));
+                .spawn(move || write_loop(&rx, &tx, &saves));
             let Ok(thread) = started else { return };
             self.worker = Some(Worker {
                 ops,
                 problems,
+                saved,
                 thread,
             });
         }
@@ -229,7 +279,7 @@ impl Drop for Writer {
     }
 }
 
-fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>) {
+fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>, saves: &Sender<Saved>) {
     /// Where the journal is, or how to make it.
     enum Place {
         None,
@@ -283,6 +333,35 @@ fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>) {
                     }
                 }
             }
+            Op::Save(s) => {
+                let result = match replace(&s) {
+                    Ok(bytes) => {
+                        // What came before the save is in the file.
+                        waiting.clear();
+                        let next = Place::Wanted(journal_path(&s.path), Some(Arc::new(bytes)));
+                        if let Place::Open(j) = std::mem::replace(&mut place, next)
+                            && let Err(e) = j.discard()
+                        {
+                            tell(e);
+                        }
+                        Ok(())
+                    }
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = saves.send(Saved {
+                    path: s.path,
+                    revision: s.revision,
+                    result,
+                });
+            }
+            Op::Keep(project, path, history) => {
+                let kept = to_bytes(&project, &base_dir(&path))
+                    .map_err(std::io::Error::other)
+                    .and_then(|b| history.keep(&b, SystemTime::now()));
+                if let Err(e) = kept {
+                    eprintln!("warning: version of {} not kept: {e}", path.display());
+                }
+            }
             Op::Discard => {
                 waiting.clear();
                 if let Place::Open(j) = std::mem::replace(&mut place, Place::None)
@@ -296,6 +375,28 @@ fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>) {
             }
         }
     }
+}
+
+/// Save a project over its file. The version that was there joins the earlier ones first,
+/// whoever wrote it, and the new one after. Trouble with those does not stop the save.
+fn replace(s: &Save) -> Result<Vec<u8>, crate::SaveError> {
+    let bytes = to_bytes(&s.project, &base_dir(&s.path))?;
+    let keep = |bytes: &[u8], at| {
+        if let Some(h) = &s.history
+            && let Err(e) = h.keep(bytes, at)
+        {
+            eprintln!("warning: version of {} not kept: {e}", s.path.display());
+        }
+    };
+    if s.history.is_some()
+        && let Ok(old) = std::fs::read(&s.path)
+    {
+        let written = std::fs::metadata(&s.path).and_then(|m| m.modified());
+        keep(&old, written.unwrap_or_else(|_| SystemTime::now()));
+    }
+    write_atomic(&s.path, &bytes)?;
+    keep(&bytes, SystemTime::now());
+    Ok(bytes)
 }
 
 /// What [`recover`] found.

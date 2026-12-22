@@ -5,7 +5,8 @@
 use crate::actions::{Action, Chord, Group, Keymap};
 use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, Icon};
-use crate::settings::{SCALE_MAX, SCALE_MIN, Settings};
+use crate::session::Session;
+use crate::settings::{SCALE_MAX, SCALE_MIN, Settings, VERSION_MINUTES};
 use crate::theme::{LEMON, MEDIUM, SEMIBOLD, Theme};
 use crate::updates::{self, Mode, Problem, Release, State};
 use crate::widgets::{self, ROW};
@@ -14,6 +15,9 @@ use egui::{
 };
 use mish_core::project::CompSettings;
 use mish_core::time::FrameRate;
+use mish_project::store::Version;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[derive(Debug, Default)]
 pub enum Dialog {
@@ -25,6 +29,10 @@ pub enum Dialog {
     Welcome,
     /// The project has unsaved changes and is about to be closed.
     Unsaved(After),
+    /// This project is open in another window.
+    InUse(PathBuf),
+    /// Earlier versions, and projects that were never saved.
+    Versions(VersionsState),
     Comp(CompForm),
     /// What the check for updates found.
     Update,
@@ -38,8 +46,35 @@ pub enum Dialog {
 #[derive(Clone, Debug, PartialEq)]
 pub enum After {
     New,
-    Open(std::path::PathBuf),
+    Open(PathBuf),
+    /// Open a project without a file, made from `source`: the project `original` itself, or
+    /// an earlier version of it.
+    Copy {
+        source: PathBuf,
+        original: PathBuf,
+    },
+    /// Go on with one of the projects a killed program left behind.
+    Recover(usize),
     Quit,
+}
+
+/// Earlier versions to choose from.
+#[derive(Debug, Default)]
+pub struct VersionsState {
+    /// The project they are of; `None` shows only projects that were never saved.
+    pub project: Option<PathBuf>,
+    pub versions: Vec<Version>,
+    /// The project to delete, when the button was pressed once.
+    pub sure: Option<usize>,
+    /// What the user chose, for the application to do.
+    pub choice: Option<Choice>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Choice {
+    Version { source: PathBuf, original: PathBuf },
+    Unsaved(usize),
+    Delete(usize),
 }
 
 /// Frame rates offered for compositions.
@@ -431,6 +466,20 @@ pub fn settings(ctx: &egui::Context, s: &mut Settings) -> Outcome {
                     out = Outcome::Open(Dialog::Shortcuts(ShortcutsState::default()));
                 }
             });
+            section(ui, tr("settings-versions"));
+            ui.horizontal_wrapped(|ui| {
+                for m in VERSION_MINUTES {
+                    let text = trf("settings-versions-every", &[("n", i64::from(m).into())]);
+                    if ui.radio(s.version_minutes == m, text).clicked() {
+                        s.version_minutes = m;
+                    }
+                }
+            });
+            ui.label(
+                egui::RichText::new(tr("settings-versions-hint"))
+                    .size(11.0)
+                    .color(widgets::palette(ui).text_faint),
+            );
             section(ui, tr("settings-updates"));
             update_choice(ui, s);
             ui.add_space(4.0);
@@ -940,6 +989,179 @@ pub fn unsaved(ctx: &egui::Context, project: &str) -> Outcome {
         out = Outcome::Close;
     }
     out
+}
+
+/// The project is open in another window: offer a copy.
+pub fn in_use(ctx: &egui::Context, path: &Path) -> Outcome {
+    let mut out = Outcome::Stay;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let resp = egui::Modal::new(egui::Id::unique("in-use"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(440.0);
+            title(
+                ui,
+                &trf("in-use-title", &[("name", name.into_owned().into())]),
+            );
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(tr("in-use-body")).color(widgets::palette(ui).text_dim));
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let copy =
+                    egui::Button::new(egui::RichText::new(tr("in-use-copy")).color(Color32::BLACK));
+                if ui.add(copy.fill(LEMON)).clicked() {
+                    out = Outcome::Accept;
+                }
+                if ui.button(tr("button-cancel")).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// Projects that were never saved, and the earlier versions of the open one. What the user
+/// picks goes to `st.choice`.
+pub fn versions(ctx: &egui::Context, st: &mut VersionsState, left: &[Session]) -> Outcome {
+    let mut out = Outcome::Stay;
+    let resp = egui::Modal::new(egui::Id::unique("versions"))
+        .frame(frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(520.0);
+            let dim = widgets::palette(ui).text_dim;
+            title(
+                ui,
+                tr(match st.project {
+                    Some(_) => "versions-title",
+                    None => "unsaved-found-title",
+                }),
+            );
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .max_height(420.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if !left.is_empty() {
+                        if st.project.is_some() {
+                            section(ui, tr("unsaved-found-title"));
+                        }
+                        ui.label(egui::RichText::new(tr("unsaved-found-body")).color(dim));
+                        ui.add_space(4.0);
+                    }
+                    for (i, s) in left.iter().enumerate() {
+                        left_row(ui, st, i, s);
+                    }
+                    let Some(project) = st.project.clone() else {
+                        return;
+                    };
+                    let name = project.file_name().unwrap_or_default().to_string_lossy();
+                    ui.add_space(12.0);
+                    ui.label(
+                        egui::RichText::new(name)
+                            .font(FontId::new(13.0, FontFamily::Name(MEDIUM.into()))),
+                    );
+                    let text = match st.versions.is_empty() {
+                        true => "versions-none",
+                        false => "versions-body",
+                    };
+                    ui.label(egui::RichText::new(tr(text)).color(dim));
+                    ui.add_space(4.0);
+                    for v in &st.versions {
+                        let size = trf("size-kb", &[("n", (v.bytes.div_ceil(1024) as i64).into())]);
+                        row(ui, &ago(v.at), &size, |ui| {
+                            if ui.button(tr("versions-open")).clicked() {
+                                st.choice = Some(Choice::Version {
+                                    source: v.path.clone(),
+                                    original: project.clone(),
+                                });
+                            }
+                        });
+                    }
+                });
+            ui.add_space(12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let close = match st.project {
+                    Some(_) => "button-close",
+                    None => "unsaved-found-later",
+                };
+                if ui.button(tr(close)).clicked() {
+                    out = Outcome::Close;
+                }
+            });
+        });
+    if out == Outcome::Stay && resp.should_close() {
+        out = Outcome::Close;
+    }
+    out
+}
+
+/// A line of a list: what it is, more about it in grey, and buttons on the right.
+fn row(ui: &mut Ui, what: &str, more: &str, buttons: impl FnOnce(&mut Ui)) {
+    let p = widgets::palette(ui);
+    let size = Vec2::new(ui.available_width(), ROW + 4.0);
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        buttons(ui);
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(what).color(p.text));
+            ui.add(
+                egui::Label::new(egui::RichText::new(more).size(11.0).color(p.text_faint))
+                    .truncate(),
+            );
+        });
+    });
+}
+
+fn left_row(ui: &mut Ui, st: &mut VersionsState, i: usize, s: &Session) {
+    let project = s.doc.project();
+    // Its compositions tell a project without a name from another.
+    let names: Vec<&str> = project
+        .comps()
+        .filter_map(|(id, _, _)| project.items.get(&id))
+        .map(|item| item.name.as_str())
+        .collect();
+    let what = if names.is_empty() {
+        s.title()
+    } else {
+        names.join(", ")
+    };
+    let what = match what.char_indices().nth(36) {
+        Some((end, _)) => format!("{}…", what[..end].trim_end()),
+        None => what,
+    };
+    let when = s.changed_at().map(ago).unwrap_or_default();
+    row(ui, &what, &when, |ui| {
+        if ui.button(tr("unsaved-found-open")).clicked() {
+            st.choice = Some(Choice::Unsaved(i));
+        }
+        let sure = st.sure == Some(i);
+        let text = if sure {
+            egui::RichText::new(tr("unsaved-found-sure")).color(widgets::palette(ui).warn)
+        } else {
+            egui::RichText::new(tr("unsaved-found-delete"))
+        };
+        if ui.button(text).clicked() {
+            st.sure = (!sure).then_some(i);
+            if sure {
+                st.choice = Some(Choice::Delete(i));
+            }
+        }
+    });
+}
+
+/// How long ago, in the largest unit that fits.
+fn ago(t: SystemTime) -> String {
+    let minutes = t.elapsed().unwrap_or_default().as_secs() / 60;
+    let (key, n) = match minutes {
+        0 => ("ago-now", 0),
+        1..=59 => ("ago-minutes", minutes),
+        60..=1439 => ("ago-hours", minutes / 60),
+        _ => ("ago-days", minutes / 1440),
+    };
+    trf(key, &[("n", (n as i64).into())])
 }
 
 /// Save the panels' layout under a name. `taken` says if a workspace has it already.

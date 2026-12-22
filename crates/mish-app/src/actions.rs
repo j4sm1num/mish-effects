@@ -238,6 +238,7 @@ actions! {
     OpenProject = "file.open", File, "action-open";
     Save = "file.save", File, "action-save";
     SaveAs = "file.save-as", File, "action-save-as";
+    Versions = "file.versions", File, "action-versions";
     Import = "file.import", File, "action-import";
     Export = "file.export", File, "action-export";
     NewComp = "comp.new", Comp, "action-new-comp";
@@ -484,7 +485,7 @@ impl Action {
             Action::Snapshot => keys![Chord::primary(P).shift()],
             Action::Compare => keys![Chord::primary(P).alt()],
             Action::Shortcuts => keys![Chord::primary(Slash)],
-            Action::CheckUpdates => keys![],
+            Action::CheckUpdates | Action::Versions => keys![],
             // Workspaces: the primary key and Alt with 1 to 4, and 0 for the way it was.
             Action::WorkspaceStandard => keys![Chord::primary(Num1).alt()],
             Action::WorkspaceAnimation => keys![Chord::primary(Num2).alt()],

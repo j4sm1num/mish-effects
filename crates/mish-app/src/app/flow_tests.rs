@@ -147,7 +147,7 @@ fn dropped_footage_becomes_a_composition_that_saves_and_opens() {
     let file = dir.join("flow.mish");
     let _ = std::fs::remove_file(&file);
     let s = w.app.session.as_mut().expect("session");
-    s.save_as(&file).expect("saved");
+    assert!(s.save_as_now(&file));
     assert!(file.is_file());
     assert!(!w.app.is_dirty());
     w.app.go(super::After::Open(file.clone()));
@@ -410,7 +410,7 @@ fn recovered_changes_wait_for_an_answer() {
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join("film.mish");
     let mut s = Session::untitled();
-    assert!(s.save_as(&file).is_ok());
+    assert!(s.save_as_now(&file));
     let saved = std::fs::read(&file).expect("saved");
     let id = s.doc.project().peek_id();
     let folder = mish_core::Command::AddFolder {
@@ -426,12 +426,13 @@ fn recovered_changes_wait_for_an_answer() {
     assert!(journal.exists());
 
     // For a picture the project is opened as saved, and nothing is touched.
-    let plain = Session::open_saved(&file).expect("opens");
+    let plain = Session::open_saved(&file, &crate::session::Access::default()).expect("opens");
     assert!(plain.doc.project().items.is_empty() && !plain.is_dirty());
     drop(plain);
     assert!(journal.exists());
 
-    let mut w = Window::new(Session::open(&file).expect("opens"));
+    let mut w =
+        Window::new(Session::open(&file, &crate::session::Access::default()).expect("opens"));
     assert_eq!(w.app.session.as_ref().map(Session::is_dirty), Some(true));
     let mut close = egui::RawInput::default();
     let root = close.viewports.entry(egui::ViewportId::ROOT).or_default();

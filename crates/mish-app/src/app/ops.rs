@@ -4,20 +4,23 @@
 
 use super::MishApp;
 use crate::actions::Action;
-use crate::dialogs::{After, CompForm, Dialog};
+use crate::dialogs::{After, Choice, CompForm, Dialog, VersionsState};
 use crate::files;
 use crate::i18n::{tr, trf};
 use crate::panels::Request;
-use crate::session::{NotSaved, Session};
+use crate::session::{NotSaved, OpenError, Session};
 use mish_core::command::Command;
 use mish_core::project::{CompSettings, ItemKind};
 use mish_core::{Id, Time};
 use std::path::{Path, PathBuf};
 
 impl MishApp {
-    /// Leave the current project for `after`, asking first if it has unsaved changes.
+    /// Leave the current project for `after`, asking first if it has unsaved changes. A save
+    /// under way is waited for.
     pub(super) fn leave(&mut self, after: After) {
-        if self.is_dirty() {
+        if self.session.as_ref().is_some_and(Session::is_saving) {
+            self.after_save = Some(after);
+        } else if self.is_dirty() {
             self.dialog = Dialog::Unsaved(after);
         } else {
             self.go(after);
@@ -27,7 +30,7 @@ impl MishApp {
     /// Do what was waiting for the project to be closed.
     pub(super) fn go(&mut self, after: After) {
         match after {
-            After::New => self.replace_session(Session::untitled()),
+            After::New => self.replace_session(Session::untitled_in(self.store.clone())),
             After::Open(path) => {
                 // Opening the same file again without saving goes back to the saved one.
                 let open = self.session.as_ref().and_then(|s| s.path.as_deref());
@@ -37,7 +40,20 @@ impl MishApp {
                     "status-opening",
                     &[("path", path.display().to_string().into())],
                 ));
-                self.jobs.open(path, saved);
+                let access = self.session.as_ref().map(Session::access);
+                self.jobs.open(path, saved, access.unwrap_or_default());
+            }
+            After::Copy { source, original } => {
+                let name = original.file_stem().unwrap_or_default().to_string_lossy();
+                let name = trf("copy-name", &[("name", name.into_owned().into())]);
+                self.jobs
+                    .open_copy(source, original, name, self.store.clone());
+            }
+            After::Recover(i) => {
+                if i < self.left_behind.len() {
+                    let s = self.left_behind.remove(i);
+                    self.replace_session(s);
+                }
             }
             After::Quit => {
                 if std::mem::take(&mut self.abandon)
@@ -57,7 +73,7 @@ impl MishApp {
         }
     }
 
-    /// Save; a project without a file asks where. False if nothing was saved.
+    /// Start saving; a project without a file asks where. False if nothing is being saved.
     pub(super) fn save(&mut self) -> bool {
         let Some(s) = &mut self.session else {
             return false;
@@ -65,7 +81,68 @@ impl MishApp {
         match s.save() {
             Ok(()) => true,
             Err(NotSaved::NoFile) => self.save_as(),
-            Err(NotSaved::Failed) => false,
+            Err(NotSaved::InUse) => false,
+        }
+    }
+
+    /// See how saving ended, and go on with what waited for it.
+    pub(super) fn poll_save(&mut self) {
+        let Some(s) = &mut self.session else {
+            return;
+        };
+        match s.poll() {
+            Some(true) => {
+                if let Some(after) = self.after_save.take() {
+                    // Changes made since the save began are asked about.
+                    self.leave(after);
+                }
+            }
+            // The status says why; the project stays.
+            Some(false) => self.after_save = None,
+            None if s.is_saving() => {
+                let soon = std::time::Duration::from_millis(30);
+                self.ctx.request_repaint_after(soon);
+            }
+            None => {}
+        }
+    }
+
+    /// The earlier versions of the project, and projects that were never saved.
+    pub(super) fn versions_dialog(&mut self) {
+        let path = self.session.as_ref().and_then(|s| s.path.clone());
+        let versions = match (&self.store, &path) {
+            (Some(store), Some(p)) => store.history(p).versions(),
+            _ => Vec::new(),
+        };
+        self.dialog = Dialog::Versions(VersionsState {
+            project: path,
+            versions,
+            ..VersionsState::default()
+        });
+    }
+
+    /// What was chosen among earlier versions and projects never saved.
+    pub(super) fn recover(&mut self, choice: Choice) {
+        match choice {
+            Choice::Version { source, original } => {
+                self.dialog = Dialog::None;
+                self.leave(After::Copy { source, original });
+            }
+            Choice::Unsaved(i) => {
+                self.dialog = Dialog::None;
+                self.leave(After::Recover(i));
+            }
+            Choice::Delete(i) => {
+                if i < self.left_behind.len() {
+                    self.left_behind.remove(i).abandon();
+                }
+                if let Dialog::Versions(st) = &self.dialog
+                    && st.project.is_none()
+                    && self.left_behind.is_empty()
+                {
+                    self.dialog = Dialog::None;
+                }
+            }
         }
     }
 
@@ -73,7 +150,7 @@ impl MishApp {
         let Some(s) = &mut self.session else {
             return false;
         };
-        match files::pick_save(s.path.as_deref()) {
+        match files::pick_save(s.path.as_deref(), &s.title()) {
             Some(path) => s.save_as(&path).is_ok(),
             None => false,
         }
@@ -112,6 +189,7 @@ impl MishApp {
             old.abandon();
         }
         self.session = Some(s);
+        self.after_save = None;
         self.times.clear();
         self.views.clear();
         self.timelines.clear();
@@ -130,7 +208,16 @@ impl MishApp {
                     self.notice = None;
                     self.replace_session(*s);
                 }
-                files::Done::Opened(path, Err(e)) => {
+                files::Done::LeftBehind(found) => {
+                    self.offer_left = !found.is_empty();
+                    self.left_behind = found;
+                }
+                files::Done::Opened(path, Err(OpenError::InUse)) => {
+                    self.abandon = false;
+                    self.notice = None;
+                    self.dialog = Dialog::InUse(path);
+                }
+                files::Done::Opened(path, Err(OpenError::Failed(e))) => {
                     // The project in the window stays, with its unsaved changes.
                     self.abandon = false;
                     self.notice = Some(trf(
@@ -143,6 +230,11 @@ impl MishApp {
                 }
                 files::Done::Imported(list) => self.add_imported(list),
             }
+        }
+        // After the first-run questions, or whatever else is open.
+        if self.offer_left && !self.dialog.is_open() {
+            self.offer_left = false;
+            self.dialog = Dialog::Versions(VersionsState::default());
         }
     }
 
@@ -477,11 +569,15 @@ impl MishApp {
         }
     }
 
-    /// Closing the window with unsaved changes asks first.
+    /// Closing the window with unsaved changes asks first, and waits for a save under way.
     pub(super) fn handle_close(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.is_dirty() {
+        let saving = self.session.as_ref().is_some_and(Session::is_saving);
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.allow_close
+            && (saving || self.is_dirty())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.dialog = Dialog::Unsaved(After::Quit);
+            self.leave(After::Quit);
         }
     }
 

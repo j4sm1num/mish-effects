@@ -34,6 +34,7 @@ fails when it is out of date.
 | Open Project | `⌘O` | `Ctrl+O` |
 | Save | `⌘S` | `Ctrl+S` |
 | Save As | `⇧⌘S` | `Ctrl+Shift+S` |
+| Recover an Earlier Version |  |  |
 | Import | `⌘I` | `Ctrl+I` |
 | Export | `⌘E` | `Ctrl+E` |
 

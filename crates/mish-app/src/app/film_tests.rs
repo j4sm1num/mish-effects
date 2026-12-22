@@ -226,7 +226,7 @@ fn a_first_film() {
     // Saved, rendered, and opened again.
     let file = dir.join("film.mish");
     let s = h.state_mut().session.as_mut().expect("session");
-    assert!(s.save_as(&file).is_ok());
+    assert!(s.save_as_now(&file));
     let made = s.doc.project().clone();
     let film = dir.join("film.mp4");
     let _ = std::fs::remove_file(&film);
@@ -248,7 +248,7 @@ fn a_first_film() {
     let (start, end) = (loudness(&film, "0"), loudness(&film, "1.75"));
     assert!(start - end > 30.0, "the sound fades: {start} to {end} dB");
 
-    let again = Session::open(&file).expect("opens");
+    let again = Session::open(&file, &crate::session::Access::default()).expect("opens");
     assert_eq!(*again.doc.project(), made);
     let p = again.doc.project();
     let inner = p.comp(main).expect("comp").layers_in_order().next();

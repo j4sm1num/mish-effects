@@ -46,7 +46,8 @@ mod workspace;
 
 use app::{Launch, MishApp};
 use i18n::Lang;
-use session::Session;
+use mish_project::store::Store;
+use session::{Access, OpenError, Session};
 use std::process::ExitCode;
 use theme::Theme;
 
@@ -155,17 +156,30 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Screenshots leave no traces and say nothing about other windows.
+    let store = eframe::storage_dir(APP_ID)
+        .filter(|_| args.screenshot.is_none())
+        .map(Store::new);
+    let access = Access {
+        store: store.clone(),
+        held: None,
+    };
+    let mut in_use = None;
     let session = match &args.open {
         None => None,
         // A picture is of the project as it is saved. What a crash left in its journal
         // waits for a window with a person in front of it.
         Some(p) => match if args.screenshot.is_some() {
-            Session::open_saved(p)
+            Session::open_saved(p, &access)
         } else {
-            Session::open(p)
+            Session::open(p, &access)
         } {
             Ok(s) => Some(s),
-            Err(e) => {
+            Err(OpenError::InUse) => {
+                in_use = Some(p.clone());
+                None
+            }
+            Err(OpenError::Failed(e)) => {
                 tell(&format!("error: {e}"));
                 return ExitCode::FAILURE;
             }
@@ -211,6 +225,8 @@ fn main() -> ExitCode {
                 .unwrap_or_default();
             let launch = Launch {
                 session,
+                store,
+                in_use,
                 adapter,
                 screenshot,
                 theme,
