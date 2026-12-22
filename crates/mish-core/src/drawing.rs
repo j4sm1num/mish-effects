@@ -431,6 +431,27 @@ mod tests {
         }
 
         #[test]
+        fn a_layer_that_comes_with_shapes_keeps_their_ids() {
+            let (mut p, at) = setup(LayerKind::Null);
+            let first = p.peek_id().0;
+            let items = [Shape::new(Id(first + 5), "s", ShapeKind::Ellipse)];
+            let group = ShapeKind::Group {
+                items: items.into_iter().collect(),
+            };
+            let mut l = Layer::new("l", LayerKind::Shape, Time::ZERO, Time(1000));
+            l.shapes.push_back(Shape::new(Id(first + 1), "g", group));
+            l.masks.push_back(Mask::new(Id(first + 2), "m"));
+            let add = Command::AddLayer {
+                comp: at.comp,
+                id: Id(first),
+                index: 0,
+                layer: Box::new(l),
+            };
+            add.apply(&mut p).expect("layer");
+            assert_eq!(p.peek_id(), Id(first + 6), "the next one is free");
+        }
+
+        #[test]
         fn a_mask_takes_its_keyframes_along_and_away() {
             let (mut p, at) = setup(LayerKind::Null);
             let ids = [0, 1].map(|_| {

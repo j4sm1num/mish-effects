@@ -444,7 +444,11 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             c.order.insert(*index, *id);
             validate::layer(p, *comp, &c, *id)?;
             *comp_mut(p, *comp)? = c;
-            p.next_id = p.next_id.max(id.0 + 1);
+            // Above those of its masks and shapes too: the next ones of the layer get new ids.
+            let shapes = layer.shapes.iter().flat_map(|s| s.walk()).map(|s| s.id);
+            let own = layer.masks.iter().map(|m| m.id).chain(shapes);
+            let last = own.max().map_or(id.0, |own| own.0.max(id.0));
+            p.next_id = p.next_id.max(last.saturating_add(1));
         }
         RemoveLayer { at } => {
             unlocked(p, *at)?;
