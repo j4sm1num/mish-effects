@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod command;
+pub mod drawing;
 pub mod history;
 pub mod layer;
 pub mod project;

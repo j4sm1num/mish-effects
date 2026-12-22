@@ -2,6 +2,7 @@
 //! Layers.
 
 use crate::Id;
+use crate::drawing::{Mask, Shape};
 use crate::property::{PropGroup, Property, path};
 use crate::time::Time;
 use crate::value::Value;
@@ -318,6 +319,33 @@ pub mod props {
     pub const OPACITY: &str = "opacity";
     /// Time remap, in seconds of source time (f64 is allowed here).
     pub const TIME_REMAP: &str = "time_remap";
+    /// The group of a layer's masks, each a group named by its id.
+    pub const MASKS: &str = "masks";
+    pub const PATH: &str = "path";
+    /// Width of the soft edge in x and y, half of it on each side of the path.
+    pub const FEATHER: &str = "feather";
+    pub const EXPANSION: &str = "expansion";
+    /// The group of a shape layer's shapes, each a group named by its id.
+    pub const SHAPES: &str = "shapes";
+    pub const SIZE: &str = "size";
+    pub const ROUNDNESS: &str = "roundness";
+    pub const POINTS: &str = "points";
+    pub const OUTER_RADIUS: &str = "outer_radius";
+    pub const INNER_RADIUS: &str = "inner_radius";
+    pub const OUTER_ROUNDNESS: &str = "outer_roundness";
+    pub const INNER_ROUNDNESS: &str = "inner_roundness";
+    pub const SKEW: &str = "skew";
+    pub const SKEW_AXIS: &str = "skew_axis";
+    pub const COLOR: &str = "color";
+    pub const GRADIENT: &str = "gradient";
+    pub const START: &str = "start";
+    pub const END: &str = "end";
+    pub const STROKE_WIDTH: &str = "stroke_width";
+    pub const MITER_LIMIT: &str = "miter_limit";
+    /// Length of the dashes; 0 is one line without gaps.
+    pub const DASH: &str = "dash";
+    pub const GAP: &str = "gap";
+    pub const DASH_OFFSET: &str = "dash_offset";
     pub const AUDIO: &str = "audio";
     /// Left and right gain in decibels; 0 is unchanged.
     pub const AUDIO_LEVELS: &str = "audio_levels";
@@ -393,6 +421,13 @@ pub struct Layer {
     /// Draw only where the layers below are opaque, keeping their alpha.
     #[serde(default)]
     pub preserve_transparency: bool,
+    // Added in schema 5.
+    /// From the top; each joins those above it.
+    #[serde(default, skip_serializing_if = "Vector::is_empty")]
+    pub masks: Vector<Mask>,
+    /// What a shape layer shows, the topmost first.
+    #[serde(default, skip_serializing_if = "Vector::is_empty")]
+    pub shapes: Vector<Shape>,
     pub props: PropGroup,
 }
 
@@ -460,6 +495,8 @@ impl Layer {
             blend_mode: BlendMode::Normal,
             track_matte: None,
             preserve_transparency: false,
+            masks: Vector::new(),
+            shapes: Vector::new(),
             props,
         }
     }

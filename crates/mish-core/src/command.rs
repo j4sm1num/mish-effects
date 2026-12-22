@@ -6,13 +6,14 @@
 //! deterministic (the crash journal relies on this).
 
 use crate::Id;
+use crate::drawing::{self, Mask, Shape, ShapeKind};
 use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, Marker, Stretch, Switch, TrackMatte, props,
 };
 use crate::project::{
     Comp, CompSettings, Footage, Guide, Item, ItemKind, Project, ProjectSettings,
 };
-use crate::property::{Keyframe, PropNode, Property};
+use crate::property::{Keyframe, PropGroup, PropNode, Property};
 use crate::time::Time;
 use crate::validate;
 use crate::value::{Value, ValueKind};
@@ -188,6 +189,53 @@ pub enum Command {
         path: Vec<String>,
     },
 
+    /// Put a mask at `index` in the layer's list, with its properties by name.
+    AddMask {
+        at: LayerRef,
+        index: usize,
+        mask: Mask,
+        props: PropGroup,
+    },
+    RemoveMask {
+        at: LayerRef,
+        mask: Id,
+    },
+    MoveMask {
+        at: LayerRef,
+        mask: Id,
+        index: usize,
+    },
+    /// Everything of a mask that is not a property: name, mode, inverted, locked, colour.
+    SetMask {
+        at: LayerRef,
+        mask: Mask,
+    },
+    /// Put a shape at `index` in the group `parent`, or in the layer's own list. `props` has
+    /// a group of properties for it and for each shape in it, named by their ids.
+    AddShape {
+        at: LayerRef,
+        parent: Option<Id>,
+        index: usize,
+        shape: Shape,
+        props: PropGroup,
+    },
+    RemoveShape {
+        at: LayerRef,
+        shape: Id,
+    },
+    MoveShape {
+        at: LayerRef,
+        shape: Id,
+        parent: Option<Id>,
+        index: usize,
+    },
+    /// Name, visibility and kind of a shape. A group stays a group and keeps its shapes, a
+    /// path stays a path; properties that only the old kind has go, and new ones come.
+    SetShape {
+        at: LayerRef,
+        shape: Shape,
+    },
+
     /// Several commands as one undo step. All apply or none.
     Batch {
         label: String,
@@ -263,6 +311,12 @@ impl Command {
             RemoveKey { .. } => "cmd-delete-keyframe",
             InsertProperty { .. } => "cmd-add-property",
             RemoveProperty { .. } => "cmd-remove-property",
+            AddMask { .. } => "cmd-new-mask",
+            RemoveMask { .. } => "cmd-delete-mask",
+            MoveMask { .. } | SetMask { .. } => "cmd-mask",
+            AddShape { .. } => "cmd-new-shape",
+            RemoveShape { .. } => "cmd-delete-shape",
+            MoveShape { .. } | SetShape { .. } => "cmd-shape",
             Batch { label, .. } => return label.clone(),
         }
         .to_owned()
@@ -567,6 +621,83 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
                 .ok_or_else(|| CmdError::NoProperty(path.join(".")))?;
             Ok(())
         })?,
+        AddMask {
+            at,
+            index,
+            mask,
+            props: own,
+        } => {
+            edit_layer(p, *at, |l| {
+                in_list(*index, l.masks.len() + 1, "mask")?;
+                l.masks.insert(*index, mask.clone());
+                put_group(l, props::MASKS, mask.id, own.clone())
+            })?;
+            p.next_id = p.next_id.max(mask.id.0.saturating_add(1));
+        }
+        RemoveMask { at, mask } => edit_layer(p, *at, |l| {
+            let i = mask_place(l, *mask)?;
+            l.masks.remove(i);
+            drop_group(l, props::MASKS, *mask);
+            Ok(())
+        })?,
+        MoveMask { at, mask, index } => edit_layer(p, *at, |l| {
+            in_list(*index, l.masks.len(), "mask")?;
+            let i = mask_place(l, *mask)?;
+            let m = l.masks.remove(i);
+            l.masks.insert(*index, m);
+            Ok(())
+        })?,
+        SetMask { at, mask } => edit_layer(p, *at, |l| {
+            let i = mask_place(l, mask.id)?;
+            l.masks.set(i, mask.clone());
+            Ok(())
+        })?,
+        AddShape {
+            at,
+            parent,
+            index,
+            shape,
+            props: own,
+        } => {
+            let ids: Vec<Id> = shape.walk().iter().map(|s| s.id).collect();
+            edit_layer(p, *at, |l| {
+                let known = |name: &String| ids.iter().any(|id| id.0.to_string() == *name);
+                if !own.0.keys().all(known) {
+                    return Err(CmdError::Invalid("properties of another shape".into()));
+                }
+                put_shape(l, *parent, *index, shape.clone())?;
+                for id in &ids {
+                    let given = match own.0.get(&id.0.to_string()) {
+                        Some(PropNode::Group(g)) => g.clone(),
+                        Some(PropNode::Prop(_)) => {
+                            return Err(CmdError::Invalid("a shape is a group".into()));
+                        }
+                        None => PropGroup::default(),
+                    };
+                    put_group(l, props::SHAPES, *id, given)?;
+                }
+                Ok(())
+            })?;
+            let last = ids.iter().map(|id| id.0).max().unwrap_or(0);
+            p.next_id = p.next_id.max(last.saturating_add(1));
+        }
+        RemoveShape { at, shape } => edit_layer(p, *at, |l| {
+            for s in take_shape(l, *shape)?.walk() {
+                drop_group(l, props::SHAPES, s.id);
+            }
+            Ok(())
+        })?,
+        MoveShape {
+            at,
+            shape,
+            parent,
+            index,
+        } => edit_layer(p, *at, |l| {
+            let s = take_shape(l, *shape)?;
+            // Not into itself: it is out of the tree now, so its groups are not found.
+            put_shape(l, *parent, *index, s)
+        })?,
+        SetShape { at, shape } => edit_layer(p, *at, |l| set_shape(l, shape))?,
         Batch { label: _, commands } => {
             for c in commands {
                 apply_one(c, p)?;
@@ -663,6 +794,115 @@ fn unlocked(p: &Project, at: LayerRef) -> Result<(), CmdError> {
         .ok_or(CmdError::NoLayer(at.comp, at.layer))?;
     if l.switches.lock {
         return Err(CmdError::Locked(at.layer));
+    }
+    Ok(())
+}
+
+fn in_list(index: usize, len: usize, what: &str) -> Result<(), CmdError> {
+    if index < len {
+        return Ok(());
+    }
+    Err(CmdError::Invalid(format!(
+        "{what} index {index} out of range"
+    )))
+}
+
+fn mask_place(l: &Layer, mask: Id) -> Result<usize, CmdError> {
+    let i = l.masks.iter().position(|m| m.id == mask);
+    i.ok_or_else(|| CmdError::Invalid(format!("no mask {mask}")))
+}
+
+/// Store the properties of a mask or a shape under its id.
+fn put_group(l: &mut Layer, all: &str, id: Id, own: PropGroup) -> Result<(), CmdError> {
+    let node = l
+        .props
+        .0
+        .entry(all.to_owned())
+        .or_insert_with(|| PropNode::Group(PropGroup::default()));
+    let PropNode::Group(g) = node else {
+        return Err(CmdError::Invalid(format!("{all} is not a group")));
+    };
+    if g.0.insert(id.0.to_string(), PropNode::Group(own)).is_some() {
+        return Err(CmdError::IdInUse(id));
+    }
+    Ok(())
+}
+
+fn drop_group(l: &mut Layer, all: &str, id: Id) {
+    let empty = match l.props.0.get_mut(all) {
+        Some(PropNode::Group(g)) => {
+            g.0.remove(&id.0.to_string());
+            g.0.is_empty()
+        }
+        _ => false,
+    };
+    if empty {
+        l.props.0.remove(all);
+    }
+}
+
+fn no_shape(id: Id) -> CmdError {
+    CmdError::Invalid(format!("no shape {id}"))
+}
+
+fn take_shape(l: &mut Layer, id: Id) -> Result<Shape, CmdError> {
+    let taken = drawing::edit_list(&mut l.shapes, id, &mut |list, i| list.remove(i));
+    taken.ok_or_else(|| no_shape(id))
+}
+
+fn put_shape(
+    l: &mut Layer,
+    parent: Option<Id>,
+    index: usize,
+    shape: Shape,
+) -> Result<(), CmdError> {
+    let put = |list: &mut imbl::Vector<Shape>| {
+        in_list(index, list.len() + 1, "shape")?;
+        list.insert(index, shape.clone());
+        Ok(())
+    };
+    let Some(parent) = parent else {
+        return put(&mut l.shapes);
+    };
+    let done = drawing::edit_list(&mut l.shapes, parent, &mut |list, i| match list
+        .get_mut(i)
+        .map(|s| &mut s.kind)
+    {
+        Some(ShapeKind::Group { items }) => put(items),
+        _ => Err(CmdError::Invalid(format!("shape {parent} is not a group"))),
+    });
+    done.unwrap_or_else(|| Err(no_shape(parent)))
+}
+
+fn set_shape(l: &mut Layer, new: &Shape) -> Result<(), CmdError> {
+    let done = drawing::edit_list(&mut l.shapes, new.id, &mut |list, i| {
+        let mut s = new.clone();
+        let sort = |k: &ShapeKind| (k.is_path(), matches!(k, ShapeKind::Group { .. }));
+        if sort(&list[i].kind) != sort(&s.kind) {
+            return Err(CmdError::Invalid("a shape of another sort".into()));
+        }
+        if let Some(items) = list[i].items() {
+            s.kind = ShapeKind::Group {
+                items: items.clone(),
+            };
+        }
+        list.set(i, s);
+        Ok(())
+    });
+    done.unwrap_or_else(|| Err(no_shape(new.id)))?;
+    // Colour or gradient, polygon or star: the properties follow the kind.
+    let wanted = new.kind.defaults();
+    if let Some(PropNode::Group(all)) = l.props.0.get_mut(props::SHAPES)
+        && let Some(PropNode::Group(own)) = all.0.get_mut(&new.id.0.to_string())
+    {
+        let stays = |name: &String| wanted.iter().any(|(n, _)| n == name);
+        let gone: Vec<String> = own.0.keys().filter(|n| !stays(n)).cloned().collect();
+        for name in gone {
+            own.0.remove(&name);
+        }
+        for (name, prop) in wanted {
+            own.0.entry(name.to_owned()).or_insert(PropNode::Prop(prop));
+        }
     }
     Ok(())
 }

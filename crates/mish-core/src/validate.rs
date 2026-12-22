@@ -3,12 +3,13 @@
 
 use crate::Id;
 use crate::command::CmdError;
+use crate::drawing::{MAX_SHAPE_DEPTH, Mask};
 use crate::layer::{Layer, LayerKind, Marker, props};
 use crate::project::{Comp, CompSettings, Footage, ItemKind, Project, ProjectSettings};
-use crate::property::{Property, path};
+use crate::property::{PropNode, Property, path};
 use crate::time::Time;
 use crate::value::{Value, ValueKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Longest name of an item or a layer, in bytes.
 pub const MAX_NAME: usize = 1024;
@@ -187,7 +188,60 @@ pub fn layer(p: &Project, comp_id: Id, comp: &Comp, id: Id) -> Result<(), CmdErr
         LayerKind::Null | LayerKind::Shape | LayerKind::Camera { .. } | LayerKind::Light { .. } => {
         }
     }
+    masks_and_shapes(l)?;
     layer_props(comp_id, comp, l)
+}
+
+/// Masks and shapes have ids and names of their own, and nothing else is among their
+/// properties. One that is missing counts as its default.
+fn masks_and_shapes(l: &Layer) -> Result<(), CmdError> {
+    let mut known: BTreeMap<(&str, String), Vec<(&str, Property)>> = BTreeMap::new();
+    let mut add = |all, id: Id, own| {
+        if id == Id(0) || id == Id(u64::MAX) || known.insert((all, id.0.to_string()), own).is_some()
+        {
+            return Err(CmdError::IdInUse(id));
+        }
+        Ok(())
+    };
+    for m in &l.masks {
+        name(&m.name)?;
+        add(props::MASKS, m.id, Mask::defaults().into())?;
+    }
+    if !l.shapes.is_empty() && l.kind != LayerKind::Shape {
+        return Err(invalid("shapes on a layer of another kind"));
+    }
+    for top in &l.shapes {
+        if top.depth() > MAX_SHAPE_DEPTH {
+            return Err(invalid("shapes are nested too deep"));
+        }
+        for s in top.walk() {
+            name(&s.name)?;
+            add(props::SHAPES, s.id, s.kind.defaults())?;
+        }
+    }
+    for all in [props::MASKS, props::SHAPES] {
+        let group = match l.props.0.get(all) {
+            None => continue,
+            Some(PropNode::Group(g)) => g,
+            Some(PropNode::Prop(_)) => return Err(invalid(format!("{all} is not a group"))),
+        };
+        for (id, node) in &group.0 {
+            let (Some(own), PropNode::Group(g)) = (known.get(&(all, id.clone())), node) else {
+                return Err(invalid(format!("{all}.{id} belongs to nothing")));
+            };
+            for (n, node) in &g.0 {
+                let like = own.iter().find(|(o, _)| o == n).map(|(_, p)| p);
+                let fits = match (like, node) {
+                    (Some(a), PropNode::Prop(b)) => a.kind == b.kind && a.spatial == b.spatial,
+                    _ => false,
+                };
+                if !fits {
+                    return Err(invalid(format!("{all}.{id}.{n} does not fit there")));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn layer_props(comp_id: Id, comp: &Comp, l: &Layer) -> Result<(), CmdError> {
@@ -283,7 +337,16 @@ pub fn project(p: &Project) -> Result<(), CmdError> {
             layer(p, cid, c, *lid)?;
         }
     }
-    if ids.last().is_some_and(|max| max.0 >= p.next_id) {
+    // Masks and shapes take their ids from the same source, so that a new one is free.
+    let drawn = p
+        .comps()
+        .flat_map(|(_, _, c)| c.layers.values())
+        .flat_map(|l| {
+            let shapes = l.shapes.iter().flat_map(|s| s.walk()).map(|s| s.id);
+            l.masks.iter().map(|m| m.id).chain(shapes)
+        });
+    let last = drawn.chain(ids.last().copied()).max();
+    if last.is_some_and(|max| max.0 >= p.next_id) {
         return Err(invalid("next_id is not above every id in use"));
     }
     Ok(())

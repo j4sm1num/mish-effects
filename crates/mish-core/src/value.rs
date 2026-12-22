@@ -27,6 +27,45 @@ impl BezierPath {
     }
 }
 
+/// A colour at a place of a gradient, 0 at its start and 1 at its end. Colours are like those
+/// of [`Value::Color`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GradientStop {
+    pub at: f64,
+    pub color: [f64; 4],
+}
+
+/// Colours along a line, by their places. Before the first and after the last one their
+/// colours go on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Gradient {
+    pub stops: Vec<GradientStop>,
+}
+
+impl Gradient {
+    pub fn is_well_formed(&self) -> bool {
+        let finite = |s: &GradientStop| s.at.is_finite() && s.color.iter().all(|c| c.is_finite());
+        !self.stops.is_empty()
+            && self.stops.iter().all(finite)
+            && self.stops.windows(2).all(|w| w[0].at <= w[1].at)
+    }
+
+    /// The colour at place `at`.
+    pub fn color_at(&self, at: f64) -> [f64; 4] {
+        // The last one of several stops at the same place counts from there on.
+        let next = self.stops.partition_point(|s| s.at <= at);
+        let before = next.checked_sub(1).and_then(|i| self.stops.get(i));
+        match (before, self.stops.get(next)) {
+            (Some(a), Some(b)) => {
+                let f = (at - a.at) / (b.at - a.at);
+                [0, 1, 2, 3].map(|i| a.color[i] + (b.color[i] - a.color[i]) * f)
+            }
+            (Some(s), None) | (None, Some(s)) => s.color,
+            (None, None) => [0.0; 4],
+        }
+    }
+}
+
 /// The value of a property.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "v", rename_all = "snake_case")]
@@ -37,6 +76,7 @@ pub enum Value {
     /// Non-linear RGBA, 0..1 (values outside are allowed for 32-bit work).
     Color([f64; 4]),
     Path(BezierPath),
+    Gradient(Gradient),
     Text(String),
     /// Index into a fixed menu (blend mode, light type...).
     Enum(u32),
@@ -53,6 +93,7 @@ pub enum ValueKind {
     Vec3,
     Color,
     Path,
+    Gradient,
     Text,
     Enum,
     Layer,
@@ -79,6 +120,7 @@ impl Value {
             Value::Vec3(_) => ValueKind::Vec3,
             Value::Color(_) => ValueKind::Color,
             Value::Path(_) => ValueKind::Path,
+            Value::Gradient(_) => ValueKind::Gradient,
             Value::Text(_) => ValueKind::Text,
             Value::Enum(_) => ValueKind::Enum,
             Value::Layer(_) => ValueKind::Layer,
@@ -89,6 +131,7 @@ impl Value {
     pub fn is_valid(&self) -> bool {
         match self {
             Value::Path(p) => p.is_well_formed(),
+            Value::Gradient(g) => g.is_well_formed(),
             _ => self.components().iter().all(|c| c.is_finite()),
         }
     }

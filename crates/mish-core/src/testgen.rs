@@ -6,6 +6,7 @@
 
 use crate::Id;
 use crate::command::{Command, LayerRef};
+use crate::drawing::{FillRule, LineCap, LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind};
 use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, LightType, Marker, MatteMode, Stretch, Switch,
     TrackMatte, props,
@@ -14,9 +15,9 @@ use crate::project::{
     AlphaMode, BitDepth, CompSettings, FieldMode, Footage, FootageMeta, ItemKind, Project,
     ProjectSettings,
 };
-use crate::property::{Ease, Interp, Keyframe, Property, path, temporal_dims};
+use crate::property::{Ease, Interp, Keyframe, PropGroup, PropNode, Property, path, temporal_dims};
 use crate::time::{FLICKS_PER_SECOND, FrameRate, Time};
-use crate::value::{BezierPath, Value, ValueKind};
+use crate::value::{BezierPath, Gradient, GradientStop, Value, ValueKind};
 
 /// SplitMix64: small, fast, deterministic.
 #[derive(Clone, Debug)]
@@ -119,6 +120,17 @@ fn value(rng: &mut Rng, kind: ValueKind, layers: &[Id]) -> Value {
                 closed: rng.chance(50),
             })
         }
+        ValueKind::Gradient => {
+            let mut at: Vec<f64> = (0..1 + rng.below(4)).map(|_| rng.num()).collect();
+            at.sort_by(f64::total_cmp);
+            let stop = |at| GradientStop {
+                at,
+                color: [rng.num(), rng.num(), rng.num(), rng.num()],
+            };
+            Value::Gradient(Gradient {
+                stops: at.into_iter().map(stop).collect(),
+            })
+        }
         ValueKind::Text => Value::Text(rng.name()),
         ValueKind::Enum => Value::Enum(rng.below(30) as u32),
         ValueKind::Layer => Value::Layer(if rng.chance(30) {
@@ -162,6 +174,131 @@ fn markers(rng: &mut Rng) -> Vec<Marker> {
             label: rng.below(16) as u8,
         })
         .collect()
+}
+
+/// A random change to the masks or the shapes of a layer.
+fn drawing(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> Command {
+    let masks: Vec<Id> = layer.map_or_else(Vec::new, |l| l.masks.iter().map(|m| m.id).collect());
+    let shapes: Vec<Shape> = layer.map_or_else(Vec::new, |l| {
+        l.shapes.iter().flat_map(Shape::walk).cloned().collect()
+    });
+    let new = p.peek_id();
+    let id = |rng: &mut Rng, all: &[Id]| {
+        let bogus = Id(new.0 + 7);
+        rng.pick(all).unwrap_or(bogus)
+    };
+    let groups: Vec<Id> = shapes
+        .iter()
+        .filter(|s| s.items().is_some())
+        .map(|s| s.id)
+        .collect();
+    let ids: Vec<Id> = shapes.iter().map(|s| s.id).collect();
+    let parent = |rng: &mut Rng| {
+        if rng.chance(50) {
+            None
+        } else {
+            rng.pick(&groups)
+        }
+    };
+    let kind = |rng: &mut Rng| {
+        let paint = rng
+            .pick(&[PaintKind::Color, PaintKind::Linear, PaintKind::Radial])
+            .unwrap_or_default();
+        match rng.below(7) {
+            0 => ShapeKind::Rectangle,
+            1 => ShapeKind::Ellipse,
+            2 => ShapeKind::Polygon {
+                star: rng.chance(50),
+            },
+            3 => ShapeKind::Path,
+            4 => ShapeKind::Fill {
+                paint,
+                rule: FillRule::EvenOdd,
+            },
+            5 => ShapeKind::Stroke {
+                paint,
+                cap: LineCap::Round,
+                join: LineJoin::Bevel,
+            },
+            _ => ShapeKind::Group {
+                items: Default::default(),
+            },
+        }
+    };
+    let mask = |rng: &mut Rng, id: Id| Mask {
+        mode: rng.pick(&MaskMode::ALL).unwrap_or_default(),
+        inverted: rng.chance(50),
+        ..Mask::new(id, rng.name())
+    };
+    match rng.below(9) {
+        0 | 1 => {
+            let path = match value(rng, ValueKind::Path, &[]) {
+                Value::Path(p) => p,
+                _ => BezierPath::default(),
+            };
+            Command::AddMask {
+                at,
+                index: rng.below(masks.len() + 2),
+                mask: mask(rng, new),
+                props: Mask::props(path),
+            }
+        }
+        2 => Command::RemoveMask {
+            at,
+            mask: id(rng, &masks),
+        },
+        3 => Command::MoveMask {
+            at,
+            mask: id(rng, &masks),
+            index: rng.below(masks.len() + 1),
+        },
+        4 => {
+            let old = id(rng, &masks);
+            Command::SetMask {
+                at,
+                mask: mask(rng, old),
+            }
+        }
+        5 | 6 => {
+            // Sometimes a group with something in it.
+            let inner = Shape::new(Id(new.0 + 1), rng.name(), kind(rng));
+            let mut shape = Shape::new(new, rng.name(), kind(rng));
+            if let ShapeKind::Group { items } = &mut shape.kind {
+                items.push_back(inner);
+            }
+            let mut props = PropGroup::default();
+            for s in shape.walk() {
+                let own = PropNode::Group(s.kind.props());
+                props.0.insert(s.id.0.to_string(), own);
+            }
+            Command::AddShape {
+                at,
+                parent: parent(rng),
+                index: rng.below(4),
+                shape,
+                props,
+            }
+        }
+        7 => match rng.pick(&shapes) {
+            Some(old) if rng.chance(60) => Command::SetShape {
+                at,
+                shape: Shape {
+                    kind: kind(rng),
+                    ..old
+                },
+            },
+            _ => Command::RemoveShape {
+                at,
+                shape: id(rng, &ids),
+            },
+        },
+        _ => Command::MoveShape {
+            at,
+            shape: id(rng, &ids),
+            parent: parent(rng),
+            index: rng.below(3),
+        },
+    }
 }
 
 /// A random command against `p`.
@@ -371,6 +508,9 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
         Switch::MotionBlur,
         Switch::Guide,
     ];
+    if rng.chance(20) {
+        return drawing(p, rng, at, layer);
+    }
     match rng.below(23) {
         20 => Command::SetBlendMode {
             at,

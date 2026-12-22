@@ -263,7 +263,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 4,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 5,"));
 }
 
 #[test]
@@ -287,14 +287,14 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 4,"));
+    assert!(text.starts_with("{\n  \"schema\": 5,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
 #[test]
 fn schema_3_has_no_guides_and_schema_4_keeps_them() {
     let text = include_str!("../../../examples/hello.mish").replacen(
-        "\"schema\": 4,",
+        "\"schema\": 5,",
         "\"schema\": 3,",
         1,
     );
@@ -332,4 +332,86 @@ fn schema_3_has_no_guides_and_schema_4_keeps_them() {
         }],
     };
     assert!(doc.apply(bad).is_err());
+}
+
+#[test]
+fn schema_4_has_no_masks_and_schema_5_keeps_them() {
+    use mish_core::drawing::{Mask, PaintKind, Shape, ShapeKind};
+    use mish_core::layer::{Layer, LayerKind, props};
+    use mish_core::value::BezierPath;
+    use mish_core::{Command, Id, LayerRef, PropGroup, Time};
+    let now = include_str!("../../../examples/layers.mish");
+    let old = now.replacen("\"schema\": 5,", "\"schema\": 4,", 1);
+    let p = from_bytes(old.as_bytes(), Path::new("/")).expect("schema 4 loads");
+    // A project without masks and shapes is written as before.
+    assert_eq!(
+        to_bytes(&p, Path::new("/")).expect("encode"),
+        now.as_bytes()
+    );
+
+    let comp = p.comps().next().expect("comp").0;
+    let mut doc = Doc::new(p);
+    let layer = doc.project().peek_id();
+    let shape = Layer::new("Shape", LayerKind::Shape, Time::ZERO, Time(1000));
+    let at = LayerRef { comp, layer };
+    let (mask, group) = (Id(layer.0 + 1), Id(layer.0 + 2));
+    let fill = ShapeKind::Fill {
+        paint: PaintKind::Radial,
+        rule: Default::default(),
+    };
+    let fill = Shape::new(Id(layer.0 + 3), "Fill", fill);
+    let all = Shape::new(
+        group,
+        "Group",
+        ShapeKind::Group {
+            items: [fill.clone()].into_iter().collect(),
+        },
+    );
+    let mut own = PropGroup::default();
+    for s in all.walk() {
+        let node = mish_core::property::PropNode::Group(s.kind.props());
+        own.0.insert(s.id.0.to_string(), node);
+    }
+    let triangle = BezierPath {
+        vertices: vec![[0.0, 0.5], [10.0, 0.0], [5.0, 8.25]],
+        in_tangents: vec![[0.0; 2]; 3],
+        out_tangents: vec![[0.0; 2]; 3],
+        closed: true,
+    };
+    for c in [
+        Command::AddLayer {
+            comp,
+            id: layer,
+            index: 0,
+            layer: Box::new(shape),
+        },
+        Command::AddMask {
+            at,
+            index: 0,
+            mask: Mask::new(mask, "Mask"),
+            props: Mask::props(triangle),
+        },
+        Command::AddShape {
+            at,
+            parent: None,
+            index: 0,
+            shape: all,
+            props: own,
+        },
+    ] {
+        doc.apply(c).expect("applies");
+    }
+    let bytes = to_bytes(doc.project(), Path::new("/")).expect("encode");
+    let back = from_bytes(&bytes, Path::new("/")).expect("loads again");
+    assert_eq!(back, *doc.project());
+    assert_eq!(to_bytes(&back, Path::new("/")).expect("encode"), bytes);
+    let l = &back.comp(comp).expect("comp").layers[&layer];
+    assert_eq!((l.masks.len(), l.shapes.len()), (1, 1));
+    // A file whose masks have properties of nobody is refused, not half read.
+    let text = String::from_utf8(bytes).expect("text");
+    let (id, other) = (format!("\"{}\": {{", mask.0), "\"777\": {");
+    assert!(text.contains(&id));
+    let broken = text.replacen(&id, other, 1);
+    assert!(from_bytes(broken.as_bytes(), Path::new("/")).is_err());
+    assert!(l.props.get(&Mask::prop(mask, props::PATH)).is_some());
 }

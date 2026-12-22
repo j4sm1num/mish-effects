@@ -13,7 +13,7 @@
 
 use crate::curve::{self, Side};
 use crate::spatial::{Path, Segment, V3, len};
-use mish_core::value::BezierPath;
+use mish_core::value::{BezierPath, Gradient, GradientStop};
 use mish_core::{Ease, Interp, Keyframe, Property, Time, Value, ValueKind};
 
 /// Influence used for auto-Bezier keys (one sixth of the segment).
@@ -68,6 +68,14 @@ pub fn value_at(prop: &Property, t: Time) -> Value {
             }
             _ => k0.value.clone(),
         },
+        ValueKind::Gradient => match (&k0.value, &k1.value) {
+            (Value::Gradient(a), Value::Gradient(b)) => {
+                let (out, inn) = sides(prop, i, 0);
+                let f = curve::segment(0.0, 1.0, dur, x, out, inn);
+                Value::Gradient(lerp_gradient(a, b, f))
+            }
+            _ => k0.value.clone(),
+        },
         ValueKind::Text | ValueKind::Enum | ValueKind::Layer => k0.value.clone(),
     }
 }
@@ -93,12 +101,94 @@ fn secs(flicks: i64) -> f64 {
 
 fn morphable(a: &BezierPath, b: &BezierPath) -> bool {
     a.closed == b.closed
-        && a.vertices.len() == b.vertices.len()
+        && a.vertices.is_empty() == b.vertices.is_empty()
         && a.is_well_formed()
         && b.is_well_formed()
 }
 
+/// The same path with more vertices, `n` in all: its longest segments are divided, which
+/// does not change its form. A path of one vertex gets copies of it.
+fn with_vertices(p: &BezierPath, n: usize) -> BezierPath {
+    let mut p = p.clone();
+    let add = |a: [f64; 2], b: [f64; 2]| [a[0] + b[0], a[1] + b[1]];
+    let half = |a: [f64; 2], b: [f64; 2]| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let less = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+    // The corners of segment `i`, which ends at the next vertex.
+    let segment = |p: &BezierPath, i: usize| {
+        let j = (i + 1) % p.vertices.len();
+        let (a, d) = (p.vertices[i], p.vertices[j]);
+        [a, add(a, p.out_tangents[i]), add(d, p.in_tangents[j]), d]
+    };
+    let long = |c: [[f64; 2]; 4]| -> f64 {
+        let side = |w: &[[f64; 2]]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        c.windows(2).map(side).sum()
+    };
+    while p.vertices.len() < n {
+        let count = p.vertices.len() - usize::from(!p.closed);
+        let longest = (0..count)
+            .map(|i| (i, long(segment(&p, i))))
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+        let Some((i, _)) = longest else {
+            // One vertex of an open path.
+            p.vertices.push(p.vertices[0]);
+            p.in_tangents.push([0.0; 2]);
+            p.out_tangents.push([0.0; 2]);
+            continue;
+        };
+        // De Casteljau in the middle.
+        let [a, b, c, d] = segment(&p, i);
+        let (ab, bc, cd) = (half(a, b), half(b, c), half(c, d));
+        let (abc, bcd) = (half(ab, bc), half(bc, cd));
+        let m = half(abc, bcd);
+        let j = (i + 1) % p.vertices.len();
+        p.out_tangents[i] = less(ab, a);
+        p.in_tangents[j] = less(cd, d);
+        p.vertices.insert(i + 1, m);
+        p.in_tangents.insert(i + 1, less(abc, m));
+        p.out_tangents.insert(i + 1, less(bcd, m));
+    }
+    p
+}
+
+/// Between two gradients: both have a stop wherever one of them has one.
+fn lerp_gradient(a: &Gradient, b: &Gradient, f: f64) -> Gradient {
+    if a.stops.len() == b.stops.len() {
+        // The usual case: the stops themselves move and change colour.
+        let mix = |x: f64, y: f64| x + (y - x) * f;
+        let mut last = f64::NEG_INFINITY;
+        let stops = a.stops.iter().zip(&b.stops).map(|(p, q)| {
+            // An ease that overshoots must not carry one stop past another.
+            last = last.max(mix(p.at, q.at));
+            GradientStop {
+                at: last,
+                color: [0, 1, 2, 3].map(|i| mix(p.color[i], q.color[i])),
+            }
+        });
+        return Gradient {
+            stops: stops.collect(),
+        };
+    }
+    let mut places: Vec<f64> = a.stops.iter().chain(&b.stops).map(|s| s.at).collect();
+    places.sort_by(f64::total_cmp);
+    places.dedup();
+    let stops = places.into_iter().map(|at| {
+        let (p, q) = (a.color_at(at), b.color_at(at));
+        GradientStop {
+            at,
+            color: [0, 1, 2, 3].map(|i| p[i] + (q[i] - p[i]) * f),
+        }
+    });
+    Gradient {
+        stops: stops.collect(),
+    }
+}
+
 fn lerp_path(a: &BezierPath, b: &BezierPath, f: f64) -> BezierPath {
+    // Vertices may have been added or removed between the keyframes.
+    let n = a.vertices.len().max(b.vertices.len());
+    if a.vertices.len() != b.vertices.len() {
+        return lerp_path(&with_vertices(a, n), &with_vertices(b, n), f);
+    }
     let mix = |x: &[[f64; 2]], y: &[[f64; 2]]| -> Vec<[f64; 2]> {
         x.iter()
             .zip(y)
@@ -469,5 +559,91 @@ mod tests {
         // 100 of 400 units along a linear span: a quarter of the time.
         assert!((times[1].0 - S / 4).abs() <= 2, "{:?}", times);
         assert!((vec3_at(&p, Time(S / 4))[0] - 100.0).abs() < 1e-3);
+    }
+
+    fn bezier(points: &[[f64; 2]], closed: bool) -> BezierPath {
+        BezierPath {
+            vertices: points.to_vec(),
+            in_tangents: vec![[-5.0, 2.0]; points.len()],
+            out_tangents: vec![[5.0, -2.0]; points.len()],
+            closed,
+        }
+    }
+
+    /// A point of the path at `u`, counted in segments.
+    fn point(p: &BezierPath, u: f64) -> [f64; 2] {
+        let n = p.vertices.len();
+        let i = (u.floor() as usize).min(if p.closed { n - 1 } else { n - 2 });
+        let (t, j) = (u - i as f64, (i + 1) % n);
+        [0, 1].map(|d| {
+            let (a, e) = (p.vertices[i][d], p.vertices[j][d]);
+            let (b, c) = (a + p.out_tangents[i][d], e + p.in_tangents[j][d]);
+            let s = 1.0 - t;
+            s * s * s * a + 3.0 * s * s * t * b + 3.0 * s * t * t * c + t * t * t * e
+        })
+    }
+
+    #[test]
+    fn paths_morph_when_vertices_were_added() {
+        let three = bezier(&[[0.0, 0.0], [100.0, 0.0], [50.0, 80.0]], true);
+        let more = with_vertices(&three, 7);
+        assert_eq!(more.vertices.len(), 7);
+        assert!(more.is_well_formed());
+        // Every place on the new one is on the old one.
+        let near = |p: [f64; 2]| {
+            let far = |u: usize| {
+                let q = point(&three, u as f64 / 1000.0);
+                (p[0] - q[0]).hypot(p[1] - q[1])
+            };
+            (0..3000).map(far).fold(f64::INFINITY, f64::min)
+        };
+        assert!((0..70).all(|i| near(point(&more, f64::from(i) / 10.0)) < 0.2));
+        let s = mish_core::time::FLICKS_PER_SECOND;
+        let square = bezier(&[[0.0, 0.0], [9.0, 0.0], [9.0, 9.0], [0.0, 9.0]], true);
+        let mut p = Property::new(Value::Path(three.clone()));
+        for (t, v) in [(0, three.clone()), (s, square)] {
+            p.set_key(Keyframe::linear(Time(t), Value::Path(v), 1));
+        }
+        let Value::Path(mid) = value_at(&p, Time(s / 2)) else {
+            panic!("a path");
+        };
+        assert_eq!(mid.vertices.len(), 4);
+        // At the keyframes each has the vertices it was given.
+        assert_eq!(value_at(&p, Time(0)), Value::Path(three));
+        // One vertex, open and closed, and none.
+        for closed in [true, false] {
+            let one = with_vertices(&bezier(&[[3.0, 4.0]], closed), 3);
+            assert_eq!(one.vertices.len(), 3);
+        }
+        let none = BezierPath::default();
+        assert!(!morphable(&none, &bezier(&[[0.0; 2]], false)));
+    }
+
+    #[test]
+    fn gradients_change_with_any_number_of_stops() {
+        let g = |stops: &[(f64, f64)]| Gradient {
+            stops: stops
+                .iter()
+                .map(|(at, v)| GradientStop {
+                    at: *at,
+                    color: [*v, *v, *v, 1.0],
+                })
+                .collect(),
+        };
+        let (two, three) = (
+            g(&[(0.0, 0.0), (1.0, 1.0)]),
+            g(&[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0)]),
+        );
+        let mid = lerp_gradient(&two, &three, 0.5);
+        assert_eq!(mid.stops.len(), 3);
+        assert_eq!(mid.color_at(0.5)[0], 0.25);
+        // Past its end an overshooting change keeps the stops in order.
+        let close = g(&[(0.4, 0.0), (0.5, 1.0)]);
+        assert!(lerp_gradient(&two, &close, 12.0).is_well_formed());
+        assert_eq!(two.color_at(-3.0)[0], 0.0);
+        assert_eq!(two.color_at(3.0)[0], 1.0);
+        // Two stops at one place are a hard edge.
+        let hard = g(&[(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (1.0, 1.0)]);
+        assert_eq!((hard.color_at(0.49)[0], hard.color_at(0.5)[0]), (0.0, 1.0));
     }
 }
