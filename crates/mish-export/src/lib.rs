@@ -5,10 +5,11 @@
 
 use mish_audio::{FootageAudio, Mixer, WavFormat, WavWriter};
 use mish_core::layer::LayerKind;
-use mish_core::{Id, Project};
+use mish_core::{Comp, Id, Layer, Project};
 use mish_media::client::MediaClient;
 use mish_media::proto::{AudioCodec, AudioEncode, EncodeSettings, VideoCodec, VideoEncode};
 use mish_render::{Engine, FootageMedia, RenderSettings};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The error of an export stopped by its progress callback.
@@ -66,27 +67,39 @@ fn numbered(out: &Path, frame: i64) -> PathBuf {
 }
 
 /// Footage items used by `comp`, nested compositions included.
-fn used_footage(project: &Project, comp: Id, depth: u32, out: &mut Vec<Id>) {
-    let Some(c) = project.comp(comp) else {
-        return;
-    };
-    if depth >= 32 {
-        return;
-    }
-    for l in c.layers.values() {
-        match l.kind {
-            LayerKind::Footage { item } if !out.contains(&item) => out.push(item),
-            LayerKind::Comp { item } => used_footage(project, item, depth + 1, out),
-            _ => {}
+fn used_footage(project: &Project, comp: Id) -> Vec<Id> {
+    let mut out = Vec::new();
+    for c in used_comps(project, comp, |_| true) {
+        for l in c.layers.values() {
+            if let LayerKind::Footage { item } = l.kind
+                && !out.contains(&item)
+            {
+                out.push(item);
+            }
         }
     }
+    out
+}
+
+/// `comp` and the compositions nested in it through layers that `through` accepts, each once.
+fn used_comps(project: &Project, comp: Id, through: fn(&Layer) -> bool) -> Vec<&Comp> {
+    let (mut seen, mut open) = (BTreeSet::new(), vec![comp]);
+    let mut out = Vec::new();
+    while let Some(id) = open.pop() {
+        if let Some(c) = project.comp(id).filter(|_| seen.insert(id)) {
+            open.extend(c.layers.values().filter_map(|l| match l.kind {
+                LayerKind::Comp { item } if through(l) => Some(item),
+                _ => None,
+            }));
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Every footage the composition uses that cannot be read, with the reason.
 fn unreadable(project: &Project, comp: Id, media: &FootageMedia) -> Vec<String> {
-    let mut items = Vec::new();
-    used_footage(project, comp, 0, &mut items);
-    items
+    used_footage(project, comp)
         .into_iter()
         .filter_map(|id| {
             media.info(id);
@@ -99,21 +112,16 @@ fn unreadable(project: &Project, comp: Id, media: &FootageMedia) -> Vec<String> 
 }
 
 /// True when any footage under `comp` (nested compositions included) has sound.
-fn has_audio(project: &Project, comp: Id, media: &FootageMedia, depth: u32) -> bool {
-    let Some(c) = project.comp(comp) else {
-        return false;
-    };
-    depth < 32
-        && c.layers.values().any(|l| {
-            l.switches.audio
-                && match l.kind {
-                    LayerKind::Footage { item } => {
-                        media.info(item).is_some_and(|i| i.audio.is_some())
-                    }
-                    LayerKind::Comp { item } => has_audio(project, item, media, depth + 1),
-                    _ => false,
-                }
+fn has_audio(project: &Project, comp: Id, media: &FootageMedia) -> bool {
+    let heard = used_comps(project, comp, |l| l.switches.audio);
+    heard.into_iter().any(|c| {
+        c.layers.values().any(|l| match l.kind {
+            LayerKind::Footage { item } if l.switches.audio => {
+                media.info(item).is_some_and(|i| i.audio.is_some())
+            }
+            _ => false,
         })
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -169,6 +177,18 @@ pub fn export(
         mixer.render(project, comp, a, &mut buf, &audio_src);
         buf
     };
+    // Footage that opened can still fail at a later frame: that is a hole as well.
+    let draw = |engine: &mut Engine, f: i64| {
+        let before = engine.stats.missing_media;
+        let frame = engine
+            .render_output_f32(project, comp, f, &settings, &media)
+            .map_err(|e| e.to_string())?;
+        if engine.stats.missing_media > before && !x.allow_missing {
+            let why = unreadable(project, comp, &media).join("\n  ");
+            return Err(format!("footage cannot be read at frame {f}:\n  {why}"));
+        }
+        Ok(frame)
+    };
     let frames = x.to - x.from;
     match x.kind {
         Kind::Wav => {
@@ -196,9 +216,7 @@ pub fn export(
                 if !progress(f - x.from, frames) {
                     return Err(STOPPED.into());
                 }
-                let (w, h, px) = engine
-                    .render_output_f32(project, comp, f, &settings, &media)
-                    .map_err(|e| e.to_string())?;
+                let (w, h, px) = draw(engine, f)?;
                 let p = numbered(out, f);
                 let r = match x.kind {
                     Kind::Png8 => {
@@ -245,7 +263,7 @@ pub fn export(
                 .to_ascii_lowercase();
             let audio = match x.audio {
                 Some(a) => a,
-                None if has_audio(project, comp, &media, 0) => Some(if ext == "mov" {
+                None if has_audio(project, comp, &media) => Some(if ext == "mov" {
                     AudioCodec::Pcm24
                 } else {
                     AudioCodec::Aac
@@ -281,9 +299,7 @@ pub fn export(
                     stopped = true;
                     break;
                 }
-                let (w, h, px) = engine
-                    .render_output_f32(project, comp, f, &settings, &media)
-                    .map_err(|e| e.to_string())?;
+                let (w, h, px) = draw(engine, f)?;
                 // Without an alpha channel the picture is composed over black.
                 let rgba: Vec<u16> = px
                     .chunks_exact(4)
