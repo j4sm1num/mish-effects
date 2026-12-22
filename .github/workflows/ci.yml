@@ -2,12 +2,11 @@
 # on four targets; when all pass, the same commit is fast-forwarded to `main`. So `main`
 # only ever has commits that were tested as they are, and a red branch holds up nobody
 # else. A branch that `main` has left behind takes it in first: `git merge origin/main`.
-# `test`, where all work landed before, goes on working until nobody uses it.
 name: ci
 
 on:
   push:
-    branches: ["dev/**", test]
+    branches: ["dev/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
