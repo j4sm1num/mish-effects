@@ -34,6 +34,9 @@ fluent-syntax = { workspace = true }
 sys-locale = { workspace = true }
 rfd = { workspace = true }
 
+[target.'cfg(windows)'.build-dependencies]
+winresource = { workspace = true }
+
 [dev-dependencies]
 egui_kittest = { workspace = true, features = ["eframe", "wgpu"] }
 

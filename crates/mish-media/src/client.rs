@@ -235,14 +235,20 @@ impl MediaClient {
                 self.cmd.program.display().to_string(),
             ));
         }
-        let mut child = Command::new(&self.cmd.program)
+        let mut command = Command::new(&self.cmd.program);
+        command
             .args(&self.cmd.args)
             .envs(self.cmd.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(MediaError::Spawn)?;
+            .stderr(Stdio::inherit());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW: the application has no console, so the helper would open one.
+            command.creation_flags(0x0800_0000);
+        }
+        let mut child = command.spawn().map_err(MediaError::Spawn)?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             return Err(MediaError::Spawn(io::Error::other("no pipes")));

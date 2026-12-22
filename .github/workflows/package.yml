@@ -9,7 +9,7 @@ on:
       - packaging/**
       - xtask/src/package.rs
       - xtask/src/package/**
-      - scripts/package-smoke-*.sh
+      - scripts/package-smoke-*
       - scripts/ci-ffmpeg.sh
       - .github/workflows/package.yml
   workflow_dispatch:
@@ -66,6 +66,51 @@ jobs:
           path: |
             out/package/*.dmg
             out/package-smoke/*.png
+
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      WGPU_BACKEND: dx12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: FFmpeg 9.1
+        shell: bash
+        run: scripts/ci-ffmpeg.sh
+
+      - name: Inno Setup, if the runner lacks it
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package-${{ env.FFMPEG_CACHE_KEY }}
+
+      - name: Package
+        run: cargo xtask package
+
+      - name: Install, use, remove
+        shell: powershell
+        run: |
+          ffmpeg -v error -f lavfi -i testsrc2=s=320x180:r=25:d=1 -c:v libx264 -pix_fmt yuv420p clip.mp4
+          scripts/package-smoke-windows.ps1 (Get-Item out/package/*-setup.exe) clip.mp4
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-windows
+          path: |
+            out/package/*-setup.exe
+            out/package-smoke/
+          if-no-files-found: ignore
 
   linux:
     name: Linux x64

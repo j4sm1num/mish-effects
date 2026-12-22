@@ -5,6 +5,8 @@
 //! languages, the MISH shortcut scheme with an editor, the open project with undo, save and
 //! crash recovery, and the `--screenshot` flag for automated visual checks.
 #![forbid(unsafe_code)]
+// Windows would open a console next to the window. Builds for development keep it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actions;
 mod align;
@@ -139,10 +141,12 @@ fn main() -> ExitCode {
     let args = match parse_args(std::env::args_os().skip(1)) {
         Ok(a) => a,
         Err(e) => {
-            if !e.is_empty() {
-                eprintln!("error: {e}");
-            }
-            eprintln!("{USAGE}");
+            let error = if e.is_empty() {
+                String::new()
+            } else {
+                format!("error: {e}\n")
+            };
+            tell(&format!("{error}{USAGE}"));
             return ExitCode::from(2);
         }
     };
@@ -151,7 +155,7 @@ fn main() -> ExitCode {
         Some(p) => match Session::open(p) {
             Ok(s) => Some(s),
             Err(e) => {
-                eprintln!("error: {e}");
+                tell(&format!("error: {e}"));
                 return ExitCode::FAILURE;
             }
         },
@@ -213,10 +217,35 @@ fn main() -> ExitCode {
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            tell(&format!("error: {e}"));
             ExitCode::FAILURE
         }
     }
+}
+
+/// Say why the program ends without a window: in the terminal, or in a message box when
+/// it was started without one, as by a double click on a project.
+fn tell(text: &str) {
+    if has_stderr() {
+        eprintln!("{text}");
+        return;
+    }
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("MISH Effects")
+        .set_description(text)
+        .show();
+}
+
+#[cfg(windows)]
+fn has_stderr() -> bool {
+    use std::os::windows::io::AsRawHandle;
+    !std::io::stderr().as_raw_handle().is_null()
+}
+
+#[cfg(not(windows))]
+fn has_stderr() -> bool {
+    true
 }
 
 /// The window's GPU device also renders compositions, which go up to 30000 px a side:

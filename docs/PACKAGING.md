@@ -9,9 +9,10 @@ system it runs on, in `out/package`:
 | Debian, Ubuntu | `mish-effects-<version>-linux-<arch>.deb` | in the applications menu, `mish` and `mish-cli` in the terminal, `.mish` files open with it |
 | Fedora | `mish-effects-<version>-linux-<arch>.rpm` | the same |
 | other Linux | `mish-effects-<version>-linux-<arch>.tar.gz` | unpack anywhere, start `usr/bin/mish` |
-| Windows | not yet | |
+| Windows 10, 11 | `MISH-Effects-<version>-windows-<arch>-setup.exe` | in the Start menu, `.mish` files open with it; a desktop shortcut if asked for |
 
-Removing: drag the application to the Trash, or remove the package `mish-effects`.
+Removing: drag the application to the Trash, remove the package `mish-effects`, or remove
+MISH Effects in Windows' Settings → Apps.
 Settings stay in the system's settings folder (`mish-effects`).
 
 ## What is inside
@@ -30,12 +31,18 @@ entry, file type and `Info.plist` are in `packaging/`.
   name the FFmpeg used for the build. The package asks for the glibc its parts ask for, so
   it is built on the oldest system there is; an unknown system library stops the task.
   Tools: `patchelf`, `dpkg-deb`, `rpmbuild`.
+- **Windows.** The libraries are next to the programs, where Windows looks first.
+  `FFMPEG_DIR` has to name the FFmpeg used for the build. The Visual C++ runtime is built
+  into the programs, as a fresh Windows lacks it; an unknown system library stops the task.
+  The installer needs no administrator: it installs for one person, or for everyone when
+  asked. It speaks English and Russian. An update installs over the old version.
+  Tool: Inno Setup 6 (`MISH_ISCC` names its `ISCC.exe` if it is somewhere unusual).
 
 ## Checks
 
 The `package` workflow runs when something about packaging changes, or by hand. It builds
 the installers, installs them on clean systems (macOS on Apple silicon and Intel, Ubuntu
-22.04 and 24.04, Debian 12, Fedora), reads a video, renders a frame, takes a picture of the
+22.04 and 24.04, Debian 12, Fedora, Windows Server 2025), reads a video, renders a frame, takes a picture of the
 window, and removes them. The files are attached to the run and are not published.
 
 The same on one machine, without touching Applications:
@@ -45,11 +52,19 @@ cargo xtask package
 scripts/package-smoke-macos.sh out/package/*.dmg clip.mp4 "$PWD/out/apps"
 ```
 
+On Windows it installs for the current person, and stops if MISH Effects is there already:
+
+```powershell
+cargo xtask package
+powershell -ExecutionPolicy Bypass -File scripts/package-smoke-windows.ps1 (Get-Item out/package/*-setup.exe) clip.mp4
+```
+
 ## Before a public release
 
 - **Signing.** Without `MISH_SIGN_IDENTITY` (a Developer ID) the macOS application is
   signed for no one: it runs, but macOS asks to allow it in System Settings → Privacy &
   Security first. Notarization is not done yet.
+  The Windows installer is not signed either: SmartScreen warns about it until it is.
 - **Source of the libraries.** FFmpeg, x264 and x265 are under the GPL: whoever gets the
   installer must be able to get their source for the same versions. Their licenses are in
   the package; the source archives have to be put next to the installers.

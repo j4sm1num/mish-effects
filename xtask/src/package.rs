@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `cargo xtask package`: installers for the system it runs on, in `out/package`
 //! (docs/PACKAGING.md). macOS gets an application in a disk image, Linux a .deb, an .rpm
-//! and an archive. FFmpeg's libraries go in, so nothing else has to be installed.
+//! and an archive, Windows an installer. FFmpeg's libraries go in, so nothing else has to be installed.
 
 mod linux;
 mod macos;
+mod windows;
 
 use crate::{Result, cargo, step};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,12 @@ pub fn run(root: &Path) -> Result {
     build.args(["build", "--release", "--locked"]);
     for p in ["mish-app", "mish-cli", "mish-media-helper"] {
         build.args(["-p", p]);
+    }
+    if cfg!(windows) {
+        // A fresh Windows has no Visual C++ runtime: it goes into the programs.
+        let mut flags = std::env::var("RUSTFLAGS").unwrap_or_default();
+        flags.push_str(" -C target-feature=+crt-static");
+        build.env("RUSTFLAGS", flags.trim_start());
     }
     step("build", build)?;
     let out = root.join("out/package");
@@ -35,7 +42,7 @@ pub fn run(root: &Path) -> Result {
     let made = match std::env::consts::OS {
         "macos" => macos::package(&job)?,
         "linux" => linux::package(&job)?,
-        // TODO: the Windows installer; see docs/PACKAGING.md for what the others do.
+        "windows" => windows::package(&job)?,
         other => return Err(format!("no installer for {other} yet")),
     };
     println!();
