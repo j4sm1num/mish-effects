@@ -2,6 +2,7 @@
 //! Arranging layers in the list: dragging them up and down the stack, editing their names
 //! in place, and the menu of a row.
 
+use super::menus::Picker;
 use super::*;
 
 /// A layer's name while it is edited in its row.
@@ -102,12 +103,12 @@ pub(super) fn name_ui(
             select(st, id, rows, egui::Modifiers::NONE);
         }
     }
-    resp.context_menu(|ui| row_menu(ui, cx));
+    resp.context_menu(|ui| row_menu(ui, st, cx, id, l));
     name_field(ui, st, cx, id, l, area, &resp);
 }
 
 /// What can be done with the selected layers.
-fn row_menu(ui: &mut Ui, cx: &mut Ctx<'_>) {
+fn row_menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &Layer) {
     const ITEMS: [&[Action]; 3] = [
         &[Action::RenameLayer, Action::Duplicate, Action::SplitLayer],
         &[Action::Cut, Action::Copy, Action::Paste, Action::Delete],
@@ -132,6 +133,17 @@ fn row_menu(ui: &mut Ui, cx: &mut Ctx<'_>) {
                 ui.close();
             }
         }
+    }
+    ui.separator();
+    for what in Picker::COLUMNS.into_iter().chain([Picker::Label]) {
+        let ready = !l.switches.lock
+            && (matches!(what, Picker::Parent | Picker::Label)
+                || columns::has_picture(cx.project, l));
+        ui.add_enabled_ui(ready, |ui| {
+            ui.menu_button(tr(what.name_key()), |ui| {
+                menus::menu(ui, st, cx, id, l, what);
+            });
+        });
     }
 }
 

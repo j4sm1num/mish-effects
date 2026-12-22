@@ -2,7 +2,7 @@
 use super::*;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use mish_core::layer::LayerKind;
+use mish_core::layer::{BlendMode, LayerKind};
 use mish_core::project::{CompSettings, MotionBlur};
 use mish_core::property::Keyframe;
 use mish_core::time::FLICKS_PER_SECOND;
@@ -18,6 +18,7 @@ struct World {
     /// Where the timeline was laid out, for the test to aim at.
     area: Rect,
     run: Option<Action>,
+    columns: crate::settings::Columns,
 }
 
 fn world(layers: usize) -> World {
@@ -62,6 +63,7 @@ fn world(layers: usize) -> World {
         frame: 0,
         area: Rect::NOTHING,
         run: None,
+        columns: Default::default(),
     }
 }
 
@@ -82,12 +84,14 @@ fn harness(w: World) -> Harness<'static, World> {
                     ui,
                     &mut w.st,
                     Ctx {
+                        project: &project,
                         comp_id: COMP,
                         comp,
                         frame: &mut w.frame,
                         edits: &mut edits,
                         keymap: &Keymap::default(),
                         can_paste: false,
+                        columns: &mut w.columns,
                         run: &mut w.run,
                     },
                 );
@@ -288,6 +292,217 @@ fn gaps_are_between_layers_not_properties() {
     assert_eq!(gap(1.0 + block as f32 * 0.6), Some((2, 1 + block)));
     assert_eq!(gap(99.0), Some((3, 2 + block)));
     assert_eq!(arrange::gap_at(&[], 1.0), None);
+}
+
+/// Solids, which have a picture, instead of null layers.
+fn solids(layers: usize) -> World {
+    let mut w = world(layers);
+    for i in 1..=layers as u64 {
+        let kind = LayerKind::Solid {
+            color: [1.0; 4],
+            width: 64,
+            height: 36,
+        };
+        w.doc
+            .apply(Command::SetLayerKind { at: at(i), kind })
+            .expect("solid");
+    }
+    w.columns.modes = true;
+    w
+}
+
+fn at(id: u64) -> LayerRef {
+    LayerRef {
+        comp: COMP,
+        layer: Id(id),
+    }
+}
+
+fn layer(h: &Harness<'_, World>, id: u64) -> Layer {
+    let c = h.state().doc.project().comp(COMP).expect("comp");
+    c.layers[&Id(id)].clone()
+}
+
+fn click(h: &mut Harness<'_, World>, label: &str) {
+    h.get_by_label(label).click();
+    h.run_steps(4);
+}
+
+/// Open the menu of a cell and choose an entry.
+fn pick(h: &mut Harness<'_, World>, cell: &str, entry: &str) {
+    click(h, cell);
+    click(h, entry);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+}
+
+#[test]
+fn switches_are_for_all_selected_layers() {
+    let mut w = solids(4);
+    w.st.selected = [Id(1), Id(3)].into();
+    let mut h = harness(w);
+    h.run_steps(2);
+    let steps = |h: &Harness<'_, World>| h.state().doc.undo_labels().count();
+    let before = steps(&h);
+    let on = |h: &Harness<'_, World>, s: Switch| -> Vec<bool> {
+        (1..=4).map(|id| layer(h, id).switches.get(s)).collect()
+    };
+    click(&mut h, "Solo: Layer 3");
+    assert_eq!(on(&h, Switch::Solo), [true, false, true, false]);
+    assert_eq!(steps(&h), before + 1, "one step");
+    click(&mut h, "Guide layer: Layer 2");
+    assert_eq!(on(&h, Switch::Guide), [false, true, false, false]);
+    assert_eq!(h.state().st.selected.len(), 2, "and they stay selected");
+    click(&mut h, "Video: Layer 4");
+    assert_eq!(on(&h, Switch::Visible), [true, true, true, false]);
+    // Solids are silent, and only compositions collapse.
+    assert!(h.query_by_label("Sound: Layer 1").is_none());
+    assert!(h.query_by_label("Collapse: Layer 1").is_none());
+
+    // The first blurred layer switches the composition's motion blur on; later ones leave
+    // it as it is.
+    let blur = |h: &Harness<'_, World>| {
+        let c = h.state().doc.project().comp(COMP).expect("comp");
+        c.settings.motion_blur.enabled
+    };
+    assert!(!blur(&h));
+    click(&mut h, "Motion blur: Layer 2");
+    assert!(blur(&h));
+    click(&mut h, "Motion blur, for the layers that have it on");
+    assert!(!blur(&h));
+    click(&mut h, "Motion blur: Layer 1");
+    assert_eq!(on(&h, Switch::MotionBlur), [true, true, true, false]);
+    assert!(!blur(&h));
+}
+
+#[test]
+fn modes_mattes_and_labels_are_chosen_from_menus() {
+    let mut w = solids(4);
+    lock(&mut w, 4);
+    w.st.selected = [Id(1), Id(2), Id(4)].into();
+    let mut h = harness(w);
+    h.run_steps(2);
+    pick(&mut h, "Blending Mode: Layer 1", "Multiply");
+    let modes: Vec<BlendMode> = (1..=4).map(|id| layer(&h, id).blend_mode).collect();
+    let (m, n) = (BlendMode::Multiply, BlendMode::Normal);
+    assert_eq!(modes, [m, m, n, n], "the locked one stays");
+    pick(
+        &mut h,
+        "Blending Mode: Layer 3",
+        "Preserve underlying transparency",
+    );
+    assert!(layer(&h, 3).preserve_transparency && !layer(&h, 1).preserve_transparency);
+
+    // The layer that becomes a matte is hidden; the way it is used can be set at once.
+    let steps_before = h.state().doc.undo_labels().count();
+    click(&mut h, "Track Matte: Layer 1");
+    click(&mut h, "3  Layer 3");
+    assert_eq!(h.state().doc.undo_labels().count(), steps_before + 1);
+    assert!(!layer(&h, 3).switches.visible);
+    click(&mut h, "Luma");
+    click(&mut h, "Inverted");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    let matte = Some(mish_core::layer::TrackMatte {
+        layer: Id(3),
+        mode: mish_core::layer::MatteMode::LumaInverted,
+    });
+    assert_eq!(layer(&h, 1).track_matte, matte);
+    assert_eq!(layer(&h, 2).track_matte, matte, "both selected ones");
+    // Layers that use this one are not on offer, nor is the layer itself.
+    click(&mut h, "Track Matte: Layer 3");
+    assert!(h.query_by_label("1  Layer 1").is_none());
+    assert!(h.query_by_label("3  Layer 3").is_none());
+    click(&mut h, "4  Layer 4");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    pick(&mut h, "Track Matte: Layer 3", "None");
+    assert_eq!(layer(&h, 3).track_matte, None);
+
+    pick(&mut h, "Label: Layer 2", "Teal");
+    let labels: Vec<u8> = (1..=4).map(|id| layer(&h, id).label).collect();
+    assert_eq!(labels, [5, 5, 0, 0]);
+    pick(&mut h, "Label: Layer 3", "Select layers with this label");
+    assert_eq!(h.state().st.selected, [Id(3), Id(4)].into());
+}
+
+#[test]
+fn a_parent_is_chosen_without_a_jump() {
+    let mut w = solids(3);
+    let place = |x: f64| Property::spatial(Value::Vec3([x, 40.0, 0.0]));
+    for (id, x) in [(1, 100.0), (2, 250.0)] {
+        w.doc
+            .apply(Command::SetProperty {
+                at: at(id),
+                path: path(&[props::TRANSFORM, props::POSITION]),
+                prop: place(x),
+            })
+            .expect("place");
+    }
+    let mut h = harness(w);
+    h.run_steps(2);
+    let world = |h: &Harness<'_, World>, id: u64| {
+        let c = h.state().doc.project().comp(COMP).expect("comp");
+        mish_anim::world_matrix(c, Id(id), Time::ZERO)
+    };
+    let before = world(&h, 1);
+    pick(&mut h, "Parent: Layer 1", "2  Layer 2");
+    assert_eq!(layer(&h, 1).parent, Some(Id(2)));
+    assert_eq!(world(&h, 1), before);
+    let p = path(&[props::TRANSFORM, props::POSITION]);
+    let position = layer(&h, 1).props.get(&p).map(|p| p.value.clone());
+    assert_eq!(position, Some(Value::Vec3([-150.0, 0.0, 0.0])));
+    // Its child cannot be its parent.
+    click(&mut h, "Parent: Layer 2");
+    assert!(h.query_by_label("1  Layer 1").is_none());
+    h.get_by_label("3  Layer 3");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    pick(&mut h, "Parent: Layer 1", "None");
+    assert_eq!(layer(&h, 1).parent, None);
+    assert_eq!(world(&h, 1), before);
+}
+
+#[test]
+fn shy_layers_leave_the_list_when_asked() {
+    let mut h = harness(solids(4));
+    h.run_steps(2);
+    click(&mut h, "Shy: Layer 2");
+    let shown = |h: &Harness<'_, World>| -> Vec<u64> {
+        let w = h.state();
+        let c = w.doc.project().comp(COMP).expect("comp");
+        rows(c, &w.st).iter().map(|r| r.layer.0).collect()
+    };
+    assert_eq!(shown(&h), [1, 2, 3, 4]);
+    click(&mut h, "Hide shy layers from the list");
+    assert_eq!(shown(&h), [1, 3, 4]);
+    // Dropped between two of those seen, a layer lands between them.
+    let (from, to) = (name_at(h.state(), 2), name_at(h.state(), 1));
+    drag(&mut h, from, to - Vec2::new(0.0, 6.0));
+    assert_eq!(shown(&h), [1, 4, 3]);
+    click(&mut h, "Hide shy layers from the list");
+    assert_eq!(shown(&h), [1, 2, 4, 3]);
+}
+
+#[test]
+fn columns_are_shown_and_names_get_more_room() {
+    let mut w = solids(2);
+    w.columns = Default::default();
+    let mut h = harness(w);
+    h.run_steps(2);
+    let blend = |h: &Harness<'_, World>| h.query_by_label("Blending Mode: Layer 1").is_some();
+    let shy = |h: &Harness<'_, World>| h.query_by_label("Shy: Layer 1").is_some();
+    assert!(!blend(&h) && shy(&h));
+    click(&mut h, "Show blending modes, mattes and parents");
+    click(&mut h, "Show the layer switches");
+    assert!(blend(&h) && !shy(&h));
+    click(&mut h, "Show blending modes, mattes and parents");
+    // The line between the list and the bars.
+    let a = h.state().area;
+    let from = pos2(a.left() + LIST + 0.5, a.center().y);
+    drag(&mut h, from, from + Vec2::new(60.0, 0.0));
+    let width = columns::layout(a.width(), &h.state().columns).width;
+    assert!((width - LIST - 60.0).abs() < 1.5, "{width}");
 }
 
 fn double_click(h: &mut Harness<'_, World>, at: egui::Pos2) {

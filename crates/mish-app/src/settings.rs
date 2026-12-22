@@ -80,6 +80,28 @@ impl Default for Preview {
     }
 }
 
+/// What the timeline shows of each layer.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Columns {
+    /// Shy, collapse, motion blur, adjustment and guide.
+    pub switches: bool,
+    /// Blending mode, matte and parent.
+    pub modes: bool,
+    /// Width of the names, in points.
+    pub names: f32,
+}
+
+impl Default for Columns {
+    fn default() -> Columns {
+        Columns {
+            switches: true,
+            modes: false,
+            names: 164.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -95,6 +117,7 @@ pub struct Settings {
     /// The first-run questions were answered.
     pub welcomed: bool,
     pub preview: Preview,
+    pub columns: Columns,
     /// When to look for updates; `None` until the user has said.
     pub updates: Option<updates::Mode>,
 }
@@ -109,6 +132,7 @@ impl Default for Settings {
             workspaces: Workspaces::default(),
             welcomed: false,
             preview: Preview::default(),
+            columns: Columns::default(),
             updates: None,
         }
     }

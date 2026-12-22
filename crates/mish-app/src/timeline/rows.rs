@@ -26,7 +26,8 @@ pub struct RowItem {
 pub fn rows(comp: &Comp, st: &TimelineState) -> Vec<RowItem> {
     let q = st.search.trim().to_lowercase();
     let mut out = Vec::with_capacity(comp.order.len());
-    for (index, (id, l)) in comp.layers_in_order().enumerate() {
+    let shown = |(_, (_, l)): &(usize, (Id, &Layer))| !(st.hide_shy && l.switches.shy);
+    for (index, (id, l)) in comp.layers_in_order().enumerate().filter(shown) {
         let expanded = st.expanded.contains(&id);
         if q.is_empty() {
             out.push(RowItem {
@@ -95,13 +96,13 @@ pub(super) fn row_ui(
     row: &RowItem,
     l: &Layer,
     r: Rect,
-    list_w: f32,
+    lay: &columns::Layout,
     rows: &[RowItem],
 ) {
     let p = widgets::palette(ui);
     let fr = cx.fr();
     let selected = st.selected.contains(&row.layer);
-    let list = Rect::from_min_max(r.min, pos2(r.left() + list_w, r.bottom()));
+    let list = Rect::from_min_max(r.min, pos2(r.left() + lay.width, r.bottom()));
     let time = Rect::from_min_max(
         pos2(geo.time.left(), r.top()),
         pos2(geo.time.right(), r.bottom()),
@@ -139,43 +140,11 @@ pub(super) fn row_ui(
                     p.accent,
                 );
             }
-            // Switches.
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(Rect::from_min_size(list.min, Vec2::new(48.0, ROW)))
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            child.spacing_mut().item_spacing = Vec2::ZERO;
-            for (switch, on, on_icon, off_icon, tip) in [
-                (
-                    Switch::Visible,
-                    l.switches.visible,
-                    Icon::Eye,
-                    Icon::EyeOff,
-                    tr("switch-video"),
-                ),
-                (
-                    Switch::Lock,
-                    l.switches.lock,
-                    Icon::Lock,
-                    Icon::Unlock,
-                    tr("switch-lock"),
-                ),
-            ] {
-                if widgets::switch(&mut child, on_icon, off_icon, on, tip).clicked() {
-                    cx.edits.push((
-                        Command::SetSwitch {
-                            at: cx.at(row.layer),
-                            switch,
-                            on: !on,
-                        },
-                        None,
-                    ));
-                }
-            }
+            columns::cells(ui, st, cx, row.layer, l, list, lay);
             // Expand chevron.
             let open = st.expanded.contains(&row.layer);
-            let chev = Rect::from_center_size(pos2(list.left() + 60.0, cy), Vec2::splat(16.0));
+            let chev = pos2(list.left() + columns::CHEVRON, cy);
+            let chev = Rect::from_center_size(chev, Vec2::splat(16.0));
             let cr = ui.interact(
                 chev,
                 egui::Id::unique(("tl-chev", cx.comp_id, row.layer)),
@@ -207,19 +176,15 @@ pub(super) fn row_ui(
                 }
             }
             painter.text(
-                pos2(list.left() + 92.0, cy),
+                pos2(list.left() + columns::NUMBER, cy),
                 Align2::RIGHT_CENTER,
                 format!("{}", row.index + 1),
                 FontId::monospace(12.0),
                 p.text_dim,
             );
-            if let Some(c) = label_color(l.label) {
-                let chip =
-                    Rect::from_center_size(pos2(list.left() + 104.0, cy), Vec2::new(4.0, 14.0));
-                painter.rect_filled(chip, CornerRadius::same(1), c);
-            }
             // The kind of layer, or a solid's colour.
-            let lead = Rect::from_center_size(pos2(list.left() + 122.0, cy), Vec2::splat(14.0));
+            let lead = pos2(list.left() + columns::KIND, cy);
+            let lead = Rect::from_center_size(lead, Vec2::splat(14.0));
             match crate::panels::kind_lead(&l.kind) {
                 widgets::Lead::Icon(icon) => icons::paint(ui, icon, lead, p.text_dim),
                 widgets::Lead::Swatch(c) => {
@@ -233,14 +198,15 @@ pub(super) fn row_ui(
             )
             .on_hover_text(tr(crate::panels::kind_key(&l.kind)));
             let dim = !l.switches.visible;
-            painter.with_clip_rect(list.shrink(1.0)).text(
-                pos2(list.left() + 136.0, cy),
+            let [from, to] = lay.name.map(|x| list.left() + x);
+            let name_area = Rect::from_min_max(pos2(from, r.top()), pos2(to, r.bottom()));
+            painter.with_clip_rect(name_area).text(
+                pos2(from + 4.0, cy),
                 Align2::LEFT_CENTER,
                 &l.name,
                 FontId::proportional(13.0),
                 if dim { p.text_faint } else { p.text },
             );
-            let name_area = Rect::from_min_max(pos2(list.left() + 132.0, r.top()), list.max);
             name_ui(ui, st, cx, row.layer, l, name_area, rows);
             if !st.graph.on {
                 bar_ui(ui, st, geo, cx, row.layer, l, time, rows);
@@ -255,8 +221,10 @@ pub(super) fn row_ui(
                 return;
             };
             // The value fields sit at the right; the name takes what is left of them.
+            // They stay near it when the list is wide.
             let fw = 132.0;
-            let fields_left = list.right() - 36.0 - fw;
+            let end = list.right().min(list.left() + LIST);
+            let fields_left = end - 36.0 - fw;
             // Selecting the property shows its curves in the graph editor.
             let name_area = Rect::from_min_max(
                 pos2(list.left() + 92.0, r.top()),
@@ -291,8 +259,8 @@ pub(super) fn row_ui(
             let value = mish_anim::eval::value_at(prop, tau);
             // The value, editable: drag it or click and type.
             let fr_rect = Rect::from_min_max(
-                pos2(list.right() - 36.0 - fw, r.top() + 2.0),
-                pos2(list.right() - 36.0, r.bottom() - 2.0),
+                pos2(fields_left, r.top() + 2.0),
+                pos2(end - 36.0, r.bottom() - 2.0),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr_rect));
             if let Some((v, gesture)) = crate::properties::value_fields(
@@ -307,7 +275,7 @@ pub(super) fn row_ui(
                 cx.edits.push((cmd, gesture));
             }
             // Stopwatch: start animating with a key here, or stop (keeping the value).
-            let sw = Rect::from_center_size(pos2(list.right() - 18.0, cy), Vec2::splat(20.0));
+            let sw = Rect::from_center_size(pos2(end - 18.0, cy), Vec2::splat(20.0));
             let resp = ui
                 .interact(
                     sw,

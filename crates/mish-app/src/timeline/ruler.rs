@@ -16,8 +16,9 @@ pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>,
     let search = child.add(
         egui::TextEdit::singleline(&mut st.search)
             .hint_text(tr("timeline-search"))
-            .desired_width((rect.width() - 152.0).max(40.0)),
+            .desired_width((rect.width() - 248.0).max(40.0)),
     );
+    child.spacing_mut().item_spacing.x = 2.0;
     crate::focus::name(&search, tr("timeline-search"));
     let t = cx.fr().frame_to_time(*cx.frame);
     let ready = st.selected.iter().any(|id| {
@@ -61,6 +62,29 @@ pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>,
     };
     if widgets::toggle(&mut child, Icon::Graph, st.graph.on, tip).clicked() {
         st.graph.on = !st.graph.on;
+    }
+    // What the list leaves out, and what it shows of each layer.
+    let tip = tr("timeline-hide-shy");
+    if widgets::toggle(&mut child, Icon::Shy, st.hide_shy, tip).clicked() {
+        st.hide_shy = !st.hide_shy;
+    }
+    let blur = cx.comp.settings.motion_blur.enabled;
+    let tip = tr("timeline-motion-blur");
+    if widgets::toggle(&mut child, Icon::MotionBlur, blur, tip).clicked() {
+        let command = motion_blur_command(cx.comp_id, cx.comp, !blur);
+        cx.edits.extend(command.map(|c| (c, None)));
+    }
+    for (icon, on, key) in [
+        (
+            Icon::Switches,
+            &mut cx.columns.switches,
+            "timeline-show-switches",
+        ),
+        (Icon::Blend, &mut cx.columns.modes, "timeline-show-modes"),
+    ] {
+        if widgets::toggle(&mut child, icon, *on, tr(key)).clicked() {
+            *on = !*on;
+        }
     }
 }
 

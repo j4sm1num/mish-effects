@@ -456,6 +456,22 @@ impl MishApp {
             Action::Duplicate => self.duplicate(),
             Action::Delete => self.delete_selection(false),
             Action::RenameLayer => self.rename_layer(),
+            Action::ToggleVideo
+            | Action::ToggleSound
+            | Action::ToggleSolo
+            | Action::ToggleLock
+            | Action::ToggleShy
+            | Action::ToggleCollapse
+            | Action::ToggleMotionBlur
+            | Action::ToggleAdjustment
+            | Action::ToggleGuide => self.toggle_switch(a),
+            Action::CompMotionBlur => self.toggle_motion_blur(),
+            Action::HideShy => {
+                if let Some(id) = self.active_comp {
+                    let st = self.timelines.entry(id).or_default();
+                    st.hide_shy = !st.hide_shy;
+                }
+            }
             Action::LayerUp | Action::LayerDown | Action::LayerTop | Action::LayerBottom => {
                 self.reorder(a);
             }
@@ -464,13 +480,11 @@ impl MishApp {
                 let Some((id, _, _)) = self.comp_info() else {
                     return;
                 };
-                let all: Vec<Id> = self
-                    .session
-                    .as_ref()
-                    .and_then(|s| s.doc.project().comp(id))
-                    .map(|c| c.order.iter().copied().collect())
-                    .unwrap_or_default();
                 let st = self.timelines.entry(id).or_default();
+                // Those in the list: nobody deletes what they do not see.
+                let c = self.session.as_ref().and_then(|s| s.doc.project().comp(id));
+                let rows = c.map(|c| crate::timeline::rows(c, st)).unwrap_or_default();
+                let all: Vec<Id> = rows.into_iter().map(|r| r.layer).collect();
                 st.keys.clear();
                 st.props.clear();
                 st.selected = if a == Action::SelectAll {
@@ -771,6 +785,15 @@ impl MishApp {
             | Action::LayerTop
             | Action::LayerBottom => self.has_selection(false),
             Action::NextPanel | Action::PrevPanel => true,
+            Action::ToggleVideo
+            | Action::ToggleSound
+            | Action::ToggleSolo
+            | Action::ToggleLock
+            | Action::ToggleShy
+            | Action::ToggleCollapse
+            | Action::ToggleMotionBlur
+            | Action::ToggleAdjustment
+            | Action::ToggleGuide => self.can_toggle(a),
             Action::Cut | Action::Copy | Action::Delete => self.has_selection(true),
             Action::Paste => self.can_paste(),
             Action::SelectAll | Action::Deselect | Action::SplitLayer => self.comp_info().is_some(),
@@ -795,6 +818,8 @@ impl MishApp {
             | Action::PrevKey
             | Action::NextKey
             | Action::GraphEditor
+            | Action::HideShy
+            | Action::CompMotionBlur
             | Action::Grid
             | Action::SafeZones
             | Action::Rulers
@@ -1057,12 +1082,18 @@ impl MishApp {
                 ui.menu_button(tr("menu-comp"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::NewComp));
                     clicked = clicked.or(self.menu_item(ui, Action::CompSettings));
+                    clicked = clicked.or(self.menu_item(ui, Action::CompMotionBlur));
                 });
                 ui.menu_button(tr("menu-layer"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::NewText));
                     clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::RenameLayer));
+                    ui.menu_button(tr("menu-switches"), |ui| {
+                        for a in Action::ALL.iter().filter(|a| a.switch().is_some()) {
+                            clicked = clicked.or(self.menu_item(ui, *a));
+                        }
+                    });
                     clicked = clicked.or(self.menu_item(ui, Action::SplitLayer));
                     clicked = clicked.or(self.menu_item(ui, Action::StartHere));
                     clicked = clicked.or(self.menu_item(ui, Action::EndHere));
@@ -1095,6 +1126,7 @@ impl MishApp {
                 ui.menu_button(tr("menu-view"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));
                     clicked = clicked.or(self.menu_item(ui, Action::GraphEditor));
+                    clicked = clicked.or(self.menu_item(ui, Action::HideShy));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Transparency));
                     clicked = clicked.or(self.menu_item(ui, Action::Grid));
@@ -1316,6 +1348,7 @@ impl eframe::App for MishApp {
             meter: &self.meter,
             keymap: &self.keymap,
             can_paste,
+            columns: &mut self.settings.columns,
             tabs: &mut self.tabs,
         };
         DockArea::new(&mut self.dock)

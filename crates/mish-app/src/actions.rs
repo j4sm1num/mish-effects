@@ -241,6 +241,7 @@ actions! {
     Export = "file.export", File, "action-export";
     NewComp = "comp.new", Comp, "action-new-comp";
     CompSettings = "comp.settings", Comp, "action-comp-settings";
+    CompMotionBlur = "comp.motion-blur", Comp, "action-comp-motion-blur";
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
     RenameLayer = "layer.rename", Layer, "action-rename-layer";
@@ -255,6 +256,15 @@ actions! {
     EndHere = "layer.end-here", Layer, "action-end-here";
     TrimStart = "layer.trim-start", Layer, "action-trim-start";
     TrimEnd = "layer.trim-end", Layer, "action-trim-end";
+    ToggleVideo = "layer.toggle-video", Layer, "action-toggle-video";
+    ToggleSound = "layer.toggle-sound", Layer, "action-toggle-sound";
+    ToggleSolo = "layer.toggle-solo", Layer, "action-toggle-solo";
+    ToggleLock = "layer.toggle-lock", Layer, "action-toggle-lock";
+    ToggleShy = "layer.toggle-shy", Layer, "action-toggle-shy";
+    ToggleCollapse = "layer.toggle-collapse", Layer, "action-toggle-collapse";
+    ToggleMotionBlur = "layer.toggle-motion-blur", Layer, "action-toggle-motion-blur";
+    ToggleAdjustment = "layer.toggle-adjustment", Layer, "action-toggle-adjustment";
+    ToggleGuide = "layer.toggle-guide", Layer, "action-toggle-guide";
     KeyEase = "key.ease", Anim, "action-key-ease";
     KeyEaseIn = "key.ease-in", Anim, "action-key-ease-in";
     KeyEaseOut = "key.ease-out", Anim, "action-key-ease-out";
@@ -278,6 +288,7 @@ actions! {
     Settings = "app.settings", Edit, "action-settings";
     Palette = "app.palette", View, "action-palette";
     GraphEditor = "view.graph", View, "action-graph-editor";
+    HideShy = "view.hide-shy", View, "action-hide-shy";
     Transparency = "view.transparency", View, "action-transparency";
     Grid = "view.grid", View, "action-grid";
     SafeZones = "view.safe-zones", View, "action-safe-zones";
@@ -317,6 +328,23 @@ impl Action {
             Action::WorkspaceAnimation => Preset::Animation,
             Action::WorkspaceText => Preset::Text,
             Action::WorkspaceReview => Preset::Review,
+            _ => return None,
+        })
+    }
+
+    /// The switch of the selected layers that an action turns on or off.
+    pub fn switch(self) -> Option<mish_core::layer::Switch> {
+        use mish_core::layer::Switch;
+        Some(match self {
+            Action::ToggleVideo => Switch::Visible,
+            Action::ToggleSound => Switch::Audio,
+            Action::ToggleSolo => Switch::Solo,
+            Action::ToggleLock => Switch::Lock,
+            Action::ToggleShy => Switch::Shy,
+            Action::ToggleCollapse => Switch::Collapse,
+            Action::ToggleMotionBlur => Switch::MotionBlur,
+            Action::ToggleAdjustment => Switch::Adjustment,
+            Action::ToggleGuide => Switch::Guide,
             _ => return None,
         })
     }
@@ -364,6 +392,19 @@ impl Action {
             Action::EndHere => keys![Chord::key(CloseBracket)],
             Action::TrimStart => keys![Chord::key(OpenBracket).alt()],
             Action::TrimEnd => keys![Chord::key(CloseBracket).alt()],
+            // Switches: H to hide, M to mute, L to lock. The others are in the timeline and
+            // the menu.
+            Action::ToggleVideo => keys![Chord::primary(H).shift()],
+            Action::ToggleSound => keys![Chord::primary(M).shift()],
+            Action::ToggleLock => keys![Chord::primary(L)],
+            Action::ToggleSolo
+            | Action::ToggleShy
+            | Action::ToggleCollapse
+            | Action::ToggleMotionBlur
+            | Action::ToggleAdjustment
+            | Action::ToggleGuide
+            | Action::HideShy
+            | Action::CompMotionBlur => keys![],
             // Arrows step a frame; with the primary key they go to a keyframe, with Alt
             // they take the selected ones along.
             Action::PrevKey => keys![Chord::primary(ArrowLeft)],

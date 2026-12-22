@@ -162,31 +162,6 @@ pub fn toggle_small(ui: &mut Ui, icon: Icon, on: bool, enabled: bool, tooltip: &
     resp.on_hover_text(tooltip)
 }
 
-/// A layer switch: the `on` icon in full text colour, the `off` icon faint.
-pub fn switch(ui: &mut Ui, on_icon: Icon, off_icon: Icon, on: bool, tooltip: &str) -> Response {
-    let p = palette(ui);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(ROW), Sense::click());
-    if ui.is_rect_visible(rect) {
-        if resp.hovered() {
-            ui.painter()
-                .rect_filled(rect.shrink(2.0), CornerRadius::same(4), p.hover);
-        }
-        let (icon, tint) = if on {
-            (on_icon, p.text)
-        } else {
-            (off_icon, p.text_faint)
-        };
-        icons::paint(
-            ui,
-            icon,
-            Rect::from_center_size(rect.center(), Vec2::splat(ICON)),
-            tint,
-        );
-    }
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, tooltip));
-    resp.on_hover_text(tooltip)
-}
-
 /// What leads a list row.
 #[derive(Clone, Copy, Debug)]
 pub enum Lead {

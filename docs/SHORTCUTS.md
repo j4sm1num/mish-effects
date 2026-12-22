@@ -58,6 +58,7 @@ fails when it is out of date.
 |---|---|---|
 | New Composition | `⌥⌘N` | `Ctrl+Alt+N` |
 | Composition Settings | `⌥⌘C` | `Ctrl+Alt+C` |
+| Motion Blur in Composition |  |  |
 
 ### Layer
 
@@ -77,6 +78,15 @@ fails when it is out of date.
 | Move Layer End to Current Time | `]` | `]` |
 | Trim Layer Start to Current Time | `⌥[` | `Alt+[` |
 | Trim Layer End to Current Time | `⌥]` | `Alt+]` |
+| Show or Hide Layer | `⇧⌘H` | `Ctrl+Shift+H` |
+| Mute or Unmute Layer | `⇧⌘M` | `Ctrl+Shift+M` |
+| Solo |  |  |
+| Lock or Unlock Layer | `⌘L` | `Ctrl+L` |
+| Shy |  |  |
+| Collapse Transformations |  |  |
+| Motion Blur |  |  |
+| Adjustment Layer |  |  |
+| Guide Layer |  |  |
 
 ### Animation
 
@@ -100,6 +110,7 @@ fails when it is out of date.
 |---|---|---|
 | Command Palette | `⌘K` | `Ctrl+K` |
 | Graph Editor | `G` | `G` |
+| Hide Shy Layers |  |  |
 | Transparency Grid | `⇧⌘T` | `Ctrl+Shift+T` |
 | Grid | `⌘Quote` | `Ctrl+Quote` |
 | Safe Zones | `⌥⌘Quote` | `Ctrl+Alt+Quote` |

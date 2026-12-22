@@ -20,15 +20,17 @@ use mish_core::layer::{Switch, props};
 use mish_core::project::Comp;
 use mish_core::property::{Property, path};
 use mish_core::time::FrameRate;
-use mish_core::{Id, Layer, Time};
+use mish_core::{Id, Layer, Project, Time};
 use std::collections::{BTreeSet, HashSet};
 
 mod arrange;
 mod bars;
+mod columns;
 mod drag;
 mod easing;
 mod graph;
 mod keyboard;
+mod menus;
 mod rows;
 mod ruler;
 #[cfg(test)]
@@ -39,6 +41,7 @@ mod ui_tests;
 use arrange::{Rename, check_rename, name_ui};
 pub use bars::label_color;
 use bars::{bar_ui, keys_ui};
+pub use columns::{motion_blur_command, offers, switch_command};
 use drag::{BarPart, Drag, drags};
 pub use easing::{Interpolation, interpolation_command};
 pub use graph::GraphState;
@@ -52,8 +55,8 @@ use ruler::{header_list, navigator, ruler_ui};
 const RULER: f32 = 36.0;
 /// Height of the navigator under the rows.
 const NAV: f32 = 18.0;
-/// Width of the layer list left of the time area.
-const LIST: f32 = 380.0;
+/// Least width of the layer list left of the time area, if there is room.
+const LIST: f32 = 420.0;
 /// Pointer distance, in points, within which a drag snaps.
 const SNAP: f32 = 8.0;
 /// Grab width of a bar's ends for trimming.
@@ -104,6 +107,8 @@ pub struct TimelineState {
     pub props: BTreeSet<(Id, Vec<String>)>,
     pub search: String,
     pub snap: bool,
+    /// Leave shy layers out of the list.
+    pub hide_shy: bool,
     pub graph: GraphState,
     /// The row a Shift-click extends from.
     anchor: Option<Id>,
@@ -127,6 +132,7 @@ impl Default for TimelineState {
             props: BTreeSet::new(),
             search: String::new(),
             snap: true,
+            hide_shy: false,
             graph: GraphState::default(),
             anchor: None,
             reveal: None,
@@ -139,6 +145,7 @@ impl Default for TimelineState {
 
 /// Everything the timeline needs from the application for one draw.
 pub struct Ctx<'a> {
+    pub project: &'a Project,
     pub comp_id: Id,
     pub comp: &'a Comp,
     /// The current frame; scrubbing moves it.
@@ -148,6 +155,7 @@ pub struct Ctx<'a> {
     pub keymap: &'a Keymap,
     /// There is something to paste.
     pub can_paste: bool,
+    pub columns: &'a mut crate::settings::Columns,
     /// An action asked for with a button.
     pub run: &'a mut Option<Action>,
 }
@@ -193,7 +201,8 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     let len = comp.settings.duration_frames().max(1);
     let full = ui.available_rect_before_wrap();
     ui.allocate_rect(full, Sense::hover());
-    let list_w = LIST.min(full.width() * 0.6);
+    let lay = columns::layout(full.width(), cx.columns);
+    let list_w = lay.width;
     let header = Rect::from_min_size(full.min, Vec2::new(full.width(), RULER));
     let body = Rect::from_min_max(
         pos2(full.left(), header.bottom()),
@@ -301,7 +310,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         let y = body.top() + i as f32 * ROW - st.scroll;
         let r = Rect::from_min_size(pos2(full.left(), y), Vec2::new(full.width(), ROW));
         if let Some(l) = comp.layers.get(&row.layer) {
-            row_ui(&mut body_ui, st, &geo, &mut cx, row, l, r, list_w, &rows);
+            row_ui(&mut body_ui, st, &geo, &mut cx, row, l, r, &lay, &rows);
         }
     }
     check_rename(st, &mut cx);
@@ -337,6 +346,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         pp.add(egui::Shape::convex_polygon(head, p.accent, Stroke::NONE));
     }
     navigator(ui, st, &geo, comp, len);
+    columns::divider(ui, &mut cx, list.right() + 0.5, full);
 
     // Clicking below the last row clears the selection; the graph has its own.
     let right = if st.graph.on {

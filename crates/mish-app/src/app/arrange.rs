@@ -6,8 +6,9 @@ use super::MishApp;
 use crate::actions::Action;
 use crate::i18n::{tr, trf};
 use crate::panels::Panel;
-use crate::timeline::KeyRef;
+use crate::timeline::{self, KeyRef};
 use mish_anim::arrange::{self, KeyClip, LayerClip};
+use mish_core::layer::Switch;
 use mish_core::{Command, Gesture, Id, LayerRef};
 use std::collections::BTreeSet;
 
@@ -223,6 +224,55 @@ impl MishApp {
             }
         } else {
             self.notice = Some(tr("status-all-locked").to_owned());
+        }
+    }
+
+    /// The selected layers that have the switch, and whether all of them have it on.
+    fn switched(&self, a: Action) -> Option<(Switch, bool)> {
+        let (id, switch) = (self.active_comp?, a.switch()?);
+        let p = self.session.as_ref()?.doc.project();
+        let (c, st) = (p.comp(id)?, self.timelines.get(&id)?);
+        let mut layers = st
+            .selected
+            .iter()
+            .filter_map(|l| c.layers.get(l))
+            .filter(|l| timeline::offers(p, l, switch))
+            .peekable();
+        layers.peek()?;
+        Some((switch, layers.all(|l| l.switches.get(switch))))
+    }
+
+    pub(super) fn can_toggle(&self, a: Action) -> bool {
+        self.switched(a).is_some()
+    }
+
+    /// Turn a switch on for all selected layers, or off if all of them have it on.
+    pub(super) fn toggle_switch(&mut self, a: Action) {
+        let (Some((switch, all)), Some(id)) = (self.switched(a), self.active_comp) else {
+            return;
+        };
+        let (Some(s), Some(st)) = (&mut self.session, self.timelines.get(&id)) else {
+            return;
+        };
+        let p = s.doc.project();
+        let command = p
+            .comp(id)
+            .and_then(|c| timeline::switch_command(id, p, c, &st.selected, switch, !all));
+        if let Some(c) = command {
+            s.apply_in(c, None);
+        }
+    }
+
+    pub(super) fn toggle_motion_blur(&mut self) {
+        let (Some(s), Some(id)) = (&mut self.session, self.active_comp) else {
+            return;
+        };
+        let command =
+            s.doc.project().comp(id).and_then(|c| {
+                timeline::motion_blur_command(id, c, !c.settings.motion_blur.enabled)
+            });
+        if let Some(c) = command {
+            s.apply_in(c, None);
         }
     }
 }

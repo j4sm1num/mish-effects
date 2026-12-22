@@ -295,3 +295,35 @@ fn a_layer_is_renamed_from_the_keyboard() {
     press(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(stack(&h), "[A] B C");
 }
+
+#[test]
+fn switches_have_keys_and_what_is_hidden_is_not_selected() {
+    let (cmd, shift) = (Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::SHIFT);
+    let mut h = window();
+    let on = |h: &Window, s: Switch| [A, B, C].map(|id| comp(h).layers[&id].switches.get(s));
+    assert!(!h.state().enabled(crate::actions::Action::ToggleLock));
+    select(&mut h, &[A, B]);
+    press(&mut h, shift, Key::H);
+    assert_eq!(on(&h, Switch::Visible), [false, false, true]);
+    // On for all while one of them is off, off when all are on.
+    select(&mut h, &[B, C]);
+    press(&mut h, shift, Key::H);
+    assert_eq!(on(&h, Switch::Visible), [false, true, true]);
+    press(&mut h, shift, Key::H);
+    assert_eq!(on(&h, Switch::Visible), [false; 3]);
+    press(&mut h, cmd, Key::L);
+    assert_eq!(on(&h, Switch::Lock), [false, true, true]);
+    press(&mut h, cmd, Key::L);
+    assert_eq!(on(&h, Switch::Lock), [false; 3]);
+    // These layers have no picture: there is nothing to blur.
+    assert!(!h.state().enabled(crate::actions::Action::ToggleMotionBlur));
+
+    // Shy layers that are hidden are safe from "select all" and "delete".
+    select(&mut h, &[B]);
+    h.state_mut().run(crate::actions::Action::ToggleShy);
+    h.state_mut().run(crate::actions::Action::HideShy);
+    h.run_steps(2);
+    press(&mut h, cmd, Key::A);
+    press(&mut h, Modifiers::NONE, Key::Delete);
+    assert_eq!(stack(&h), "B");
+}

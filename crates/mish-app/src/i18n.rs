@@ -266,6 +266,10 @@ pub(crate) mod tests {
     const KEY_PREFIXES: &[&str] = &[
         "a11y",
         "action",
+        "blend",
+        "column",
+        "label",
+        "matte",
         "comp",
         "dialog",
         "drop",

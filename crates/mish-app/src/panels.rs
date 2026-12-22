@@ -112,6 +112,7 @@ pub struct Panels<'a> {
     pub keymap: &'a crate::actions::Keymap,
     /// There is something to paste.
     pub can_paste: bool,
+    pub columns: &'a mut crate::settings::Columns,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
 }
@@ -411,12 +412,14 @@ impl TabViewer for Panels<'_> {
                             ui,
                             st,
                             timeline::Ctx {
+                                project: p,
                                 comp_id: id,
                                 comp: c,
                                 frame,
                                 edits: &mut self.pending,
                                 keymap: self.keymap,
                                 can_paste: self.can_paste,
+                                columns: self.columns,
                                 run: &mut run,
                             },
                         );
@@ -795,13 +798,16 @@ impl Panels<'_> {
             p.text_dim,
         );
         if busy {
-            painter.text(
-                egui::pos2(bar.right() - 140.0, cy),
-                Align2::CENTER_CENTER,
-                tr("viewer-rendering"),
+            // Over the corner of the panel: the bar has no room left for it.
+            let text = painter.layout_no_wrap(
+                tr("viewer-rendering").to_owned(),
                 FontId::proportional(11.0),
-                p.text_faint,
+                p.text_dim,
             );
+            let size = text.size() + Vec2::new(12.0, 6.0);
+            let r = Rect::from_min_size(area.right_bottom() - size - Vec2::splat(6.0), size);
+            painter.rect_filled(r, CornerRadius::same(4), p.panel);
+            painter.galley(r.min + Vec2::new(6.0, 3.0), text, p.text_dim);
         }
     }
 }
