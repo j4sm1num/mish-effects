@@ -243,7 +243,12 @@ actions! {
     CompSettings = "comp.settings", Comp, "action-comp-settings";
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
+    RenameLayer = "layer.rename", Layer, "action-rename-layer";
     SplitLayer = "layer.split", Layer, "action-split-layer";
+    LayerUp = "layer.move-up", Layer, "action-layer-up";
+    LayerDown = "layer.move-down", Layer, "action-layer-down";
+    LayerTop = "layer.move-to-top", Layer, "action-layer-top";
+    LayerBottom = "layer.move-to-bottom", Layer, "action-layer-bottom";
     LayerAbove = "layer.select-above", Layer, "action-layer-above";
     LayerBelow = "layer.select-below", Layer, "action-layer-below";
     StartHere = "layer.start-here", Layer, "action-start-here";
@@ -263,6 +268,10 @@ actions! {
     KeysLater = "key.later", Anim, "action-keys-later";
     Undo = "edit.undo", Edit, "action-undo";
     Redo = "edit.redo", Edit, "action-redo";
+    Cut = "edit.cut", Edit, "action-cut";
+    Copy = "edit.copy", Edit, "action-copy";
+    Paste = "edit.paste", Edit, "action-paste";
+    Duplicate = "edit.duplicate", Edit, "action-duplicate";
     Delete = "edit.delete", Edit, "action-delete";
     SelectAll = "edit.select-all", Edit, "action-select-all";
     Deselect = "edit.deselect", Edit, "action-deselect";
@@ -341,10 +350,16 @@ impl Action {
             Action::NewSolid => keys![Chord::primary(S).alt()],
             // B for the blade that cuts a layer in two.
             Action::SplitLayer => keys![Chord::primary(B)],
-            // From layer to layer with the primary key and the arrows. The brackets are a
+            Action::RenameLayer => keys![Chord::key(F2)],
+            // From layer to layer with the primary key and the arrows; with Alt they take
+            // the selected ones along, with Shift as well all the way. The brackets are a
             // layer's ends: they bring one to the current time, with Alt they cut there.
             Action::LayerAbove => keys![Chord::primary(ArrowUp)],
             Action::LayerBelow => keys![Chord::primary(ArrowDown)],
+            Action::LayerUp => keys![Chord::key(ArrowUp).alt()],
+            Action::LayerDown => keys![Chord::key(ArrowDown).alt()],
+            Action::LayerTop => keys![Chord::key(ArrowUp).alt().shift()],
+            Action::LayerBottom => keys![Chord::key(ArrowDown).alt().shift()],
             Action::StartHere => keys![Chord::key(OpenBracket)],
             Action::EndHere => keys![Chord::key(CloseBracket)],
             Action::TrimStart => keys![Chord::key(OpenBracket).alt()],
@@ -366,6 +381,10 @@ impl Action {
             Action::KeyHold => keys![Chord::key(H)],
             Action::Undo => keys![Chord::primary(Z)],
             Action::Redo => keys![Chord::primary(Z).shift()],
+            Action::Cut => keys![Chord::primary(X)],
+            Action::Copy => keys![Chord::primary(C)],
+            Action::Paste => keys![Chord::primary(V)],
+            Action::Duplicate => keys![Chord::primary(D)],
             Action::Delete => keys![Chord::key(Delete), Chord::key(Backspace)],
             Action::SelectAll => keys![Chord::primary(A)],
             Action::Deselect => keys![Chord::primary(A).shift()],
@@ -425,11 +444,57 @@ impl Action {
                 | Action::Forward10
                 | Action::LayerAbove
                 | Action::LayerBelow
+                | Action::LayerUp
+                | Action::LayerDown
                 | Action::PrevKey
                 | Action::NextKey
                 | Action::KeysEarlier
                 | Action::KeysLater
         )
+    }
+}
+
+/// The primary key with X, C and V. egui turns them into clipboard events before the
+/// program sees them, without saying whether the key is held.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ClipboardKeys {
+    down: Option<Key>,
+}
+
+impl ClipboardKeys {
+    /// Make clipboard events key presses again, so that they are shortcuts like any other.
+    /// For when no text is edited.
+    pub fn restore(&mut self, input: &mut egui::InputState) {
+        if !input.modifiers.command {
+            self.down = None;
+        }
+        for e in &mut input.events {
+            let key = match e {
+                egui::Event::Cut => Key::X,
+                egui::Event::Copy => Key::C,
+                egui::Event::Paste(_) | egui::Event::PasteImage(_) => Key::V,
+                egui::Event::Key {
+                    key,
+                    physical_key,
+                    pressed: false,
+                    ..
+                } => {
+                    if self.down == Some(*key) || self.down == *physical_key {
+                        self.down = None;
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            *e = egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: self.down == Some(key),
+                modifiers: Modifiers::COMMAND,
+            };
+            self.down = Some(key);
+        }
     }
 }
 
@@ -716,6 +781,36 @@ mod tests {
         let (fired, left) = fire(vec![held], false);
         assert_eq!(fired, vec![]);
         assert_eq!(left, 0, "a held shortcut is still not passed on to widgets");
+    }
+
+    /// What egui sends for the primary key with C, X and V: the first press counts, also
+    /// again after the key went up, and held keys do not paste over and over.
+    #[test]
+    fn clipboard_events_are_shortcuts() {
+        let mut keys = ClipboardKeys::default();
+        let mut fire = |modifiers: Modifiers, events: Vec<egui::Event>| {
+            let mut input = egui::InputState::default();
+            input.modifiers = modifiers;
+            input.events = events;
+            keys.restore(&mut input);
+            Keymap::default().take_triggered(&mut input, false, false)
+        };
+        let cmd = Modifiers::COMMAND;
+        let paste = || egui::Event::Paste("text".into());
+        let up = egui::Event::Key {
+            key: Key::V,
+            physical_key: Some(Key::V),
+            pressed: false,
+            repeat: false,
+            modifiers: cmd,
+        };
+        assert_eq!(fire(cmd, vec![egui::Event::Copy]), [Action::Copy]);
+        assert_eq!(fire(cmd, vec![egui::Event::Cut]), [Action::Cut]);
+        assert_eq!(fire(cmd, vec![paste()]), [Action::Paste]);
+        assert_eq!(fire(cmd, vec![paste(), paste()]), [], "held");
+        assert_eq!(fire(cmd, vec![up, paste()]), [Action::Paste]);
+        assert_eq!(fire(Modifiers::NONE, vec![]), []);
+        assert_eq!(fire(cmd, vec![paste()]), [Action::Paste]);
     }
 
     #[test]

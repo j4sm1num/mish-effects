@@ -2,7 +2,7 @@
 //! The application window: menu bar, dock with the panels, status bar, dialogs, and the
 //! keyboard dispatch that turns key presses into actions.
 
-use crate::actions::{Action, Keymap};
+use crate::actions::{Action, ClipboardKeys, Keymap};
 use crate::dialogs::{self, After, Dialog, Outcome};
 use crate::files::Jobs;
 use crate::i18n::{self, Lang, command_label, tr, trf};
@@ -13,7 +13,7 @@ use crate::queue::Queue;
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{self, LEMON, Theme};
-use crate::timeline::{KeyRef, TimelineState};
+use crate::timeline::TimelineState;
 use crate::updates::{self, Mode, Updates};
 use crate::viewer::{View, Viewer};
 use crate::widgets;
@@ -21,7 +21,7 @@ use crate::workspace::{Preset, Workspace, Workspaces};
 use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Vec2};
 use egui_dock::{DockArea, DockState};
 use mish_core::Id;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -118,14 +118,19 @@ pub struct MishApp {
     updates: Updates,
     /// The tab of each panel.
     tabs: HashMap<Panel, egui::Id>,
-    /// The keyframes last moved from the keyboard, and the undo step they moved in.
-    nudge: Option<(BTreeSet<KeyRef>, mish_core::Gesture)>,
+    /// What was last moved from the keyboard, and the undo step it moved in.
+    nudge: Option<(arrange::Moved, mish_core::Gesture)>,
+    clipboard: Option<arrange::Clipboard>,
+    clipboard_keys: ClipboardKeys,
     /// The unsaved changes are given up once the project is replaced or the window closes.
     abandon: bool,
 }
 
 #[cfg(test)]
 mod align_tests;
+mod arrange;
+#[cfg(test)]
+mod arrange_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -297,6 +302,8 @@ impl MishApp {
             updates: Updates::new(cc.egui_ctx.clone()),
             tabs: HashMap::new(),
             nudge: None,
+            clipboard: None,
+            clipboard_keys: ClipboardKeys::default(),
             abandon: false,
         };
         app.apply_settings(&cc.egui_ctx);
@@ -437,7 +444,21 @@ impl MishApp {
             Action::ZoomIn | Action::ZoomOut | Action::ZoomFit | Action::Zoom100 => {
                 self.zoom(a);
             }
-            Action::Delete => self.delete_selection(),
+            Action::Cut => {
+                if self.copy() {
+                    self.delete_selection(true);
+                }
+            }
+            Action::Copy => {
+                self.copy();
+            }
+            Action::Paste => self.paste(),
+            Action::Duplicate => self.duplicate(),
+            Action::Delete => self.delete_selection(false),
+            Action::RenameLayer => self.rename_layer(),
+            Action::LayerUp | Action::LayerDown | Action::LayerTop | Action::LayerBottom => {
+                self.reorder(a);
+            }
             Action::SplitLayer => self.split_layers(),
             Action::SelectAll | Action::Deselect => {
                 let Some((id, _, _)) = self.comp_info() else {
@@ -571,51 +592,6 @@ impl MishApp {
         }
     }
 
-    /// Delete the selected keyframes, or else the selected layers, as one undo step.
-    fn delete_selection(&mut self) {
-        let Some((id, _, _)) = self.comp_info() else {
-            return;
-        };
-        let Some(s) = &mut self.session else {
-            return;
-        };
-        let st = self.timelines.entry(id).or_default();
-        let at = |layer| mish_core::LayerRef { comp: id, layer };
-        let (label, commands): (&str, Vec<mish_core::Command>) = if !st.keys.is_empty() {
-            (
-                "cmd-delete-keyframe",
-                st.keys
-                    .iter()
-                    .map(|k| mish_core::Command::RemoveKey {
-                        at: at(k.layer),
-                        path: k.path.clone(),
-                        time: k.time,
-                    })
-                    .collect(),
-            )
-        } else {
-            (
-                "cmd-delete-layer",
-                st.selected
-                    .iter()
-                    .map(|l| mish_core::Command::RemoveLayer { at: at(*l) })
-                    .collect(),
-            )
-        };
-        if commands.is_empty() {
-            return;
-        }
-        s.apply_in(
-            mish_core::Command::Batch {
-                label: label.into(),
-                commands,
-            },
-            None,
-        );
-        st.keys.clear();
-        st.selected.clear();
-    }
-
     /// Cut the selected layers in two at the current frame; the parts after it are selected.
     fn split_layers(&mut self) {
         let (Some((id, _, _)), Some(s)) = (self.comp_info(), &mut self.session) else {
@@ -643,9 +619,7 @@ impl MishApp {
             None,
         );
         self.notice = None;
-        st.keys.clear();
-        st.props.clear();
-        st.selected = new.into_iter().collect();
+        st.choose(new);
     }
 
     /// Set the interpolation of the selected keyframes.
@@ -786,15 +760,19 @@ impl MishApp {
             | Action::WorkspaceSave => true,
             Action::Snapshot => self.viewer.is_some() && self.comp_info().is_some(),
             Action::Compare => self.viewer.as_ref().is_some_and(|v| v.snapshot().is_some()),
-            Action::StartHere | Action::EndHere | Action::TrimStart | Action::TrimEnd => self
-                .active_comp
-                .and_then(|id| self.timelines.get(&id))
-                .is_some_and(|t| !t.selected.is_empty()),
+            Action::StartHere
+            | Action::EndHere
+            | Action::TrimStart
+            | Action::TrimEnd
+            | Action::Duplicate
+            | Action::RenameLayer
+            | Action::LayerUp
+            | Action::LayerDown
+            | Action::LayerTop
+            | Action::LayerBottom => self.has_selection(false),
             Action::NextPanel | Action::PrevPanel => true,
-            Action::Delete => self
-                .active_comp
-                .and_then(|id| self.timelines.get(&id))
-                .is_some_and(|t| !t.selected.is_empty() || !t.keys.is_empty()),
+            Action::Cut | Action::Copy | Action::Delete => self.has_selection(true),
+            Action::Paste => self.can_paste(),
             Action::SelectAll | Action::Deselect | Action::SplitLayer => self.comp_info().is_some(),
             Action::KeyEase
             | Action::KeyEaseIn
@@ -874,6 +852,13 @@ impl MishApp {
     }
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        // Text that is edited or marked is what these keys are for.
+        let marked = ctx
+            .with_plugin(|s: &mut egui::text_selection::LabelSelectionState| s.has_selection())
+            .unwrap_or(false);
+        if !ctx.text_edit_focused() && !marked {
+            ctx.input_mut(|i| self.clipboard_keys.restore(i));
+        }
         if self.dialog.captures_keys() {
             return;
         }
@@ -1058,7 +1043,12 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Undo));
                     clicked = clicked.or(self.menu_item(ui, Action::Redo));
                     ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::Cut));
+                    clicked = clicked.or(self.menu_item(ui, Action::Copy));
+                    clicked = clicked.or(self.menu_item(ui, Action::Paste));
+                    clicked = clicked.or(self.menu_item(ui, Action::Duplicate));
                     clicked = clicked.or(self.menu_item(ui, Action::Delete));
+                    ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::SelectAll));
                     clicked = clicked.or(self.menu_item(ui, Action::Deselect));
                     ui.separator();
@@ -1072,11 +1062,17 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::NewText));
                     clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
                     ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::RenameLayer));
                     clicked = clicked.or(self.menu_item(ui, Action::SplitLayer));
                     clicked = clicked.or(self.menu_item(ui, Action::StartHere));
                     clicked = clicked.or(self.menu_item(ui, Action::EndHere));
                     clicked = clicked.or(self.menu_item(ui, Action::TrimStart));
                     clicked = clicked.or(self.menu_item(ui, Action::TrimEnd));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::LayerUp));
+                    clicked = clicked.or(self.menu_item(ui, Action::LayerDown));
+                    clicked = clicked.or(self.menu_item(ui, Action::LayerTop));
+                    clicked = clicked.or(self.menu_item(ui, Action::LayerBottom));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::LayerAbove));
                     clicked = clicked.or(self.menu_item(ui, Action::LayerBelow));
@@ -1301,6 +1297,7 @@ impl eframe::App for MishApp {
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
         let peak = self.playback.as_ref().and_then(Playback::peak_db);
         self.meter.feed(peak, now, dt);
+        let can_paste = self.can_paste();
         let mut viewer = Panels {
             session: self.session.as_ref(),
             active_comp: &mut self.active_comp,
@@ -1318,6 +1315,7 @@ impl eframe::App for MishApp {
             probe: &mut self.probe,
             meter: &self.meter,
             keymap: &self.keymap,
+            can_paste,
             tabs: &mut self.tabs,
         };
         DockArea::new(&mut self.dock)

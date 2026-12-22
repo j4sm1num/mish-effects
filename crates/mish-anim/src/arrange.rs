@@ -194,6 +194,10 @@ pub fn reorder_layers(comp_id: Id, comp: &Comp, wanted: &BTreeSet<Id>, gap: usiz
             out.push(moved(comp_id, id, to));
         }
     }
+    // Several that go one by one to where they are.
+    if now.iter().eq(&comp.order) {
+        out.clear();
+    }
     out
 }
 

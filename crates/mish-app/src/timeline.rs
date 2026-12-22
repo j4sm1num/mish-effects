@@ -8,7 +8,7 @@
 //! sends one command per change of position, all under one gesture, which makes it a
 //! single undo step.
 
-use crate::actions::{Action, Chord};
+use crate::actions::{Action, Keymap};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::widgets::{self, ROW};
@@ -23,6 +23,7 @@ use mish_core::time::FrameRate;
 use mish_core::{Id, Layer, Time};
 use std::collections::{BTreeSet, HashSet};
 
+mod arrange;
 mod bars;
 mod drag;
 mod easing;
@@ -35,14 +36,15 @@ mod tests;
 #[cfg(test)]
 mod ui_tests;
 
+use arrange::{Rename, check_rename, name_ui};
 pub use bars::label_color;
 use bars::{bar_ui, keys_ui};
 use drag::{BarPart, Drag, drags};
 pub use easing::{Interpolation, interpolation_command};
 pub use graph::GraphState;
 pub use keyboard::{Retime, key_frame, nudge_keys, retime, step_layer};
+use rows::{RowItem, row_ui, select};
 pub use rows::{RowKind, rows, visible_range};
-use rows::{row_ui, select};
 pub use ruler::tick_step;
 use ruler::{header_list, navigator, ruler_ui};
 
@@ -110,6 +112,7 @@ pub struct TimelineState {
     /// Bring the current time into view on the next draw.
     pub reveal_time: bool,
     drag: Option<Drag>,
+    renaming: Option<Rename>,
 }
 
 impl Default for TimelineState {
@@ -129,6 +132,7 @@ impl Default for TimelineState {
             reveal: None,
             reveal_time: false,
             drag: None,
+            renaming: None,
         }
     }
 }
@@ -140,8 +144,10 @@ pub struct Ctx<'a> {
     /// The current frame; scrubbing moves it.
     pub frame: &'a mut i64,
     pub edits: &'a mut Vec<Edit>,
-    /// The shortcut that splits layers, for the button's hint.
-    pub split_key: Option<Chord>,
+    /// The shortcuts, for menus and hints.
+    pub keymap: &'a Keymap,
+    /// There is something to paste.
+    pub can_paste: bool,
     /// An action asked for with a button.
     pub run: &'a mut Option<Action>,
 }
@@ -161,6 +167,8 @@ impl Ctx<'_> {
 
 #[derive(Clone, Copy)]
 struct Geo {
+    /// The rows, the list and the time area.
+    body: Rect,
     time: Rect,
     ruler: Rect,
     nav: Rect,
@@ -244,6 +252,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     }
     st.scroll = st.scroll.clamp(0.0, max_scroll);
     let geo = Geo {
+        body,
         time,
         ruler,
         nav,
@@ -295,7 +304,8 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             row_ui(&mut body_ui, st, &geo, &mut cx, row, l, r, list_w, &rows);
         }
     }
-    drags(ui, st, &geo, &mut cx, len);
+    check_rename(st, &mut cx);
+    drags(ui, st, &geo, &mut cx, len, &rows);
     if st.graph.on {
         graph::show(ui, st, &geo, &mut cx, time);
     }

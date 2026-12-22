@@ -250,6 +250,8 @@ fn layers_move_together_to_a_gap() {
         (&[1], 1, "abcdef"),
         (&[1], 2, "abcdef"),
         (&[1], 3, "acbdef"),
+        (&[3, 5], 6, "abcedf"),
+        (&[4, 5], 6, "abcdef"),
         // The locked one stays.
         (&[2, 4], 0, "eabcdf"),
     ] {

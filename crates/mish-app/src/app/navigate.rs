@@ -2,13 +2,14 @@
 //! Getting around with the keyboard: layers, keyframes and panels.
 
 use super::MishApp;
+use super::arrange::Moved;
 use crate::actions::Action;
 use crate::timeline::TimelineState;
 use mish_core::Id;
 
 impl MishApp {
     /// The composition on screen and what its timeline remembers.
-    fn on_timeline(&mut self) -> Option<(Id, &mish_core::Comp, &mut TimelineState)> {
+    pub(super) fn on_timeline(&mut self) -> Option<(Id, &mish_core::Comp, &mut TimelineState)> {
         let id = self.active_comp?;
         let c = self.session.as_ref()?.doc.project().comp(id)?;
         Some((id, c, self.timelines.entry(id).or_default()))
@@ -40,12 +41,8 @@ impl MishApp {
         let before = st.keys.clone();
         let command = crate::timeline::nudge_keys(id, c, st, delta);
         let after = st.keys.clone();
-        // Moving the same keyframes on is the same step to undo.
-        let gesture = match self.nudge.take() {
-            Some((keys, g)) if keys == before => g,
-            _ => mish_core::Gesture::fresh(),
-        };
-        self.nudge = Some((after, gesture));
+        let gesture = self.moving(&Moved::Keys(before));
+        self.nudge = Some((Moved::Keys(after), gesture));
         if let (Some(cmd), Some(s)) = (command, &mut self.session) {
             s.apply_in(cmd, Some(gesture));
         }

@@ -25,7 +25,7 @@ pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>,
         l.is_some_and(|l| mish_anim::ops::can_split(l, t))
     });
     let tip = tr(Action::SplitLayer.label_key());
-    let key = cx.split_key;
+    let key = cx.keymap.first(Action::SplitLayer);
     if widgets::icon_button_with(&mut child, Icon::Split, tip, ready, |ui| {
         ui.horizontal(|ui| {
             ui.label(tip);

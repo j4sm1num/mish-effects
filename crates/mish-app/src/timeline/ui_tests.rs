@@ -17,6 +17,7 @@ struct World {
     frame: i64,
     /// Where the timeline was laid out, for the test to aim at.
     area: Rect,
+    run: Option<Action>,
 }
 
 fn world(layers: usize) -> World {
@@ -60,12 +61,15 @@ fn world(layers: usize) -> World {
         },
         frame: 0,
         area: Rect::NOTHING,
+        run: None,
     }
 }
 
 fn harness(w: World) -> Harness<'static, World> {
     Harness::builder()
         .with_size(Vec2::new(1180.0, 420.0))
+        // As fast as a screen, for double clicks.
+        .with_step_dt(1.0 / 60.0)
         .build_ui_state(
             |ui, w: &mut World| {
                 w.area = ui.available_rect_before_wrap();
@@ -82,8 +86,9 @@ fn harness(w: World) -> Harness<'static, World> {
                         comp,
                         frame: &mut w.frame,
                         edits: &mut edits,
-                        split_key: None,
-                        run: &mut None,
+                        keymap: &Keymap::default(),
+                        can_paste: false,
+                        run: &mut w.run,
                     },
                 );
                 for (cmd, gesture) in edits {
@@ -142,6 +147,251 @@ fn dragging_a_bar_moves_the_layer_as_one_undo_step() {
         w.st.selected.contains(&Id(2)),
         "the dragged layer is selected"
     );
+}
+
+fn frames(w: &World, id: u64) -> [i64; 3] {
+    let l = &w.doc.project().comp(COMP).expect("comp").layers[&Id(id)];
+    [l.in_point, l.out_point, l.start_time].map(|t| FrameRate::FPS_25.time_to_frame(t))
+}
+
+fn order(w: &World) -> Vec<u64> {
+    let c = w.doc.project().comp(COMP).expect("comp");
+    c.order.iter().map(|id| id.0).collect()
+}
+
+fn lock(w: &mut World, id: u64) {
+    w.doc
+        .apply(Command::SetSwitch {
+            at: LayerRef {
+                comp: COMP,
+                layer: Id(id),
+            },
+            switch: Switch::Lock,
+            on: true,
+        })
+        .expect("lock");
+}
+
+#[test]
+fn selected_layers_move_and_trim_together() {
+    let mut w = world(5);
+    lock(&mut w, 4);
+    w.st.selected = [Id(1), Id(2), Id(4)].into();
+    let mut h = harness(w);
+    h.run_steps(2);
+    let steps_before = h.state().doc.undo_labels().count();
+    let w = h.state();
+    let (from, to) = (aim(w, 20.0, 1), aim(w, 30.0, 1));
+    drag(&mut h, from, to);
+    let moved: Vec<[i64; 3]> = (1..=5).map(|id| frames(h.state(), id)).collect();
+    let (stays, along) = ([0, 50, 0], [10, 60, 10]);
+    assert_eq!(moved, [along, along, stays, stays, stays], "4 is locked");
+    assert_eq!(h.state().doc.undo_labels().count(), steps_before + 1);
+    // The ends too, both by the same number of frames.
+    let w = h.state();
+    let (from, to) = (aim(w, 59.7, 0), aim(w, 49.7, 0));
+    drag(&mut h, from, to);
+    assert_eq!(frames(h.state(), 1), [10, 50, 10]);
+    assert_eq!(frames(h.state(), 2), [10, 50, 10]);
+    // A layer that is not selected goes alone, and is selected then.
+    let w = h.state();
+    let (from, to) = (aim(w, 20.0, 4), aim(w, 25.0, 4));
+    drag(&mut h, from, to);
+    assert_eq!(frames(h.state(), 5), [5, 55, 5]);
+    assert_eq!(frames(h.state(), 1), [10, 50, 10]);
+    assert_eq!(h.state().st.selected, [Id(5)].into());
+}
+
+/// The name of a row, and the line above it.
+fn name_at(w: &World, row: usize) -> egui::Pos2 {
+    pos2(w.area.left() + 200.0, aim(w, 0.0, row).y)
+}
+
+#[test]
+fn names_drag_layers_up_and_down() {
+    let mut w = world(5);
+    lock(&mut w, 5);
+    let mut h = harness(w);
+    h.run_steps(2);
+    let steps_before = h.state().doc.undo_labels().count();
+    let (from, to) = (name_at(h.state(), 3), name_at(h.state(), 1));
+    drag(&mut h, from, to - Vec2::new(0.0, 6.0));
+    assert_eq!(order(h.state()), [1, 4, 2, 3, 5]);
+    assert_eq!(h.state().st.selected, [Id(4)].into());
+    assert_eq!(h.state().doc.undo_labels().count(), steps_before + 1);
+    // Several, to the end; they keep their order.
+    h.state_mut().st.selected = [Id(1), Id(2)].into();
+    h.run_steps(2);
+    let (from, to) = (name_at(h.state(), 0), name_at(h.state(), 9));
+    drag(&mut h, from, to);
+    assert_eq!(order(h.state()), [4, 3, 5, 1, 2]);
+    // To where they are: nothing to undo.
+    let (from, to) = (name_at(h.state(), 3), name_at(h.state(), 4));
+    drag(&mut h, from, to + Vec2::new(0.0, 6.0));
+    assert_eq!(h.state().doc.undo_labels().count(), steps_before + 2);
+    // A locked layer does not go anywhere.
+    let (from, to) = (name_at(h.state(), 2), name_at(h.state(), 0));
+    drag(&mut h, from, to);
+    assert_eq!(order(h.state()), [4, 3, 5, 1, 2]);
+}
+
+#[test]
+fn escape_leaves_the_order_as_it_was() {
+    let mut h = harness(world(3));
+    h.run_steps(2);
+    let (from, to) = (name_at(h.state(), 0), name_at(h.state(), 2));
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    h.hover_at(to);
+    h.step();
+    h.step();
+    assert!(matches!(h.state().st.drag, Some(Drag::Order)));
+    h.key_press(egui::Key::Escape);
+    h.step();
+    h.drop_at(to);
+    h.run_steps(2);
+    assert_eq!(order(h.state()), [1, 2, 3]);
+}
+
+#[test]
+fn the_list_scrolls_while_a_layer_is_dragged_past_its_end() {
+    let mut h = harness(world(60));
+    h.run_steps(2);
+    let from = name_at(h.state(), 0);
+    let end = pos2(from.x, h.state().area.bottom() - NAV - 2.0);
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    h.hover_at(end);
+    h.run_steps(400);
+    h.drop_at(end);
+    h.run_steps(2);
+    assert_eq!(order(h.state()).last(), Some(&1), "all the way down");
+}
+
+/// A layer and its properties are one block; between blocks is where layers go.
+#[test]
+fn gaps_are_between_layers_not_properties() {
+    let mut w = world(3);
+    w.st.expanded.insert(Id(2));
+    let comp = w.doc.project().comp(COMP).expect("comp").clone();
+    let rows = rows(&comp, &w.st);
+    let block = rows.iter().filter(|r| r.layer == Id(2)).count();
+    assert!(block > 1);
+    let gap = |y: f32| arrange::gap_at(&rows, y);
+    assert_eq!(gap(-3.0), Some((0, 0)));
+    assert_eq!(gap(0.6), Some((1, 1)));
+    assert_eq!(gap(1.0 + block as f32 * 0.4), Some((1, 1)));
+    assert_eq!(gap(1.0 + block as f32 * 0.6), Some((2, 1 + block)));
+    assert_eq!(gap(99.0), Some((3, 2 + block)));
+    assert_eq!(arrange::gap_at(&[], 1.0), None);
+}
+
+fn double_click(h: &mut Harness<'_, World>, at: egui::Pos2) {
+    h.hover_at(at);
+    // Not a third click of the last one.
+    h.run_steps(30);
+    for pressed in [true, false, true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(4);
+}
+
+fn name(w: &World, id: u64) -> String {
+    let c = w.doc.project().comp(COMP).expect("comp");
+    c.layers[&Id(id)].name.clone()
+}
+
+#[test]
+fn a_name_is_edited_in_its_row() {
+    let mut w = world(3);
+    lock(&mut w, 3);
+    let mut h = harness(w);
+    h.run_steps(2);
+    let field = |h: &Harness<'_, World>| h.query_by_label_contains("New name of").is_some();
+    let steps_before = h.state().doc.undo_labels().count();
+    // The whole name is marked, so typing replaces it.
+    let at = name_at(h.state(), 1);
+    double_click(&mut h, at);
+    assert!(field(&h));
+    h.event(egui::Event::Text("Sky".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(!field(&h));
+    assert_eq!(name(h.state(), 2), "Sky");
+    assert_eq!(h.state().doc.undo_labels().count(), steps_before + 1);
+    // Escape keeps the old name.
+    double_click(&mut h, at);
+    assert!(field(&h));
+    h.event(egui::Event::Text("Ground".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(!field(&h));
+    assert_eq!(name(h.state(), 2), "Sky");
+    // An empty name is no name; a click elsewhere takes what was typed.
+    double_click(&mut h, at);
+    h.event(egui::Event::Text(" ".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(name(h.state(), 2), "Sky");
+    double_click(&mut h, at);
+    assert!(field(&h));
+    h.event(egui::Event::Text("Sea".into()));
+    h.run_steps(2);
+    let other = name_at(h.state(), 0);
+    drag(&mut h, other, other);
+    assert!(!field(&h));
+    assert_eq!(name(h.state(), 2), "Sea");
+    // Not of a locked layer.
+    let at = name_at(h.state(), 2);
+    double_click(&mut h, at);
+    assert!(!field(&h));
+    assert_eq!(h.state().doc.undo_labels().count(), steps_before + 2);
+}
+
+#[test]
+fn a_row_has_a_menu_for_the_selected_layers() {
+    let mut w = world(3);
+    w.st.keys.insert(key_at(10));
+    let mut h = harness(w);
+    h.run_steps(2);
+    let right_click = |h: &mut Harness<'_, World>, at: egui::Pos2| {
+        h.hover_at(at);
+        h.step();
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(3);
+    };
+    let at = name_at(h.state(), 1);
+    right_click(&mut h, at);
+    assert_eq!(h.state().st.selected, [Id(2)].into());
+    assert!(h.state().st.keys.is_empty(), "the menu is about the layer");
+    h.get_by_label("Duplicate").click();
+    h.run_steps(3);
+    assert_eq!(h.state_mut().run.take(), Some(Action::Duplicate));
+    assert!(h.query_by_label("Duplicate").is_none(), "the menu closes");
+    // On one of several they stay selected.
+    h.state_mut().st.selected = [Id(1), Id(3)].into();
+    let at = name_at(h.state(), 2);
+    right_click(&mut h, at);
+    assert_eq!(h.state().st.selected, [Id(1), Id(3)].into());
 }
 
 #[test]

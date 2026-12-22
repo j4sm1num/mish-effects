@@ -240,21 +240,10 @@ pub(super) fn row_ui(
                 FontId::proportional(13.0),
                 if dim { p.text_faint } else { p.text },
             );
-            // Selecting: click, Shift-click for a range, primary-click to add or remove.
             let name_area = Rect::from_min_max(pos2(list.left() + 132.0, r.top()), list.max);
-            let resp = ui.interact(
-                name_area,
-                egui::Id::unique(("tl-row", cx.comp_id, row.layer)),
-                Sense::click(),
-            );
-            resp.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Row, true, selected, &l.name)
-            });
-            if resp.clicked() {
-                select(st, row.layer, rows, ui.input(|i| i.modifiers));
-            }
+            name_ui(ui, st, cx, row.layer, l, name_area, rows);
             if !st.graph.on {
-                bar_ui(ui, st, geo, cx, row.layer, l, time, selected);
+                bar_ui(ui, st, geo, cx, row.layer, l, time, rows);
             }
         }
         RowKind::Prop(i) => {

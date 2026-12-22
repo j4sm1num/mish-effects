@@ -43,6 +43,10 @@ fails when it is out of date.
 |---|---|---|
 | Undo | `⌘Z` | `Ctrl+Z` |
 | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` |
+| Cut | `⌘X` | `Ctrl+X` |
+| Copy | `⌘C` | `Ctrl+C` |
+| Paste | `⌘V` | `Ctrl+V` |
+| Duplicate | `⌘D` | `Ctrl+D` |
 | Delete | `Delete`, `Backspace` | `Delete`, `Backspace` |
 | Select All | `⌘A` | `Ctrl+A` |
 | Deselect All | `⇧⌘A` | `Ctrl+Shift+A` |
@@ -61,7 +65,12 @@ fails when it is out of date.
 |---|---|---|
 | New Text Layer | `⌥⌘T` | `Ctrl+Alt+T` |
 | New Solid Layer | `⌥⌘S` | `Ctrl+Alt+S` |
+| Rename Layer | `F2` | `F2` |
 | Split Layer at Current Frame | `⌘B` | `Ctrl+B` |
+| Move Layer Up | `⌥↑` | `Alt+↑` |
+| Move Layer Down | `⌥↓` | `Alt+↓` |
+| Move Layer to Top | `⌥⇧↑` | `Shift+Alt+↑` |
+| Move Layer to Bottom | `⌥⇧↓` | `Shift+Alt+↓` |
 | Select Layer Above | `⌘↑` | `Ctrl+↑` |
 | Select Layer Below | `⌘↓` | `Ctrl+↓` |
 | Move Layer Start to Current Time | `[` | `[` |

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The dockable panels.
 
-use crate::actions::Action;
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
 use crate::region;
@@ -111,6 +110,8 @@ pub struct Panels<'a> {
     pub probe: &'a mut crate::info::Probe,
     pub meter: &'a crate::audio_panel::Meter,
     pub keymap: &'a crate::actions::Keymap,
+    /// There is something to paste.
+    pub can_paste: bool,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
 }
@@ -414,7 +415,8 @@ impl TabViewer for Panels<'_> {
                                 comp: c,
                                 frame,
                                 edits: &mut self.pending,
-                                split_key: self.keymap.first(Action::SplitLayer),
+                                keymap: self.keymap,
+                                can_paste: self.can_paste,
                                 run: &mut run,
                             },
                         );

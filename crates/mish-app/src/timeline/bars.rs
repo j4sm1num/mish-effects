@@ -30,8 +30,9 @@ pub(super) fn bar_ui(
     id: Id,
     l: &Layer,
     row: Rect,
-    selected: bool,
+    rows: &[RowItem],
 ) {
+    let selected = st.selected.contains(&id);
     let p = widgets::palette(ui);
     let fr = cx.fr();
     let (fi, fo) = (fr.time_to_frame(l.in_point), fr.time_to_frame(l.out_point));
@@ -112,22 +113,24 @@ pub(super) fn bar_ui(
         } else {
             resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
         };
-        if resp.clicked() && !selected {
-            st.selected.clear();
-            st.selected.insert(id);
-            st.anchor = Some(id);
+        if resp.clicked() {
+            select(st, id, rows, ui.input(|i| i.modifiers));
         }
         if resp.drag_started()
             && let Some(q) = ui.input(|i| i.pointer.press_origin())
         {
             if !selected {
-                st.selected.clear();
-                st.selected.insert(id);
+                select(st, id, rows, egui::Modifiers::NONE);
             }
+            // The other selected layers come along.
+            let chosen = st.selected.iter().filter_map(|id| {
+                let l = cx.comp.layers.get(id).filter(|l| !l.switches.lock)?;
+                Some((*id, (l.in_point, l.out_point, l.start_time)))
+            });
             st.drag = Some(Drag::Bar {
                 layer: id,
                 part,
-                orig: (l.in_point, l.out_point, l.start_time),
+                orig: chosen.collect(),
                 from: geo.frame_at(q.x),
                 last: 0,
                 gesture: Gesture::fresh(),

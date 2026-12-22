@@ -7,11 +7,14 @@ use super::*;
 #[derive(Clone, Debug)]
 pub(super) enum Drag {
     Scrub,
-    /// Moving or trimming a layer bar. `last` is the frame delta sent last.
+    /// Moving layers up and down the stack.
+    Order,
+    /// Moving or trimming the bars of layers: `layer` is the one under the pointer, `orig`
+    /// has the in, out and start times of all of them. `last` is the frame delta sent last.
     Bar {
         layer: Id,
         part: BarPart,
-        orig: (Time, Time, Time),
+        orig: Vec<(Id, (Time, Time, Time))>,
         from: f64,
         last: i64,
         gesture: Gesture,
@@ -48,7 +51,14 @@ pub fn snap_to(x: f64, candidates: &[f64], limit: f64) -> Option<f64> {
 }
 
 /// Continue the drag in progress: send its command, end it when the button is up.
-pub(super) fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: i64) {
+pub(super) fn drags(
+    ui: &mut Ui,
+    st: &mut TimelineState,
+    geo: &Geo,
+    cx: &mut Ctx<'_>,
+    len: i64,
+    rows: &[RowItem],
+) {
     let Some(mut drag) = st.drag.take() else {
         return;
     };
@@ -62,10 +72,10 @@ pub(super) fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx
     // Snap to what lines up: the playhead, the ends of every layer, the work area.
     let limit = f64::from(SNAP / geo.ppf);
     let snapping = st.snap != ui.input(|i| i.modifiers.command);
-    let snap_points = |skip: Id| -> Vec<f64> {
+    let snap_points = |skip: &[(Id, (Time, Time, Time))]| -> Vec<f64> {
         let mut v = vec![*cx.frame as f64, 0.0, len as f64];
         for (id, l) in &cx.comp.layers {
-            if *id != skip {
+            if !skip.iter().any(|(s, _)| s == id) {
                 v.push(fr.time_to_frame(l.in_point) as f64);
                 v.push(fr.time_to_frame(l.out_point) as f64);
             }
@@ -75,15 +85,25 @@ pub(super) fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx
         v
     };
     if !down {
-        // Released: moved keys stay selected at their new times.
-        if let Drag::Keys { last, orig, .. } = &drag {
-            let of = |r: &KeyRef| orig.iter().any(|(l, p, _)| *l == r.layer && *p == r.path);
-            st.keys = keyboard::follow_keys(cx.comp, &st.keys, *last, of);
+        match &drag {
+            // Released: moved keys stay selected at their new times.
+            Drag::Keys { last, orig, .. } => {
+                let of = |r: &KeyRef| orig.iter().any(|(l, p, _)| *l == r.layer && *p == r.path);
+                st.keys = keyboard::follow_keys(cx.comp, &st.keys, *last, of);
+            }
+            Drag::Order => arrange::order_drop(st, geo, cx, q.y, rows),
+            _ => {}
         }
         return;
     }
     match &mut drag {
         Drag::Scrub => {}
+        Drag::Order => {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                return;
+            }
+            arrange::order_drag(ui, st, geo, q.y, rows);
+        }
         Drag::WorkArea { end, gesture } => {
             let f = frame_now.round().clamp(0.0, len as f64) as i64;
             let wa = cx.comp.work_area;
@@ -111,11 +131,13 @@ pub(super) fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx
             last,
             gesture,
         } => {
-            let (in0, out0, start0) = *orig;
+            let Some((_, (in0, out0, _))) = orig.iter().find(|(id, _)| id == layer).copied() else {
+                return;
+            };
             let mut delta = (frame_now - *from).round() as i64;
             let (fi, fo) = (fr.time_to_frame(in0), fr.time_to_frame(out0));
             if snapping {
-                let pts = snap_points(*layer);
+                let pts = snap_points(orig);
                 let ends: &[i64] = match part {
                     BarPart::Move => &[fi, fo],
                     BarPart::In => &[fi],
@@ -135,20 +157,23 @@ pub(super) fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx
             }
             if delta != *last {
                 *last = delta;
-                let (in_point, out_point, start_time) =
-                    keyboard::retimed(fr, (in0, out0, start0), *part, delta);
-                if let Some(l) = cx.comp.layers.get(layer) {
-                    cx.edits.push((
-                        Command::SetTiming {
-                            at: cx.at(*layer),
-                            in_point,
-                            out_point,
-                            start_time,
-                            stretch: l.stretch,
-                        },
-                        Some(*gesture),
-                    ));
-                }
+                let commands = orig.iter().filter_map(|(id, was)| {
+                    let l = cx.comp.layers.get(id)?;
+                    let (in_point, out_point, start_time) =
+                        keyboard::retimed(fr, *was, *part, delta);
+                    Some(Command::SetTiming {
+                        at: cx.at(*id),
+                        in_point,
+                        out_point,
+                        start_time,
+                        stretch: l.stretch,
+                    })
+                });
+                let timing = Command::Batch {
+                    label: "cmd-layer-timing".into(),
+                    commands: commands.collect(),
+                };
+                cx.edits.push((timing, Some(*gesture)));
             }
         }
         Drag::Keys {

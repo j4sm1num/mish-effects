@@ -115,6 +115,7 @@ impl MishApp {
         self.times.clear();
         self.views.clear();
         self.timelines.clear();
+        self.clipboard = None;
         self.project_selected = None;
         self.playback = None;
         self.generation += 1;
@@ -369,9 +370,7 @@ impl MishApp {
             },
             None,
         );
-        let st = self.timelines.entry(comp).or_default();
-        st.selected.clear();
-        st.selected.insert(id);
+        self.timelines.entry(comp).or_default().choose([id]);
     }
 
     /// Requests from the panels that need the whole window.
@@ -487,9 +486,7 @@ impl MishApp {
             },
             None,
         );
-        let st = self.timelines.entry(comp).or_default();
-        st.selected.clear();
-        st.selected.insert(id);
+        self.timelines.entry(comp).or_default().choose([id]);
     }
 
     /// Files dropped on the window: a project opens, anything else is imported.
