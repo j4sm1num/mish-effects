@@ -1,0 +1,438 @@
+// SPDX-License-Identifier: GPL-3.0-only
+use super::*;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use mish_core::layer::LayerKind;
+use mish_core::project::{CompSettings, MotionBlur};
+use mish_core::property::Keyframe;
+use mish_core::time::FLICKS_PER_SECOND;
+use mish_core::value::Value;
+use mish_core::{Doc, Project};
+
+const COMP: Id = Id(100);
+
+struct World {
+    doc: Doc,
+    st: TimelineState,
+    frame: i64,
+    /// Where the timeline was laid out, for the test to aim at.
+    area: Rect,
+}
+
+fn world(layers: usize) -> World {
+    let mut doc = Doc::new(Project::new());
+    doc.apply(Command::AddComp {
+        id: COMP,
+        name: "Main".into(),
+        parent: None,
+        settings: CompSettings {
+            width: 640,
+            height: 360,
+            pixel_aspect: [1, 1],
+            frame_rate: FrameRate::FPS_25,
+            duration: Time(4 * FLICKS_PER_SECOND),
+            start_time: Time::ZERO,
+            background: [0.0; 3],
+            motion_blur: MotionBlur::default(),
+        },
+    })
+    .expect("comp");
+    for i in 0..layers {
+        let l = Layer::new(
+            format!("Layer {}", i + 1),
+            LayerKind::Null,
+            Time::ZERO,
+            Time(2 * FLICKS_PER_SECOND),
+        );
+        doc.apply(Command::AddLayer {
+            comp: COMP,
+            id: Id(i as u64 + 1),
+            index: i,
+            layer: Box::new(l),
+        })
+        .expect("layer");
+    }
+    World {
+        doc,
+        st: TimelineState {
+            snap: false,
+            ..TimelineState::default()
+        },
+        frame: 0,
+        area: Rect::NOTHING,
+    }
+}
+
+fn harness(w: World) -> Harness<'static, World> {
+    Harness::builder()
+        .with_size(Vec2::new(1180.0, 420.0))
+        .build_ui_state(
+            |ui, w: &mut World| {
+                w.area = ui.available_rect_before_wrap();
+                let project = w.doc.project().clone();
+                let Some(comp) = project.comp(COMP) else {
+                    return;
+                };
+                let mut edits = Vec::new();
+                show(
+                    ui,
+                    &mut w.st,
+                    Ctx {
+                        comp_id: COMP,
+                        comp,
+                        frame: &mut w.frame,
+                        edits: &mut edits,
+                        split_key: None,
+                        run: &mut None,
+                    },
+                );
+                for (cmd, gesture) in edits {
+                    w.doc.apply_in(cmd, gesture).expect("command applies");
+                }
+            },
+            w,
+        )
+}
+
+/// The x of a frame and the y of a row, from the same geometry `show` uses.
+fn aim(w: &World, frame: f64, row: usize) -> egui::Pos2 {
+    let a = w.area;
+    let list_w = LIST.min(a.width() * 0.6);
+    let left = a.left() + list_w + 1.0;
+    let ppf = w.st.px_per_frame;
+    let x = left + ((frame - w.st.start) as f32) * ppf;
+    let y = a.top() + RULER + row as f32 * ROW + ROW / 2.0 - w.st.scroll;
+    pos2(x, y)
+}
+
+fn drag(h: &mut Harness<'_, World>, from: egui::Pos2, to: egui::Pos2) {
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    for k in 1..=6 {
+        h.hover_at(from + (to - from) * (k as f32 / 6.0));
+        h.step();
+    }
+    h.drop_at(to);
+    h.step();
+    h.step();
+}
+
+#[test]
+fn dragging_a_bar_moves_the_layer_as_one_undo_step() {
+    let mut h = harness(world(3));
+    h.run_steps(2);
+    let steps_before = h.state().doc.undo_labels().count();
+    let w = h.state();
+    let (from, to) = (aim(w, 20.0, 1), aim(w, 32.0, 1));
+    drag(&mut h, from, to);
+    let w = h.state();
+    let l = &w.doc.project().comp(COMP).expect("comp").layers[&Id(2)];
+    let fr = FrameRate::FPS_25;
+    assert_eq!(fr.time_to_frame(l.in_point), 12, "moved by 12 frames");
+    assert_eq!(fr.time_to_frame(l.out_point), 62);
+    assert_eq!(fr.time_to_frame(l.start_time), 12);
+    assert_eq!(
+        w.doc.undo_labels().count(),
+        steps_before + 1,
+        "one undo step"
+    );
+    assert!(
+        w.st.selected.contains(&Id(2)),
+        "the dragged layer is selected"
+    );
+}
+
+#[test]
+fn trimming_an_end_keeps_the_rest() {
+    let mut h = harness(world(2));
+    h.run_steps(2);
+    let w = h.state();
+    // The out point is at frame 50.
+    let (from, to) = (aim(w, 49.7, 0), aim(w, 40.0, 0));
+    drag(&mut h, from, to);
+    let l = &h.state().doc.project().comp(COMP).expect("comp").layers[&Id(1)];
+    let fr = FrameRate::FPS_25;
+    assert_eq!(fr.time_to_frame(l.in_point), 0);
+    assert_eq!(fr.time_to_frame(l.start_time), 0);
+    assert!(
+        (39..=41).contains(&fr.time_to_frame(l.out_point)),
+        "{}",
+        fr.time_to_frame(l.out_point)
+    );
+}
+
+#[test]
+fn snapping_pulls_an_end_to_the_playhead() {
+    let mut w = world(2);
+    w.st.snap = true;
+    w.frame = 30;
+    let mut h = harness(w);
+    h.run_steps(2);
+    let w = h.state();
+    // Drag the out point (50) to just past the playhead (30): it lands on 30.
+    let ppf = w.st.px_per_frame;
+    let near = 30.0 + f64::from(4.0 / ppf);
+    let (from, to) = (aim(w, 49.7, 0), aim(w, near, 0));
+    drag(&mut h, from, to);
+    let l = &h.state().doc.project().comp(COMP).expect("comp").layers[&Id(1)];
+    assert_eq!(FrameRate::FPS_25.time_to_frame(l.out_point), 30);
+}
+
+#[test]
+fn keys_drag_together_and_stay_selected() {
+    let mut w = world(1);
+    let p = path(&[props::TRANSFORM, props::OPACITY]);
+    for (f, v) in [(10, 0.0), (20, 100.0)] {
+        w.doc
+            .apply(Command::SetKey {
+                at: LayerRef {
+                    comp: COMP,
+                    layer: Id(1),
+                },
+                path: p.clone(),
+                key: Keyframe::linear(FrameRate::FPS_25.frame_to_time(f), Value::Scalar(v), 1),
+            })
+            .expect("key");
+    }
+    w.st.expanded.insert(Id(1));
+    let mut h = harness(w);
+    h.run_steps(2);
+    let steps_before = h.state().doc.undo_labels().count();
+    // Opacity is the fifth property row under the layer.
+    let w = h.state();
+    let (from, to) = (aim(w, 10.0, 5), aim(w, 15.0, 5));
+    drag(&mut h, from, to);
+    let w = h.state();
+    let l = &w.doc.project().comp(COMP).expect("comp").layers[&Id(1)];
+    let times: Vec<i64> = l
+        .props
+        .get(&p)
+        .expect("opacity")
+        .keys
+        .iter()
+        .map(|k| FrameRate::FPS_25.time_to_frame(k.time))
+        .collect();
+    assert_eq!(times, vec![15, 20]);
+    assert_eq!(w.doc.undo_labels().count(), steps_before + 1);
+    assert_eq!(
+        w.st.keys
+            .iter()
+            .map(|k| FrameRate::FPS_25.time_to_frame(k.time))
+            .collect::<Vec<_>>(),
+        vec![15]
+    );
+}
+
+#[test]
+fn the_ruler_moves_the_playhead() {
+    let mut h = harness(world(1));
+    h.run_steps(2);
+    let w = h.state();
+    let mut at = aim(w, 37.0, 0);
+    at.y = w.area.top() + 10.0;
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.step();
+    h.drop_at(at);
+    h.run_steps(2);
+    assert_eq!(h.state().frame, 37);
+}
+
+#[test]
+fn rows_are_selected_with_click_shift_and_primary() {
+    let mut h = harness(world(5));
+    h.run_steps(2);
+    let click = |h: &mut Harness<'_, World>, row: usize, m: egui::Modifiers| {
+        let mut at = aim(h.state(), 0.0, row);
+        at.x = h.state().area.left() + 200.0;
+        h.hover_at(at);
+        h.step();
+        h.event_modifiers(
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: m,
+            },
+            m,
+        );
+        h.event_modifiers(
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: m,
+            },
+            m,
+        );
+        h.run_steps(2);
+    };
+    click(&mut h, 1, egui::Modifiers::NONE);
+    click(&mut h, 3, egui::Modifiers::SHIFT);
+    let sel: Vec<Id> = h.state().st.selected.iter().copied().collect();
+    assert_eq!(sel, vec![Id(2), Id(3), Id(4)]);
+    click(&mut h, 2, egui::Modifiers::COMMAND);
+    let sel: Vec<Id> = h.state().st.selected.iter().copied().collect();
+    assert_eq!(sel, vec![Id(2), Id(4)]);
+}
+
+/// Opacity keys at frames 10 (0) and 20 (100) on the selected layer, the first eased
+/// out, with the graph editor on.
+fn graph_world() -> World {
+    use mish_core::property::{Ease, Interp};
+    let mut w = world(1);
+    let fr = FrameRate::FPS_25;
+    let mut a = Keyframe::linear(fr.frame_to_time(10), Value::Scalar(0.0), 1);
+    a.out_interp = Interp::Bezier;
+    a.out_ease = vec![Ease::new(0.0, 0.25)];
+    let b = Keyframe::linear(fr.frame_to_time(20), Value::Scalar(100.0), 1);
+    for key in [a, b] {
+        w.doc
+            .apply(Command::SetKey {
+                at: LayerRef {
+                    comp: COMP,
+                    layer: Id(1),
+                },
+                path: opacity(),
+                key,
+            })
+            .expect("key");
+    }
+    w.st.selected.insert(Id(1));
+    w.st.graph.on = true;
+    w
+}
+
+fn opacity() -> Vec<String> {
+    path(&[props::TRANSFORM, props::OPACITY])
+}
+
+fn key_at(frame: i64) -> KeyRef {
+    KeyRef {
+        layer: Id(1),
+        path: opacity(),
+        time: FrameRate::FPS_25.frame_to_time(frame),
+    }
+}
+
+fn opacity_keys(w: &World) -> Vec<Keyframe> {
+    let l = &w.doc.project().comp(COMP).expect("comp").layers[&Id(1)];
+    l.props
+        .get(&opacity())
+        .expect("opacity")
+        .keys
+        .iter()
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn the_graph_pulls_a_handle_into_an_ease() {
+    let mut w = graph_world();
+    w.st.keys.insert(key_at(10));
+    let mut h = harness(w);
+    h.run_steps(3);
+    let steps_before = h.state().doc.undo_labels().count();
+    let from = h
+        .get_by_label("Outgoing handle of Opacity at frame 10")
+        .rect()
+        .center();
+    // Further along and higher: more influence, and the key leaves rising.
+    drag(&mut h, from, from + Vec2::new(30.0, -40.0));
+    let keys = opacity_keys(h.state());
+    let out = keys[0].out_ease[0];
+    assert_eq!(keys[0].out_interp, mish_core::property::Interp::Bezier);
+    assert!(out.influence > 0.4, "influence {}", out.influence);
+    assert!(out.speed > 0.0, "speed {}", out.speed);
+    assert_eq!(keys[1].value, Value::Scalar(100.0), "the other key stays");
+    assert_eq!(h.state().doc.undo_labels().count(), steps_before + 1);
+}
+
+#[test]
+fn graph_keys_move_in_time_and_value() {
+    let mut h = harness(graph_world());
+    h.run_steps(3);
+    let ppf = h.state().st.px_per_frame;
+    let from = h
+        .get_by_label("Opacity keyframe at frame 20")
+        .rect()
+        .center();
+    drag(&mut h, from, from + Vec2::new(-2.0 * ppf, 30.0));
+    let keys = opacity_keys(h.state());
+    let fr = FrameRate::FPS_25;
+    assert_eq!(fr.time_to_frame(keys[1].time), 18);
+    let Value::Scalar(v) = keys[1].value else {
+        panic!("scalar");
+    };
+    assert!(v < 100.0 && v > 50.0, "value {v}");
+    assert_eq!(fr.time_to_frame(keys[0].time), 10, "the other key stays");
+    assert_eq!(
+        h.state().st.keys.iter().cloned().collect::<Vec<_>>(),
+        vec![key_at(18)]
+    );
+}
+
+#[test]
+fn the_box_scales_the_selected_keys_in_time() {
+    let mut w = graph_world();
+    w.st.keys.extend([key_at(10), key_at(20)]);
+    let mut h = harness(w);
+    h.run_steps(3);
+    let ppf = h.state().st.px_per_frame;
+    let a = h
+        .get_by_label("Opacity keyframe at frame 10")
+        .rect()
+        .center();
+    let b = h
+        .get_by_label("Opacity keyframe at frame 20")
+        .rect()
+        .center();
+    // The right side of the box, halfway up: twice as long around the first key.
+    let from = pos2(b.x + 5.0, (a.y + b.y) * 0.5);
+    drag(&mut h, from, from + Vec2::new(10.0 * ppf, 0.0));
+    let fr = FrameRate::FPS_25;
+    let frames: Vec<i64> = opacity_keys(h.state())
+        .iter()
+        .map(|k| fr.time_to_frame(k.time))
+        .collect();
+    assert_eq!(frames, vec![10, 30]);
+    assert_eq!(h.state().st.keys.len(), 2, "both stay selected");
+}
+
+#[test]
+fn a_rectangle_in_the_graph_selects_keys() {
+    let mut h = harness(graph_world());
+    h.run_steps(3);
+    let a = h
+        .get_by_label("Opacity keyframe at frame 10")
+        .rect()
+        .center();
+    drag(&mut h, a - Vec2::splat(15.0), a + Vec2::splat(15.0));
+    assert_eq!(
+        h.state().st.keys.iter().cloned().collect::<Vec<_>>(),
+        vec![key_at(10)]
+    );
+}
+
+#[test]
+fn the_graph_shows_selected_properties_or_animated_ones() {
+    let w = graph_world();
+    let comp = w.doc.project().comp(COMP).expect("comp").clone();
+    let names = |st: &TimelineState| -> Vec<&'static str> {
+        graph::shown(&comp, st)
+            .into_iter()
+            .map(|(_, _, k)| k)
+            .collect()
+    };
+    assert_eq!(names(&w.st), vec!["prop-opacity"], "the animated one");
+    let mut st = w.st.clone();
+    st.props
+        .insert((Id(1), path(&[props::TRANSFORM, props::ROTATION_Z])));
+    assert_eq!(names(&st), vec!["prop-rotation"], "a picked row wins");
+    st.props.clear();
+    st.selected.clear();
+    assert!(names(&st).is_empty());
+}

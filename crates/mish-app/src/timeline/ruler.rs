@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! What is above and below the rows: search and buttons, the ruler with the work area,
+//! markers and the playhead, and the navigator.
+
+use super::*;
+
+pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, rect: Rect) {
+    let p = widgets::palette(ui);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(Vec2::new(8.0, 4.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let (r, _) = child.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+    icons::paint(&child, Icon::Search, r, p.text_faint);
+    let search = child.add(
+        egui::TextEdit::singleline(&mut st.search)
+            .hint_text(tr("timeline-search"))
+            .desired_width((rect.width() - 152.0).max(40.0)),
+    );
+    crate::focus::name(&search, tr("timeline-search"));
+    let t = cx.fr().frame_to_time(*cx.frame);
+    let ready = st.selected.iter().any(|id| {
+        let l = cx.comp.layers.get(id);
+        l.is_some_and(|l| mish_anim::ops::can_split(l, t))
+    });
+    let tip = tr(Action::SplitLayer.label_key());
+    let key = cx.split_key;
+    if widgets::icon_button_with(&mut child, Icon::Split, tip, ready, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tip);
+            if let Some(c) = key {
+                widgets::shortcut(ui, c, p.text_dim);
+            }
+        });
+        if !ready {
+            let why = egui::RichText::new(tr("timeline-split-how")).size(11.0);
+            ui.label(why.color(p.text_dim));
+        }
+    })
+    .clicked()
+    {
+        *cx.run = Some(Action::SplitLayer);
+    }
+    let (icon, tip) = if st.snap {
+        (Icon::Magnet, tr("timeline-snap-on"))
+    } else {
+        (Icon::MagnetOff, tr("timeline-snap-off"))
+    };
+    if widgets::icon_button_with(&mut child, icon, tip, true, |ui| {
+        ui.label(tip);
+    })
+    .clicked()
+    {
+        st.snap = !st.snap;
+    }
+    let tip = if st.graph.on {
+        tr("timeline-graph-off")
+    } else {
+        tr("timeline-graph-on")
+    };
+    if widgets::toggle(&mut child, Icon::Graph, st.graph.on, tip).clicked() {
+        st.graph.on = !st.graph.on;
+    }
+}
+
+/// `0:00:01:12` for frames, short enough for ruler labels.
+pub(super) fn short_time(frame: i64, fr: FrameRate) -> String {
+    let base = fr.as_f64().round().max(1.0) as i64;
+    let (s, f) = (frame / base, frame % base);
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}:{f:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{:02}:{:02}:{f:02}", s / 60, s % 60)
+    }
+}
+
+/// Distance between ruler labels, in frames, so that they do not crowd.
+pub fn tick_step(px_per_frame: f32, fps: i64) -> i64 {
+    let fps = fps.max(1);
+    [
+        1,
+        2,
+        5,
+        10,
+        fps,
+        2 * fps,
+        5 * fps,
+        10 * fps,
+        30 * fps,
+        60 * fps,
+        300 * fps,
+        600 * fps,
+        1800 * fps,
+    ]
+    .into_iter()
+    .find(|s| *s as f32 * px_per_frame >= 64.0)
+    .unwrap_or(3600 * fps)
+}
+
+pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: i64) {
+    let p = widgets::palette(ui);
+    let fr = cx.fr();
+    let ruler = geo.ruler;
+    let painter = ui.painter().with_clip_rect(ruler);
+    let step = tick_step(geo.ppf, fr.as_f64().round() as i64);
+    let minor = [step / 10, step / 5, step / 2]
+        .into_iter()
+        .find(|m| *m > 0 && *m as f32 * geo.ppf >= 6.0);
+    let first = (geo.frame_at(ruler.left()) / step as f64).floor() as i64 * step;
+    let last = (geo.frame_at(ruler.right()).ceil() as i64).min(len);
+    let mut f = first.max(0);
+    while f <= last {
+        let x = geo.x_of(f as f64);
+        painter.line_segment(
+            [pos2(x, ruler.bottom() - 10.0), pos2(x, ruler.bottom())],
+            Stroke::new(1.0, p.text_faint),
+        );
+        painter.text(
+            pos2(x + 3.0, ruler.top() + 16.0),
+            Align2::LEFT_TOP,
+            short_time(f, fr),
+            FontId::monospace(10.0),
+            p.text_dim,
+        );
+        if let Some(m) = minor {
+            let mut k = f + m;
+            while k < f + step && k <= last {
+                let mx = geo.x_of(k as f64);
+                painter.line_segment(
+                    [pos2(mx, ruler.bottom() - 4.0), pos2(mx, ruler.bottom())],
+                    Stroke::new(1.0, p.line),
+                );
+                k += m;
+            }
+        }
+        f += step;
+    }
+    // Work area: a band along the bottom of the ruler, with a handle at each end.
+    let wa = cx.comp.work_area;
+    let band = Rect::from_min_max(
+        pos2(
+            geo.x_of(fr.time_to_frame(wa[0]) as f64),
+            ruler.bottom() - 4.0,
+        ),
+        pos2(
+            geo.x_of(fr.time_to_frame(wa[1]) as f64),
+            ruler.bottom() - 1.0,
+        ),
+    );
+    painter.rect_filled(band, CornerRadius::ZERO, p.text_faint);
+    // Composition markers.
+    for m in &cx.comp.markers {
+        let x = geo.x_of(fr.time_to_frame(m.time) as f64);
+        let c = label_color(m.label).unwrap_or(p.text_dim);
+        let tri = vec![
+            pos2(x - 4.0, ruler.top() + 2.0),
+            pos2(x + 4.0, ruler.top() + 2.0),
+            pos2(x, ruler.top() + 8.0),
+        ];
+        painter.add(egui::Shape::convex_polygon(tri, c, Stroke::NONE));
+    }
+
+    let mut on_handle = false;
+    for (end, x) in [(false, band.left()), (true, band.right())] {
+        let h = Rect::from_center_size(pos2(x, band.center().y - 2.0), Vec2::new(8.0, 12.0));
+        painter.rect_filled(
+            Rect::from_center_size(pos2(x, band.center().y - 2.0), Vec2::new(3.0, 10.0)),
+            CornerRadius::same(1),
+            p.text_dim,
+        );
+        let resp = ui
+            .interact(h, egui::Id::unique(("tl-wa", cx.comp_id, end)), Sense::DRAG)
+            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+            .on_hover_text(tr("timeline-work-area"));
+        on_handle |= resp.hovered() || resp.dragged();
+        if resp.drag_started() {
+            st.drag = Some(Drag::WorkArea {
+                end,
+                gesture: Gesture::fresh(),
+            });
+        }
+    }
+    // Scrubbing.
+    let resp = ui.interact(
+        ruler,
+        egui::Id::unique(("tl-ruler", cx.comp_id)),
+        Sense::CLICK | Sense::DRAG,
+    );
+    if resp.drag_started() && st.drag.is_none() && !on_handle {
+        st.drag = Some(Drag::Scrub);
+    }
+    let scrub = resp.clicked() && !on_handle || matches!(st.drag, Some(Drag::Scrub));
+    if scrub && let Some(q) = ui.input(|i| i.pointer.interact_pos()) {
+        *cx.frame = (geo.frame_at(q.x).round() as i64).clamp(0, (len - 1).max(0));
+    }
+}
+
+pub(super) fn navigator(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, comp: &Comp, len: i64) {
+    let p = widgets::palette(ui);
+    let nav = geo.nav;
+    let painter = ui.painter().with_clip_rect(nav);
+    painter.rect_filled(nav, CornerRadius::ZERO, p.panel);
+    let fr = comp.settings.frame_rate;
+    let k = nav.width() / len.max(1) as f32;
+    // The layers in miniature: four thin lanes, each layer drawn faintly in one, so a
+    // long stack shows where its layers are without turning into a block.
+    let lane = (nav.height() - 6.0) / 4.0;
+    for (i, (_, l)) in comp.layers_in_order().enumerate().take(256) {
+        let a = nav.left() + fr.time_to_frame(l.in_point) as f32 * k;
+        let b = nav.left() + fr.time_to_frame(l.out_point) as f32 * k;
+        let y = nav.top() + 3.0 + (i % 4) as f32 * lane + lane * 0.5;
+        let c = label_color(l.label).unwrap_or(p.text_faint);
+        painter.line_segment(
+            [pos2(a, y), pos2(b.max(a + 1.0), y)],
+            Stroke::new(1.0, c.gamma_multiply(0.35)),
+        );
+    }
+    // The part on screen.
+    let a = nav.left() + st.start as f32 * k;
+    let b = nav.left() + (geo.frame_at(geo.time.right()) as f32) * k;
+    let window = Rect::from_min_max(pos2(a, nav.top() + 1.0), pos2(b, nav.bottom() - 1.0));
+    painter.rect_stroke(
+        window,
+        CornerRadius::same(2),
+        Stroke::new(1.0, p.text_dim),
+        egui::StrokeKind::Inside,
+    );
+    let resp = ui.interact(
+        nav,
+        egui::Id::unique(("tl-nav", comp.settings.width, len)),
+        Sense::CLICK | Sense::DRAG,
+    );
+    if resp.drag_started()
+        && let Some(q) = ui.input(|i| i.pointer.press_origin())
+    {
+        let at = f64::from(q.x - nav.left()) / f64::from(k);
+        let inside = (a..=b).contains(&q.x);
+        // Grabbing the window keeps the grab point; elsewhere the window centres on it.
+        let grab = if inside {
+            at - st.start
+        } else {
+            f64::from((b - a) / k) * 0.5
+        };
+        st.drag = Some(Drag::Navigator { grab });
+    }
+    if resp.clicked()
+        && let Some(q) = ui.input(|i| i.pointer.interact_pos())
+    {
+        let span = f64::from((b - a) / k);
+        st.start = f64::from(q.x - nav.left()) / f64::from(k) - span * 0.5;
+    }
+}
