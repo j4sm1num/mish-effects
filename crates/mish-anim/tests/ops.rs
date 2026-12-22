@@ -108,19 +108,34 @@ fn reverse_plays_backwards_in_place_with_keys() {
         .apply(&mut p)
         .expect("key");
     }
-    let before_in = source_seconds(layer(&p, at), Time(S));
-    let before_out = source_seconds(layer(&p, at), Time(5 * S));
-    ops::reverse_layer(&p, at)
-        .expect("build")
-        .apply(&mut p)
-        .expect("apply");
+    let frames = 30..150;
+    let shown = |p: &Project| -> Vec<f64> {
+        let at_frame = |f| source_seconds(layer(p, at), FrameRate::FPS_30.frame_to_time(f));
+        frames.clone().map(at_frame).collect()
+    };
+    let reverse = |p: &mut Project| {
+        let c = ops::reverse_layer(p, at).expect("build");
+        c.apply(p).expect("apply");
+    };
+    let mut before = shown(&p);
+    reverse(&mut p);
+    // The same frames in the opposite order: none twice, none left out, and nothing from
+    // after the out point, where footage may have ended.
+    let after = shown(&p);
+    before.reverse();
+    assert!(before.iter().zip(&after).all(|(a, b)| close(*a, *b)));
     let l = layer(&p, at);
     assert_eq!((l.in_point, l.out_point), (Time(S), Time(5 * S)));
-    assert!(close(source_seconds(l, Time(S)), before_out));
-    assert!(close(source_seconds(l, Time(5 * S)), before_in));
     // Opacity now falls over the layer instead of rising.
     let opacity = |t: i64| transform_at(l, mish_anim::layer_time(l, Time(t))).opacity;
-    assert!(close(opacity(S), 100.0) && close(opacity(5 * S), 0.0));
+    let frame = S / 30;
+    assert!(close(opacity(S - frame), 100.0) && close(opacity(5 * S - frame), 0.0));
+    // Twice gives the layer back.
+    let (start, stretch) = (l.start_time, l.stretch);
+    reverse(&mut p);
+    reverse(&mut p);
+    let l = layer(&p, at);
+    assert_eq!((l.start_time, l.stretch), (start, stretch));
 }
 
 #[test]

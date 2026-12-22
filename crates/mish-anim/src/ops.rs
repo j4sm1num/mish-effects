@@ -68,11 +68,14 @@ pub fn freeze_frame(p: &Project, at: LayerRef, t: Time) -> Result<Command, CmdEr
     })
 }
 
-/// Play the layer backwards in the same place: the source time shown at the in point
-/// becomes the one shown at the out point. Keyframes reverse with the layer.
+/// Play the layer backwards in the same place: its last frame first, its first frame last.
+/// Keyframes reverse with the layer.
 pub fn reverse_layer(p: &Project, at: LayerRef) -> Result<Command, CmdError> {
     let l = layer(p, at)?;
-    let start = Time(l.in_point.0 + l.out_point.0 - l.start_time.0);
+    let c = p.comp(at.comp).ok_or(CmdError::NotComp(at.comp))?;
+    // The last frame starts one frame before the out point.
+    let last = l.out_point.0 - c.settings.frame_rate.frame_to_time(1).0;
+    let start = Time(l.in_point.0 + last - l.start_time.0);
     let stretch = mish_core::layer::Stretch {
         num: -l.stretch.num,
         den: l.stretch.den,
