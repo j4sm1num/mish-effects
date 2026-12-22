@@ -14,14 +14,26 @@ use mish_core::layer::{Layer, LayerKind};
 use mish_core::project::{CompSettings, MotionBlur};
 use mish_core::time::{FLICKS_PER_SECOND, FrameRate};
 use mish_core::{Command, Id, Time};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-pub fn gpu() -> bool {
+/// Tests that open a GPU device take turns. The program has one window; tests side by side
+/// open and close devices at the same time in one process, and NVIDIA's Vulkan driver on
+/// Windows then deadlocks with the system's library loader. Keep it until the test's end.
+pub fn gpu_turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    // A failed test must not fail the others.
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A turn on the GPU, or none without an adapter.
+pub fn gpu() -> Option<MutexGuard<'static, ()>> {
+    let turn = gpu_turn();
     let ok = mish_gpu::Gpu::new_headless(mish_gpu::AdapterChoice::Auto).is_ok();
     if std::env::var("MISH_REQUIRE_GPU").as_deref() == Ok("1") {
         assert!(ok, "no GPU adapter");
     }
-    ok
+    ok.then_some(turn)
 }
 
 /// A 640×360 composition with a solid over its left half.
@@ -67,7 +79,11 @@ fn session() -> (Session, Id) {
     (s, comp)
 }
 
-fn wait(h: &mut Harness<'_, MishApp>, limit: Duration, done: impl Fn(&MishApp) -> bool) -> bool {
+pub(super) fn wait(
+    h: &mut Harness<'_, MishApp>,
+    limit: Duration,
+    done: impl Fn(&MishApp) -> bool,
+) -> bool {
     let start = Instant::now();
     while !done(h.state()) && start.elapsed() < limit {
         std::thread::sleep(Duration::from_millis(15));
@@ -77,15 +93,15 @@ fn wait(h: &mut Harness<'_, MishApp>, limit: Duration, done: impl Fn(&MishApp) -
     done(h.state())
 }
 
-fn shown_key(a: &MishApp) -> Option<crate::viewer::FrameKey> {
+pub(super) fn shown_key(a: &MishApp) -> Option<crate::viewer::FrameKey> {
     a.viewer.as_ref()?.shown().map(|(_, k, _)| k)
 }
 
 #[test]
 fn snapshot_compare_alpha_and_guides() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let (session, comp) = session();
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))

@@ -18,7 +18,7 @@ use mish_core::property::{Keyframe, Property, path};
 use mish_core::time::{FLICKS_PER_SECOND, FrameRate};
 use mish_core::{Command, Id, Time, Value};
 
-const COMP: Id = Id(1);
+pub(super) const COMP: Id = Id(1);
 pub(super) const BOX: Id = Id(2);
 pub(super) const OTHER: Id = Id(3);
 
@@ -72,7 +72,7 @@ pub(super) struct Bench {
     pub(super) h: Harness<'static, MishApp>,
     /// Where the composition's corner is on screen, and points per composition pixel.
     origin: Pos2,
-    scale: f32,
+    pub(super) scale: f32,
 }
 
 impl Bench {
@@ -154,7 +154,7 @@ impl Bench {
         self.h.run_steps(2);
     }
 
-    fn selected(&self) -> Vec<Id> {
+    pub(super) fn selected(&self) -> Vec<Id> {
         self.h
             .state()
             .timelines
@@ -164,16 +164,16 @@ impl Bench {
     }
 
     /// The middle of a control.
-    fn at(&self, label: &str) -> Pos2 {
+    pub(super) fn at(&self, label: &str) -> Pos2 {
         self.h.get_by_label(label).rect().center()
     }
 
     /// A composition point on screen.
-    fn screen(&self, x: f64, y: f64) -> Pos2 {
+    pub(super) fn screen(&self, x: f64, y: f64) -> Pos2 {
         self.origin + Vec2::new(x as f32, y as f32) * self.scale
     }
 
-    fn click(&mut self, at: Pos2, m: Modifiers) {
+    pub(super) fn click(&mut self, at: Pos2, m: Modifiers) {
         self.h.event(Event::ModifiersChanged(m));
         self.h.hover_at(at);
         self.h.drag_at(at);
@@ -184,7 +184,7 @@ impl Bench {
     }
 
     /// Press at `from`, go to `to` in steps, let go.
-    fn drag(&mut self, from: Pos2, to: Pos2, m: Modifiers) {
+    pub(super) fn drag(&mut self, from: Pos2, to: Pos2, m: Modifiers) {
         self.h.event(Event::ModifiersChanged(m));
         self.h.hover_at(from);
         self.h.drag_at(from);
@@ -238,9 +238,9 @@ fn close(got: &[f64], want: &[f64], what: &str) {
 
 #[test]
 fn a_click_picks_the_topmost_layer_that_can_be_picked() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut hidden = solid("Hidden", [200, 100], [320.0, 180.0]);
     hidden.switches.visible = false;
     let mut locked = solid("Locked", [200, 100], [320.0, 180.0]);
@@ -266,9 +266,9 @@ fn a_click_picks_the_topmost_layer_that_can_be_picked() {
 
 #[test]
 fn a_drag_moves_layers_in_one_undo_step() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![
         (BOX, the_box()),
         (OTHER, solid("Other", [100, 60], [80.0, 60.0])),
@@ -298,9 +298,9 @@ fn a_drag_moves_layers_in_one_undo_step() {
 
 #[test]
 fn a_child_follows_the_pointer_whatever_its_parent_does() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     // The parent is turned by 90° and twice as large.
     let mut parent = solid("Other", [20, 20], [320.0, 180.0]);
     parent
@@ -327,9 +327,9 @@ fn a_child_follows_the_pointer_whatever_its_parent_does() {
 
 #[test]
 fn handles_scale_around_the_anchor_point() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![(BOX, the_box())]);
     b.select(&[BOX]);
     let right = b.at("Resize Box (right)");
@@ -365,9 +365,9 @@ fn handles_scale_around_the_anchor_point() {
 
 #[test]
 fn dragging_outside_a_corner_turns_the_layer() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![(BOX, the_box())]);
     b.select(&[BOX]);
     let centre = b.screen(320.0, 180.0);
@@ -386,9 +386,9 @@ fn dragging_outside_a_corner_turns_the_layer() {
 
 #[test]
 fn a_turn_goes_past_half_a_circle() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![(BOX, the_box())]);
     b.select(&[BOX]);
     let centre = b.screen(320.0, 180.0);
@@ -410,9 +410,9 @@ fn a_turn_goes_past_half_a_circle() {
 
 #[test]
 fn a_fast_release_keeps_the_last_move() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![(BOX, the_box())]);
     let from = b.screen(270.0, 160.0);
     b.h.hover_at(from);
@@ -438,9 +438,9 @@ fn a_fast_release_keeps_the_last_move() {
 
 #[test]
 fn an_animated_layer_gets_a_key_at_the_current_time() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![(BOX, the_moving_box())]);
     b.go_to(10);
     b.select(&[BOX]);
@@ -457,9 +457,9 @@ fn an_animated_layer_gets_a_key_at_the_current_time() {
 
 #[test]
 fn path_keys_and_tangents_drag() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![(BOX, the_moving_box())]);
     b.select(&[BOX]);
     let key = b.at("Path keyframe of Box at frame 20");
@@ -498,9 +498,9 @@ fn path_keys_and_tangents_drag() {
 
 #[test]
 fn a_locked_layer_stays_put() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut l = the_moving_box();
     l.switches.lock = true;
     // Measured on another box of the same size and place.

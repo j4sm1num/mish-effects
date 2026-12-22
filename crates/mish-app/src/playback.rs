@@ -30,16 +30,32 @@ pub struct Playback {
     range: [Time; 2],
     /// Why there is no sound, if there is none.
     pub silent_because: Option<String>,
+    /// Sound was asked for.
+    pub sound: bool,
 }
 
 impl Playback {
-    /// Start playing `comp` of `project` at `from`, looping over `range`.
-    pub fn start(project: &Project, comp: Id, from: Time, range: [Time; 2]) -> Playback {
+    /// Start playing `comp` of `project` at `from`, inside `range`, with its sound or
+    /// without.
+    pub fn start(
+        project: &Project,
+        comp: Id,
+        from: Time,
+        range: [Time; 2],
+        sound: bool,
+    ) -> Playback {
         let from = if from < range[0] || from >= range[1] {
             range[0]
         } else {
             from
         };
+        if !sound {
+            return Playback {
+                silent_because: None,
+                sound: false,
+                ..Playback::silent(comp, from, range, String::new())
+            };
+        }
         let sound = Device::default_output()
             .map_err(|e| e.to_string())
             .and_then(|device| {
@@ -67,6 +83,7 @@ impl Playback {
                 clock,
                 range,
                 silent_because: None,
+                sound: true,
             },
             Err(why) => Playback::silent(comp, from, range, why),
         }
@@ -82,6 +99,7 @@ impl Playback {
             },
             range,
             silent_because: Some(why),
+            sound: true,
         }
     }
 
@@ -109,6 +127,14 @@ impl Playback {
                 project: Arc::new(project.clone()),
                 comp: self.comp,
             });
+        }
+    }
+
+    /// The peaks being played, left and right, in dBFS. None without a sound device.
+    pub fn peak_db(&self) -> Option<[f32; 2]> {
+        match &self.clock {
+            Clock::Sound { player, .. } => Some(player.meters().peak_db()),
+            Clock::Silent { .. } => None,
         }
     }
 

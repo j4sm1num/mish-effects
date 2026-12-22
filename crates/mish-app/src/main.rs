@@ -9,16 +9,19 @@
 mod actions;
 mod align;
 mod app;
+mod audio_panel;
 mod dialogs;
 mod fields;
 mod files;
 mod handles;
 mod i18n;
 mod icons;
+mod info;
 mod panels;
 #[cfg(test)]
 mod perf;
 mod playback;
+mod preview_panel;
 mod properties;
 mod queue;
 mod queue_panel;
@@ -41,7 +44,7 @@ use theme::Theme;
 
 const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
-                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph] \
+                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph|info|audio|preview] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";
 /// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
 /// so it follows the macOS icon grid; elsewhere the rounded tile.

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The composition viewer: frames are rendered on a worker thread with the window's own
-//! GPU device and shown as a texture. Nothing is read back to the CPU, and the interface
-//! thread never waits for a render: it asks for the frame it wants and shows the newest
+//! GPU device and shown as a texture. No frame is read back to the CPU (the Info panel
+//! fetches the one pixel under the pointer, without waiting), and the interface thread
+//! never waits for a render: it asks for the frame it wants and shows the newest
 //! one that is ready.
 
 use crate::worker::Worker;
@@ -49,6 +50,16 @@ struct Shown {
     size: [u32; 2],
 }
 
+/// A texel of the frame drawn for a key.
+type Texel = (FrameKey, [u32; 2]);
+
+/// One pixel on its way from the GPU.
+struct Fetch {
+    of: Texel,
+    buffer: wgpu::Buffer,
+    ready: Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
 pub struct Viewer {
     /// None once the viewer is closing.
     jobs: Option<Sender<Job>>,
@@ -62,6 +73,9 @@ pub struct Viewer {
     snapshot: Option<Shown>,
     /// The last request sent.
     asked: Option<FrameKey>,
+    fetch: Option<Fetch>,
+    /// The last pixel fetched, and where it is from.
+    pixel: Option<(Texel, [u8; 4])>,
     pub error: Option<String>,
 }
 
@@ -128,6 +142,8 @@ impl Viewer {
             shown: None,
             snapshot: None,
             asked: None,
+            fetch: None,
+            pixel: None,
             error,
         }
     }
@@ -150,6 +166,7 @@ impl Viewer {
 
     /// Take finished frames; the newest replaces what is shown.
     pub fn poll(&mut self) {
+        self.poll_fetch();
         let mut newest = None;
         while let Ok(d) = self.done.try_recv() {
             newest = Some(d);
@@ -195,6 +212,79 @@ impl Viewer {
     /// The frame on screen: texture, its key and size in pixels.
     pub fn shown(&self) -> Option<(egui::TextureId, FrameKey, [u32; 2])> {
         self.shown.as_ref().map(|s| (s.id, s.key, s.size))
+    }
+
+    /// The premultiplied colour of the frame on screen at a composition pixel. It takes a
+    /// frame or two to arrive; until then the last one is given.
+    pub fn pixel(&mut self, ctx: &egui::Context, comp: [u32; 2], at: [i64; 2]) -> Option<[u8; 4]> {
+        let s = self.shown.as_ref()?;
+        let px = [0, 1].map(|i| {
+            let k = f64::from(s.size[i]) / f64::from(comp[i].max(1));
+            (((at[i] as f64 + 0.5) * k) as u32).min(s.size[i].saturating_sub(1))
+        });
+        let of = (s.key, px);
+        if self.pixel.is_none_or(|(have, _)| have != of) {
+            ctx.request_repaint();
+            if self.fetch.is_none() {
+                self.fetch = Some(self.start_fetch(&s.texture, of));
+            }
+        }
+        self.pixel.map(|(_, c)| c)
+    }
+
+    fn start_fetch(&self, texture: &wgpu::Texture, of: Texel) -> Fetch {
+        let device = &self.render_state.device;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pixel"),
+            size: 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d {
+                    x: of.1[0],
+                    y: of.1[1],
+                    z: 0,
+                },
+                ..texture.as_image_copy()
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout::default(),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.render_state.queue.submit([enc.finish()]);
+        let (tx, ready) = mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+            let _ = tx.send(r);
+        });
+        Fetch { of, buffer, ready }
+    }
+
+    fn poll_fetch(&mut self) {
+        let Some(f) = &self.fetch else {
+            return;
+        };
+        let _ = self.render_state.device.poll(wgpu::PollType::Poll);
+        match f.ready.try_recv() {
+            Ok(Ok(())) => {
+                if let Ok(m) = f.buffer.get_mapped_range(..)
+                    && let Some(c) = m.first_chunk::<4>()
+                {
+                    self.pixel = Some((f.of, *c));
+                }
+                self.fetch = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            _ => self.fetch = None,
+        }
     }
 
     /// Keep a copy of the frame on screen to compare with. False if there is none.

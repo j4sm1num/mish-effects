@@ -27,11 +27,14 @@ pub enum Panel {
     Align,
     Character,
     Paragraph,
+    Info,
+    Audio,
+    Preview,
 }
 
 impl Panel {
     /// In the order of the Window menu.
-    pub const ALL: [Panel; 9] = [
+    pub const ALL: [Panel; 12] = [
         Panel::Project,
         Panel::Composition,
         Panel::Timeline,
@@ -40,6 +43,9 @@ impl Panel {
         Panel::Align,
         Panel::Character,
         Panel::Paragraph,
+        Panel::Info,
+        Panel::Audio,
+        Panel::Preview,
         Panel::RenderQueue,
     ];
 
@@ -55,6 +61,9 @@ impl Panel {
             Panel::Align => "align",
             Panel::Character => "character",
             Panel::Paragraph => "paragraph",
+            Panel::Info => "info",
+            Panel::Audio => "audio",
+            Panel::Preview => "preview",
         }
     }
 
@@ -73,6 +82,9 @@ impl Panel {
             Panel::Align => "panel-align",
             Panel::Character => "panel-character",
             Panel::Paragraph => "panel-paragraph",
+            Panel::Info => "panel-info",
+            Panel::Audio => "panel-audio",
+            Panel::Preview => "panel-preview",
         }
     }
 }
@@ -93,6 +105,9 @@ pub struct Panels<'a> {
     /// Playback is running.
     pub playing: bool,
     pub queue: &'a mut crate::queue::Queue,
+    pub preview: &'a mut crate::settings::Preview,
+    pub probe: &'a mut crate::info::Probe,
+    pub meter: &'a crate::audio_panel::Meter,
 }
 
 /// Work a panel asks the window to do.
@@ -442,6 +457,41 @@ impl TabViewer for Panels<'_> {
                     None => widgets::empty(ui, Icon::Text, tr("empty-no-text-layer"), ""),
                 }
             }
+            (Panel::Preview, _) => {
+                let a = padded(ui, |ui| {
+                    crate::preview_panel::panel(ui, self.preview, self.playing)
+                });
+                self.requests.extend(a.map(Request::Run));
+            }
+            (Panel::Info | Panel::Audio, s) => {
+                let open = s.and_then(|s| {
+                    let id = (*self.active_comp)?;
+                    Some((id, s.doc.project().comp(id)?))
+                });
+                let Some((id, comp)) = open else {
+                    widgets::empty(ui, Icon::Comp, no_comp, pick_comp);
+                    return;
+                };
+                let first = self
+                    .timelines
+                    .get(&id)
+                    .and_then(|t| t.selected.iter().next().copied());
+                if *tab == Panel::Info {
+                    let layer = first.and_then(|l| comp.layers.get(&l));
+                    padded(ui, |ui| crate::info::panel(ui, self.probe, comp, layer));
+                    return;
+                }
+                let frame = self.times.get(&id).copied().unwrap_or(0);
+                let sound = first.map(|layer| crate::audio_panel::LayerSound {
+                    comp_id: id,
+                    comp,
+                    layer,
+                    t: comp.settings.frame_rate.frame_to_time(frame),
+                });
+                padded(ui, |ui| {
+                    crate::audio_panel::panel(ui, self.meter, sound, &mut self.pending)
+                });
+            }
             (Panel::EffectControls | Panel::Properties, s) => {
                 let picked = s.and_then(|s| {
                     let id = (*self.active_comp)?;
@@ -480,6 +530,16 @@ impl TabViewer for Panels<'_> {
             }
         }
     }
+}
+
+/// A panel's content, scrolled when it does not fit.
+fn padded<R>(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Frame::new().inner_margin(8).show(ui, content).inner
+        })
+        .inner
 }
 
 impl Panels<'_> {
@@ -533,7 +593,19 @@ impl Panels<'_> {
             area.center() + view.pan,
             Vec2::new(size[0] as f32, size[1] as f32) * scale,
         );
-        let downsample = viewer::auto_downsample(zoom);
+        let downsample = match self.preview.downsample {
+            0 => viewer::auto_downsample(zoom),
+            d => d,
+        };
+        // The pixel under the pointer, for the Info panel.
+        self.probe.at = ui
+            .input(|i| i.pointer.hover_pos())
+            .filter(|_| ui.rect_contains_pointer(area))
+            .map(|q| (q - img.min) / scale)
+            .map(|d| [d.x.floor() as i64, d.y.floor() as i64])
+            .filter(|[x, y]| {
+                (0..i64::from(size[0])).contains(x) && (0..i64::from(size[1])).contains(y)
+            });
 
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, CornerRadius::ZERO, p.base);
@@ -571,6 +643,12 @@ impl Panels<'_> {
                 );
             }
             snapshot = v.snapshot().map(|(tex, _, _)| tex);
+            if self.probe.wanted
+                && let Some(at) = self.probe.at
+            {
+                let c = v.pixel(ui.ctx(), size, at);
+                self.probe.color = c.map(crate::info::straight);
+            }
         }
         painter.rect_stroke(
             img.expand(0.5),
@@ -649,32 +727,12 @@ impl Panels<'_> {
             p.text_dim,
         );
         // Transport, in the middle of the bar.
-        {
-            use crate::actions::Action;
-            let buttons = [
-                (Icon::ToStart, Action::FirstFrame),
-                (Icon::StepBack, Action::PrevFrame),
-                (
-                    if self.playing { Icon::Stop } else { Icon::Play },
-                    Action::Play,
-                ),
-                (Icon::StepForward, Action::NextFrame),
-                (Icon::ToEnd, Action::LastFrame),
-            ];
-            let w = 24.0 * buttons.len() as f32;
-            let r = Rect::from_center_size(bar.center(), Vec2::new(w, 22.0));
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(r)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            child.spacing_mut().item_spacing.x = 0.0;
-            for (icon, action) in buttons {
-                let tip = tr(action.label_key());
-                if widgets::icon_button_small(&mut child, icon, tip).clicked() {
-                    self.requests.push(Request::Run(action));
-                }
-            }
+        let r = Rect::from_center_size(
+            bar.center(),
+            Vec2::new(crate::preview_panel::TRANSPORT, 22.0),
+        );
+        if let Some(a) = crate::preview_panel::transport(ui, r, self.playing) {
+            self.requests.push(Request::Run(a));
         }
         // Overlays after the time; channel, exposure and the snapshot between the
         // transport and the resolution.
@@ -695,10 +753,7 @@ impl Panels<'_> {
         {
             self.requests.push(Request::Run(a));
         }
-        let res = match downsample {
-            1 => tr("viewer-res-full").to_owned(),
-            d => trf("viewer-res-part", &[("d", i64::from(d).into())]),
-        };
+        let res = crate::preview_panel::resolution_name(downsample);
         painter.text(
             egui::pos2(bar.right() - 8.0, cy),
             Align2::RIGHT_CENTER,

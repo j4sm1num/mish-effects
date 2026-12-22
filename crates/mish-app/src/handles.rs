@@ -184,6 +184,21 @@ pub fn move_by(comp_id: Id, comp: &Comp, t: Time, id: Id, l: &Layer, by: [f64; 2
     vec![set_command(at, &tr(props::POSITION), prop, tau, next)]
 }
 
+/// One of the layer's parents is in `set`, so it moves when that one does.
+fn carried(comp: &Comp, l: &Layer, set: &std::collections::BTreeSet<Id>) -> bool {
+    let mut up = l.parent;
+    while let Some(p) = up {
+        let Some(pl) = comp.layers.get(&p) else {
+            return false;
+        };
+        if set.contains(&p) && !pl.switches.lock {
+            return true;
+        }
+        up = pl.parent;
+    }
+    false
+}
+
 /// True if `p` is inside the convex quad `q` (either winding).
 pub fn inside(q: &[[f64; 2]; 4], p: [f64; 2]) -> bool {
     let mut sign = 0.0;
@@ -427,7 +442,7 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
             h.st.selected
                 .iter()
                 .filter_map(|id| h.comp.layers.get(id).map(|l| (*id, l.clone())))
-                .filter(|(_, l)| !l.switches.lock)
+                .filter(|(_, l)| !l.switches.lock && !carried(h.comp, l, &h.st.selected))
                 .collect();
         if !layers.is_empty() && (on_selected || h.pick(p).is_some()) {
             grab = Some(Grab::Move {

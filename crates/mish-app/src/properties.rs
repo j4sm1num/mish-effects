@@ -27,6 +27,7 @@ fn format_of(key: &str) -> Format {
         "prop-scale" => Format::plain(0.5).suffix(" %"),
         "prop-rotation" => Format::plain(0.5).suffix("°"),
         "prop-opacity" => Format::plain(0.5).suffix(" %").range(0.0, 100.0),
+        "prop-audio-levels" => Format::plain(0.1).suffix(" dB").range(-96.0, 48.0),
         _ => Format::plain(1.0),
     }
 }
@@ -100,7 +101,11 @@ pub fn value_fields(
     let mut out = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        let axes = ["X", "Y", "Z"];
+        let axes = if key == "prop-audio-levels" {
+            [tr("audio-left"), tr("audio-right"), ""]
+        } else {
+            ["X", "Y", "Z"]
+        };
         for (i, x) in parts.iter().enumerate() {
             let label = if parts.len() > 1 {
                 format!("{} {}", tr(key), axes[i.min(2)])
@@ -211,7 +216,7 @@ pub fn panel(
     }
 }
 
-fn section(ui: &mut Ui, key: &str) {
+pub fn section(ui: &mut Ui, key: &str) {
     ui.add_space(8.0);
     ui.label(
         egui::RichText::new(tr(key).to_uppercase())
@@ -270,7 +275,7 @@ pub fn colour_button(ui: &mut Ui, c: [f64; 4], encoded: bool) -> Option<[f64; 4]
 }
 
 /// A labelled row with content on the right.
-fn row(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui)) {
+pub fn row(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui)) {
     let p = widgets::palette(ui);
     ui.horizontal(|ui| {
         ui.set_min_height(widgets::ROW);

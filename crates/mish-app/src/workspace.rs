@@ -287,9 +287,13 @@ impl Workspace {
         self.main = Some(match self.main.take() {
             None => new,
             Some(old) => match p {
-                Panel::Project | Panel::Align | Panel::Character | Panel::Paragraph => {
-                    row(0.22, new, old)
-                }
+                Panel::Project
+                | Panel::Align
+                | Panel::Character
+                | Panel::Paragraph
+                | Panel::Info
+                | Panel::Audio
+                | Panel::Preview => row(0.22, new, old),
                 Panel::Properties | Panel::EffectControls => row(0.78, old, new),
                 Panel::Timeline | Panel::RenderQueue => column(0.6, old, new),
                 Panel::Composition => column(0.6, new, old),
@@ -394,7 +398,15 @@ impl Preset {
         match self {
             Preset::Standard => row(
                 0.22,
-                column(0.71, tabs(&[Project]), tabs(&[Align, Character, Paragraph])),
+                column(
+                    0.42,
+                    tabs(&[Project]),
+                    column(
+                        0.45,
+                        tabs(&[Align, Character, Paragraph]),
+                        tabs(&[Info, Audio, Preview]),
+                    ),
+                ),
                 column(
                     0.6,
                     row(
@@ -641,7 +653,9 @@ mod tests {
         if let Area::Tabs { front, .. } = &mut place {
             *front = 2;
         }
-        assert_eq!(**first, column(0.71, tabs(&[Panel::Project]), place));
+        let below = tabs(&[Panel::Info, Panel::Audio, Panel::Preview]);
+        let tools = column(0.45, place, below);
+        assert_eq!(**first, column(0.42, tabs(&[Panel::Project]), tools));
 
         // The last panel stays.
         let mut w = Workspace {

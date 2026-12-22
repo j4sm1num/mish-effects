@@ -74,6 +74,7 @@ fn white_centre(rgb: &[u8], w: usize) -> f64 {
 
 #[test]
 fn import_title_animate_and_render() {
+    let _turn = super::viewer_tests::gpu_turn();
     if !ready() {
         return;
     }

@@ -8,6 +8,7 @@
 use crate::i18n::Lang;
 use crate::theme::Theme;
 use crate::workspace::Workspaces;
+use mish_core::Time;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -18,6 +19,65 @@ const OLD_THEME_KEY: &str = "theme";
 
 pub const SCALE_MIN: f32 = 1.0;
 pub const SCALE_MAX: f32 = 3.0;
+
+/// What playback runs over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayRange {
+    #[default]
+    WorkArea,
+    Whole,
+    /// From the current time to the end of the work area, or of the composition when the
+    /// work area ended before.
+    FromHere,
+}
+
+impl PlayRange {
+    pub const ALL: [PlayRange; 3] = [PlayRange::WorkArea, PlayRange::Whole, PlayRange::FromHere];
+
+    pub fn name_key(self) -> &'static str {
+        match self {
+            PlayRange::WorkArea => "preview-range-work-area",
+            PlayRange::Whole => "preview-range-whole",
+            PlayRange::FromHere => "preview-range-from-here",
+        }
+    }
+
+    /// The times to play, for a composition of `duration` with this work area and `now`.
+    pub fn of(self, work: [Time; 2], duration: Time, now: Time) -> [Time; 2] {
+        match self {
+            PlayRange::WorkArea => work,
+            PlayRange::Whole => [Time::ZERO, duration],
+            PlayRange::FromHere => [now, if now < work[1] { work[1] } else { duration }],
+        }
+    }
+}
+
+/// How compositions play and are drawn in the viewer: the Preview panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preview {
+    pub range: PlayRange,
+    pub repeat: bool,
+    pub sound: bool,
+    /// Render at 1/n of the size; 0 follows the zoom.
+    pub downsample: u32,
+}
+
+impl Preview {
+    pub const RESOLUTIONS: [u32; 5] = [0, 1, 2, 4, 8];
+}
+
+impl Default for Preview {
+    fn default() -> Preview {
+        Preview {
+            range: PlayRange::WorkArea,
+            repeat: true,
+            sound: true,
+            downsample: 0,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -33,6 +93,7 @@ pub struct Settings {
     pub workspaces: Workspaces,
     /// The first-run questions were answered.
     pub welcomed: bool,
+    pub preview: Preview,
 }
 
 impl Default for Settings {
@@ -44,6 +105,7 @@ impl Default for Settings {
             shortcuts: BTreeMap::new(),
             workspaces: Workspaces::default(),
             welcomed: false,
+            preview: Preview::default(),
         }
     }
 }
@@ -98,6 +160,12 @@ impl Settings {
         }
         if let Some(v) = field("welcomed").and_then(|v| v.as_bool()) {
             s.welcomed = v;
+        }
+        if let Some(v) = field("preview").and_then(|v| serde_json::from_value(v).ok()) {
+            s.preview = v;
+            if !Preview::RESOLUTIONS.contains(&s.preview.downsample) {
+                s.preview.downsample = 0;
+            }
         }
         s
     }

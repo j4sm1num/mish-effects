@@ -20,9 +20,9 @@ fn press(b: &mut Bench, label: &str) {
 
 #[test]
 fn layers_line_up_with_the_composition_and_the_selection() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut turned = solid("Other", [100, 40], [100.0, 100.0]);
     turned
         .props
@@ -50,9 +50,9 @@ fn layers_line_up_with_the_composition_and_the_selection() {
 
 #[test]
 fn layers_are_spaced_evenly_and_locked_ones_stay() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = Bench::new(vec![
         (BOX, the_box()),
         (OTHER, solid("Other", [20, 20], [600.0, 50.0])),
@@ -75,9 +75,9 @@ fn layers_are_spaced_evenly_and_locked_ones_stay() {
 
 #[test]
 fn a_child_is_not_moved_twice_and_an_animated_layer_gets_a_key() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     // Its middle is at (170, 180): 50 from the parent's corner, which is at 220.
     let mut child = solid("Child", [40, 40], [-50.0, 50.0]);
     child.parent = Some(BOX);

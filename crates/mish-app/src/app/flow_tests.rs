@@ -288,6 +288,7 @@ fn a_new_text_layer_is_centred_selected_and_editable() {
 // queue's thread was still closing its GPU device; it is waited for now (worker.rs).
 #[test]
 fn the_render_queue_writes_a_movie_in_the_background() {
+    let _turn = super::viewer_tests::gpu_turn();
     if !tools()
         || std::env::var_os("MISH_REQUIRE_GPU").is_none()
             && mish_gpu::Gpu::new_headless(mish_gpu::AdapterChoice::Auto).is_err()

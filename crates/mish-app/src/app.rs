@@ -64,6 +64,9 @@ pub const SHOWABLE: &[&str] = &[
     "speed",
     "character",
     "paragraph",
+    "info",
+    "audio",
+    "preview",
 ];
 
 pub struct MishApp {
@@ -109,6 +112,8 @@ pub struct MishApp {
     /// Project revision the playback was last given.
     played_revision: u64,
     queue: Queue,
+    probe: crate::info::Probe,
+    meter: crate::audio_panel::Meter,
 }
 
 #[cfg(test)]
@@ -118,6 +123,8 @@ mod flow_tests;
 #[cfg(test)]
 mod handle_tests;
 mod ops;
+#[cfg(test)]
+mod panel_tests;
 #[cfg(test)]
 mod scenario;
 #[cfg(test)]
@@ -201,10 +208,14 @@ impl MishApp {
             Some(p) => p.workspace(),
             None => settings.workspaces.open(),
         };
-        match launch.show.as_deref() {
-            Some("character") => layout.reveal(Panel::Character),
-            Some("paragraph") => layout.reveal(Panel::Paragraph),
-            _ => {}
+        // `--show` with a panel's name brings it to the front.
+        let shown = launch
+            .show
+            .as_deref()
+            .filter(|s| SHOWABLE.contains(s))
+            .and_then(Panel::from_id);
+        if let Some(p) = shown {
+            layout.reveal(p);
         }
         let dock = layout.to_dock();
         let dialog = match launch.show.as_deref() {
@@ -217,7 +228,8 @@ impl MishApp {
                 &[("n", 1i64.into())],
             ))),
             Some("unsaved") => Dialog::Unsaved(After::Quit),
-            Some("graph" | "speed" | "character" | "paragraph") => Dialog::None,
+            Some("graph" | "speed") => Dialog::None,
+            _ if shown.is_some() => Dialog::None,
             _ if settings.welcomed => Dialog::None,
             _ => Dialog::Welcome,
         };
@@ -262,6 +274,8 @@ impl MishApp {
             playback: None,
             played_revision: 0,
             queue: Queue::new(cc.egui_ctx.clone()),
+            probe: Default::default(),
+            meter: Default::default(),
         };
         app.apply_settings(&cc.egui_ctx);
         app
@@ -596,7 +610,9 @@ impl MishApp {
         };
         let fr = c.settings.frame_rate;
         let from = fr.frame_to_time(self.times.get(&id).copied().unwrap_or(0));
-        let pb = Playback::start(p, id, from, c.work_area);
+        let opts = self.settings.preview;
+        let range = opts.range.of(c.work_area, c.settings.duration, from);
+        let pb = Playback::start(p, id, from, range, opts.sound);
         if let Some(why) = &pb.silent_because {
             self.notice = Some(trf("status-no-sound", &[("why", why.clone().into())]));
         }
@@ -622,13 +638,32 @@ impl MishApp {
             pb.update(s.doc.project());
             self.played_revision = s.doc.revision();
         }
+        let opts = self.settings.preview;
+        let range = pb.range();
         match pb.now() {
             Some(Some(t)) => {
                 self.times.insert(id, fr.time_to_frame(t));
+                // Sound switched on or off: carry on from here.
+                if pb.sound != opts.sound {
+                    self.playback =
+                        Some(Playback::start(s.doc.project(), id, t, range, opts.sound));
+                }
             }
+            Some(None) if opts.repeat => {
+                self.playback = Some(Playback::start(
+                    s.doc.project(),
+                    id,
+                    range[0],
+                    range,
+                    opts.sound,
+                ));
+            }
+            // Played once: stay on the last frame.
             Some(None) => {
-                let range = pb.range();
-                self.playback = Some(Playback::start(s.doc.project(), id, range[0], range));
+                let first = fr.time_to_frame(range[0]);
+                let last = (fr.time_to_frame(range[1]) - 1).max(first);
+                self.times.insert(id, last);
+                self.playback = None;
             }
             None => {}
         }
@@ -1125,6 +1160,10 @@ impl eframe::App for MishApp {
             .show_separator_line(false)
             .show(ui, |ui| self.status_bar(ui));
         let dock_style = theme::dock_style(&ctx, self.theme());
+        self.probe.wanted = std::mem::take(&mut self.probe.drawn);
+        let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
+        let peak = self.playback.as_ref().and_then(Playback::peak_db);
+        self.meter.feed(peak, now, dt);
         let mut viewer = Panels {
             session: self.session.as_ref(),
             active_comp: &mut self.active_comp,
@@ -1138,6 +1177,9 @@ impl eframe::App for MishApp {
             requests: Vec::new(),
             playing: self.playback.is_some(),
             queue: &mut self.queue,
+            preview: &mut self.settings.preview,
+            probe: &mut self.probe,
+            meter: &self.meter,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)

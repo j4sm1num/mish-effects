@@ -70,9 +70,9 @@ fn value(b: &Bench, id: Id, name: &str) -> Option<Value> {
 
 #[test]
 fn a_change_goes_to_every_selected_text_in_one_undo_step() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = bench(Panel::Character);
     enter(&mut b, "Size", "40");
     for id in [OTHER, THIRD] {
@@ -107,9 +107,9 @@ fn a_change_goes_to_every_selected_text_in_one_undo_step() {
 
 #[test]
 fn the_leading_is_a_number_or_follows_the_size() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = bench(Panel::Character);
     b.select(&[OTHER]);
     let leading = |b: &Bench| value(b, OTHER, props::LEADING);
@@ -123,9 +123,9 @@ fn the_leading_is_a_number_or_follows_the_size() {
 
 #[test]
 fn paragraphs_are_justified_and_indented() {
-    if !gpu() {
+    let Some(_turn) = gpu() else {
         return;
-    }
+    };
     let mut b = bench(Panel::Paragraph);
     press(&mut b, "Right");
     enter(&mut b, "Right indent", "25");
