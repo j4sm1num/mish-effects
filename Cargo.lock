@@ -2668,6 +2668,7 @@ dependencies = [
  "mish-media",
  "mish-project",
  "mish-text",
+ "mish-vector",
  "proptest",
  "thiserror 2.0.21",
  "wgpu",
@@ -2693,6 +2694,11 @@ version = "0.0.0"
 [[package]]
 name = "mish-vector"
 version = "0.0.0"
+dependencies = [
+ "kurbo",
+ "mish-core",
+ "proptest",
+]
 
 [[package]]
 name = "moxcms"

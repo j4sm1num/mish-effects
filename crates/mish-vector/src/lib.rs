@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Shapes, masks, strokes and path operations.
-//!
-//! See docs/ARCHITECTURE.md. Nothing in this crate is user-facing yet; features land in the
-//! phase that owns them and are tracked in docs/PARITY.md.
+//! Paths of masks and shapes: their geometry, the outlines of strokes, and exactly how much
+//! of each pixel they cover. Nothing here knows about layers, time or the GPU.
 #![forbid(unsafe_code)]
+
+pub mod geometry;
+pub mod raster;
+pub mod scene;
+
+pub use kurbo;
+pub use raster::{Coverage, Part, coverage};
