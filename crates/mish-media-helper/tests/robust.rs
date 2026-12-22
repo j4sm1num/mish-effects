@@ -239,7 +239,9 @@ fn a_slow_file_times_out_without_blame() {
     cmd.env
         .push(("MISH_MEDIA_HELPER_HANG_ON".into(), "slow-disk".into()));
     let mut c = MediaClient::with_command(cmd);
-    c.timeouts.open = std::time::Duration::from_secs(1);
+    let usual = c.timeouts.open;
+    let short = std::time::Duration::from_secs(1);
+    c.timeouts.open = short;
     let started = std::time::Instant::now();
     let e = c
         .open(&slow, OpenOptions::default())
@@ -252,8 +254,11 @@ fn a_slow_file_times_out_without_blame() {
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
     assert!(!c.hardware_off(), "a timeout is not a hardware crash");
     // Other files still open, and the slow one is tried again, not set aside as broken.
+    // With the usual limit: a busy machine may need more than a second for a good file.
+    c.timeouts.open = usual;
     c.open(&fine, OpenOptions::default())
         .expect("other files open");
+    c.timeouts.open = short;
     let e = c
         .open(&slow, OpenOptions::default())
         .expect_err("still slow");
