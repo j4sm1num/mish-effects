@@ -37,6 +37,7 @@ a11y-tangent-in = Incoming tangent of { $name } at frame { $frame }
 a11y-tangent-out = Outgoing tangent of { $name } at frame { $frame }
 a11y-vertex = Vertex { $n } of { $name }
 a11y-vertex-in = Incoming tangent of vertex { $n } of { $name }
+a11y-vertex-soft = Softness at vertex { $n } of { $name }
 a11y-vertex-out = Outgoing tangent of vertex { $n } of { $name }
 
 tip-unsaved = Unsaved changes

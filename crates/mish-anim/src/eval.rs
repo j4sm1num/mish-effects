@@ -133,6 +133,9 @@ fn with_vertices(p: &BezierPath, n: usize) -> BezierPath {
             p.vertices.push(p.vertices[0]);
             p.in_tangents.push([0.0; 2]);
             p.out_tangents.push([0.0; 2]);
+            if let Some(f) = p.feather.first().copied() {
+                p.feather.push(f);
+            }
             continue;
         };
         // De Casteljau in the middle.
@@ -141,6 +144,10 @@ fn with_vertices(p: &BezierPath, n: usize) -> BezierPath {
         let (abc, bcd) = (half(ab, bc), half(bc, cd));
         let m = half(abc, bcd);
         let j = (i + 1) % p.vertices.len();
+        if !p.feather.is_empty() {
+            let f = p.feather_between(i, j, 0.5);
+            p.feather.insert(i + 1, f);
+        }
         p.out_tangents[i] = less(ab, a);
         p.in_tangents[j] = less(cd, d);
         p.vertices.insert(i + 1, m);
@@ -200,6 +207,12 @@ fn lerp_path(a: &BezierPath, b: &BezierPath, f: f64) -> BezierPath {
         in_tangents: mix(&a.in_tangents, &b.in_tangents),
         out_tangents: mix(&a.out_tangents, &b.out_tangents),
         closed: a.closed,
+        feather: match a.feather.is_empty() && b.feather.is_empty() {
+            true => Vec::new(),
+            false => (0..n)
+                .map(|i| a.feather_at(i) + (b.feather_at(i) - a.feather_at(i)) * f)
+                .collect(),
+        },
     }
 }
 
@@ -567,6 +580,7 @@ mod tests {
             in_tangents: vec![[-5.0, 2.0]; points.len()],
             out_tangents: vec![[5.0, -2.0]; points.len()],
             closed,
+            feather: Vec::new(),
         }
     }
 

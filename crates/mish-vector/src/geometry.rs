@@ -60,6 +60,7 @@ pub fn to_beziers(p: &BezPath) -> Vec<BezierPath> {
                 in_tangents: vec![[0.0; 2]],
                 out_tangents: vec![[0.0; 2]],
                 closed: false,
+                feather: Vec::new(),
             }),
             PathEl::LineTo(p) => curve(&mut out, None, None, p),
             PathEl::QuadTo(c, p) => {
@@ -330,6 +331,7 @@ mod tests {
                     if closed { [1.0, 4.0] } else { [0.0; 2] },
                 ],
                 closed,
+                feather: Vec::new(),
             };
             let mut back = to_beziers(&bezier(&p));
             assert_eq!(back.len(), 1);
@@ -396,6 +398,7 @@ mod tests {
             in_tangents: vec![[0.0; 2]],
             out_tangents: vec![[0.0; 2]],
             closed: true,
+            feather: Vec::new(),
         });
         for p in [dot, closed, one, BezPath::new()] {
             for cap in [LineCap::Butt, LineCap::Round, LineCap::Square] {
@@ -437,6 +440,7 @@ mod tests {
                 out_tangents: tangents,
                 vertices: v.iter().map(|v| v.map(|x| (x / 25.0).round() * 25.0)).collect(),
                 closed,
+                feather: Vec::new(),
             });
             for join in [LineJoin::Miter, LineJoin::Round, LineJoin::Bevel] {
                 let line = Line { width, dash, join, cap: LineCap::Round, ..Line::default() };

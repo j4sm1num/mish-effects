@@ -11,12 +11,18 @@ pub struct BezierPath {
     pub in_tangents: Vec<[f64; 2]>,
     pub out_tangents: Vec<[f64; 2]>,
     pub closed: bool,
+    /// How far the edge of a mask is soft at each vertex, outwards, or inwards if it is
+    /// negative; in between it goes over smoothly. Empty if it is hard all around.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feather: Vec<f64>,
 }
 
 impl BezierPath {
     pub fn is_well_formed(&self) -> bool {
         self.in_tangents.len() == self.vertices.len()
             && self.out_tangents.len() == self.vertices.len()
+            && (self.feather.is_empty() || self.feather.len() == self.vertices.len())
+            && self.feather.iter().all(|v| v.is_finite())
             && self
                 .vertices
                 .iter()
@@ -24,6 +30,29 @@ impl BezierPath {
                 .chain(&self.out_tangents)
                 .flatten()
                 .all(|v| v.is_finite())
+    }
+
+    /// How far the edge is soft at vertex `i`.
+    pub fn feather_at(&self, i: usize) -> f64 {
+        self.feather.get(i).copied().unwrap_or(0.0)
+    }
+
+    /// Say how far it is soft at vertex `i`.
+    pub fn set_feather(&mut self, i: usize, to: f64) {
+        self.feather.resize(self.vertices.len(), 0.0);
+        if let Some(v) = self.feather.get_mut(i) {
+            *v = to;
+        }
+        if self.feather.iter().all(|v| *v == 0.0) {
+            self.feather.clear();
+        }
+    }
+
+    /// Between vertices `i` and `j`, at `t` of the way.
+    pub fn feather_between(&self, i: usize, j: usize, t: f64) -> f64 {
+        let t = t.clamp(0.0, 1.0);
+        let (a, b) = (self.feather_at(i), self.feather_at(j));
+        a + (b - a) * t * t * (3.0 - 2.0 * t)
     }
 }
 

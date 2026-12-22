@@ -41,6 +41,7 @@ cmd-new-shape = New Shape
 cmd-duplicate = Duplicate
 cmd-group-shapes = Group Shapes
 cmd-ungroup-shapes = Ungroup Shapes
+cmd-mask-soft = Mask Softness
 cmd-shapes-to-paths = Convert to Paths
 cmd-reorder-items = Order of Masks and Shapes
 cmd-path = Path

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Four scenes, the same pixels on every backend.
+//! Five scenes, the same pixels on every backend.
 //!
 //! `examples/compositing.mish` uses every feature of the compositor: blending modes, a
 //! track matte from a lower layer, a collapsed and a minified nested composition, an
@@ -11,7 +11,8 @@
 //! `examples/shapes.mish` has every kind of shape, fills, strokes, dashes, both gradients,
 //! groups, a path that changes and a mask with a soft edge. `examples/operations.mish` has
 //! every operation on paths, each in a place of its own, and a composition of lines: with
-//! changing width, and wider than their path is bent.
+//! changing width, and wider than their path is bent. `examples/masks.mish` has masks that are
+//! soft by their vertices.
 //!
 //! A reference changes only in its own commit that says why. To write one:
 //! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden -- <name of the test>`.
@@ -47,6 +48,11 @@ fn operations_example_matches_the_reference_on_this_backend() {
 #[test]
 fn lines_example_matches_the_reference_on_this_backend() {
     matches("operations", "Lines", "lines");
+}
+
+#[test]
+fn masks_example_matches_the_reference_on_this_backend() {
+    matches("masks", "Masks", "masks");
 }
 
 fn matches(example: &str, comp: &str, name: &str) {

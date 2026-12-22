@@ -757,6 +757,46 @@ fn selected_vertices_are_scaled_and_turned_together() {
 }
 
 #[test]
+fn the_edge_of_a_mask_is_made_soft_vertex_by_vertex() {
+    let Some(_turn) = gpu() else { return };
+    let mut b = masked();
+    let item = mask(layer(&b, BOX), 0);
+    let soft = |b: &Bench| path_of(layer(b, BOX), item).feather;
+    let steps = undo_steps(&b.h);
+    b.click(b.at("Vertex 1 of Mask 1"), NONE);
+    let handle = "Softness at vertex 1 of Mask 1";
+    // Out of the upper right corner.
+    let out = (b.screen(1.0, 0.0) - b.screen(0.0, 0.0)).x / 2f32.sqrt();
+    let by = |far: f32| egui::vec2(out * far, -out * far);
+    b.drag(b.at(handle), b.at(handle) + by(30.0), NONE);
+    near(&soft(&b), &[30.0, 0.0, 0.0, 0.0]);
+    assert_eq!(undo_steps(&b.h), steps + 1, "one step");
+    // It stands where the softness ends now; back past the vertex it goes inwards.
+    b.drag(b.at(handle), b.at(handle) + by(-45.0), NONE);
+    near(&soft(&b), &[-15.0, 0.0, 0.0, 0.0]);
+    b.undo();
+    b.undo();
+    assert!(soft(&b).is_empty(), "hard, as it was");
+
+    // Two at once, also by a number.
+    b.click(b.at("Vertex 2 of Mask 1"), Modifiers::SHIFT);
+    b.drag(b.at(handle), b.at(handle) + by(10.0), NONE);
+    near(&soft(&b), &[10.0, 10.0, 0.0, 0.0]);
+    enter(&mut b.h, "Vertices, feather", "25");
+    near(&soft(&b), &[25.0, 25.0, 0.0, 0.0]);
+    enter(&mut b.h, "Vertices, feather", "0");
+    assert!(soft(&b).is_empty());
+    // A single vertex is moved by numbers, too.
+    b.click(b.at("Vertex 3 of Mask 1"), NONE);
+    enter(&mut b.h, "Vertices, X", "5");
+    near(&path_of(layer(&b, BOX), item).vertices[2], &[5.0, 60.0]);
+    assert!(
+        b.h.query_by_label("Vertices, width").is_none(),
+        "one has no size"
+    );
+}
+
+#[test]
 fn figures_become_paths_without_a_change_to_the_picture() {
     let Some(_turn) = gpu() else { return };
     let mut b = Bench::new(vec![(BOX, the_box())]);

@@ -25,6 +25,7 @@ mod figure;
 pub mod frame;
 mod paths;
 mod pen;
+pub mod soft;
 
 pub use figure::{empty_layer, full_mask};
 pub use paths::delete_vertices;
@@ -102,6 +103,7 @@ enum Grab {
     Move(paths::Move),
     Tangent(paths::Tangent),
     Frame(frame::Frame),
+    Feather(soft::Pull),
 }
 
 impl Drawing {
@@ -226,6 +228,7 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
                 Grab::Move(g) => paths::drag(h, g, q, m.shift),
                 Grab::Tangent(g) => paths::pull(h, g, q),
                 Grab::Frame(f) => frame::drag(h, f, q, m),
+                Grab::Feather(f) => soft::pull(h, f, q),
             }
         }
         if down {

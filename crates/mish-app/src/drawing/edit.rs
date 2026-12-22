@@ -44,6 +44,9 @@ pub fn append(p: &mut BezierPath, at: [f64; 2]) {
     p.vertices.push(at);
     p.in_tangents.push([0.0; 2]);
     p.out_tangents.push([0.0; 2]);
+    if !p.feather.is_empty() {
+        p.feather.push(0.0);
+    }
 }
 
 /// Segment `i` goes from vertex `i` to the next one.
@@ -87,6 +90,10 @@ pub fn insert(p: &mut BezierPath, i: usize, t: f64) -> Option<usize> {
         tin = from(at, a.p2);
         tout = from(at, b.p1);
     }
+    if !p.feather.is_empty() {
+        let f = p.feather_between(i, j, t);
+        p.feather.insert(i + 1, f);
+    }
     p.vertices.insert(i + 1, [at.x, at.y]);
     p.in_tangents.insert(i + 1, tin);
     p.out_tangents.insert(i + 1, tout);
@@ -94,16 +101,17 @@ pub fn insert(p: &mut BezierPath, i: usize, t: f64) -> Option<usize> {
 }
 
 pub fn remove(p: &mut BezierPath, which: &BTreeSet<usize>) {
-    let keep = |list: &mut Vec<[f64; 2]>| {
+    fn keep<T>(list: &mut Vec<T>, which: &BTreeSet<usize>) {
         let mut i = 0;
         list.retain(|_| {
             i += 1;
             !which.contains(&(i - 1))
         });
-    };
-    keep(&mut p.vertices);
-    keep(&mut p.in_tangents);
-    keep(&mut p.out_tangents);
+    }
+    keep(&mut p.vertices, which);
+    keep(&mut p.in_tangents, which);
+    keep(&mut p.out_tangents, which);
+    keep(&mut p.feather, which);
     // One vertex encloses nothing.
     p.closed &= p.vertices.len() > 1;
 }
@@ -117,7 +125,8 @@ pub fn shift(p: &mut BezierPath, which: Option<&BTreeSet<usize>>, by: [f64; 2]) 
     }
 }
 
-/// Move vertices by a map; their tangents are turned and scaled along.
+/// Move vertices by a map; their tangents are turned and scaled along, and how far the edge
+/// is soft there grows with the area.
 pub fn transform(p: &mut BezierPath, which: &BTreeSet<usize>, by: &Affine) {
     let c = by.as_coeffs();
     let along = |v: [f64; 2]| [c[0] * v[0] + c[2] * v[1], c[1] * v[0] + c[3] * v[1]];
@@ -127,6 +136,9 @@ pub fn transform(p: &mut BezierPath, which: &BTreeSet<usize>, by: &Affine) {
         p.vertices[i] = [x + c[4], y + c[5]];
         p.in_tangents[i] = along(p.in_tangents[i]);
         p.out_tangents[i] = along(p.out_tangents[i]);
+        if !p.feather.is_empty() {
+            p.feather[i] *= by.determinant().abs().sqrt();
+        }
     }
 }
 
@@ -208,6 +220,7 @@ pub fn reverse(p: &mut BezierPath) {
     p.vertices.reverse();
     p.in_tangents.reverse();
     p.out_tangents.reverse();
+    p.feather.reverse();
     std::mem::swap(&mut p.in_tangents, &mut p.out_tangents);
 }
 
@@ -235,6 +248,7 @@ mod tests {
             in_tangents: vec![[0.0; 2], [-20.0, -40.0], [0.0; 2]],
             out_tangents: vec![[20.0, -40.0], [0.0; 2], [0.0; 2]],
             closed: true,
+            feather: Vec::new(),
         }
     }
 
