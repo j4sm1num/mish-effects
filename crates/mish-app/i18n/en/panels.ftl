@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Panels other than the timeline and the viewer.
+
+panel-hide = Hide Panel
+panel-project = Project
+panel-composition = Composition
+panel-timeline = Timeline
+panel-properties = Properties
+panel-render-queue = Render Queue
+panel-align = Align
+panel-character = Character
+panel-paragraph = Paragraph
+panel-info = Info
+panel-audio = Audio
+panel-preview = Preview
+
+align-to = Align to
+align-to-comp = Composition
+align-to-selection = Selection
+align-distribute = Distribute
+align-left = Align left edges
+align-center = Align centers horizontally
+align-right = Align right edges
+align-top = Align top edges
+align-middle = Align centers vertically
+align-bottom = Align bottom edges
+
+spread-left = Distribute left edges
+spread-center = Distribute centers horizontally
+spread-right = Distribute right edges
+spread-top = Distribute top edges
+spread-middle = Distribute centers vertically
+spread-bottom = Distribute bottom edges
+
+empty-no-project = No project open
+empty-open-hint = Open one with  mish --open project.mish
+empty-project = The project is empty
+empty-project-hint = Import files, or drop them on the window
+empty-no-comp = No composition selected
+empty-pick-comp = Choose one in the Project panel
+empty-no-layers = No layers
+empty-no-layer-selected = No layer selected
+
+info-pointer = Under the pointer
+info-position = Position
+info-color = Colour
+info-channels = Channels
+info-layer = Selected layer
+info-in = First frame
+info-out = Last frame
+info-duration = Duration
+
+audio-output = Output
+audio-left = L
+audio-right = R
+audio-layer = Selected layer
+audio-no-layer = Select a layer with sound
+
+preview-playback = Playback
+preview-range = Range
+preview-range-work-area = Work area
+preview-range-whole = Whole composition
+preview-range-from-here = From the current time
+preview-loop = Loop
+preview-sound = Play sound
+preview-picture = Picture
+preview-resolution = Resolution
+preview-resolution-tip = Lower resolutions render faster. Exports always use the full size
+preview-res-auto = Automatic
+
+empty-no-text-layer = No text layer selected
+
+footage-audio = audio
+
+prop-anchor = Anchor Point
+prop-transform = Transform
+prop-position = Position
+prop-position-x = X Position
+prop-position-y = Y Position
+prop-position-z = Z Position
+prop-scale = Scale
+prop-rotation = Rotation
+prop-opacity = Opacity
+prop-layer-name = Layer name
+prop-text = Text
+prop-font = Font
+prop-font-size = Size
+prop-tracking = Tracking
+prop-time-remap = Time Remap
+prop-audio = Audio
+prop-audio-levels = Audio Levels
+prop-leading = Leading
+prop-leading-auto = Auto
+prop-baseline-shift = Baseline
+prop-char-width = Width
+prop-char-height = Height
+prop-indent-left = Left indent
+prop-indent-right = Right indent
+prop-indent-first = First line
+prop-space-before = Space before
+prop-space-after = Space after
+prop-fill = Fill
+prop-justify = Alignment
+prop-solid = Solid
+prop-color = Colour
+
+justify-left = Left
+justify-center = Centre
+justify-right = Right
+
+text-default = Title

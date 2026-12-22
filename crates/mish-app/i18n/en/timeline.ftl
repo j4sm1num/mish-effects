@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The timeline, the graph editor and everything about layers.
+
+fps = { $rate } fps
+
+layers-count =
+    { $n ->
+        [one] { $n } layer
+       *[other] { $n } layers
+    }
+
+timeline-layer-name = Layer name
+timeline-type = Type
+timeline-search = Find layers and properties
+timeline-split-how = Select a layer that crosses the current frame
+timeline-snap-on = Snapping on (hold the primary key to drag freely)
+timeline-snap-off = Snapping off (hold the primary key to snap)
+timeline-waveform = Waveform
+timeline-work-area = Work area: drag to set the range that previews and renders
+timeline-keyframes = { $n ->
+        [one] one keyframe
+       *[other] { $n } keyframes
+    }
+timeline-hide-shy = Hide shy layers from the list
+timeline-motion-blur = Motion blur, for the layers that have it on
+timeline-show-switches = Show the layer switches
+timeline-show-modes = Show blending modes, mattes and parents
+timeline-stopwatch = Animate: add a keyframe here, or remove all keyframes
+timeline-graph-on = Show the graph editor
+timeline-graph-off = Show the layer bars
+
+graph-value = Value
+graph-speed = Speed
+graph-fit = Fit
+graph-fit-tip = Fit the selected keyframes, or all of them, in view
+graph-auto-height = Auto height
+graph-auto-height-tip = Keep every curve in view (scroll moves the values, Alt with scroll zooms them)
+graph-empty = Select a property, or a layer with keyframes, to see its curves
+
+null-default-name = Null { $n }
+
+adjustment-default-name = Adjustment Layer { $n }
+
+solid-default-name = Solid { $n }
+
+layer-solid = Solid
+layer-footage = Footage
+layer-comp = Composition
+layer-null = Null
+layer-shape = Shape
+layer-text = Text
+layer-camera = Camera
+layer-light = Light
+layer-model = 3D Model
+
+switch-video = Video
+switch-sound = Sound
+switch-solo = Solo: only soloed layers are shown and heard
+switch-shy = Shy: the button above hides such layers from the list
+switch-collapse = Collapse: layers inside keep their quality and blend with those outside
+switch-motion-blur = Motion blur
+switch-adjustment = Adjustment layer: changes what is below it instead of covering it
+switch-guide = Guide layer: seen here, left out of exports
+switch-lock = Lock
+
+stretch-title = Time Stretch
+stretch-factor = Stretch factor
+stretch-length = lasts { $n } s
+stretch-hold = Stays in place
+stretch-hold-start = The start of the layer
+stretch-hold-now = The current frame
+stretch-hold-end = The end of the layer
+stretch-ok = Stretch
+
+precompose-default-name = Precomp { $n }
+precompose-title = Precompose
+precompose-what = What goes into the new composition
+precompose-layers = The layers with all their settings
+precompose-layers-hint = Keyframes, modes and mattes go along. The new composition has the size and length of this one.
+precompose-source = Only the source
+precompose-source-hint = For one layer: its keyframes and settings stay here. The new composition has the size and length of the source.
+precompose-open = Open the new composition
+precompose-ok = Precompose
+
+marker-comment = Comment
+marker-length = Length
+marker-delete = Delete Marker
+
+column-none = None
+column-blend = Blending Mode
+column-matte = Track Matte
+column-parent = Parent
+column-source = Replace Source
+
+source-none = No footage or compositions to choose from
+
+column-label = Label
+
+blend-preserve = Preserve underlying transparency
+blend-preserve-tip = The layer shows only where the layers below are opaque
+
+matte-alpha = Alpha
+matte-luma = Luma
+matte-inverted = Inverted
+matte-alpha-inverted = Alpha, inverted
+matte-luma-inverted = Luma, inverted
+
+label-none = No label
+label-red = Red
+label-orange = Orange
+label-yellow = Yellow
+label-green = Green
+label-teal = Teal
+label-blue = Blue
+label-purple = Purple
+label-pink = Pink
+label-select = Select layers with this label
+
+blend-normal = Normal
+blend-dissolve = Dissolve
+blend-dancing-dissolve = Dancing Dissolve
+blend-darken = Darken
+blend-multiply = Multiply
+blend-color-burn = Color Burn
+blend-classic-color-burn = Classic Color Burn
+blend-linear-burn = Linear Burn
+blend-darker-color = Darker Color
+blend-add = Add
+blend-lighten = Lighten
+blend-screen = Screen
+blend-color-dodge = Color Dodge
+blend-classic-color-dodge = Classic Color Dodge
+blend-linear-dodge = Linear Dodge
+blend-lighter-color = Lighter Color
+blend-overlay = Overlay
+blend-soft-light = Soft Light
+blend-hard-light = Hard Light
+blend-linear-light = Linear Light
+blend-vivid-light = Vivid Light
+blend-pin-light = Pin Light
+blend-hard-mix = Hard Mix
+blend-difference = Difference
+blend-classic-difference = Classic Difference
+blend-exclusion = Exclusion
+blend-subtract = Subtract
+blend-divide = Divide
+blend-hue = Hue
+blend-saturation = Saturation
+blend-color = Color
+blend-luminosity = Luminosity
+blend-stencil-alpha = Stencil Alpha
+blend-stencil-luma = Stencil Luma
+blend-silhouette-alpha = Silhouette Alpha
+blend-silhouette-luma = Silhouette Luma
+blend-alpha-add = Alpha Add
+blend-luminescent-premul = Luminescent Premul

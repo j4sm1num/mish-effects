@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The window itself: menus, buttons, the status bar, file dialogs, units.
+
+app-name = MISH Effects
+
+lang-en = English
+lang-ru = Русский
+
+untitled = Untitled
+
+menu-file = File
+menu-edit = Edit
+menu-comp = Composition
+menu-layer = Layer
+menu-switches = Switches
+menu-layer-time = Time
+menu-anim = Animation
+menu-view = View
+menu-time = Time
+menu-window = Window
+menu-workspace = Workspace
+menu-help = Help
+
+a11y-stopwatch = Animate { $name }
+a11y-rename = New name of { $name }
+a11y-layer-control = { $what }: { $name }
+a11y-marker = Marker at frame { $frame }
+a11y-expand = Show the properties of { $name }
+a11y-keyframe = { $name } keyframe at frame { $frame }
+a11y-handle-in = Incoming handle of { $name } at frame { $frame }
+a11y-handle-out = Outgoing handle of { $name } at frame { $frame }
+a11y-resize = Resize { $name } ({ $where })
+a11y-rotate = Rotate { $name } ({ $where })
+a11y-path-key = Path keyframe of { $name } at frame { $frame }
+a11y-tangent-in = Incoming tangent of { $name } at frame { $frame }
+a11y-tangent-out = Outgoing tangent of { $name } at frame { $frame }
+
+tip-unsaved = Unsaved changes
+
+status-recovered =
+    Recovered { $n ->
+        [one] { $n } unsaved change
+       *[other] { $n } unsaved changes
+    } from the journal{ $skipped ->
+        [0] {""}
+       *[other] {" "}({ $skipped } could not be applied)
+    }
+status-undone = Undone: { $what }
+status-redone = Redone: { $what }
+status-saved = Saved { $path }
+status-save-failed = Could not save: { $why }
+status-saving = Saving { $path }…
+status-save-in-use = Not saved: { $path } is open in another window
+status-journal-failed = Crash journal unavailable: { $why }
+status-software-gpu = Software rendering, no hardware GPU found · { $adapter }
+status-no-gpu = No GPU renderer
+status-no-sound = Playing without sound: { $why }
+status-no-media = Footage cannot be shown: the media helper is missing
+status-version = v{ $version }  pre-alpha
+status-opening = Opening { $path }…
+status-open-failed = Could not open { $path }: { $why }
+status-nothing-to-paste = These keyframes do not fit: select a layer with the same property, not locked
+status-all-locked = Nothing changed: the selected layers are locked
+status-nothing-to-split = Select a layer that crosses the current frame, then split it
+status-importing = Reading { $n ->
+        [one] one file
+       *[other] { $n } files
+    }…
+status-imported = Imported { $n ->
+        [one] one file
+       *[other] { $n } files
+    }
+status-import-failed = { $n ->
+        [one] One file
+       *[other] { $n } files
+    } could not be imported: { $why }
+
+drop-hint = Drop to import, or to open a project
+
+button-close = Close
+button-cancel = Cancel
+button-ok = OK
+button-save = Save
+button-replace = Replace
+
+size-kb = { $n } KB
+
+ago-now = just now
+ago-minutes = { $n ->
+        [one] a minute ago
+       *[other] { $n } minutes ago
+    }
+ago-hours = { $n ->
+        [one] an hour ago
+       *[other] { $n } hours ago
+    }
+ago-days = { $n ->
+        [one] a day ago
+       *[other] { $n } days ago
+    }
+
+dialog-open-title = Open a project
+dialog-save-title = Save the project
+dialog-import-title = Import files
+dialog-export-title = Export the composition
+dialog-filter-project = MISH project
+dialog-filter-media = Video, image and audio files
+dialog-filter-all = All files
+
+unit-seconds = {" "}s
+
+size-hd = Full HD
+size-uhd = 4K UHD
+size-720 = HD 720
+size-square = Square
+size-vertical = Vertical 9:16
+size-4-5 = Portrait 4:5
+size-custom = Custom

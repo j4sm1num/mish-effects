@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Таймлайн, редактор графиков и всё о слоях.
+
+fps = { $rate } к/с
+
+layers-count =
+    { $n ->
+        [one] { $n } слой
+        [few] { $n } слоя
+       *[many] { $n } слоёв
+    }
+
+timeline-layer-name = Имя слоя
+timeline-type = Тип
+timeline-search = Поиск слоёв и свойств
+timeline-split-how = Выделите слой, через который проходит текущий кадр
+timeline-snap-on = Привязка включена (с основной клавишей двигается свободно)
+timeline-snap-off = Привязка выключена (с основной клавишей привязывается)
+timeline-waveform = Волна
+timeline-work-area = Рабочая область: перетащите, чтобы задать отрезок для превью и рендера
+timeline-keyframes = { $n ->
+        [one] { $n } ключ
+        [few] { $n } ключа
+       *[many] { $n } ключей
+    }
+timeline-hide-shy = Убрать скромные слои из списка
+timeline-motion-blur = Размытие движения для слоёв, у которых оно включено
+timeline-show-switches = Показать переключатели слоёв
+timeline-show-modes = Показать режимы наложения, матты и родителей
+timeline-stopwatch = Анимировать: ключ в этом кадре или убрать все ключи
+timeline-graph-on = Показать редактор графиков
+timeline-graph-off = Показать полосы слоёв
+
+graph-value = Значение
+graph-speed = Скорость
+graph-fit = Вписать
+graph-fit-tip = Вписать выделенные ключи или все ключи
+graph-auto-height = Авто высота
+graph-auto-height-tip = Держать все кривые на виду (прокрутка двигает значения, с Alt масштабирует их)
+graph-empty = Выберите свойство или слой с ключами, чтобы увидеть кривые
+
+null-default-name = Пустой { $n }
+
+adjustment-default-name = Корректирующий слой { $n }
+
+solid-default-name = Сплошной { $n }
+
+layer-solid = Сплошной
+layer-footage = Футаж
+layer-comp = Композиция
+layer-null = Пустой
+layer-shape = Фигура
+layer-text = Текст
+layer-camera = Камера
+layer-light = Свет
+layer-model = 3D-модель
+
+switch-video = Видео
+switch-sound = Звук
+switch-solo = Соло: видны и слышны только такие слои
+switch-shy = Скромный: кнопка сверху убирает такие слои из списка
+switch-collapse = Свёртка: слои внутри сохраняют качество и смешиваются с внешними
+switch-motion-blur = Размытие движения
+switch-adjustment = Корректирующий слой: меняет то, что под ним, а не закрывает
+switch-guide = Направляющий слой: виден здесь, в экспорт не идёт
+switch-lock = Блокировка
+
+stretch-title = Растянуть время
+stretch-factor = Растяжение
+stretch-length = длится { $n } с
+stretch-hold = Остаётся на месте
+stretch-hold-start = Начало слоя
+stretch-hold-now = Текущий кадр
+stretch-hold-end = Конец слоя
+stretch-ok = Растянуть
+
+precompose-default-name = Сборка { $n }
+precompose-title = Собрать в композицию
+precompose-what = Что уходит в новую композицию
+precompose-layers = Слои со всеми настройками
+precompose-layers-hint = Ключи, режимы и матты уходят вместе со слоями. Размер и длина как у этой композиции.
+precompose-source = Только источник
+precompose-source-hint = Для одного слоя: его ключи и настройки остаются здесь. Размер и длина как у источника.
+precompose-open = Открыть новую композицию
+precompose-ok = Собрать
+
+marker-comment = Комментарий
+marker-length = Длина
+marker-delete = Удалить маркер
+
+column-none = Нет
+column-blend = Режим наложения
+column-matte = Матт
+column-parent = Родитель
+column-source = Заменить источник
+
+source-none = Нет футажа и композиций на выбор
+
+column-label = Метка
+
+blend-preserve = Только поверх непрозрачного
+blend-preserve-tip = Слой виден только там, где непрозрачны слои под ним
+
+matte-alpha = Альфа
+matte-luma = Яркость
+matte-inverted = Инверсия
+matte-alpha-inverted = Альфа, инверсия
+matte-luma-inverted = Яркость, инверсия
+
+label-none = Без метки
+label-red = Красная
+label-orange = Оранжевая
+label-yellow = Жёлтая
+label-green = Зелёная
+label-teal = Бирюзовая
+label-blue = Синяя
+label-purple = Фиолетовая
+label-pink = Розовая
+label-select = Выделить слои с этой меткой
+
+blend-normal = Обычный
+blend-dissolve = Растворение
+blend-dancing-dissolve = Живое растворение
+blend-darken = Затемнение
+blend-multiply = Умножение
+blend-color-burn = Затемнение основы
+blend-classic-color-burn = Затемнение основы, старое
+blend-linear-burn = Линейное затемнение
+blend-darker-color = Более тёмный цвет
+blend-add = Сложение
+blend-lighten = Осветление
+blend-screen = Экран
+blend-color-dodge = Осветление основы
+blend-classic-color-dodge = Осветление основы, старое
+blend-linear-dodge = Линейное осветление
+blend-lighter-color = Более светлый цвет
+blend-overlay = Перекрытие
+blend-soft-light = Мягкий свет
+blend-hard-light = Жёсткий свет
+blend-linear-light = Линейный свет
+blend-vivid-light = Яркий свет
+blend-pin-light = Точечный свет
+blend-hard-mix = Жёсткое смешение
+blend-difference = Разница
+blend-classic-difference = Разница, старая
+blend-exclusion = Исключение
+blend-subtract = Вычитание
+blend-divide = Деление
+blend-hue = Цветовой тон
+blend-saturation = Насыщенность
+blend-color = Цветность
+blend-luminosity = Яркость
+blend-stencil-alpha = Трафарет по альфе
+blend-stencil-luma = Трафарет по яркости
+blend-silhouette-alpha = Силуэт по альфе
+blend-silhouette-luma = Силуэт по яркости
+blend-alpha-add = Сложение альфы
+blend-luminescent-premul = Свечение поверх альфы

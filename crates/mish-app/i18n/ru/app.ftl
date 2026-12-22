@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Само окно: меню, кнопки, строка состояния, окна файлов, единицы.
+# Множественное число: [one] 1, 21, 31…; [few] 2-4, 22-24…; [many] 0, 5-20, 25…
+
+app-name = MISH Effects
+
+lang-en = English
+lang-ru = Русский
+
+untitled = Без имени
+
+menu-file = Файл
+menu-edit = Правка
+menu-comp = Композиция
+menu-layer = Слой
+menu-switches = Переключатели
+menu-layer-time = Время
+menu-anim = Анимация
+menu-view = Вид
+menu-time = Время
+menu-window = Окно
+menu-workspace = Рабочее пространство
+menu-help = Справка
+
+a11y-stopwatch = Анимировать: { $name }
+a11y-rename = Новое имя слоя { $name }
+a11y-layer-control = { $what }: { $name }
+a11y-marker = Маркер в кадре { $frame }
+a11y-expand = Показать свойства слоя { $name }
+a11y-keyframe = Ключ «{ $name }» в кадре { $frame }
+a11y-handle-in = Входящая ручка «{ $name }» в кадре { $frame }
+a11y-handle-out = Исходящая ручка «{ $name }» в кадре { $frame }
+a11y-resize = Масштаб слоя { $name } ({ $where })
+a11y-rotate = Поворот слоя { $name } ({ $where })
+a11y-path-key = Ключ пути слоя { $name } в кадре { $frame }
+a11y-tangent-in = Входящая касательная слоя { $name } в кадре { $frame }
+a11y-tangent-out = Исходящая касательная слоя { $name } в кадре { $frame }
+
+tip-unsaved = Есть несохранённые изменения
+
+status-recovered =
+    Восстановлено из журнала: { $n } { $n ->
+        [one] несохранённое изменение
+        [few] несохранённых изменения
+       *[many] несохранённых изменений
+    }{ $skipped ->
+        [0] {""}
+       *[other] {" "}(не удалось применить: { $skipped })
+    }
+status-undone = Отменено: { $what }
+status-redone = Повторено: { $what }
+status-saved = Сохранено: { $path }
+status-save-failed = Не удалось сохранить: { $why }
+status-saving = Сохранение: { $path }…
+status-save-in-use = Не сохранено: { $path } открыт в другом окне
+status-journal-failed = Журнал восстановления недоступен: { $why }
+status-software-gpu = Программная отрисовка, аппаратный GPU не найден · { $adapter }
+status-no-gpu = Нет отрисовки на GPU
+status-no-sound = Воспроизведение без звука: { $why }
+status-no-media = Футаж не показывается: нет помощника для медиафайлов
+status-version = v{ $version }  пре-альфа
+status-opening = Открытие { $path }…
+status-open-failed = Не удалось открыть { $path }: { $why }
+status-nothing-to-paste = Эти ключи некуда вставить: выделите незаблокированный слой с таким же свойством
+status-all-locked = Ничего не изменилось: выделенные слои заблокированы
+status-nothing-to-split = Выделите слой, через который проходит текущий кадр, и повторите
+status-importing = Чтение { $n ->
+        [one] { $n } файла
+       *[other] { $n } файлов
+    }…
+status-imported = Импортировано: { $n ->
+        [one] { $n } файл
+        [few] { $n } файла
+       *[many] { $n } файлов
+    }
+status-import-failed = Не удалось импортировать { $n ->
+        [one] { $n } файл
+        [few] { $n } файла
+       *[many] { $n } файлов
+    }: { $why }
+
+drop-hint = Отпустите, чтобы импортировать файлы или открыть проект
+
+button-close = Закрыть
+button-cancel = Отмена
+button-ok = ОК
+button-save = Сохранить
+button-replace = Заменить
+
+size-kb = { $n } КБ
+
+ago-now = только что
+ago-minutes = { $n ->
+        [one] { $n } минуту назад
+        [few] { $n } минуты назад
+       *[many] { $n } минут назад
+    }
+ago-hours = { $n ->
+        [one] { $n } час назад
+        [few] { $n } часа назад
+       *[many] { $n } часов назад
+    }
+ago-days = { $n ->
+        [one] { $n } день назад
+        [few] { $n } дня назад
+       *[many] { $n } дней назад
+    }
+
+dialog-open-title = Открыть проект
+dialog-save-title = Сохранить проект
+dialog-import-title = Импорт файлов
+dialog-export-title = Экспорт композиции
+dialog-filter-project = Проект MISH
+dialog-filter-media = Видео, изображения и звук
+dialog-filter-all = Все файлы
+
+unit-seconds = {" "}с
+
+size-hd = Full HD
+size-uhd = 4K UHD
+size-720 = HD 720
+size-square = Квадрат
+size-vertical = Вертикальное 9:16
+size-4-5 = Портрет 4:5
+size-custom = Свой

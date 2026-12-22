@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Interface languages.
 //!
-//! Every string the interface shows lives in `crates/mish-app/i18n/<lang>.ftl` (Project
-//! Fluent syntax, which handles plural forms and grammatical cases); code only names
-//! messages by key. The files are compiled into the binary, so an installed program needs
+//! Every string the interface shows lives in `crates/mish-app/i18n/<lang>/<area>.ftl`
+//! (Project Fluent syntax, https://projectfluent.org, which handles plural forms and
+//! grammatical cases); code only names messages by key. Both languages have the same areas
+//! with the same keys. The files are compiled into the binary, so an installed program needs
 //! nothing next to it. Switching the language takes effect on the next frame.
 //!
 //! Messages without variables are formatted once at start and handed out as `&'static str`,
@@ -29,10 +30,24 @@ impl Lang {
         self as usize
     }
 
-    fn source(self) -> &'static str {
+    /// The messages, area by area.
+    fn sources(self) -> &'static [(&'static str, &'static str)] {
+        /// The files of one language; a new area is added here.
+        macro_rules! areas {
+            ($lang:literal) => {
+                areas!($lang: "app", "actions", "commands", "panels", "timeline", "viewer",
+                    "project", "queue", "settings")
+            };
+            ($lang:literal: $($area:literal),*) => {
+                &[$((
+                    $area,
+                    include_str!(concat!("../i18n/", $lang, "/", $area, ".ftl")),
+                )),*]
+            };
+        }
         match self {
-            Lang::En => include_str!("../i18n/en.ftl"),
-            Lang::Ru => include_str!("../i18n/ru.ftl"),
+            Lang::En => areas!("en"),
+            Lang::Ru => areas!("ru"),
         }
     }
 
@@ -84,26 +99,28 @@ struct Catalog {
 impl Catalog {
     fn load(lang: Lang) -> Catalog {
         let mut errors = Vec::new();
-        let resource = match FluentResource::try_new(lang.source().to_owned()) {
-            Ok(r) => r,
-            Err((r, errs)) => {
-                errors.extend(errs.iter().map(|e| format!("{e:?}")));
-                r
-            }
-        };
-        let ids: Vec<String> = resource
-            .entries()
-            .filter_map(|e| match e {
-                fluent_syntax::ast::Entry::Message(m) => Some(m.id.name.to_owned()),
-                _ => None,
-            })
-            .collect();
         let langid = lang.tag().parse().unwrap_or_default();
         let mut bundle = FluentBundle::new_concurrent(vec![langid]);
         // Unicode isolation marks around variables show up as boxes in the interface font.
         bundle.set_use_isolating(false);
-        if let Err(errs) = bundle.add_resource(resource) {
-            errors.extend(errs.iter().map(|e| format!("{e:?}")));
+        let mut ids: Vec<String> = Vec::new();
+        for (area, source) in lang.sources() {
+            let mut tell = |e: &dyn std::fmt::Debug| errors.push(format!("{area}.ftl: {e:?}"));
+            let resource = match FluentResource::try_new((*source).to_owned()) {
+                Ok(r) => r,
+                Err((r, errs)) => {
+                    errs.iter().for_each(|e| tell(e));
+                    r
+                }
+            };
+            ids.extend(resource.entries().filter_map(|e| match e {
+                fluent_syntax::ast::Entry::Message(m) => Some(m.id.name.to_owned()),
+                _ => None,
+            }));
+            // A key that another area has too is an error, not a second meaning.
+            if let Err(errs) = bundle.add_resource(resource) {
+                errs.iter().for_each(|e| tell(e));
+            }
         }
         let mut plain = HashMap::new();
         for id in ids {
@@ -228,9 +245,16 @@ pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     fn ids(lang: Lang) -> BTreeSet<String> {
-        let res = match FluentResource::try_new(lang.source().to_owned()) {
+        let areas = lang.sources().iter();
+        areas.flat_map(|(area, _)| ids_of(lang, area)).collect()
+    }
+
+    fn ids_of(lang: Lang, area: &str) -> BTreeSet<String> {
+        let source = lang.sources().iter().find(|(a, _)| *a == area);
+        let (_, source) = source.expect("the area");
+        let res = match FluentResource::try_new((*source).to_owned()) {
             Ok(r) => r,
-            Err((_, e)) => panic!("{lang:?} does not parse: {e:?}"),
+            Err((_, e)) => panic!("{lang:?} {area} does not parse: {e:?}"),
         };
         res.entries()
             .filter_map(|e| match e {
@@ -430,11 +454,26 @@ pub(crate) mod tests {
                 catalogs()[lang.index()].errors
             );
         }
-        let (en, ru) = (ids(Lang::En), ids(Lang::Ru));
-        let only_en: Vec<_> = en.difference(&ru).collect();
-        let only_ru: Vec<_> = ru.difference(&en).collect();
-        assert!(only_en.is_empty(), "missing in ru.ftl: {only_en:?}");
-        assert!(only_ru.is_empty(), "missing in en.ftl: {only_ru:?}");
+        for (area, _) in Lang::En.sources() {
+            let (en, ru) = (ids_of(Lang::En, area), ids_of(Lang::Ru, area));
+            let only_en: Vec<_> = en.difference(&ru).collect();
+            let only_ru: Vec<_> = ru.difference(&en).collect();
+            assert!(only_en.is_empty(), "missing in ru/{area}.ftl: {only_en:?}");
+            assert!(only_ru.is_empty(), "missing in en/{area}.ftl: {only_ru:?}");
+        }
+    }
+
+    #[test]
+    fn every_translation_file_is_read() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n");
+        for (lang, name) in [(Lang::En, "en"), (Lang::Ru, "ru")] {
+            let files = std::fs::read_dir(dir.join(name)).expect("folder").flatten();
+            let there: BTreeSet<String> = files
+                .map(|f| f.file_name().to_string_lossy().into_owned())
+                .collect();
+            let read = lang.sources().iter().map(|(a, _)| format!("{a}.ftl"));
+            assert_eq!(there, read.collect());
+        }
     }
 
     fn looks_like_key(lit: &str) -> bool {
@@ -466,7 +505,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        assert!(missing.is_empty(), "keys missing in en.ftl: {missing:#?}");
+        assert!(missing.is_empty(), "keys missing in i18n/en: {missing:#?}");
     }
 
     /// Undo names come from the core and the command line tool as `cmd-*` keys.
@@ -481,7 +520,7 @@ pub(crate) mod tests {
             for (_, lit) in string_literals(text) {
                 if lit.starts_with("cmd-") {
                     seen += 1;
-                    assert!(en.contains(&lit), "{lit} missing in en.ftl");
+                    assert!(en.contains(&lit), "{lit} missing in i18n/en");
                 }
             }
         }

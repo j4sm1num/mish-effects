@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The modal window that is open, and what follows from its buttons.
+
+use super::MishApp;
+use crate::dialogs::{self, After, Dialog, Outcome};
+use crate::session::Session;
+use crate::updates::{self, Mode};
+use crate::workspace::Workspace;
+
+impl MishApp {
+    pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
+        let outcome = match &mut self.dialog {
+            Dialog::None => return,
+            Dialog::Palette(st) => dialogs::palette(ctx, st, &self.keymap),
+            Dialog::Settings => dialogs::settings(ctx, &mut self.settings),
+            Dialog::Shortcuts(st) => {
+                let o = dialogs::shortcuts(ctx, st, &mut self.keymap);
+                self.settings.shortcuts = self.keymap.overrides();
+                o
+            }
+            Dialog::Unsaved(after) => {
+                let after = after.clone();
+                let name = self
+                    .session
+                    .as_ref()
+                    .map(Session::title)
+                    .unwrap_or_default();
+                match dialogs::unsaved(ctx, &name) {
+                    Outcome::Save => {
+                        self.dialog = Dialog::None;
+                        if self.save() {
+                            self.after_save = Some(after);
+                        }
+                        return;
+                    }
+                    Outcome::Discard => {
+                        self.dialog = Dialog::None;
+                        self.abandon = true;
+                        self.go(after);
+                        return;
+                    }
+                    o => o,
+                }
+            }
+            Dialog::InUse(path) => {
+                let path = path.clone();
+                let o = dialogs::in_use(ctx, &path);
+                if o == Outcome::Accept {
+                    self.dialog = Dialog::None;
+                    self.leave(After::Copy {
+                        source: path.clone(),
+                        original: path,
+                    });
+                    return;
+                }
+                o
+            }
+            Dialog::Versions(st) => {
+                let o = dialogs::versions(ctx, st, &self.left_behind);
+                if let Some(choice) = st.choice.take() {
+                    self.recover(choice);
+                    return;
+                }
+                o
+            }
+            Dialog::Comp(form) => {
+                let o = dialogs::comp(ctx, form);
+                if o == Outcome::Accept {
+                    let form = form.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_comp(&form);
+                    return;
+                }
+                o
+            }
+            Dialog::Precompose(form) => {
+                let o = crate::precompose::dialog(ctx, form);
+                if o == Outcome::Accept {
+                    let form = form.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_precompose(&form);
+                    return;
+                }
+                o
+            }
+            Dialog::Stretch(form) => {
+                let o = crate::stretch::dialog(ctx, form);
+                if o == Outcome::Accept {
+                    let form = form.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_stretch(&form);
+                    return;
+                }
+                o
+            }
+            Dialog::Workspace(name) => {
+                let known = &self.settings.workspaces;
+                let o = dialogs::workspace(ctx, name, |n| known.has_own(n));
+                if o == Outcome::Accept {
+                    let now = Workspace::of(&self.dock);
+                    self.settings.workspaces.save_as(name.trim(), now);
+                }
+                o
+            }
+            Dialog::Welcome => {
+                let logo = self.logo(ctx);
+                let o = dialogs::welcome(ctx, &mut self.settings, &logo);
+                if o == Outcome::Close {
+                    self.settings.welcomed = true;
+                    if self.settings.updates == Some(Mode::AtStart) {
+                        self.updates.check();
+                    }
+                }
+                o
+            }
+            Dialog::Update => {
+                let o = dialogs::update(ctx, self.updates.state());
+                if o == Outcome::Accept {
+                    let page = self.updates.newer().map(|r| r.page.as_str());
+                    ctx.open_url(egui::OpenUrl::new_tab(page.unwrap_or(updates::PAGE)));
+                }
+                o
+            }
+        };
+        match outcome {
+            Outcome::Stay => {}
+            Outcome::Close | Outcome::Save | Outcome::Discard | Outcome::Accept => {
+                self.dialog = Dialog::None;
+            }
+            Outcome::Open(d) => self.dialog = d,
+            Outcome::Run(a) => {
+                self.dialog = Dialog::None;
+                if self.enabled(a) {
+                    self.run(a);
+                }
+            }
+        }
+        if self.applied.as_ref() != Some(&self.settings) {
+            self.apply_settings(ctx);
+        }
+    }
+}
