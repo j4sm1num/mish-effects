@@ -138,6 +138,8 @@ pub struct Export {
 
 const RATE: u32 = 48_000;
 
+// TODO: write to a temporary name and rename when done; a render that fails replaces a good
+// file with a broken one now. And say before the start that H.264 and HEVC need even sides.
 /// Render and write `comp` of `project` as `x` says. `progress` hears about every frame
 /// (frames done, frames in all) and stops the export by returning `false`: what was
 /// written so far stays, a movie is closed properly.

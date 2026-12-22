@@ -37,6 +37,11 @@ pub struct Playback {
 impl Playback {
     /// Start playing `comp` of `project` at `from`, inside `range`, with its sound or
     /// without.
+    // FIXME: every turn of a loop comes here, so it opens the device, starts a media helper
+    // and opens every file again, on the interface's thread: a gap in the sound, and dropping
+    // the old player waits for a mix that may be reading a slow file.
+    // FIXME: when the device goes away (headphones pulled out) its clock stops and playback
+    // stands still; go on without sound, or with the new device.
     pub fn start(
         project: &Project,
         comp: Id,
@@ -121,6 +126,7 @@ impl Playback {
     }
 
     /// Edits made while playing are heard from now on.
+    // FIXME: but not footage that was added or changed: its reader is not told (`sync`).
     pub fn update(&self, project: &Project) {
         if let Clock::Sound { player, .. } = &self.clock {
             player.set_program(Program {

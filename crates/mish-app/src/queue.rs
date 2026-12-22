@@ -245,6 +245,7 @@ impl Queue {
     }
 
     /// Take the worker's news.
+    // FIXME: a render thread that panics sends no `Idle`, and the queue looks busy for ever.
     pub fn poll(&mut self) {
         for m in self.rx.try_iter().collect::<Vec<_>>() {
             match m {

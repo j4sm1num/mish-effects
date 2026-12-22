@@ -348,6 +348,8 @@ struct Ctx<'a> {
 }
 
 /// Build the plan of `comp` at composition time `t`.
+// FIXME: a composition used twice is planned twice, so thirty levels that each use the next
+// one twice never finish. Keep the plan of a composition and time, and limit the layers in all.
 pub fn plan(
     project: &Project,
     comp: Id,
