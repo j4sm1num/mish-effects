@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Commands that need evaluation to build: time remap, freeze frame, reverse,
+//! Commands that need evaluation to build: time remap, freeze frame, stretch, reverse,
 //! separate dimensions, keyframe at the current time, splitting layers.
 
 use crate::eval::{scalar_at, value_at, vec3_at};
-use crate::time::{layer_time, source_seconds};
-use mish_core::layer::{TrackMatte, props};
+use crate::time::{comp_time, layer_time, source_seconds};
+use mish_core::layer::{Stretch, TrackMatte, props};
 use mish_core::property::{path, temporal_dims};
 use mish_core::{
     CmdError, Command, Id, Interp, Keyframe, Layer, LayerRef, Project, Property, Time, Value,
@@ -65,6 +65,84 @@ pub fn freeze_frame(p: &Project, at: LayerRef, t: Time) -> Result<Command, CmdEr
             path: remap_path(),
             prop,
         }
+    })
+}
+
+/// What stays where it is in the composition when a layer is stretched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    InPoint,
+    OutPoint,
+    /// The frame shown at this composition time.
+    At(Time),
+}
+
+/// `percent` as a stretch: 200 takes twice as long.
+pub fn stretch_of(percent: f64) -> Stretch {
+    let (mut a, mut b) = ((percent * 100.0).round().clamp(1.0, 2e9) as i32, 10_000);
+    let num = a;
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    Stretch {
+        num: num / a,
+        den: (10_000 / a) as u32,
+    }
+}
+
+/// Let the layer last `to` times its own length, with its keyframes. One that plays
+/// backwards goes on doing so. The ends stay on whole frames.
+pub fn stretch_layer(
+    p: &Project,
+    at: LayerRef,
+    to: Stretch,
+    hold: Hold,
+) -> Result<Command, CmdError> {
+    let l = layer(p, at)?;
+    let c = p.comp(at.comp).ok_or(CmdError::NotComp(at.comp))?;
+    let fr = c.settings.frame_rate;
+    let mut next = l.clone();
+    next.stretch = Stretch {
+        num: to.num.abs() * l.stretch.num.signum(),
+        den: to.den,
+    };
+    let fixed = match hold {
+        Hold::InPoint => l.in_point,
+        Hold::OutPoint => l.out_point,
+        Hold::At(t) => t,
+    };
+    // The same moment of the layer at the same time.
+    let moment = layer_time(l, fixed);
+    next.start_time = Time::ZERO;
+    let from_start = comp_time(&next, moment);
+    let start = Time(fixed.0.saturating_sub(from_start.0));
+    // Both ends as far from there as the layer got longer.
+    let old = f64::from(l.stretch.num.abs()) / f64::from(l.stretch.den);
+    let longer = f64::from(to.num.abs()) / f64::from(to.den) / old;
+    let place = |t: Time| {
+        let far = (t.0 - fixed.0) as f64 * longer;
+        // To the nearest frame.
+        let half = fr.frame_to_time(1).0 / 2;
+        let at = fixed.0.saturating_add(far.round() as i64);
+        fr.time_to_frame(Time(at.saturating_add(half)))
+    };
+    let (a, b) = match hold {
+        // A frame at least, and the end that is held does not move.
+        Hold::OutPoint => {
+            let b = fr.time_to_frame(l.out_point);
+            (place(l.in_point).min(b - 1), b)
+        }
+        _ => {
+            let a = place(l.in_point);
+            (a, place(l.out_point).max(a + 1))
+        }
+    };
+    Ok(Command::SetTiming {
+        at,
+        in_point: fr.frame_to_time(a),
+        out_point: fr.frame_to_time(b),
+        start_time: start,
+        stretch: next.stretch,
     })
 }
 

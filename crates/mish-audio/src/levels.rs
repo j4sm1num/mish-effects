@@ -58,54 +58,81 @@ pub struct Waveform {
     levels: Vec<Vec<[f32; 4]>>,
 }
 
-impl Waveform {
-    pub fn build(stereo: &[f32], bucket: usize) -> Waveform {
-        let bucket = bucket.max(1);
-        let base: Vec<[f32; 4]> = stereo
-            .chunks(2 * bucket)
-            .map(|c| {
-                let mut e = [
-                    f32::INFINITY,
-                    f32::NEG_INFINITY,
-                    f32::INFINITY,
-                    f32::NEG_INFINITY,
-                ];
-                for p in c.chunks_exact(2) {
-                    e[0] = e[0].min(p[0]);
-                    e[1] = e[1].max(p[0]);
-                    e[2] = e[2].min(p[1]);
-                    e[3] = e[3].max(p[1]);
-                }
-                e
-            })
-            .collect();
+/// No samples yet: any sample is lower and higher.
+const NONE: [f32; 4] = [
+    f32::INFINITY,
+    f32::NEG_INFINITY,
+    f32::INFINITY,
+    f32::NEG_INFINITY,
+];
+
+fn join(a: [f32; 4], e: &[f32; 4]) -> [f32; 4] {
+    [
+        a[0].min(e[0]),
+        a[1].max(e[1]),
+        a[2].min(e[2]),
+        a[3].max(e[3]),
+    ]
+}
+
+/// Makes a [`Waveform`] from a sound that comes in pieces, without keeping the sound.
+#[derive(Clone, Debug)]
+pub struct WaveformBuilder {
+    bucket: usize,
+    done: Vec<[f32; 4]>,
+    /// The entry being filled, and how many samples it has.
+    open: [f32; 4],
+    filled: usize,
+}
+
+impl WaveformBuilder {
+    /// `bucket` samples per entry at the finest level.
+    pub fn new(bucket: usize) -> WaveformBuilder {
+        WaveformBuilder {
+            bucket: bucket.max(1),
+            done: Vec::new(),
+            open: NONE,
+            filled: 0,
+        }
+    }
+
+    /// The next piece: left and right samples in turn.
+    pub fn push(&mut self, stereo: &[f32]) {
+        for p in stereo.chunks_exact(2) {
+            self.open = join(self.open, &[p[0], p[0], p[1], p[1]]);
+            self.filled += 1;
+            if self.filled == self.bucket {
+                self.done.push(self.open);
+                self.open = NONE;
+                self.filled = 0;
+            }
+        }
+    }
+
+    /// The waveform of all pieces so far.
+    pub fn waveform(&self) -> Waveform {
+        let mut base = self.done.clone();
+        if self.filled > 0 {
+            base.push(self.open);
+        }
         let mut levels = vec![base];
         while levels.last().is_some_and(|l| l.len() > 1) {
             let prev = levels.last().map(Vec::as_slice).unwrap_or(&[]);
-            let next: Vec<[f32; 4]> = prev
-                .chunks(4)
-                .map(|c| {
-                    c.iter().fold(
-                        [
-                            f32::INFINITY,
-                            f32::NEG_INFINITY,
-                            f32::INFINITY,
-                            f32::NEG_INFINITY,
-                        ],
-                        |a, e| {
-                            [
-                                a[0].min(e[0]),
-                                a[1].max(e[1]),
-                                a[2].min(e[2]),
-                                a[3].max(e[3]),
-                            ]
-                        },
-                    )
-                })
-                .collect();
+            let next = prev.chunks(4).map(|c| c.iter().fold(NONE, join)).collect();
             levels.push(next);
         }
-        Waveform { bucket, levels }
+        Waveform {
+            bucket: self.bucket,
+            levels,
+        }
+    }
+}
+
+impl Waveform {
+    pub fn build(stereo: &[f32], bucket: usize) -> Waveform {
+        let mut b = WaveformBuilder::new(bucket);
+        b.push(stereo);
+        b.waveform()
     }
 
     /// `pixels` columns starting at sample `start`, `per_pixel` samples each.
@@ -123,24 +150,8 @@ impl Waveform {
             .map(|x| {
                 let a = ((start + x as f64 * per_pixel) / width).floor().max(0.0) as usize;
                 let b = (((start + (x + 1) as f64 * per_pixel) / width).ceil() as usize).max(a + 1);
-                data.get(a..b.min(data.len())).map_or([0.0; 4], |s| {
-                    s.iter().fold(
-                        [
-                            f32::INFINITY,
-                            f32::NEG_INFINITY,
-                            f32::INFINITY,
-                            f32::NEG_INFINITY,
-                        ],
-                        |a, e| {
-                            [
-                                a[0].min(e[0]),
-                                a[1].max(e[1]),
-                                a[2].min(e[2]),
-                                a[3].max(e[3]),
-                            ]
-                        },
-                    )
-                })
+                data.get(a..b.min(data.len()))
+                    .map_or([0.0; 4], |s| s.iter().fold(NONE, join))
             })
             .map(|e| if e[0].is_finite() { e } else { [0.0; 4] })
             .collect()
@@ -165,6 +176,22 @@ mod tests {
         assert!((p[0] - 1.0).abs() < 1e-3 && (p[1] - 0.5).abs() < 1e-3);
         assert!((m.rms()[0] - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01);
         assert!((m.peak_db()[1] + 6.02).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_waveform_does_not_depend_on_the_pieces() {
+        let sound: Vec<f32> = (0..2 * 1003).map(|i| (i as f32 * 0.37).sin()).collect();
+        let whole = Waveform::build(&sound, 16);
+        let mut b = WaveformBuilder::new(16);
+        for piece in sound.chunks(2 * 7) {
+            b.push(piece);
+        }
+        for per_pixel in [16.0, 100.0, 1003.0] {
+            assert_eq!(
+                b.waveform().columns(0.0, per_pixel, 20),
+                whole.columns(0.0, per_pixel, 20)
+            );
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub mod wav;
 
 pub use clock::Clock;
 pub use footage::FootageAudio;
-pub use levels::{Meters, Waveform};
+pub use levels::{Meters, Waveform, WaveformBuilder};
 pub use mix::{Mixer, NoPcm, Pcm};
 pub use player::{Device, Player, Program};
 pub use wav::{WavFormat, WavWriter};

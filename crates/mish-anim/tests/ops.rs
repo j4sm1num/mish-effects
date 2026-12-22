@@ -335,3 +335,58 @@ fn parts_keep_their_parent_and_matte_together() {
     // The parent moves a layer at any time, so it need not change.
     assert_eq!(refs(late.layer), (rest, Some(old)));
 }
+
+#[test]
+fn a_stretched_layer_keeps_the_held_moment_in_place() {
+    use mish_anim::layer_time;
+    use mish_anim::ops::{Hold, stretch_layer, stretch_of};
+    use mish_core::layer::Stretch;
+    assert_eq!(stretch_of(200.0), Stretch { num: 2, den: 1 });
+    assert_eq!(
+        stretch_of(33.33),
+        Stretch {
+            num: 3333,
+            den: 10_000
+        }
+    );
+    assert_eq!(stretch_of(100.0), Stretch::NORMAL);
+    // The layer goes from 1 to 5 seconds.
+    for (percent, hold, span) in [
+        (200.0, Hold::InPoint, (1.0, 9.0)),
+        (200.0, Hold::OutPoint, (-3.0, 5.0)),
+        (50.0, Hold::At(Time(3 * S)), (2.0, 4.0)),
+        (1.0, Hold::InPoint, (1.0, 1.0 + 1.0 / 30.0)),
+        (1.0, Hold::OutPoint, (5.0 - 1.0 / 30.0, 5.0)),
+    ] {
+        for backwards in [false, true] {
+            let (mut p, at) = setup();
+            if backwards {
+                let c = ops::reverse_layer(&p, at).expect("reverse");
+                c.apply(&mut p).expect("apply");
+            }
+            let fixed = match hold {
+                Hold::InPoint => Time(S),
+                Hold::OutPoint => Time(5 * S),
+                Hold::At(t) => t,
+            };
+            let before = layer_time(layer(&p, at), fixed);
+            let c = stretch_layer(&p, at, stretch_of(percent), hold).expect("stretch");
+            c.apply(&mut p).expect("apply");
+            let l = layer(&p, at);
+            let ends = [l.in_point, l.out_point].map(|t| t.as_seconds_f64());
+            assert!(close(ends[0], span.0) && close(ends[1], span.1), "{ends:?}");
+            let after = layer_time(l, fixed);
+            // To the smallest step of composition time.
+            let step = (100.0 / percent).ceil() as i64;
+            assert!((after.0 - before.0).abs() <= step, "{percent} {hold:?}");
+            assert_eq!(l.stretch.is_reversed(), backwards);
+        }
+    }
+    // The factor is the layer's own, not on top of the last one.
+    let (mut p, at) = setup();
+    for percent in [300.0, 100.0] {
+        let c = stretch_layer(&p, at, stretch_of(percent), Hold::InPoint).expect("stretch");
+        c.apply(&mut p).expect("apply");
+    }
+    assert_eq!(layer(&p, at), layer(&setup().0, at));
+}
