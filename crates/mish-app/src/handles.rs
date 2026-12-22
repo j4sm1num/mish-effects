@@ -7,6 +7,7 @@
 //! Every change goes out as commands under one gesture per drag, so a drag is one undo
 //! step, and an animated property gets a key at the current time, as in the panels.
 
+use crate::drawing::{self, Drawing, Tool};
 use crate::properties::set_command;
 use crate::theme::{LEMON, ON_IMAGE};
 use crate::timeline::{Edit, KeyRef, TimelineState};
@@ -114,6 +115,9 @@ pub fn source_rect(project: &Project, l: &Layer, tau: Time) -> Option<[f64; 4]> 
         }),
         LayerKind::Text { text } => mish_text::bounds(text, &mish_render::text_style(l, tau)),
         LayerKind::Null => Some([0.0, 0.0, 100.0, 100.0]),
+        LayerKind::Shape => {
+            mish_render::vector::shape_bounds(l, tau).map(|b| [b.x0, b.y0, b.x1, b.y1])
+        }
         _ => None,
     }
 }
@@ -319,6 +323,8 @@ pub struct Handles<'a> {
     pub img: Rect,
     pub scale: f32,
     pub st: &'a mut TimelineState,
+    /// The tool in use.
+    pub drawing: &'a mut Drawing,
     pub edits: &'a mut Vec<Edit>,
 }
 
@@ -338,7 +344,7 @@ impl Handles<'_> {
         [f64::from(d.x), f64::from(d.y)]
     }
 
-    fn world(&self, id: Id) -> Affine2 {
+    pub fn world(&self, id: Id) -> Affine2 {
         Affine2::of(&world_matrix(self.comp, id, self.t))
     }
 
@@ -347,7 +353,7 @@ impl Handles<'_> {
         l.parent.map_or(Affine2::IDENTITY, |p| self.world(p))
     }
 
-    fn at(&self, layer: Id) -> LayerRef {
+    pub fn at(&self, layer: Id) -> LayerRef {
         LayerRef {
             comp: self.comp_id,
             layer,
@@ -381,6 +387,9 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
     let key = slot(h.comp_id);
     let mut grab: Option<Grab> = ui.data(|d| d.get_temp(key));
     let m = ui.input(|i| i.modifiers);
+    // A tool, or a path under the pointer, comes before the layers.
+    let taken = drawing::input(ui, area, &mut h);
+    let selecting = h.drawing.tool() == Tool::Select;
     let selected: Vec<Id> = h
         .comp
         .layers_in_order()
@@ -391,6 +400,7 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
     // A click picks the layer under the pointer; Shift or the primary key adds to the
     // selection, a click on nothing clears it.
     if area.clicked()
+        && !taken
         && let Some(q) = area.interact_pointer_pos()
     {
         let hit = h.pick(h.comp_point(q));
@@ -403,13 +413,11 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
             Some(id) => {
                 h.st.selected.clear();
                 h.st.selected.insert(id);
-                h.st.keys.clear();
-                h.st.props.clear();
+                h.st.clear_parts();
             }
             None if !(m.shift || m.command) => {
                 h.st.selected.clear();
-                h.st.keys.clear();
-                h.st.props.clear();
+                h.st.clear_parts();
             }
             None => {}
         }
@@ -417,6 +425,7 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
     // A drag on the image moves the selected layers; on another layer it picks that
     // one first.
     if area.drag_started_by(egui::PointerButton::Primary)
+        && !taken
         && grab.is_none()
         && let Some(q) = ui.input(|i| i.pointer.press_origin())
     {
@@ -431,6 +440,7 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
         if !on_selected && let Some(id) = h.pick(p) {
             h.st.selected.clear();
             h.st.selected.insert(id);
+            h.st.clear_parts();
         }
         let layers: Vec<(Id, Layer)> =
             h.st.selected
@@ -451,9 +461,14 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
         let Some(l) = h.comp.layers.get(id) else {
             continue;
         };
-        motion_path(ui, &mut h, *id, l, &mut grab);
-        layer_box(ui, &mut h, *id, l, selected.len() == 1, &mut grab);
+        // With another tool the layers stay where they are.
+        if selecting {
+            motion_path(ui, &mut h, *id, l, &mut grab);
+        }
+        let handles = selected.len() == 1 && selecting;
+        layer_box(ui, &mut h, *id, l, handles, &mut grab);
     }
+    drawing::show(ui, area, &mut h);
 
     // The drag in progress.
     let (down, released, pointer) = ui.input(|i| {

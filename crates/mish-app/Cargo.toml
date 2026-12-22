@@ -19,6 +19,7 @@ mish-text = { workspace = true }
 mish-export = { workspace = true }
 mish-project = { workspace = true }
 mish-render = { workspace = true }
+mish-vector = { workspace = true }
 mish-gpu = { workspace = true }
 mish-color = { workspace = true }
 mish-media = { workspace = true }

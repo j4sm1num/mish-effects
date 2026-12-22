@@ -55,6 +55,17 @@ fails when it is out of date.
 | Deselect All | `⇧⌘A` | `Ctrl+Shift+A` |
 | Settings | `⌘,` | `Ctrl+,` |
 
+### Tools
+
+| Action | macOS | Windows, Linux |
+|---|---|---|
+| Select | `V` | `V` |
+| Pen | `P` | `P` |
+| Rectangle | `R` | `R` |
+| Ellipse | `O` | `O` |
+| Polygon | `Y` | `Y` |
+| Star | `S` | `S` |
+
 ### Composition
 
 | Action | macOS | Windows, Linux |
@@ -71,6 +82,10 @@ fails when it is out of date.
 | New Solid Layer | `⌥⌘S` | `Ctrl+Alt+S` |
 | New Adjustment Layer | `⌥⌘A` | `Ctrl+Alt+A` |
 | New Null Layer | `⌥⌘E` | `Ctrl+Alt+E` |
+| New Shape Layer | `⌥⌘F` | `Ctrl+Alt+F` |
+| New Mask | `⌥⌘M` | `Ctrl+Alt+M` |
+| Group Shapes | `⌘G` | `Ctrl+G` |
+| Ungroup Shapes | `⇧⌘G` | `Ctrl+Shift+G` |
 | Rename Layer | `F2` | `F2` |
 | Split Layer at Current Frame | `⌘B` | `Ctrl+B` |
 | Precompose | `⇧⌘C` | `Ctrl+Shift+C` |

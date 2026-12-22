@@ -13,6 +13,7 @@ use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::widgets::{self, ROW};
 use egui::{Align2, Color32, CornerRadius, FontId, Rect, Sense, Stroke, Ui, Vec2, pos2};
+use mish_anim::drawing::Item;
 use mish_anim::time::{comp_time, layer_time};
 use mish_core::command::{Command, LayerRef};
 use mish_core::history::Gesture;
@@ -30,6 +31,7 @@ mod drag;
 mod easing;
 mod graph;
 mod groups;
+mod items;
 mod keyboard;
 mod markers;
 mod menus;
@@ -44,12 +46,12 @@ mod wave;
 use arrange::{Rename, check_rename, name_ui};
 pub use bars::label_color;
 use bars::{bar_ui, keys_ui};
-pub use columns::{motion_blur_command, offers, switch_command};
+pub use columns::{has_picture, motion_blur_command, offers, switch_command};
 use drag::{BarPart, Drag, drags};
 pub use easing::{Interpolation, PathKey, has_path_keys, interpolation_command, path_key_command};
 pub use graph::GraphState;
 use groups::key_name;
-pub use groups::{all_props, groups};
+pub use groups::{What, all_props, groups};
 pub use keyboard::{Retime, key_frame, nudge_keys, retime, step_layer};
 use markers::{MarkerRef, Owner, markers_ui};
 pub use markers::{mark, marker_frame};
@@ -110,10 +112,16 @@ pub struct TimelineState {
     pub expanded: HashSet<Id>,
     /// Groups of properties that are closed, by layer and name.
     closed: HashSet<(Id, &'static str)>,
+    /// Masks and shapes that are open, by layer.
+    pub open: HashSet<(Id, Item)>,
     pub selected: BTreeSet<Id>,
     pub keys: BTreeSet<KeyRef>,
     /// Selected property rows: layer and path.
     pub props: BTreeSet<(Id, Vec<String>)>,
+    /// Selected masks and shapes, by layer.
+    pub items: BTreeSet<(Id, Item)>,
+    /// Selected vertices of the paths of masks and shapes, by their index.
+    pub vertices: BTreeSet<(Id, Item, usize)>,
     pub search: String,
     pub snap: bool,
     /// Leave shy layers out of the list.
@@ -123,6 +131,8 @@ pub struct TimelineState {
     anchor: Option<Id>,
     /// A layer to scroll to on the next draw.
     reveal: Option<Id>,
+    /// A mask or a shape to open the way to and to scroll to, once it is there.
+    reveal_item: Option<(Id, Item)>,
     /// Bring the current time into view on the next draw.
     pub reveal_time: bool,
     drag: Option<Drag>,
@@ -139,15 +149,19 @@ impl Default for TimelineState {
             scroll: 0.0,
             expanded: HashSet::new(),
             closed: HashSet::new(),
+            open: HashSet::new(),
             selected: BTreeSet::new(),
             keys: BTreeSet::new(),
             props: BTreeSet::new(),
+            items: BTreeSet::new(),
+            vertices: BTreeSet::new(),
             search: String::new(),
             snap: true,
             hide_shy: false,
             graph: GraphState::default(),
             anchor: None,
             reveal: None,
+            reveal_item: None,
             reveal_time: false,
             drag: None,
             renaming: None,
@@ -170,6 +184,8 @@ pub struct Ctx<'a> {
     pub can_paste: bool,
     pub columns: &'a mut crate::settings::Columns,
     pub waves: &'a mut crate::waveforms::Waveforms,
+    /// How new shapes are painted.
+    pub style: crate::items::Style,
     /// An action asked for with a button.
     pub run: &'a mut Option<Action>,
 }
@@ -238,6 +254,12 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         st.px_per_frame = ((time.width() - 2.0 * margin) / len as f32).max(0.005);
         st.start = -f64::from(margin / st.px_per_frame);
     }
+    if let Some((id, item)) = st.reveal_item
+        && let Some(l) = comp.layers.get(&id)
+        && mish_anim::drawing::name(l, item).is_some()
+    {
+        st.uncover(id, l, item);
+    }
     let rows = rows(comp, st);
     let content_h = rows.len() as f32 * ROW;
     let max_scroll = (content_h - body.height()).max(0.0);
@@ -260,9 +282,18 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             st.start -= f64::from(scroll.x / st.px_per_frame);
         }
     }
-    if let Some(id) = st.reveal.take()
-        && let Some(i) = rows.iter().position(|r| r.layer == id)
-    {
+    let wanted = |r: &RowItem| match st.reveal_item {
+        Some((id, item)) => r.layer == id && r.kind == RowKind::Item(item),
+        None => false,
+    };
+    let found = rows.iter().position(wanted);
+    if found.is_some() {
+        st.reveal_item = None;
+        st.reveal = None;
+    }
+    let layer = st.reveal.take();
+    let layer = layer.and_then(|id| rows.iter().position(|r| r.layer == id));
+    if let Some(i) = found.or(layer) {
         let top = i as f32 * ROW;
         st.scroll = st.scroll.min(top).max(top + ROW - body.height());
     }
@@ -320,11 +351,26 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     let (first, count) = visible_range(rows.len(), st.scroll, body.height());
     let mut body_ui = ui.new_child(egui::UiBuilder::new().max_rect(body));
     body_ui.set_clip_rect(body);
+    // The properties of the layer whose rows are being drawn.
+    let mut own: Option<(Id, Vec<groups::Named>)> = None;
     for (i, row) in rows.iter().enumerate().skip(first).take(count) {
         let y = body.top() + i as f32 * ROW - st.scroll;
         let r = Rect::from_min_size(pos2(full.left(), y), Vec2::new(full.width(), ROW));
         if let Some(l) = comp.layers.get(&row.layer) {
-            row_ui(&mut body_ui, st, &geo, &mut cx, row, l, r, &lay, &rows);
+            let known = own.take().filter(|(id, _)| *id == row.layer);
+            let (_, props) = own.insert(known.unwrap_or_else(|| (row.layer, all_props(l))));
+            row_ui(
+                &mut body_ui,
+                st,
+                &geo,
+                &mut cx,
+                row,
+                l,
+                r,
+                &lay,
+                &rows,
+                props,
+            );
         }
     }
     check_rename(st, &mut cx);
@@ -385,8 +431,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             .clicked()
     {
         st.selected.clear();
-        st.keys.clear();
-        st.props.clear();
+        st.clear_parts();
     }
 }
 

@@ -11,6 +11,7 @@ untitled = Без имени
 
 menu-file = Файл
 menu-edit = Правка
+menu-tools = Инструменты
 menu-comp = Композиция
 menu-layer = Слой
 menu-switches = Переключатели
@@ -35,6 +36,9 @@ a11y-rotate = Поворот слоя { $name } ({ $where })
 a11y-path-key = Ключ пути слоя { $name } в кадре { $frame }
 a11y-tangent-in = Входящая касательная слоя { $name } в кадре { $frame }
 a11y-tangent-out = Исходящая касательная слоя { $name } в кадре { $frame }
+a11y-vertex = Вершина { $n }: { $name }
+a11y-vertex-in = Входящая касательная вершины { $n }: { $name }
+a11y-vertex-out = Исходящая касательная вершины { $n }: { $name }
 
 tip-unsaved = Есть несохранённые изменения
 
@@ -60,6 +64,7 @@ status-no-sound = Воспроизведение без звука: { $why }
 status-no-media = Футаж не показывается: нет помощника для медиафайлов
 status-version = v{ $version }  пре-альфа
 status-opening = Открытие { $path }…
+status-new-shape-layer = Новый слой фигур: рисуйте на нём инструментами слева от кадра или добавьте фигуры в таймлайне
 status-open-failed = Не удалось открыть { $path }: { $why }
 status-nothing-to-paste = Эти ключи некуда вставить: выделите незаблокированный слой с таким же свойством
 status-all-locked = Ничего не изменилось: выделенные слои заблокированы

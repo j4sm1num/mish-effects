@@ -8,24 +8,20 @@ use mish_core::layer::Switch;
 use std::path::Path;
 
 /// Commands without a control yet, and what they wait for.
-const WAITING: [(&str, &str); 10] = [
+const WAITING: [(&str, &str); 2] = [
     ("SetProjectSettings", "the project settings window"),
     ("SetFootage", "the footage interpretation window"),
-    ("AddMask", "drawing masks"),
-    ("RemoveMask", "drawing masks"),
-    ("MoveMask", "drawing masks"),
-    ("SetMask", "drawing masks"),
-    ("AddShape", "drawing shapes"),
-    ("RemoveShape", "drawing shapes"),
-    ("MoveShape", "drawing shapes"),
-    ("SetShape", "drawing shapes"),
 ];
 
 /// Commands that `mish-anim` makes, and the function the interface calls for them.
-const MADE_BY: [(&str, &str); 3] = [
+const MADE_BY: [(&str, &str); 7] = [
     ("MoveLayer", "reorder_layers("),
     ("SetParent", "set_parent("),
     ("SetPositionSeparated", "separate_dimensions("),
+    ("RemoveMask", "drawing::remove("),
+    ("RemoveShape", "drawing::remove("),
+    ("MoveMask", "drawing::move_masks("),
+    ("MoveShape", "drawing::move_into("),
 ];
 
 /// The interface's own code, without tests.

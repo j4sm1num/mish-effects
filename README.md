@@ -14,7 +14,7 @@
   <img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-E6FF5C">
 </p>
 
-> **Status: pre-alpha.** You can import footage, cut and stack it, blend and matte layers, animate them and their titles with keyframes and curves, play the result with sound and export a movie. There are no effects, shapes or masks yet, and there has been no release. The [roadmap](docs/ROADMAP.md) says what comes when, the [parity table](docs/PARITY.md) what exists today.
+> **Status: pre-alpha.** You can import footage, cut and stack it, draw shapes and masks, blend and matte layers, animate them and their titles with keyframes and curves, play the result with sound and export a movie. There are no effects yet, and there has been no release. The [roadmap](docs/ROADMAP.md) says what comes when, the [parity table](docs/PARITY.md) what exists today.
 
 ![The MISH Effects window: a title with its motion path in the viewer, its keyframes in the timeline](docs/screenshots/window.png)
 
@@ -34,6 +34,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 | **Animation.** Keyframes with Bezier easing, a graph editor for values and speeds, motion paths and layer handles in the viewer. | **Interface.** Graphite, black and light themes, English and Russian, workspaces, a shortcut editor, everything reachable from the keyboard. |
 
 - **Layers:** footage, solids, text, null and adjustment layers, compositions in compositions; 38 blending modes, track mattes, parents, motion blur; copying, reordering, splitting, trimming, snapping, aligning.
+- **Shapes and masks:** rectangles, ellipses, polygons, stars and a pen, with fills, strokes, dashes and gradients; masks in every mode with feather and expansion; paths change shape over time. Edges are exact at any size.
 - **Time:** stretch, reverse, freeze frame and time remapping with keyframes; markers on compositions and layers.
 - **Viewer:** rendered on the GPU and never read back; zoom, region of interest, guides, safe zones, channels, exposure, comparison with a snapshot.
 - **Media:** H.264, HEVC, AV1, VP9, ProRes, DNxHR and more, decoded in hardware where possible, in a process of its own, so a broken file does not take the project down. Frame-accurate, also with a variable frame rate.
@@ -43,7 +44,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 
 In the engine, but without a control in the window until version 0.1: 16 and 32 bits, colour management with ACES 1.3 and 2.0, interpretation of footage and proxies.
 
-Planned: masks, shapes, effects, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
+Planned: effects, operations on shapes, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
 
 ## Download
 

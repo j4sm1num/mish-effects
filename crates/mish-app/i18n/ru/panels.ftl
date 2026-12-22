@@ -103,9 +103,45 @@ prop-fill = Заливка
 prop-justify = Выключка
 prop-solid = Сплошной
 prop-color = Цвет
+prop-masks = Маски
+prop-contents = Содержимое
+prop-path = Контур
+prop-path-vertices = { $n ->
+        [one] { $n } вершина
+        [few] { $n } вершины
+       *[other] { $n } вершин
+    }
+prop-feather = Растушёвка
+prop-expansion = Расширение
+prop-size = Размер
+prop-roundness = Скругление
+prop-points = Число углов
+prop-outer-radius = Внешний радиус
+prop-inner-radius = Внутренний радиус
+prop-outer-roundness = Скругление внешнее
+prop-inner-roundness = Скругление внутреннее
+prop-skew = Наклон
+prop-skew-axis = Ось наклона
+prop-gradient = Цвета
+prop-gradient-start = Начало
+prop-gradient-end = Конец
+prop-stroke-width = Толщина линии
+prop-miter-limit = Предел острия
+prop-dash = Штрих
+prop-gap = Промежуток
+prop-dash-offset = Сдвиг штриха
+
+gradient-add = Щёлкните, чтобы добавить цвет
+gradient-stop = Цвет { $n }
+gradient-place = Место
+gradient-delete = Удалить цвет
 
 justify-left = Влево
 justify-center = По центру
 justify-right = Вправо
 
 text-default = Заголовок
+
+colour-shade = Насыщенность и яркость
+colour-hue = Оттенок
+colour-hex = Цвет текстом, например #FF8000

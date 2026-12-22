@@ -12,14 +12,18 @@ mod actions;
 mod align;
 mod app;
 mod audio_panel;
+mod colour;
 mod dialogs;
+mod drawing;
 mod fields;
 mod files;
 mod focus;
+mod gradient;
 mod handles;
 mod i18n;
 mod icons;
 mod info;
+mod items;
 mod panels;
 #[cfg(test)]
 mod perf;

@@ -129,6 +129,8 @@ pub struct MishApp {
     clipboard: Option<arrange::Clipboard>,
     clipboard_keys: ClipboardKeys,
     waves: crate::waveforms::Waveforms,
+    /// The tool in the viewer.
+    drawing: crate::drawing::Drawing,
     /// The unsaved changes are given up once the project is replaced or the window closes.
     abandon: bool,
     store: Option<Store>,
@@ -146,6 +148,9 @@ mod arrange;
 #[cfg(test)]
 mod arrange_tests;
 mod commands;
+mod drawing;
+#[cfg(test)]
+mod drawing_tests;
 #[cfg(test)]
 mod film_tests;
 #[cfg(test)]
@@ -345,6 +350,7 @@ impl MishApp {
             clipboard: None,
             clipboard_keys: ClipboardKeys::default(),
             waves: crate::waveforms::Waveforms::new(cc.egui_ctx.clone()),
+            drawing: Default::default(),
             abandon: false,
             store: launch.store,
             after_save: None,
@@ -437,6 +443,7 @@ impl eframe::App for MishApp {
         }
         let free = self.dialog.is_open() || egui::Popup::is_any_open(&ctx);
         crate::focus::begin(&ctx, !free);
+        self.drawing.keys = !free;
         self.keyboard(&ctx);
         let p = self.theme().palette();
         let bar = |bottom: bool| {
@@ -492,6 +499,7 @@ impl eframe::App for MishApp {
             can_paste,
             columns: &mut self.settings.columns,
             waves: &mut self.waves,
+            drawing: &mut self.drawing,
             tabs: &mut self.tabs,
         };
         DockArea::new(&mut self.dock)

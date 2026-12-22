@@ -120,7 +120,7 @@ pub struct CompForm {
     pub height: f64,
     pub rate: FrameRate,
     pub seconds: f64,
-    pub background: [f32; 3],
+    pub background: [f64; 3],
     /// Keep other settings of an existing composition.
     pub base: CompSettings,
 }
@@ -142,7 +142,7 @@ impl CompForm {
             height: f64::from(c.height),
             rate: c.frame_rate,
             seconds: c.duration.as_seconds_f64(),
-            background: c.background.map(|v| v as f32),
+            background: c.background,
             base: c.clone(),
         }
     }
@@ -164,18 +164,12 @@ impl CompForm {
         let fr = self.rate;
         // Whole frames: the duration rounds to the nearest frame of the rate.
         let frames = (self.seconds * fr.as_f64()).round().max(1.0) as i64;
-        // The colour button rounds: a colour that was not touched stays exactly as it was.
-        let base = self.base.background;
         CompSettings {
             width: self.width.round().clamp(1.0, 30_000.0) as u32,
             height: self.height.round().clamp(1.0, 30_000.0) as u32,
             frame_rate: fr,
             duration: fr.frame_to_time(frames),
-            background: if self.background == base.map(|v| v as f32) {
-                base
-            } else {
-                self.background.map(f64::from)
-            },
+            background: self.background,
             ..self.base.clone()
         }
     }
@@ -1341,7 +1335,8 @@ pub fn workspace(ctx: &egui::Context, name: &mut String, taken: impl Fn(&str) ->
 }
 
 /// New composition or composition settings.
-pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
+/// `encoded` says how the project keeps colours, see [`crate::colour`].
+pub fn comp(ctx: &egui::Context, f: &mut CompForm, encoded: bool) -> Outcome {
     use crate::fields::{self, Format};
     let mut out = Outcome::Stay;
     let resp = egui::Modal::new(egui::Id::unique("comp_settings"))
@@ -1437,7 +1432,10 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
                 );
             });
             section(ui, tr("comp-background"));
-            ui.color_edit_button_rgb(&mut f.background);
+            let [r, g, b] = f.background;
+            if let Some(c) = crate::colour::button_with(ui, [r, g, b, 1.0], encoded, false) {
+                f.background = [c[0], c[1], c[2]];
+            }
             ui.add_space(16.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ok =

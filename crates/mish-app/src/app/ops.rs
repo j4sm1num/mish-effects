@@ -176,6 +176,7 @@ impl MishApp {
         self.clipboard = None;
         self.waves.clear();
         self.project = Default::default();
+        self.drawing.take(Default::default());
         self.playback = None;
         self.generation += 1;
     }

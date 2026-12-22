@@ -171,6 +171,7 @@ pub fn key_name(k: Key) -> &'static str {
 pub enum Group {
     File,
     Edit,
+    Tools,
     Comp,
     Layer,
     Anim,
@@ -181,9 +182,10 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 9] = [
+    pub const ALL: [Group; 10] = [
         Group::File,
         Group::Edit,
+        Group::Tools,
         Group::Comp,
         Group::Layer,
         Group::Anim,
@@ -197,6 +199,7 @@ impl Group {
         match self {
             Group::File => "menu-file",
             Group::Edit => "menu-edit",
+            Group::Tools => "menu-tools",
             Group::Comp => "menu-comp",
             Group::Layer => "menu-layer",
             Group::Anim => "menu-anim",
@@ -246,10 +249,20 @@ actions! {
     NewComp = "comp.new", Comp, "action-new-comp";
     CompSettings = "comp.settings", Comp, "action-comp-settings";
     CompMotionBlur = "comp.motion-blur", Comp, "action-comp-motion-blur";
+    ToolSelect = "tool.select", Tools, "tool-select";
+    ToolPen = "tool.pen", Tools, "tool-pen";
+    ToolRectangle = "tool.rectangle", Tools, "tool-rectangle";
+    ToolEllipse = "tool.ellipse", Tools, "tool-ellipse";
+    ToolPolygon = "tool.polygon", Tools, "tool-polygon";
+    ToolStar = "tool.star", Tools, "tool-star";
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
     NewAdjustment = "layer.new-adjustment", Layer, "action-new-adjustment";
     NewNull = "layer.new-null", Layer, "action-new-null";
+    NewShape = "layer.new-shape", Layer, "action-new-shape";
+    NewMask = "layer.new-mask", Layer, "action-new-mask";
+    GroupShapes = "layer.group-shapes", Layer, "action-group-shapes";
+    UngroupShapes = "layer.ungroup-shapes", Layer, "action-ungroup-shapes";
     RenameLayer = "layer.rename", Layer, "action-rename-layer";
     SplitLayer = "layer.split", Layer, "action-split-layer";
     Precompose = "layer.precompose", Layer, "action-precompose";
@@ -401,8 +414,20 @@ impl Action {
             // Compositions: the primary key and Alt, N for new, C for its settings.
             Action::NewComp => keys![Chord::primary(N).alt()],
             Action::CompSettings => keys![Chord::primary(C).alt()],
+            // Tools are single keys: V to select as in most programs, P for the pen, then the
+            // first letters: R, O for an oval, Y for a polygon, S for a star.
+            Action::ToolSelect => keys![Chord::key(V)],
+            Action::ToolPen => keys![Chord::key(P)],
+            Action::ToolRectangle => keys![Chord::key(R)],
+            Action::ToolEllipse => keys![Chord::key(O)],
+            Action::ToolPolygon => keys![Chord::key(Y)],
+            Action::ToolStar => keys![Chord::key(S)],
             // Layers: the primary key and Alt with the first letter, T for text, S for solid,
-            // A for adjustment, E for an empty one.
+            // A for adjustment, E for an empty one, F for a figure, M for a mask.
+            Action::NewShape => keys![Chord::primary(F).alt()],
+            Action::NewMask => keys![Chord::primary(M).alt()],
+            Action::GroupShapes => keys![Chord::primary(G)],
+            Action::UngroupShapes => keys![Chord::primary(G).shift()],
             Action::NewText => keys![Chord::primary(T).alt()],
             Action::NewSolid => keys![Chord::primary(S).alt()],
             Action::NewAdjustment => keys![Chord::primary(A).alt()],

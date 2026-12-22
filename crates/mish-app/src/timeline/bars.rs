@@ -31,6 +31,7 @@ pub(super) fn bar_ui(
     l: &Layer,
     row: Rect,
     rows: &[RowItem],
+    own: &[groups::Named],
 ) {
     let selected = st.selected.contains(&id);
     let p = widgets::palette(ui);
@@ -59,8 +60,8 @@ pub(super) fn bar_ui(
     }
     // Keys of a collapsed layer, as small marks on its bar.
     if !st.expanded.contains(&id) {
-        for (_, ppath) in all_props(l) {
-            if let Some(prop) = l.props.get(&ppath) {
+        for (_, ppath) in own {
+            if let Some(prop) = l.props.get(ppath) {
                 for k in &prop.keys {
                     let x = geo.x_of(fr.time_to_frame(comp_time(l, k.time)) as f64);
                     painter.circle_filled(pos2(x, row.center().y), 2.0, p.text);

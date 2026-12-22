@@ -2525,6 +2525,7 @@ dependencies = [
  "mish-project",
  "mish-render",
  "mish-text",
+ "mish-vector",
  "resvg",
  "rfd",
  "rustls",

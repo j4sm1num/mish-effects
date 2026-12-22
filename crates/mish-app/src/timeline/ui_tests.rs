@@ -95,6 +95,7 @@ fn harness(w: World) -> Harness<'static, World> {
                         can_paste: false,
                         columns: &mut w.columns,
                         waves: &mut w.waves,
+                        style: Default::default(),
                         run: &mut w.run,
                     },
                 );

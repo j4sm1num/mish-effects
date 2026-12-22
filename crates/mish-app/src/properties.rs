@@ -10,7 +10,7 @@ use crate::fields::{self, Format};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::text_panel::{self, Texts};
-use crate::timeline::{Edit, groups};
+use crate::timeline::{Edit, TimelineState, What, groups};
 use crate::widgets;
 use egui::{Align2, FontId, Sense, Ui, Vec2, pos2};
 use mish_anim::time::layer_time;
@@ -20,6 +20,8 @@ use mish_core::project::Comp;
 use mish_core::property::{Keyframe, Property};
 use mish_core::value::Value;
 use mish_core::{Id, Layer, Time};
+
+mod items;
 
 /// How each component of a property is shown and dragged.
 pub fn format_of(key: &str) -> Format {
@@ -38,6 +40,17 @@ pub fn format_of(key: &str) -> Format {
         }
         "prop-indent-left" | "prop-indent-right" | "prop-indent-first" | "prop-space-before"
         | "prop-space-after" => Format::plain(0.5).suffix(" px").range(-10_000.0, 10_000.0),
+        "prop-feather" | "prop-size" | "prop-roundness" | "prop-outer-radius"
+        | "prop-inner-radius" | "prop-dash" | "prop-gap" => {
+            Format::plain(0.5).suffix(" px").range(0.0, 100_000.0)
+        }
+        "prop-stroke-width" => Format::plain(0.1).suffix(" px").range(0.0, 10_000.0),
+        "prop-expansion" | "prop-dash-offset" => Format::plain(0.5).suffix(" px"),
+        "prop-points" => Format::plain(0.05).range(3.0, 100.0),
+        "prop-outer-roundness" | "prop-inner-roundness" => Format::plain(0.5).suffix(" %"),
+        "prop-skew" => Format::plain(0.5).suffix("°").range(-85.0, 85.0),
+        "prop-skew-axis" => Format::plain(0.5).suffix("°"),
+        "prop-miter-limit" => Format::plain(0.05).range(1.0, 100.0),
         _ => Format::plain(1.0),
     }
 }
@@ -125,12 +138,10 @@ pub fn value_fields(
             if let Some(c) = fields::number(ui, id.with(i), *x, fmt, w, animated, &label) {
                 let mut next = with_component(value, i, c.value);
                 // Scale keeps its aspect: x and y move together.
-                if key == "prop-scale"
-                    && let Value::Vec3(a) = value
-                {
+                if key == "prop-scale" && parts.len() == 2 {
                     let k = if *x != 0.0 { c.value / x } else { 1.0 };
                     let other = 1 - i;
-                    let scaled = if *x != 0.0 { a[other] * k } else { c.value };
+                    let scaled = if *x != 0.0 { parts[other] * k } else { c.value };
                     next = with_component(&next, other, scaled);
                 }
                 out = Some((next, c.gesture));
@@ -140,8 +151,48 @@ pub fn value_fields(
     out
 }
 
-/// The Properties panel: the selected layer's transform, with stopwatches and fields.
-/// `encoded` says how the project keeps colours, see [`to_picker`].
+/// Whatever a property is edited with in `width` points: fields for numbers, a colour, a
+/// gradient. The new value and the drag's gesture. The vertices of a path are moved in the
+/// viewer; here it says how many there are.
+pub fn value_editor(
+    ui: &mut Ui,
+    id: egui::Id,
+    key: &str,
+    value: &Value,
+    animated: bool,
+    width: f32,
+    encoded: bool,
+) -> Option<(Value, Option<Gesture>)> {
+    match value {
+        Value::Color(c) => {
+            let c = colour_button(ui, *c, encoded)?;
+            Some((Value::Color(c), Some(picker_gesture(ui, id))))
+        }
+        Value::Gradient(g) => {
+            let (g, gesture) = crate::gradient::button(ui, id, g, width, encoded)?;
+            Some((Value::Gradient(g), Some(gesture)))
+        }
+        Value::Path(p) => {
+            let n = p.vertices.len() as i64;
+            let text = crate::i18n::trf("prop-path-vertices", &[("n", n.into())]);
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
+            ui.painter().text(
+                r.left_center() + Vec2::new(4.0, 0.0),
+                Align2::LEFT_CENTER,
+                &text,
+                FontId::proportional(12.0),
+                widgets::palette(ui).text_dim,
+            );
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+            None
+        }
+        _ => value_fields(ui, id, key, value, animated, width),
+    }
+}
+
+/// The Properties panel: the selected layer's masks, shapes and transform, with stopwatches
+/// and fields. `encoded` says how the project keeps colours, see [`crate::colour`].
+#[allow(clippy::too_many_arguments)]
 pub fn panel(
     ui: &mut Ui,
     comp_id: Id,
@@ -149,6 +200,7 @@ pub fn panel(
     layer: Id,
     frame: i64,
     encoded: bool,
+    st: &mut TimelineState,
     edits: &mut Vec<Edit>,
 ) {
     let p = widgets::palette(ui);
@@ -213,21 +265,29 @@ pub fn panel(
     // The text has its own controls above.
     for g in groups(l).into_iter().filter(|g| g.name != "prop-text") {
         section(ui, g.name);
-        for (key, path) in g.props {
-            let Some(prop) = l.props.get(&path) else {
-                continue;
-            };
-            if let Some(e) = property_row(
-                ui,
-                ("properties", comp_id, layer),
-                at,
-                key,
-                &path,
-                prop,
-                l,
-                tau,
-            ) {
-                edits.push(e);
+        let open = st.open.clone();
+        for line in g.shown(|item| open.contains(&(layer, item))) {
+            let inset = 12.0 * line.depth as f32;
+            match &line.what {
+                What::Item(item) => {
+                    items::head(ui, st, edits, (at, l), *item, inset);
+                }
+                What::Prop((key, path)) => {
+                    let Some(prop) = l.props.get(path) else {
+                        continue;
+                    };
+                    let owner = ("properties", comp_id, layer);
+                    let row =
+                        |ui: &mut Ui| property_row(ui, owner, at, key, path, prop, encoded, tau);
+                    edits.extend(
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(inset);
+                            row(ui)
+                        })
+                        .inner,
+                    );
+                }
             }
         }
     }
@@ -263,32 +323,7 @@ pub fn picker_gesture(ui: &Ui, id: egui::Id) -> Gesture {
     }
 }
 
-/// A stored colour as the linear one the picker works in, and back. Projects without
-/// colour management keep display values (`encoded`), the others linear ones.
-fn to_picker(c: [f64; 4], encoded: bool) -> [f32; 4] {
-    let f = |v: f64| if encoded { mish_color::srgb_to_linear(v) } else { v } as f32;
-    [f(c[0]), f(c[1]), f(c[2]), c[3] as f32]
-}
-
-fn from_picker(c: [f32; 4], encoded: bool) -> [f64; 4] {
-    let c = c.map(f64::from);
-    let f = |v: f64| {
-        if encoded {
-            mish_color::linear_to_srgb(v)
-        } else {
-            v
-        }
-    };
-    [f(c[0]), f(c[1]), f(c[2]), c[3]]
-}
-
-/// A colour's button with its picker; the new colour while it changes.
-pub fn colour_button(ui: &mut Ui, c: [f64; 4], encoded: bool) -> Option<[f64; 4]> {
-    let mut rgba = to_picker(c, encoded);
-    ui.color_edit_button_rgba_unmultiplied(&mut rgba)
-        .changed()
-        .then(|| from_picker(rgba, encoded))
-}
+pub use crate::colour::button as colour_button;
 
 /// A labelled row with content on the right.
 pub fn row(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui)) {
@@ -402,7 +437,7 @@ pub fn property_row(
     key: &str,
     path: &[String],
     prop: &Property,
-    _layer: &Layer,
+    encoded: bool,
     tau: Time,
 ) -> Option<Edit> {
     let p = widgets::palette(ui);
@@ -457,13 +492,14 @@ pub fn property_row(
         pos2(rect.right(), rect.bottom() - 2.0),
     );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr));
-    if let Some((v, gesture)) = value_fields(
+    if let Some((v, gesture)) = value_editor(
         &mut child,
         egui::Id::unique(("props-val", owner, path.join("/"))),
         key,
         &value,
         prop.is_animated(),
         fields_w,
+        encoded,
     ) {
         out = Some((set_command(at, path, prop, tau, v), gesture));
     }
@@ -532,22 +568,6 @@ mod tests {
         match set_command(at(), &p, &anim, Time(9), Value::Scalar(20.0)) {
             Command::SetKey { key, .. } => assert_eq!(key.time, Time(9)),
             other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn the_picker_shows_the_colour_the_layer_has() {
-        // The egui picker takes linear values and shows them encoded.
-        let shown = |c: [f64; 4], encoded| {
-            let [r, g, b, a] = to_picker(c, encoded);
-            egui::Color32::from(egui::Rgba::from_rgba_unmultiplied(r, g, b, a)).to_array()
-        };
-        let c = [59.0 / 255.0, 156.0 / 255.0, 142.0 / 255.0, 1.0];
-        assert_eq!(shown(c, true), [59, 156, 142, 255]);
-        assert_eq!(shown([0.215_861, 0.0, 1.0, 1.0], false), [128, 0, 255, 255]);
-        for encoded in [true, false] {
-            let back = from_picker(to_picker(c, encoded), encoded);
-            assert!(back.iter().zip(c).all(|(a, b)| (a - b).abs() < 1e-6));
         }
     }
 

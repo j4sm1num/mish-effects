@@ -9,6 +9,11 @@ pub(super) enum Drag {
     Scrub,
     /// Moving layers up and down the stack.
     Order,
+    /// Moving the selected masks or shapes of a layer; `item` is the one under the pointer.
+    Items {
+        layer: Id,
+        item: mish_anim::drawing::Item,
+    },
     /// Moving or trimming the bars of layers: `layer` is the one under the pointer, `orig`
     /// has the in, out and start times of all of them. `last` is the frame delta sent last.
     Bar {
@@ -92,6 +97,9 @@ pub(super) fn drags(
                 st.keys = keyboard::follow_keys(cx.comp, &st.keys, orig, &st.keys, *last);
             }
             Drag::Order => arrange::order_drop(st, geo, cx, q.y, rows),
+            Drag::Items { layer, item } => {
+                items::items_drag(ui, st, geo, cx, rows, (*layer, *item), q.y, true);
+            }
             _ => {}
         }
         return;
@@ -103,6 +111,12 @@ pub(super) fn drags(
                 return;
             }
             arrange::order_drag(ui, st, geo, q.y, rows);
+        }
+        Drag::Items { layer, item } => {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                return;
+            }
+            items::items_drag(ui, st, geo, cx, rows, (*layer, *item), q.y, false);
         }
         Drag::WorkArea { end, gesture } => {
             let f = frame_now.round().clamp(0.0, len as f64) as i64;

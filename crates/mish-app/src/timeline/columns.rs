@@ -46,7 +46,7 @@ const SECOND: [SwitchCell; 5] = [
 ];
 
 /// Width of one switch.
-const CELL: f32 = 20.0;
+pub(super) const CELL: f32 = 20.0;
 /// Middle of the chevron, right edge of the number, middle of the label and of the kind.
 pub(super) const CHEVRON: f32 = 88.0;
 pub(super) const NUMBER: f32 = 118.0;
@@ -119,7 +119,7 @@ fn media(project: &Project, l: &Layer) -> (bool, bool) {
 }
 
 /// Whether the layer is drawn, so that it can blend, have a matte and be one.
-pub(super) fn has_picture(project: &Project, l: &Layer) -> bool {
+pub fn has_picture(project: &Project, l: &Layer) -> bool {
     media(project, l).0
 }
 

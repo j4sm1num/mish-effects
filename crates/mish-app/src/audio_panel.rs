@@ -167,7 +167,7 @@ pub fn panel(ui: &mut Ui, meter: &Meter, sound: Option<LayerSound<'_>>, edits: &
         "prop-audio-levels",
         &levels,
         prop,
-        l,
+        false,
         layer_time(l, s.t),
     ) {
         edits.push(e);

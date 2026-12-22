@@ -110,6 +110,8 @@ pub struct Panels<'a> {
     pub can_paste: bool,
     pub columns: &'a mut crate::settings::Columns,
     pub waves: &'a mut crate::waveforms::Waveforms,
+    /// The tool in the viewer.
+    pub drawing: &'a mut crate::drawing::Drawing,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
 }
@@ -280,6 +282,7 @@ impl TabViewer for Panels<'_> {
                                 can_paste: self.can_paste,
                                 columns: self.columns,
                                 waves: self.waves,
+                                style: self.drawing.style,
                                 run: &mut run,
                             },
                         );
@@ -385,6 +388,7 @@ impl TabViewer for Panels<'_> {
                             return;
                         };
                         let frame = self.times.get(&id).copied().unwrap_or(0);
+                        let st = self.timelines.entry(id).or_default();
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
@@ -395,6 +399,7 @@ impl TabViewer for Panels<'_> {
                                     layer,
                                     frame,
                                     p.settings.working_space.is_none(),
+                                    st,
                                     &mut self.pending,
                                 );
                                 crate::focus::follow(ui);
@@ -436,7 +441,15 @@ impl Panels<'_> {
             .clamp(0, (cs.duration_frames() - 1).max(0));
         let bar_h = 24.0;
         let full = ui.available_rect_before_wrap();
-        let area = full.with_max_y(full.bottom() - bar_h);
+        let mut area = full.with_max_y(full.bottom() - bar_h);
+        // The tools down the left side, unless there is no room for the picture then.
+        let strip = area.with_max_x(area.left() + 32.0);
+        if area.width() > 160.0 {
+            area.min.x = strip.right();
+            let encoded = s.doc.project().settings.working_space.is_none();
+            let tool = crate::drawing::strip(ui, strip, self.drawing, self.keymap, encoded);
+            self.requests.extend(tool.map(Request::Run));
+        }
         let resp = ui.allocate_rect(area, egui::Sense::CLICK | egui::Sense::DRAG);
         let view = self.views.entry(id).or_default();
         view.panel = area.size();
@@ -458,7 +471,9 @@ impl Panels<'_> {
         if resp.dragged_by(egui::PointerButton::Middle) {
             view.pan += resp.drag_delta();
         }
-        if resp.double_clicked() {
+        // Two quick clicks with a tool are two clicks.
+        let selecting = self.drawing.tool() == crate::drawing::Tool::Select;
+        if resp.double_clicked() && selecting {
             view.fit();
         }
         let scale = view.scale(size, area.size(), ppp);
@@ -562,6 +577,7 @@ impl Panels<'_> {
                     img,
                     scale,
                     st: self.timelines.entry(id).or_default(),
+                    drawing: self.drawing,
                     edits: &mut self.pending,
                 },
             );

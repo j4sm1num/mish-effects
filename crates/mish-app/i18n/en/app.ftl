@@ -10,6 +10,7 @@ untitled = Untitled
 
 menu-file = File
 menu-edit = Edit
+menu-tools = Tools
 menu-comp = Composition
 menu-layer = Layer
 menu-switches = Switches
@@ -34,6 +35,9 @@ a11y-rotate = Rotate { $name } ({ $where })
 a11y-path-key = Path keyframe of { $name } at frame { $frame }
 a11y-tangent-in = Incoming tangent of { $name } at frame { $frame }
 a11y-tangent-out = Outgoing tangent of { $name } at frame { $frame }
+a11y-vertex = Vertex { $n } of { $name }
+a11y-vertex-in = Incoming tangent of vertex { $n } of { $name }
+a11y-vertex-out = Outgoing tangent of vertex { $n } of { $name }
 
 tip-unsaved = Unsaved changes
 
@@ -58,6 +62,7 @@ status-no-sound = Playing without sound: { $why }
 status-no-media = Footage cannot be shown: the media helper is missing
 status-version = v{ $version }  pre-alpha
 status-opening = Opening { $path }…
+status-new-shape-layer = New shape layer: draw on it with the tools beside the picture, or add shapes in the timeline
 status-open-failed = Could not open { $path }: { $why }
 status-nothing-to-paste = These keyframes do not fit: select a layer with the same property, not locked
 status-all-locked = Nothing changed: the selected layers are locked

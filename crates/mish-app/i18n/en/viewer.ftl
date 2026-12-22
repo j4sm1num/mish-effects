@@ -36,3 +36,12 @@ viewer-handle-br = bottom right
 viewer-handle-b = bottom
 viewer-handle-bl = bottom left
 viewer-handle-l = left
+
+tool-select = Select
+tool-pen = Pen
+tool-rectangle = Rectangle
+tool-ellipse = Ellipse
+tool-polygon = Polygon
+tool-star = Star
+tool-fill = Fill of new shapes
+tool-stroke = Stroke of new shapes

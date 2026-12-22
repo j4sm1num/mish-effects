@@ -199,7 +199,9 @@ pub fn shown(comp: &Comp, st: &TimelineState) -> Vec<(Id, Vec<String>, &'static 
             } else {
                 st.props.contains(&(id, p.clone()))
             };
-            if picked {
+            // A path or a gradient has no curve.
+            let has_curve = |p: &Property| p.kind.dims() > 0;
+            if picked && l.props.get(&p).is_some_and(has_curve) {
                 out.push((id, p, key));
             }
         }

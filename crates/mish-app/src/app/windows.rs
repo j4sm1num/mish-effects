@@ -64,7 +64,9 @@ impl MishApp {
                 o
             }
             Dialog::Comp(form) => {
-                let o = dialogs::comp(ctx, form);
+                let s = self.session.as_ref().map(|s| &s.doc.project().settings);
+                let encoded = s.is_none_or(|s| s.working_space.is_none());
+                let o = dialogs::comp(ctx, form, encoded);
                 if o == Outcome::Accept {
                     let form = form.clone();
                     self.dialog = Dialog::None;

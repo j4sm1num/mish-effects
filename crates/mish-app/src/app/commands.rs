@@ -5,6 +5,7 @@
 use super::MishApp;
 use crate::actions::Action;
 use crate::dialogs::{self, After, Dialog};
+use crate::drawing::Tool;
 use crate::files;
 use crate::i18n::{command_label, tr, trf};
 use crate::workspace::Workspaces;
@@ -39,6 +40,18 @@ impl MishApp {
             }
             Action::NewText | Action::NewSolid | Action::NewAdjustment | Action::NewNull => {
                 self.new_layer(a);
+            }
+            Action::NewShape => self.new_shape_layer(),
+            Action::NewMask => self.new_mask(),
+            Action::GroupShapes => self.group_shapes(),
+            Action::UngroupShapes => self.ungroup_shapes(),
+            Action::ToolSelect
+            | Action::ToolPen
+            | Action::ToolRectangle
+            | Action::ToolEllipse
+            | Action::ToolPolygon
+            | Action::ToolStar => {
+                self.drawing.take(Tool::of(a).unwrap_or_default());
             }
             Action::Precompose => self.precompose_dialog(),
             Action::StretchLayer => self.stretch_dialog(),
@@ -166,8 +179,7 @@ impl MishApp {
                 let c = self.session.as_ref().and_then(|s| s.doc.project().comp(id));
                 let rows = c.map(|c| crate::timeline::rows(c, st)).unwrap_or_default();
                 let all: Vec<Id> = rows.into_iter().map(|r| r.layer).collect();
-                st.keys.clear();
-                st.props.clear();
+                st.clear_parts();
                 st.selected = if a == Action::SelectAll {
                     all.into_iter().collect()
                 } else {
@@ -218,7 +230,17 @@ impl MishApp {
             | Action::NewText
             | Action::NewSolid
             | Action::NewAdjustment
+            | Action::NewShape
+            | Action::ToolSelect
+            | Action::ToolPen
+            | Action::ToolRectangle
+            | Action::ToolEllipse
+            | Action::ToolPolygon
+            | Action::ToolStar
             | Action::NewNull => self.comp_info().is_some(),
+            Action::NewMask => self.mask_place().is_some(),
+            Action::GroupShapes => self.can_group(false),
+            Action::UngroupShapes => self.can_group(true),
             Action::Precompose => self.can_precompose(),
             Action::StretchLayer
             | Action::ReverseLayer

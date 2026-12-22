@@ -2,7 +2,9 @@
 //! The rows of the list: which there are, and one of them drawn with its switches, name
 //! and values.
 
+use super::groups::Named;
 use super::*;
+use mish_anim::drawing::Item;
 
 /// One row of the list.
 #[derive(Clone, Debug, PartialEq)]
@@ -10,6 +12,8 @@ pub enum RowKind {
     Layer,
     /// A group of properties, by the key of its name.
     Group(&'static str),
+    /// A mask or a shape.
+    Item(Item),
     /// A property, by its index in [`all_props`].
     Prop(usize),
     /// The sound of footage: the left channel or the right one.
@@ -21,6 +25,8 @@ pub struct RowItem {
     pub layer: Id,
     /// Position in the stack, 0 for the top layer.
     pub index: usize,
+    /// How far in it stands under its layer.
+    pub depth: usize,
     pub kind: RowKind,
 }
 
@@ -32,55 +38,29 @@ pub fn rows(comp: &Comp, st: &TimelineState) -> Vec<RowItem> {
     let mut out = Vec::with_capacity(comp.order.len());
     let shown = |(_, (_, l)): &(usize, (Id, &Layer))| !(st.hide_shy && l.switches.shy);
     for (index, (id, l)) in comp.layers_in_order().enumerate().filter(shown) {
-        let expanded = st.expanded.contains(&id);
-        if q.is_empty() {
-            out.push(RowItem {
-                layer: id,
-                index,
-                kind: RowKind::Layer,
-            });
-            if expanded {
-                let closed = |name| st.closed.contains(&(id, name));
-                for kind in groups::group_rows(l, closed) {
-                    out.push(RowItem {
-                        layer: id,
-                        index,
-                        kind,
-                    });
-                }
+        let mut found = Vec::new();
+        if !q.is_empty() {
+            found = groups::found_rows(l, |name| name.to_lowercase().contains(&q));
+            if found.is_empty() && !l.name.to_lowercase().contains(&q) {
+                continue;
             }
-            continue;
         }
-        let props = all_props(l);
-        let name_hit = l.name.to_lowercase().contains(&q);
-        let prop_hits: Vec<usize> = props
-            .iter()
-            .enumerate()
-            .filter(|(_, (k, _))| tr(k).to_lowercase().contains(&q))
-            .map(|(i, _)| i)
-            .collect();
-        if !name_hit && prop_hits.is_empty() {
-            continue;
+        if found.is_empty() && st.expanded.contains(&id) {
+            let closed = |name| st.closed.contains(&(id, name));
+            found = groups::group_rows(l, closed, |item| st.open.contains(&(id, item)));
         }
-        out.push(RowItem {
-            layer: id,
-            index,
-            kind: RowKind::Layer,
-        });
-        let shown: Vec<usize> = if !prop_hits.is_empty() {
-            prop_hits
-        } else if expanded {
-            (0..props.len()).collect()
-        } else {
-            Vec::new()
-        };
-        for i in shown {
-            out.push(RowItem {
-                layer: id,
-                index,
-                kind: RowKind::Prop(i),
-            });
-        }
+        let head = (0, RowKind::Layer);
+        out.extend(
+            [head]
+                .into_iter()
+                .chain(found)
+                .map(|(depth, kind)| RowItem {
+                    layer: id,
+                    index,
+                    depth,
+                    kind,
+                }),
+        );
     }
     out
 }
@@ -91,9 +71,6 @@ pub fn visible_range(total: usize, scroll: f32, height: f32) -> (usize, usize) {
     let count = (height / ROW).ceil() as usize + 1;
     (first, count.min(total - first))
 }
-
-/// Where the names of properties begin in the list.
-const PROP: f32 = 96.0;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn row_ui(
@@ -106,6 +83,7 @@ pub(super) fn row_ui(
     r: Rect,
     lay: &columns::Layout,
     rows: &[RowItem],
+    own: &[Named],
 ) {
     let p = widgets::palette(ui);
     let fr = cx.fr();
@@ -117,9 +95,10 @@ pub(super) fn row_ui(
     );
     let painter = ui.painter().clone();
     let prop_selected = match row.kind {
-        RowKind::Prop(i) => all_props(l)
+        RowKind::Prop(i) => own
             .get(i)
             .is_some_and(|(_, pp)| st.props.contains(&(row.layer, pp.clone()))),
+        RowKind::Item(item) => st.items.contains(&(row.layer, item)),
         RowKind::Layer | RowKind::Group(_) | RowKind::Wave(_) => false,
     };
     let bg = if (selected && row.kind == RowKind::Layer) || prop_selected {
@@ -139,6 +118,15 @@ pub(super) fn row_ui(
         Stroke::new(1.0, p.line.gamma_multiply(0.5)),
     );
     let cy = r.center().y;
+    let left = list.left() + items::inset(row.depth);
+    let parts = items::Row {
+        layer: row.layer,
+        l,
+        depth: row.depth,
+        r,
+        list,
+        props: own,
+    };
     match row.kind {
         RowKind::Layer => {
             if selected {
@@ -217,14 +205,16 @@ pub(super) fn row_ui(
             );
             name_ui(ui, st, cx, row.layer, l, name_area, rows);
             if !st.graph.on {
-                bar_ui(ui, st, geo, cx, row.layer, l, time, rows);
+                bar_ui(ui, st, geo, cx, row.layer, l, time, rows, own);
             }
         }
         RowKind::Group(name) => {
             // The whole name opens and closes the group.
+            let list_of_items = matches!(name, "prop-masks" | "prop-contents");
+            let room = if list_of_items { 32.0 } else { 0.0 };
             let area = Rect::from_min_max(
-                pos2(list.left() + PROP - 16.0, r.top()),
-                pos2(list.right().min(list.left() + LIST), r.bottom()),
+                pos2(left - 16.0, r.top()),
+                pos2(parts.end() - room, r.bottom()),
             );
             let resp = ui.interact(
                 area,
@@ -241,10 +231,10 @@ pub(super) fn row_ui(
             } else {
                 Icon::ChevronRight
             };
-            let at = pos2(list.left() + PROP - 8.0, cy);
+            let at = pos2(left - 8.0, cy);
             icons::paint(ui, icon, Rect::from_center_size(at, Vec2::splat(12.0)), c);
             painter.text(
-                pos2(list.left() + PROP + 2.0, cy),
+                pos2(left + 2.0, cy),
                 Align2::LEFT_CENTER,
                 tr(name),
                 FontId::proportional(12.0),
@@ -253,12 +243,20 @@ pub(super) fn row_ui(
             if resp.clicked() && !st.closed.remove(&(row.layer, name)) {
                 st.closed.insert((row.layer, name));
             }
+            if list_of_items {
+                items::add_ui(ui, st, cx, &parts, name);
+            }
+        }
+        RowKind::Item(item) => {
+            items::item_ui(ui, st, cx, &parts, item);
+            if !st.graph.on && !st.open.contains(&(row.layer, item)) {
+                items::marks(ui, geo, cx, &parts, item, time);
+            }
         }
         RowKind::Wave(channel) => {
-            let inner = groups(l).len() > 1;
             let side = tr(["audio-left", "audio-right"][channel]);
             painter.text(
-                pos2(list.left() + PROP + if inner { 10.0 } else { 0.0 }, cy),
+                pos2(left, cy),
                 Align2::LEFT_CENTER,
                 format!("{} {side}", tr("timeline-waveform")),
                 FontId::proportional(12.0),
@@ -269,12 +267,7 @@ pub(super) fn row_ui(
             }
         }
         RowKind::Prop(i) => {
-            let groups = groups(l);
-            // Under the row of its group a property stands further in.
-            let inner = groups.len() > 1;
-            let props: Vec<_> = groups.into_iter().flat_map(|g| g.props).collect();
-            let inset = PROP + if inner { 10.0 } else { 0.0 };
-            let Some((key, ppath)) = props.get(i) else {
+            let Some((key, ppath)) = own.get(i) else {
                 return;
             };
             let Some(prop) = l.props.get(ppath) else {
@@ -283,11 +276,11 @@ pub(super) fn row_ui(
             // The value fields sit at the right; the name takes what is left of them.
             // They stay near it when the list is wide.
             let fw = 132.0;
-            let end = list.right().min(list.left() + LIST);
+            let end = parts.end();
             let fields_left = end - 36.0 - fw;
             // Selecting the property shows its curves in the graph editor.
             let name_area = Rect::from_min_max(
-                pos2(list.left() + inset - 4.0, r.top()),
+                pos2(left - 4.0, r.top()),
                 pos2(fields_left - 4.0, r.bottom()),
             );
             if name_area.width() > 0.0 {
@@ -309,7 +302,7 @@ pub(super) fn row_ui(
                     pos2(fields_left - 6.0, r.bottom()),
                 ))
                 .text(
-                    pos2(list.left() + inset, cy),
+                    pos2(left, cy),
                     Align2::LEFT_CENTER,
                     tr(key),
                     FontId::proportional(12.0),
@@ -323,22 +316,15 @@ pub(super) fn row_ui(
                 pos2(end - 36.0, r.bottom() - 2.0),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr_rect));
-            if let mish_core::Value::Color(c) = value {
-                let id = egui::Id::unique(("tl-val", cx.comp_id, row.layer, i));
-                let encoded = cx.project.settings.working_space.is_none();
-                if let Some(c) = crate::properties::colour_button(&mut child, c, encoded) {
-                    let gesture = crate::properties::picker_gesture(&child, id);
-                    let v = mish_core::Value::Color(c);
-                    let cmd = crate::properties::set_command(cx.at(row.layer), ppath, prop, tau, v);
-                    cx.edits.push((cmd, Some(gesture)));
-                }
-            } else if let Some((v, gesture)) = crate::properties::value_fields(
+            let encoded = cx.project.settings.working_space.is_none();
+            if let Some((v, gesture)) = crate::properties::value_editor(
                 &mut child,
                 egui::Id::unique(("tl-val", cx.comp_id, row.layer, i)),
                 key,
                 &value,
                 prop.is_animated(),
                 fw,
+                encoded,
             ) {
                 let cmd = crate::properties::set_command(cx.at(row.layer), ppath, prop, tau, v);
                 cx.edits.push((cmd, gesture));
@@ -394,6 +380,8 @@ pub(super) fn select_prop(st: &mut TimelineState, layer: Id, path: &[String], m:
         st.props.insert(item);
         st.selected.clear();
     }
+    st.items.clear();
+    st.vertices.clear();
     st.selected.insert(layer);
     st.anchor = Some(layer);
 }
@@ -426,5 +414,7 @@ pub(super) fn select(st: &mut TimelineState, id: Id, rows: &[RowItem], m: egui::
         st.keys.clear();
         st.props.clear();
     }
+    st.items.clear();
+    st.vertices.clear();
     st.anchor = Some(id);
 }

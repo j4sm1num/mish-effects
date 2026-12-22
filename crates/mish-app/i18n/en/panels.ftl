@@ -103,9 +103,44 @@ prop-fill = Fill
 prop-justify = Alignment
 prop-solid = Solid
 prop-color = Colour
+prop-masks = Masks
+prop-contents = Contents
+prop-path = Path
+prop-path-vertices = { $n ->
+        [one] { $n } vertex
+       *[other] { $n } vertices
+    }
+prop-feather = Feather
+prop-expansion = Expansion
+prop-size = Size
+prop-roundness = Roundness
+prop-points = Points
+prop-outer-radius = Outer Radius
+prop-inner-radius = Inner Radius
+prop-outer-roundness = Outer Roundness
+prop-inner-roundness = Inner Roundness
+prop-skew = Skew
+prop-skew-axis = Skew Axis
+prop-gradient = Colours
+prop-gradient-start = Start Point
+prop-gradient-end = End Point
+prop-stroke-width = Stroke Width
+prop-miter-limit = Miter Limit
+prop-dash = Dash
+prop-gap = Gap
+prop-dash-offset = Dash Offset
+
+gradient-add = Click to add a colour
+gradient-stop = Colour { $n }
+gradient-place = Position
+gradient-delete = Delete Colour
 
 justify-left = Left
 justify-center = Centre
 justify-right = Right
 
 text-default = Title
+
+colour-shade = Saturation and brightness
+colour-hue = Hue
+colour-hex = Colour as text, like #FF8000

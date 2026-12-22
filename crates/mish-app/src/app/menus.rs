@@ -2,7 +2,7 @@
 //! The title bar with the menus, the open file and its buttons.
 
 use super::MishApp;
-use crate::actions::Action;
+use crate::actions::{Action, Group};
 use crate::i18n::{self, Lang, tr};
 use crate::icons::Icon;
 use crate::panels::Panel;
@@ -57,6 +57,13 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::SelectAll));
                     clicked = clicked.or(self.menu_item(ui, Action::Deselect));
                     ui.separator();
+                    ui.menu_button(tr("menu-tools"), |ui| {
+                        let tools = Action::ALL.iter();
+                        for a in tools.filter(|a| a.group() == Group::Tools) {
+                            clicked = clicked.or(self.menu_item(ui, *a));
+                        }
+                    });
+                    ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Settings));
                 });
                 ui.menu_button(tr("menu-comp"), |ui| {
@@ -86,6 +93,11 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
                     clicked = clicked.or(self.menu_item(ui, Action::NewAdjustment));
                     clicked = clicked.or(self.menu_item(ui, Action::NewNull));
+                    clicked = clicked.or(self.menu_item(ui, Action::NewShape));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::NewMask));
+                    clicked = clicked.or(self.menu_item(ui, Action::GroupShapes));
+                    clicked = clicked.or(self.menu_item(ui, Action::UngroupShapes));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::RenameLayer));
                     ui.menu_button(tr("menu-switches"), |ui| {

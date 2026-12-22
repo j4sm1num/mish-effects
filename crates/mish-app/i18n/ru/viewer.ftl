@@ -36,3 +36,12 @@ viewer-handle-br = справа снизу
 viewer-handle-b = снизу
 viewer-handle-bl = слева снизу
 viewer-handle-l = слева
+
+tool-select = Выделение
+tool-pen = Перо
+tool-rectangle = Прямоугольник
+tool-ellipse = Эллипс
+tool-polygon = Многоугольник
+tool-star = Звезда
+tool-fill = Заливка новых фигур
+tool-stroke = Обводка новых фигур

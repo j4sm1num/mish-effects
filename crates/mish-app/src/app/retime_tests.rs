@@ -130,7 +130,7 @@ fn text_and_sound_have_rows_of_their_own() {
         .expect("the row")
         .click();
     h.run_steps(3);
-    assert_eq!(heads(&h), (open - groups[0].props.len(), 2));
+    assert_eq!(heads(&h), (open - groups[0].lines.len(), 2));
 }
 
 #[test]

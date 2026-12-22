@@ -8,6 +8,7 @@ use crate::i18n::{tr, trf};
 use crate::panels::Panel;
 use crate::timeline::{self, KeyRef};
 use mish_anim::arrange::{self, KeyClip, LayerClip};
+use mish_anim::drawing::{DrawClip, Item};
 use mish_core::layer::Switch;
 use mish_core::{Command, Gesture, Id, LayerRef};
 use std::collections::BTreeSet;
@@ -17,6 +18,7 @@ use std::collections::BTreeSet;
 pub(super) enum Clipboard {
     Layers(LayerClip),
     Keys(KeyClip),
+    Items(DrawClip),
 }
 
 /// What was last moved from the keyboard. Moving the same on is the same step to undo.
@@ -24,6 +26,7 @@ pub(super) enum Clipboard {
 pub(super) enum Moved {
     Keys(BTreeSet<KeyRef>),
     Layers(BTreeSet<Id>),
+    Items(BTreeSet<(Id, Item)>),
 }
 
 fn batch(label: &str, commands: Vec<Command>) -> Command {
@@ -45,14 +48,20 @@ impl MishApp {
         self.clipboard.is_some() && self.comp_info().is_some()
     }
 
-    /// Copy the selected keyframes, or else the selected layers. False if there are none.
+    /// Copy the selected keyframes, or else the selected masks and shapes, or else the
+    /// selected layers. False if there are none.
     pub(super) fn copy(&mut self) -> bool {
         let Some((id, c, st)) = self.on_timeline() else {
             return false;
         };
         let keys = st.keys.iter();
         let keys = arrange::copy_keys(c, keys.map(|k| (k.layer, k.path.clone(), k.time)));
-        let (clip, text) = if keys.is_empty() {
+        let items = st.chosen_items(c).into_iter().next();
+        let (clip, text) = if let Some((_, l, items)) = items.filter(|_| keys.is_empty()) {
+            let clip = mish_anim::drawing::copy(l, &items);
+            let names: Vec<&str> = clip.names().collect();
+            (Clipboard::Items(clip.clone()), names.join("\n"))
+        } else if keys.is_empty() {
             let layers = arrange::copy_layers(id, c, &st.selected);
             if layers.is_empty() {
                 return false;
@@ -73,7 +82,8 @@ impl MishApp {
         true
     }
 
-    /// Layers go above the topmost selected one, keyframes to the current time.
+    /// Layers go above the topmost selected one, keyframes to the current time, masks and
+    /// shapes into the topmost selected layer.
     pub(super) fn paste(&mut self) {
         let (Some((id, _, _)), Some(s)) = (self.comp_info(), &mut self.session) else {
             return;
@@ -90,6 +100,24 @@ impl MishApp {
             .filter(|l| st.selected.contains(l))
             .collect();
         match clip {
+            Clipboard::Items(clip) => {
+                let layer = chosen.first().and_then(|l| Some((*l, c.layers.get(l)?)));
+                let added = layer.map(|(layer, l)| {
+                    let at = LayerRef { comp: id, layer };
+                    let near = st.items_of(layer, l);
+                    (layer, mish_anim::drawing::paste(p, at, l, clip, &near))
+                });
+                match added {
+                    Some((layer, (commands, new))) if !new.is_empty() => {
+                        self.notice = None;
+                        if s.apply_in(batch("cmd-paste", commands), None) {
+                            st.expanded.insert(layer);
+                            st.choose_items(layer, new);
+                        }
+                    }
+                    _ => self.notice = Some(tr("status-nothing-to-paste").to_owned()),
+                }
+            }
             Clipboard::Layers(clip) => {
                 let top = c.order.iter().position(|l| chosen.first() == Some(l));
                 let Ok((commands, new)) = arrange::paste_layers(p, id, clip, top.unwrap_or(0))
@@ -113,6 +141,10 @@ impl MishApp {
                     // Where they landed is seen, and they can be moved on.
                     st.expanded
                         .extend(places.iter().map(|(layer, _, _)| *layer));
+                    if let Some(c) = s.doc.project().comp(id) {
+                        let paths = places.iter().map(|(layer, path, _)| (*layer, &path[..]));
+                        st.uncover_props(c, paths);
+                    }
                     st.keys = places
                         .into_iter()
                         .map(|(layer, path, time)| KeyRef { layer, path, time })
@@ -123,6 +155,9 @@ impl MishApp {
     }
 
     pub(super) fn duplicate(&mut self) {
+        if self.duplicate_items() {
+            return;
+        }
         let (Some((id, _, _)), Some(s)) = (self.comp_info(), &mut self.session) else {
             return;
         };
@@ -135,15 +170,30 @@ impl MishApp {
         }
     }
 
-    /// Delete the selected keyframes, or else the selected layers, as one undo step.
-    /// Locked layers stay, and stay selected.
+    /// Delete the innermost of what is selected as one undo step: vertices, keyframes, masks
+    /// and shapes, or else layers. Locked layers stay, and stay selected.
     pub(super) fn delete_selection(&mut self, cut: bool) {
+        if !cut && self.delete_vertices() {
+            return;
+        }
         let Some((id, c, st)) = self.on_timeline() else {
             return;
         };
         let locked = |l: &Id| c.layers.get(l).is_some_and(|l| l.switches.lock);
         let at = |layer| LayerRef { comp: id, layer };
-        let (label, commands): (&str, Vec<Command>) = if st.keys.is_empty() {
+        let items = st.chosen_items(c);
+        let of_items = st.keys.is_empty() && !items.is_empty();
+        let (label, commands): (&str, Vec<Command>) = if of_items {
+            let masks = items.iter().any(|(_, l, _)| l.shapes.is_empty());
+            let free = items.iter().filter(|(id, _, _)| !locked(id));
+            let remove = free.flat_map(|(id, l, i)| mish_anim::drawing::remove(at(*id), l, i));
+            let label = if masks {
+                "cmd-delete-mask"
+            } else {
+                "cmd-delete-shape"
+            };
+            (label, remove.collect())
+        } else if st.keys.is_empty() {
             let layers = st.selected.iter().filter(|l| !locked(l));
             let remove = layers.map(|l| Command::RemoveLayer { at: at(*l) });
             ("cmd-delete-layer", remove.collect())
@@ -162,7 +212,9 @@ impl MishApp {
             }
             return;
         }
-        if st.keys.is_empty() {
+        if of_items {
+            st.clear_parts();
+        } else if st.keys.is_empty() {
             st.selected.retain(locked);
         } else {
             st.keys.retain(|k| locked(&k.layer));
@@ -175,6 +227,9 @@ impl MishApp {
 
     /// Move the selected layers in the stack: by one place, or all the way.
     pub(super) fn reorder(&mut self, a: Action) {
+        if self.shift_items(a) {
+            return;
+        }
         let Some((id, c, st)) = self.on_timeline() else {
             return;
         };
