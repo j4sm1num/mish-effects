@@ -20,7 +20,9 @@ case "$package" in
     ;;
   *.rpm)
     dnf install -y -q "$package"
-    dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth desktop-file-utils shared-mime-info xdg-utils
+    # xdg-mime asks `mimetype` of the last one; Debian's xdg-utils brings it along.
+    dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth desktop-file-utils shared-mime-info \
+      xdg-utils perl-File-MimeInfo
     remove() { dnf remove -y -q mish-effects; }
     ;;
   *) echo "not a package: $package" >&2; exit 2 ;;
