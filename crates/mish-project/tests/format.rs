@@ -198,6 +198,42 @@ fn collect_copies_media_and_rewrites_paths() {
 }
 
 #[test]
+fn collecting_takes_proxies_and_spares_its_own_files() {
+    use mish_core::project::Footage;
+    let dir = scratch("collect-again");
+    let (big, small) = (dir.join("big.mov"), dir.join("small.mov"));
+    std::fs::write(&big, b"original").expect("write");
+    std::fs::write(&small, b"proxy").expect("write");
+    let mut p = Project::new();
+    let mut footage = Footage::file(big.to_string_lossy());
+    footage.proxy = Some(small.to_string_lossy().into_owned());
+    footage.use_proxy = true;
+    let add = mish_core::Command::AddFootage {
+        id: p.peek_id(),
+        name: "f".into(),
+        parent: None,
+        footage,
+    };
+    add.apply(&mut p).expect("add");
+    let out = dir.join("out");
+    let report = mish_project::collect::collect(&p, "show", &out).expect("collect");
+    assert_eq!((report.files_copied, report.missing.len()), (2, 0));
+    // What was collected, collected once more into the same folder.
+    let again = load(&report.project_file).expect("load");
+    let report = mish_project::collect::collect(&again, "show", &out).expect("collect");
+    assert_eq!(report.files_copied, 0);
+    let p = load(&report.project_file).expect("load");
+    let Some(mish_core::ItemKind::Footage(f)) = p.items.values().next().map(|i| &i.kind) else {
+        panic!("footage");
+    };
+    assert_eq!(std::fs::read(&f.path).expect("file"), b"original");
+    let proxy = f.proxy.as_ref().expect("proxy");
+    assert!(Path::new(proxy).starts_with(&out), "{proxy}");
+    assert_eq!(std::fs::read(proxy).expect("file"), b"proxy");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn every_example_is_valid_and_canonical() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut n = 0;

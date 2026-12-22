@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Collect Files: copy a project and all its media into one folder.
 //!
-//! Layout: `<dest>/<name>.mish` and `<dest>/media/<item id>/<file>`. Image sequences
+//! Layout: `<dest>/<name>.mish` and `<dest>/media/<item id>/<file>`, with a proxy in
+//! `<dest>/media/<item id>/proxy`. Image sequences
 //! copy every file of their folder that has the same name pattern (digits in the
 //! middle differ). The original project is not changed.
 
@@ -62,6 +63,42 @@ fn sequence_files(first: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// Copy one media file, or the sequence it belongs to, into `folder`. Its new path; `None`
+/// if there is nothing to copy.
+fn bring(
+    src: &Path,
+    sequence: bool,
+    folder: &Path,
+    report: &mut CollectReport,
+) -> std::io::Result<Option<String>> {
+    let files = if sequence {
+        sequence_files(src).unwrap_or_default()
+    } else {
+        vec![src.to_path_buf()]
+    };
+    let present: Vec<&PathBuf> = files.iter().filter(|p| p.is_file()).collect();
+    if present.is_empty() {
+        report.missing.push(src.to_string_lossy().into_owned());
+        return Ok(None);
+    }
+    std::fs::create_dir_all(folder)?;
+    for file in present {
+        let Some(name) = file.file_name() else {
+            continue;
+        };
+        let to = folder.join(name);
+        // Collected into the same folder again: copying a file onto itself empties it.
+        if to.exists() && to.canonicalize()? == file.canonicalize()? {
+            continue;
+        }
+        report.bytes_copied += std::fs::copy(file, to)?;
+        report.files_copied += 1;
+    }
+    let new = folder.join(src.file_name().unwrap_or_default());
+    let abs = std::path::absolute(&new).unwrap_or(new);
+    Ok(Some(abs.to_string_lossy().into_owned()))
+}
+
 /// Copy the project and its media into `dest` (created if missing).
 pub fn collect(project: &Project, name: &str, dest: &Path) -> Result<CollectReport, SaveError> {
     std::fs::create_dir_all(dest)?;
@@ -71,31 +108,18 @@ pub fn collect(project: &Project, name: &str, dest: &Path) -> Result<CollectRepo
         let ItemKind::Footage(f) = &item.kind else {
             continue;
         };
-        let src = Path::new(&f.path);
-        let files = if f.sequence.is_some() {
-            sequence_files(src).unwrap_or_default()
-        } else {
-            vec![src.to_path_buf()]
-        };
-        let present: Vec<&PathBuf> = files.iter().filter(|p| p.is_file()).collect();
-        if present.is_empty() {
-            report.missing.push(f.path.clone());
-            continue;
-        }
         let folder = dest.join("media").join(id.0.to_string());
-        std::fs::create_dir_all(&folder)?;
-        for file in present {
-            if let Some(fname) = file.file_name() {
-                report.bytes_copied += std::fs::copy(file, folder.join(fname))?;
-                report.files_copied += 1;
-            }
-        }
-        let new_path = folder.join(src.file_name().unwrap_or_default());
-        let abs = std::path::absolute(&new_path).unwrap_or(new_path);
+        let sequence = f.sequence.is_some();
+        let path = bring(Path::new(&f.path), sequence, &folder, &mut report)?;
+        let proxy = match &f.proxy {
+            Some(p) => bring(Path::new(p), sequence, &folder.join("proxy"), &mut report)?,
+            None => None,
+        };
         if let Some(it) = out.items.get_mut(id)
             && let ItemKind::Footage(nf) = &mut it.kind
         {
-            nf.path = abs.to_string_lossy().into_owned();
+            nf.path = path.unwrap_or_else(|| f.path.clone());
+            nf.proxy = proxy.or_else(|| f.proxy.clone());
         }
     }
     let file = dest.join(format!("{name}.mish"));
