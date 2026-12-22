@@ -1,0 +1,32 @@
+# A job that waits a quarter of an hour for a machine is given up by GitHub, which happens
+# with macOS on busy evenings. Nothing is wrong with the code then, but `main` would not
+# move: such jobs are started again (scripts/ci-retry.sh).
+name: retry
+
+on:
+  workflow_run:
+    workflows: [ci, package]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  again:
+    name: Jobs without a machine
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The script of `main`, not of the branch that the run is about.
+      - uses: actions/checkout@v4
+
+      - name: Start them again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: scripts/ci-retry.sh
