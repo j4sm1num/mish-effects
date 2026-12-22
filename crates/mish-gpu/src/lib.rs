@@ -7,8 +7,8 @@
 #![deny(unsafe_code)]
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Which adapter to ask for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,34 +61,69 @@ impl fmt::Debug for Gpu {
     }
 }
 
+/// The adapter to use, and whether it is a software one because there is no hardware.
+///
+/// NOTE: OpenGL is only looked at when nothing else has hardware. wgpu starts every
+/// backend it is given, and starting OpenGL next to Vulkan deadlocks NVIDIA's driver on
+/// Windows: a thread of the driver ends while it holds the system's library loader and
+/// waits, and the thread that opens a Vulkan device waits for that loader.
+fn find_adapter(choice: AdapterChoice) -> Result<(wgpu::Adapter, bool), GpuError> {
+    let asked_for = wgpu::Backends::from_env();
+    let backends = asked_for.unwrap_or(wgpu::Backends::all() - wgpu::Backends::GL);
+    if choice == AdapterChoice::Software {
+        return match request_adapter(backends, true) {
+            Ok(a) => Ok((a, false)),
+            Err(e) if asked_for.is_some() => Err(GpuError::NoAdapter(e.to_string())),
+            Err(e) => match request_adapter(wgpu::Backends::GL, true) {
+                Ok(a) => Ok((a, false)),
+                Err(gl) => Err(GpuError::NoAdapter(format!("{e}; OpenGL: {gl}"))),
+            },
+        };
+    }
+    let is_hardware = |a: &wgpu::Adapter| a.get_info().device_type != wgpu::DeviceType::Cpu;
+    let found = request_adapter(backends, false);
+    if asked_for.is_none()
+        && !found.as_ref().is_ok_and(is_hardware)
+        && let Ok(a) = request_adapter(wgpu::Backends::GL, false)
+        && (found.is_err() || is_hardware(&a))
+    {
+        return Ok((a, false));
+    }
+    match found {
+        Ok(a) => Ok((a, false)),
+        Err(hw) => match request_adapter(backends, true) {
+            Ok(a) => Ok((a, true)),
+            Err(sw) => Err(GpuError::NoAdapter(format!(
+                "hardware: {hw}; software: {sw}"
+            ))),
+        },
+    }
+}
+
+fn request_adapter(
+    backends: wgpu::Backends,
+    force_fallback_adapter: bool,
+) -> Result<wgpu::Adapter, wgpu::RequestAdapterError> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+    });
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter,
+        compatible_surface: None,
+        ..Default::default()
+    }))
+}
+
 impl Gpu {
     /// Create a device without a window. Honors `WGPU_BACKEND` and friends.
     pub fn new_headless(choice: AdapterChoice) -> Result<Gpu, GpuError> {
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let request = |force_fallback_adapter: bool| {
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter,
-                compatible_surface: None,
-                ..Default::default()
-            }))
-        };
-        let (adapter, fell_back) = match choice {
-            AdapterChoice::Software => (
-                request(true).map_err(|e| GpuError::NoAdapter(e.to_string()))?,
-                false,
-            ),
-            AdapterChoice::Auto => match request(false) {
-                Ok(a) => (a, false),
-                Err(hw) => (
-                    request(true).map_err(|sw| {
-                        GpuError::NoAdapter(format!("hardware: {hw}; software: {sw}"))
-                    })?,
-                    true,
-                ),
-            },
-        };
+        // NOTE: devices are opened one at a time. NVIDIA's Vulkan driver on Windows (621.47)
+        // sometimes crashes when several threads open them at once.
+        static OPENING: Mutex<()> = Mutex::new(());
+        let _turn = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+        let (adapter, fell_back) = find_adapter(choice)?;
         let info = adapter.get_info();
         // Compositions go up to 30000 px a side; ask for the largest textures the adapter has
         // instead of the 8192 default.
