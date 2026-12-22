@@ -86,6 +86,7 @@ fails when it is out of date.
 | New Mask | `⌥⌘M` | `Ctrl+Alt+M` |
 | Group Shapes | `⌘G` | `Ctrl+G` |
 | Ungroup Shapes | `⇧⌘G` | `Ctrl+Shift+G` |
+| Convert to Paths | `⌥⌘B` | `Ctrl+Alt+B` |
 | Rename Layer | `F2` | `F2` |
 | Split Layer at Current Frame | `⌘B` | `Ctrl+B` |
 | Precompose | `⇧⌘C` | `Ctrl+Shift+C` |

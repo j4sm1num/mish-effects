@@ -15,7 +15,7 @@ use mish_anim::drawing::Item;
 use mish_core::drawing::{MaskMode, PaintKind, Shape, ShapeKind, find};
 use mish_core::layer::props;
 use mish_core::value::{BezierPath, Value};
-use mish_core::{Command, FrameRate, Id, Layer, LayerKind, LayerRef, Time};
+use mish_core::{Command, FrameRate, Id, Keyframe, Layer, LayerKind, LayerRef, Time};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -656,6 +656,64 @@ fn operations_are_added_below_what_they_change() {
         assert_eq!(now(h).shapes, before, "{name}: one step");
     }
     assert_eq!(now(h).shapes[0].id, figure);
+}
+
+#[test]
+fn figures_become_paths_without_a_change_to_the_picture() {
+    let Some(_turn) = gpu() else { return };
+    let mut b = Bench::new(vec![(BOX, the_box())]);
+    press(&mut b.h, Modifiers::COMMAND | Modifiers::ALT, Key::F);
+    let (id, _) = top(&b);
+    let h = &mut b.h;
+    let now = |h: &Window| comp(h).layers[&id].clone();
+    pick(h, "Add: Shape Layer 1");
+    choose(h, "Star");
+    let star = now(h).shapes[0].walk()[1].id;
+    // It turns and grows.
+    let at = LayerRef {
+        comp: COMP,
+        layer: id,
+    };
+    let keys = [(0, 0.0), (1, 100.0)].map(|(s, v)| Command::SetKey {
+        at,
+        path: Shape::prop(star, props::ROTATION_Z),
+        key: Keyframe::linear(
+            Time(s * mish_core::time::FLICKS_PER_SECOND),
+            Value::Scalar(v),
+            1,
+        ),
+    });
+    let s = h.state_mut().session.as_mut().expect("session");
+    for k in keys {
+        assert!(s.apply_in(k, None));
+    }
+    h.run_steps(2);
+    let before = now(h);
+    let steps = undo_steps(h);
+    // The whole figure is selected: what makes a path in it is changed.
+    pick(h, "Star 1");
+    press(h, Modifiers::COMMAND | Modifiers::ALT, Key::B);
+    let after = now(h);
+    assert_eq!(
+        find(&after.shapes, star).map(|s| &s.kind),
+        Some(&ShapeKind::Path)
+    );
+    assert_eq!(undo_steps(h), steps + 1);
+    let rate = comp(h).settings.frame_rate;
+    for f in 0..40 {
+        let t = rate.frame_to_time(f);
+        let of = |l: &Layer| mish_render::vector::shape_outline(l, star, t).expect("an outline");
+        let (a, b) = (of(&before), of(&after));
+        assert_eq!(a.elements().len(), b.elements().len());
+        let far = (a.control_box().x1 - b.control_box().x1).abs();
+        assert!(far < 1e-6, "frame {f}: {far}");
+    }
+    // Paint and paths are no figures.
+    pick(h, "Star 1");
+    press(h, Modifiers::COMMAND | Modifiers::ALT, Key::B);
+    assert_eq!(undo_steps(h), steps + 1, "nothing left to do");
+    press(h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(now(h), before);
 }
 
 #[test]

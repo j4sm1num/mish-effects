@@ -45,6 +45,7 @@ impl MishApp {
             Action::NewMask => self.new_mask(),
             Action::GroupShapes => self.group_shapes(),
             Action::UngroupShapes => self.ungroup_shapes(),
+            Action::ShapesToPaths => self.shapes_to_paths(),
             Action::ToolSelect
             | Action::ToolPen
             | Action::ToolRectangle
@@ -241,6 +242,7 @@ impl MishApp {
             Action::NewMask => self.mask_place().is_some(),
             Action::GroupShapes => self.can_group(false),
             Action::UngroupShapes => self.can_group(true),
+            Action::ShapesToPaths => self.can_be_paths(),
             Action::Precompose => self.can_precompose(),
             Action::StretchLayer
             | Action::ReverseLayer

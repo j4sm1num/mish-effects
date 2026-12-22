@@ -98,6 +98,7 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::NewMask));
                     clicked = clicked.or(self.menu_item(ui, Action::GroupShapes));
                     clicked = clicked.or(self.menu_item(ui, Action::UngroupShapes));
+                    clicked = clicked.or(self.menu_item(ui, Action::ShapesToPaths));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::RenameLayer));
                     ui.menu_button(tr("menu-switches"), |ui| {

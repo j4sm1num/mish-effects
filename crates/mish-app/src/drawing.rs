@@ -19,6 +19,7 @@ use mish_core::value::{BezierPath, Value};
 use mish_core::{Command, Gesture, Id, Layer, LayerRef, Property};
 use mish_vector::kurbo::{Affine, Point};
 
+pub mod convert;
 pub mod edit;
 mod figure;
 mod paths;
