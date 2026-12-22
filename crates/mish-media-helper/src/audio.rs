@@ -267,6 +267,8 @@ impl Track {
         let end = self.buf_end();
         if pos > end {
             // A real gap in the stream: silence.
+            // FIXME: all of it, so a timestamp that jumps hours ahead (a damaged file) takes
+            // gigabytes. Keep long gaps as positions instead of samples.
             self.buf
                 .resize(self.buf.len() + 2 * (pos - end) as usize, 0.0);
         } else if pos < end {
