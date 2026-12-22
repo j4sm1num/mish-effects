@@ -33,6 +33,9 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 | ![Graph editor with the curves of a title's position and opacity](docs/screenshots/graph.png) | ![The light theme in Russian, a layer with its handles and motion path](docs/screenshots/window-light-ru.png) |
 | **Animation.** Keyframes with Bezier easing, a graph editor for values and speeds, motion paths and layer handles in the viewer. | **Interface.** Graphite, black and light themes, English and Russian, workspaces, a shortcut editor, everything reachable from the keyboard. |
 
+![Shapes with gradients and dashes, and a soft mask with its path in the viewer](docs/screenshots/shapes.png)
+
+
 - **Layers:** footage, solids, text, null and adjustment layers, compositions in compositions; 38 blending modes, track mattes, parents, motion blur; copying, reordering, splitting, trimming, snapping, aligning.
 - **Shapes and masks:** rectangles, ellipses, polygons, stars and a pen, with fills, strokes, dashes and gradients; masks in every mode with feather and expansion; paths change shape over time. Edges are exact at any size.
 - **Time:** stretch, reverse, freeze frame and time remapping with keyframes; markers on compositions and layers.
