@@ -81,7 +81,7 @@ Dependencies only point down: `core` knows nothing about the GPU, `render` knows
 - **Model** is an immutable snapshot on `imbl`. Rendering takes a snapshot without locks; undo keeps old snapshots. Every object has a stable ID.
 - **A frame is a pure function**: `render(snapshot, comp, time, quality) -> texture`. Simulations keep checkpoints so frame 500 is the same when scrubbing and when jumping.
 - **Render graph and cache**: every node hashes its inputs and parameters; a matching hash comes from the cache (VRAM, RAM, disk).
-- **Precision**: working textures are `rgba16float` or `rgba32float`, premultiplied alpha. 8-bit mode is emulated by rounding. `rgba32float` filtering and blending are not on every GPU, so there is a shader fallback.
+- **Precision**: working textures are `rgba16float` or `rgba32float`, premultiplied alpha. 8-bit mode is emulated by rounding. Every pass rounds to the nearest half itself (`stored` in `common.wgsl`), since drivers differ: Apple's cut the rest off. `rgba32float` filtering and blending are not on every GPU, so there is a shader fallback.
 - **Two color modes**: classic gamma-space blending (what users of other tools expect) and linear blending with OCIO.
 - **Layer order**: source, masks, effects, transform, layer styles, matte, blending; with the known exceptions (continuous rasterize, collapse transformations, adjustment layers, 3D layers).
 - **Memory**: a 4K `rgba16float` frame is 66 MB; caches are compressed and capped per level; preview supports 1/2, 1/4 and auto resolution; images larger than the texture limit are tiled.

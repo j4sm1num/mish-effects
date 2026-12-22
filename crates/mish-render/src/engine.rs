@@ -482,6 +482,7 @@ fn pipeline(
         bind_group_layouts: &groups,
         immediate_size: 0,
     });
+    let half = f64::from(u8::from(format == wgpu::TextureFormat::Rgba16Float));
     d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
         layout: Some(&pl),
@@ -494,7 +495,10 @@ fn pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("STORE_HALF", half)],
+                ..Default::default()
+            },
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: None,
@@ -929,6 +933,10 @@ impl Engine {
                 let mut bg = plan.background;
                 if plan.depth == Depth::Eight {
                     bg = bg.map(|v| (v * 255.0 + 0.5).floor() / 255.0);
+                }
+                if format == wgpu::TextureFormat::Rgba16Float {
+                    // As `stored` of the shaders does it.
+                    bg = bg.map(|v| f64::from(mish_gpu::round_to_f16(v as f32)));
                 }
                 clear_only(
                     &mut run.enc,

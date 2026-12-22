@@ -251,5 +251,5 @@ fn fs_blend(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ((bu.flags & 8u) != 0u) {
         m = textureLoad(matte, p, 0);
     }
-    return blend_px(d, s, m, vec2<u32>(p) + bu.origin);
+    return stored(blend_px(d, s, m, vec2<u32>(p) + bu.origin));
 }

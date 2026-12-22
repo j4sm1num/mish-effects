@@ -83,5 +83,5 @@ fn fs_convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ((cu.flags & 32u) != 0u) {
         o = clamp(o, vec4<f32>(0.0), vec4<f32>(1.0));
     }
-    return o;
+    return stored(o);
 }

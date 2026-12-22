@@ -70,7 +70,7 @@ fn fs_paint(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         return under;
     }
     let over = paint(pos.xy) * c;
-    return over + under * (1.0 - over.a);
+    return stored(over + under * (1.0 - over.a));
 }
 
 @fragment

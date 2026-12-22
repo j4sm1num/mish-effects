@@ -128,7 +128,7 @@ fn fs_layer(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         acc = acc / f32(max(lu.n, 1u));
     }
     if ((lu.flags & 1u) != 0u) {
-        return textureLoad(below, ip, 0) * acc.a;
+        return stored(textureLoad(below, ip, 0) * acc.a);
     }
-    return acc;
+    return stored(acc);
 }
