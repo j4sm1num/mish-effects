@@ -162,6 +162,17 @@ pub fn toggle_small(ui: &mut Ui, icon: Icon, on: bool, enabled: bool, tooltip: &
     resp.on_hover_text(tooltip)
 }
 
+/// Mark all the text of a field, so that typing replaces it.
+pub fn select_all(ui: &Ui, field: egui::Id, text: &str) {
+    use egui::text::{CCursor, CCursorRange};
+    if let Some(mut s) = egui::TextEdit::load_state(ui.ctx(), field) {
+        let end = CCursor::new(text.chars().count());
+        s.cursor
+            .set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
+        s.store(ui.ctx(), field);
+    }
+}
+
 /// What leads a list row.
 #[derive(Clone, Copy, Debug)]
 pub enum Lead {
@@ -393,6 +404,13 @@ pub fn shortcut(ui: &mut Ui, c: Chord, color: Color32) -> Response {
         ui.allocate_exact_size(Vec2::new(shortcut_width(ui, c), 16.0), Sense::hover());
     paint_shortcut(ui, rect.left_center(), c, color);
     resp
+}
+
+/// First thing in a menu of [`menu_item`]s, which fill the width there is: no wider than
+/// this, and with submenus lined up with them.
+pub fn menu_frame(ui: &mut Ui, width: f32) {
+    ui.set_max_width(width);
+    ui.spacing_mut().button_padding.x = 8.0;
 }
 
 /// A menu entry: text on the left, its shortcut on the right.

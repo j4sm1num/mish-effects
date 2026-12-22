@@ -138,6 +138,9 @@ mod focus_tests;
 #[cfg(test)]
 mod handle_tests;
 mod navigate;
+mod nesting;
+#[cfg(test)]
+mod nesting_tests;
 mod ops;
 #[cfg(test)]
 mod panel_tests;
@@ -370,7 +373,12 @@ impl MishApp {
                     self.comp_settings_dialog(id);
                 }
             }
-            Action::NewText | Action::NewSolid => self.new_layer(a),
+            Action::NewText | Action::NewSolid | Action::NewAdjustment | Action::NewNull => {
+                self.new_layer(a);
+            }
+            Action::Precompose => self.precompose_dialog(),
+            Action::OpenLayer => self.open_layer(),
+            Action::ReplaceSource => self.replace_source(),
             Action::LayerAbove | Action::LayerBelow => self.step_layer(a == Action::LayerBelow),
             Action::StartHere | Action::EndHere | Action::TrimStart | Action::TrimEnd => {
                 self.retime(a);
@@ -759,7 +767,14 @@ impl MishApp {
             Action::Save | Action::SaveAs | Action::Import | Action::NewComp => s.is_some(),
             Action::Export => self.comp_info().is_some(),
             Action::NewProject | Action::OpenProject => !self.jobs.busy(),
-            Action::CompSettings | Action::NewText | Action::NewSolid => self.comp_info().is_some(),
+            Action::CompSettings
+            | Action::NewText
+            | Action::NewSolid
+            | Action::NewAdjustment
+            | Action::NewNull => self.comp_info().is_some(),
+            Action::Precompose => self.can_precompose(),
+            Action::OpenLayer => self.can_open_layer(),
+            Action::ReplaceSource => self.can_replace(),
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
             Action::Settings
@@ -857,6 +872,7 @@ impl MishApp {
             | Action::Export
             | Action::NewComp
             | Action::WorkspaceSave
+            | Action::Precompose
             | Action::CompSettings => format!("{}…", tr(a.label_key())),
             _ => tr(a.label_key()).to_owned(),
         }
@@ -953,6 +969,16 @@ impl MishApp {
                     let form = form.clone();
                     self.dialog = Dialog::None;
                     self.accept_comp(&form);
+                    return;
+                }
+                o
+            }
+            Dialog::Precompose(form) => {
+                let o = crate::precompose::dialog(ctx, form);
+                if o == Outcome::Accept {
+                    let form = form.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_precompose(&form);
                     return;
                 }
                 o
@@ -1055,6 +1081,7 @@ impl MishApp {
             ui.add_space(12.0);
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button(tr("menu-file"), |ui| {
+                    widgets::menu_frame(ui, 240.0);
                     clicked = clicked.or(self.menu_item(ui, Action::NewProject));
                     clicked = clicked.or(self.menu_item(ui, Action::OpenProject));
                     ui.separator();
@@ -1065,6 +1092,7 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Export));
                 });
                 ui.menu_button(tr("menu-edit"), |ui| {
+                    widgets::menu_frame(ui, 240.0);
                     clicked = clicked.or(self.menu_item(ui, Action::Undo));
                     clicked = clicked.or(self.menu_item(ui, Action::Redo));
                     ui.separator();
@@ -1080,13 +1108,17 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Settings));
                 });
                 ui.menu_button(tr("menu-comp"), |ui| {
+                    widgets::menu_frame(ui, 300.0);
                     clicked = clicked.or(self.menu_item(ui, Action::NewComp));
                     clicked = clicked.or(self.menu_item(ui, Action::CompSettings));
                     clicked = clicked.or(self.menu_item(ui, Action::CompMotionBlur));
                 });
                 ui.menu_button(tr("menu-layer"), |ui| {
+                    widgets::menu_frame(ui, 360.0);
                     clicked = clicked.or(self.menu_item(ui, Action::NewText));
                     clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
+                    clicked = clicked.or(self.menu_item(ui, Action::NewAdjustment));
+                    clicked = clicked.or(self.menu_item(ui, Action::NewNull));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::RenameLayer));
                     ui.menu_button(tr("menu-switches"), |ui| {
@@ -1100,6 +1132,10 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::TrimStart));
                     clicked = clicked.or(self.menu_item(ui, Action::TrimEnd));
                     ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::Precompose));
+                    clicked = clicked.or(self.menu_item(ui, Action::OpenLayer));
+                    clicked = clicked.or(self.menu_item(ui, Action::ReplaceSource));
+                    ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::LayerUp));
                     clicked = clicked.or(self.menu_item(ui, Action::LayerDown));
                     clicked = clicked.or(self.menu_item(ui, Action::LayerTop));
@@ -1109,6 +1145,7 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::LayerBelow));
                 });
                 ui.menu_button(tr("menu-anim"), |ui| {
+                    widgets::menu_frame(ui, 300.0);
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEase));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEaseIn));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEaseOut));
@@ -1124,6 +1161,7 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::KeysLater));
                 });
                 ui.menu_button(tr("menu-view"), |ui| {
+                    widgets::menu_frame(ui, 280.0);
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));
                     clicked = clicked.or(self.menu_item(ui, Action::GraphEditor));
                     clicked = clicked.or(self.menu_item(ui, Action::HideShy));

@@ -22,7 +22,6 @@ pub enum Panel {
     Project,
     Composition,
     Timeline,
-    EffectControls,
     Properties,
     RenderQueue,
     Align,
@@ -35,12 +34,11 @@ pub enum Panel {
 
 impl Panel {
     /// In the order of the Window menu.
-    pub const ALL: [Panel; 12] = [
+    pub const ALL: [Panel; 11] = [
         Panel::Project,
         Panel::Composition,
         Panel::Timeline,
         Panel::Properties,
-        Panel::EffectControls,
         Panel::Align,
         Panel::Character,
         Panel::Paragraph,
@@ -56,7 +54,6 @@ impl Panel {
             Panel::Project => "project",
             Panel::Composition => "composition",
             Panel::Timeline => "timeline",
-            Panel::EffectControls => "effect-controls",
             Panel::Properties => "properties",
             Panel::RenderQueue => "render-queue",
             Panel::Align => "align",
@@ -77,7 +74,6 @@ impl Panel {
             Panel::Project => "panel-project",
             Panel::Composition => "panel-composition",
             Panel::Timeline => "panel-timeline",
-            Panel::EffectControls => "panel-effect-controls",
             Panel::Properties => "panel-properties",
             Panel::RenderQueue => "panel-render-queue",
             Panel::Align => "panel-align",
@@ -249,9 +245,17 @@ fn item_tree(ui: &mut egui::Ui, p: &Project, parent: Option<Id>, depth: usize, t
                     *t.active = Some(*id);
                     *t.selected = Some(*id);
                 }
+                let fits = t
+                    .active
+                    .is_some_and(|open| mish_anim::nesting::can_show(p, open, *id));
                 r.context_menu(|ui| {
                     if ui.button(tr("project-open-comp")).clicked() {
                         *t.active = Some(*id);
+                        ui.close();
+                    }
+                    let add = egui::Button::new(tr("project-add-to-comp"));
+                    if ui.add_enabled(fits, add).clicked() {
+                        t.requests.push(Request::AddToComp(*id));
                         ui.close();
                     }
                     if ui
@@ -511,21 +515,15 @@ impl TabViewer for Panels<'_> {
                     crate::audio_panel::panel(ui, self.meter, sound, &mut self.pending)
                 });
             }
-            (Panel::EffectControls | Panel::Properties, s) => {
+            (Panel::Properties, s) => {
                 let picked = s.and_then(|s| {
                     let id = (*self.active_comp)?;
                     let layer = self.timelines.get(&id)?.selected.iter().next().copied()?;
                     Some((s, id, layer))
                 });
-                match (*tab, picked) {
-                    (_, None) => {
-                        widgets::empty(ui, Icon::Sliders, tr("empty-no-layer-selected"), "")
-                    }
-                    // Effects arrive with the effects phase: say so plainly.
-                    (Panel::EffectControls, Some(_)) => {
-                        widgets::empty(ui, Icon::Sliders, tr("empty-no-effects"), "")
-                    }
-                    (_, Some((s, id, layer))) => {
+                match picked {
+                    None => widgets::empty(ui, Icon::Sliders, tr("empty-no-layer-selected"), ""),
+                    Some((s, id, layer)) => {
                         let p = s.doc.project();
                         let Some(comp) = p.comp(id) else {
                             return;

@@ -4,7 +4,7 @@
 
 use super::columns::{about, has_picture};
 use super::*;
-use mish_anim::parenting;
+use mish_anim::{nesting, parenting};
 use mish_core::layer::{BlendMode, MatteMode, TrackMatte};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub(super) enum Picker {
     Matte,
     Parent,
     Label,
+    /// Another footage item or composition to show.
+    Source,
 }
 
 impl Picker {
@@ -24,6 +26,7 @@ impl Picker {
             Picker::Matte => "column-matte",
             Picker::Parent => "column-parent",
             Picker::Label => "column-label",
+            Picker::Source => "column-source",
         }
     }
 }
@@ -84,6 +87,7 @@ pub(super) fn menu(
         Picker::Matte => matte_menu(ui, cx, l, &layers),
         Picker::Parent => parent_menu(ui, cx, l, &layers),
         Picker::Label => label_menu(ui, st, cx, l, &layers),
+        Picker::Source => source_menu(ui, cx, l, &layers),
     }
 }
 
@@ -251,6 +255,19 @@ fn parent_menu(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, layers: &BTreeSet<Id>) 
     }
 }
 
+/// Entries one below the other, one line each; only those in view are laid out.
+fn long_list(ui: &mut Ui, n: usize, mut entry: impl FnMut(&mut Ui, usize)) {
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .show_rows(ui, ENTRY, n, |ui, seen| {
+            for i in seen {
+                let size = Vec2::new(ui.available_width(), ENTRY);
+                let left = egui::Layout::top_down_justified(egui::Align::Min);
+                ui.allocate_ui_with_layout(size, left, |ui| entry(ui, i));
+            }
+        });
+}
+
 /// "None" and the layers that fit, with their numbers. Returns what was chosen.
 fn layer_list(
     ui: &mut Ui,
@@ -269,26 +286,42 @@ fn layer_list(
         .filter(|(_, (id, l))| fits(*id, l))
         .map(|(i, (id, l))| (i + 1, id, l))
         .collect();
-    egui::ScrollArea::vertical().max_height(320.0).show_rows(
-        ui,
-        ENTRY,
-        layers.len(),
-        |ui, seen| {
-            for (n, id, l) in layers.get(seen).into_iter().flatten() {
-                // One line each, however long the name is.
-                let name: String = l.name.chars().take(40).collect();
-                let size = Vec2::new(ui.available_width(), ENTRY);
-                let left = egui::Layout::top_down_justified(egui::Align::Min);
-                let entry = ui.allocate_ui_with_layout(size, left, |ui| {
-                    ui.radio(now == Some(*id), format!("{n}  {name}"))
-                });
-                if entry.inner.clicked() {
-                    chosen = Some(Some(*id));
-                }
-            }
-        },
-    );
+    long_list(ui, layers.len(), |ui, i| {
+        let (n, id, l) = layers[i];
+        let name: String = l.name.chars().take(40).collect();
+        if ui.radio(now == Some(id), format!("{n}  {name}")).clicked() {
+            chosen = Some(Some(id));
+        }
+    });
     chosen
+}
+
+fn source_menu(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, layers: &BTreeSet<Id>) {
+    let p = cx.project;
+    let mut items: Vec<(&Id, &str)> = p
+        .items
+        .iter()
+        .filter(|(id, _)| nesting::can_show(p, cx.comp_id, **id))
+        .map(|(id, i)| (id, i.name.as_str()))
+        .collect();
+    items.sort_by_key(|(id, name)| (name.to_lowercase(), **id));
+    ui.set_min_width(210.0);
+    if items.is_empty() {
+        ui.weak(tr("source-none"));
+    }
+    let now = l.kind.source_item();
+    let mut chosen = None;
+    long_list(ui, items.len(), |ui, n| {
+        let (id, name) = items[n];
+        let name: String = name.chars().take(40).collect();
+        if ui.radio(now == Some(*id), name).clicked() {
+            chosen = Some(*id);
+        }
+    });
+    if let Some(item) = chosen {
+        let commands = nesting::replace_source(p, cx.comp_id, layers, item);
+        push(cx, "cmd-replace-source", commands);
+    }
 }
 
 fn label_menu(

@@ -30,6 +30,7 @@ pub enum Dialog {
     Update,
     /// A name for the workspace being saved.
     Workspace(String),
+    Precompose(crate::precompose::Form),
 }
 
 /// What to do once the unsaved changes are dealt with.
@@ -194,7 +195,7 @@ impl PartialEq for Dialog {
     }
 }
 
-fn frame(ui_ctx: &egui::Context) -> Frame {
+pub(crate) fn frame(ui_ctx: &egui::Context) -> Frame {
     let p = widgets::palette_of(ui_ctx);
     Frame::new()
         .fill(p.panel)
@@ -209,7 +210,7 @@ fn frame(ui_ctx: &egui::Context) -> Frame {
         })
 }
 
-fn title(ui: &mut Ui, text: &str) {
+pub(crate) fn title(ui: &mut Ui, text: &str) {
     ui.label(
         egui::RichText::new(text)
             .font(FontId::new(15.0, FontFamily::Name(SEMIBOLD.into())))
@@ -217,7 +218,7 @@ fn title(ui: &mut Ui, text: &str) {
     );
 }
 
-fn section(ui: &mut Ui, text: &str) {
+pub(crate) fn section(ui: &mut Ui, text: &str) {
     ui.add_space(8.0);
     ui.label(
         egui::RichText::new(text.to_uppercase())

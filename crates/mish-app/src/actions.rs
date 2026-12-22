@@ -161,6 +161,7 @@ pub fn key_name(k: Key) -> &'static str {
         Key::ArrowRight => "→",
         Key::ArrowUp => "↑",
         Key::ArrowDown => "↓",
+        Key::Quote => "'",
         k => k.symbol_or_name(),
     }
 }
@@ -244,8 +245,13 @@ actions! {
     CompMotionBlur = "comp.motion-blur", Comp, "action-comp-motion-blur";
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
+    NewAdjustment = "layer.new-adjustment", Layer, "action-new-adjustment";
+    NewNull = "layer.new-null", Layer, "action-new-null";
     RenameLayer = "layer.rename", Layer, "action-rename-layer";
     SplitLayer = "layer.split", Layer, "action-split-layer";
+    Precompose = "layer.precompose", Layer, "action-precompose";
+    OpenLayer = "layer.open-composition", Layer, "action-open-layer";
+    ReplaceSource = "layer.replace-source", Layer, "action-replace-source";
     LayerUp = "layer.move-up", Layer, "action-layer-up";
     LayerDown = "layer.move-down", Layer, "action-layer-down";
     LayerTop = "layer.move-to-top", Layer, "action-layer-top";
@@ -373,9 +379,16 @@ impl Action {
             // Compositions: the primary key and Alt, N for new, C for its settings.
             Action::NewComp => keys![Chord::primary(N).alt()],
             Action::CompSettings => keys![Chord::primary(C).alt()],
-            // Layers: the primary key and Alt with the first letter, T for text, S for solid.
+            // Layers: the primary key and Alt with the first letter, T for text, S for solid,
+            // A for adjustment, E for an empty one.
             Action::NewText => keys![Chord::primary(T).alt()],
             Action::NewSolid => keys![Chord::primary(S).alt()],
+            Action::NewAdjustment => keys![Chord::primary(A).alt()],
+            Action::NewNull => keys![Chord::primary(E).alt()],
+            // Into a composition of their own, and into that composition.
+            Action::Precompose => keys![Chord::primary(C).shift()],
+            Action::OpenLayer => keys![Chord::primary(Enter)],
+            Action::ReplaceSource => keys![Chord::primary(V).alt()],
             // B for the blade that cuts a layer in two.
             Action::SplitLayer => keys![Chord::primary(B)],
             Action::RenameLayer => keys![Chord::key(F2)],

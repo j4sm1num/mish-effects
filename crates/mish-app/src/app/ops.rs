@@ -3,6 +3,7 @@
 //! unsaved changes, dropped files and closing.
 
 use super::MishApp;
+use crate::actions::Action;
 use crate::dialogs::{After, CompForm, Dialog};
 use crate::files;
 use crate::i18n::{tr, trf};
@@ -10,7 +11,6 @@ use crate::panels::Request;
 use crate::session::{NotSaved, Session};
 use mish_core::command::Command;
 use mish_core::project::{CompSettings, ItemKind};
-use mish_core::time::FrameRate;
 use mish_core::{Id, Time};
 use std::path::{Path, PathBuf};
 
@@ -294,65 +294,74 @@ impl MishApp {
         }
     }
 
-    /// A new text or solid layer on top of the active composition, the length of the
-    /// composition, centred, and selected.
-    pub(super) fn new_layer(&mut self, a: crate::actions::Action) {
+    /// A new text, solid, adjustment or null layer in the active composition, as long as it,
+    /// centred, above the selected layers, and selected.
+    pub(super) fn new_layer(&mut self, a: Action) {
         use mish_core::layer::{Layer, LayerKind, props};
         use mish_core::property::path;
         use mish_core::value::Value;
-        let (Some(s), Some(comp)) = (&mut self.session, self.active_comp) else {
+        let (Some(s), Some(comp)) = (&self.session, self.active_comp) else {
             return;
         };
-        let p = s.doc.project();
-        let Some(c) = p.comp(comp) else {
+        let Some(c) = s.doc.project().comp(comp) else {
             return;
         };
         let cs = c.settings.clone();
         let (w, h) = (f64::from(cs.width), f64::from(cs.height));
-        let mut layer = if a == crate::actions::Action::NewText {
-            let text = tr("text-default");
-            let mut l = Layer::text(
-                text,
-                text,
-                mish_text::DEFAULT_FONT,
-                (h / 8.0).round().max(8.0),
-                Time::ZERO,
-                cs.duration,
-            );
-            // Titles are centred: the origin on the baseline's middle.
-            if let Some(j) = l.props.get_mut(&path(&[props::TEXT, props::JUSTIFY])) {
-                j.value = Value::Enum(1);
-            }
-            l
-        } else {
-            let n = c
-                .layers
-                .values()
-                .filter(|l| matches!(l.kind, LayerKind::Solid { .. }))
-                .count()
-                + 1;
-            const COLORS: [[f64; 4]; 6] = [
-                [0.85, 0.32, 0.27, 1.0],
-                [0.92, 0.62, 0.22, 1.0],
-                [0.30, 0.62, 0.58, 1.0],
-                [0.30, 0.45, 0.78, 1.0],
-                [0.55, 0.42, 0.76, 1.0],
-                [0.90, 0.90, 0.88, 1.0],
-            ];
-            let mut l = Layer::new(
-                trf("solid-default-name", &[("n", (n as i64).into())]),
-                LayerKind::Solid {
-                    color: COLORS[(n - 1) % COLORS.len()],
-                    width: cs.width,
-                    height: cs.height,
-                },
-                Time::ZERO,
-                cs.duration,
-            );
+        let whole = |name: String, color: [f64; 4]| {
+            let kind = LayerKind::Solid {
+                color,
+                width: cs.width,
+                height: cs.height,
+            };
+            let mut l = Layer::new(name, kind, Time::ZERO, cs.duration);
             if let Some(a) = l.props.get_mut(&path(&[props::TRANSFORM, props::ANCHOR])) {
                 a.value = Value::Vec3([w / 2.0, h / 2.0, 0.0]);
             }
             l
+        };
+        let mut layer = match a {
+            Action::NewText => {
+                let text = tr("text-default");
+                let mut l = Layer::text(
+                    text,
+                    text,
+                    mish_text::DEFAULT_FONT,
+                    (h / 8.0).round().max(8.0),
+                    Time::ZERO,
+                    cs.duration,
+                );
+                // Titles are centred: the origin on the baseline's middle.
+                if let Some(j) = l.props.get_mut(&path(&[props::TEXT, props::JUSTIFY])) {
+                    j.value = Value::Enum(1);
+                }
+                l
+            }
+            Action::NewNull => {
+                let name = self.layer_name(comp, "null-default-name");
+                Layer::new(name, LayerKind::Null, Time::ZERO, cs.duration)
+            }
+            Action::NewAdjustment => {
+                let mut l = whole(self.layer_name(comp, "adjustment-default-name"), [1.0; 4]);
+                l.switches.adjustment = true;
+                l
+            }
+            _ => {
+                let solid = |l: &&Layer| {
+                    matches!(l.kind, LayerKind::Solid { .. }) && !l.switches.adjustment
+                };
+                let n = c.layers.values().filter(solid).count();
+                const COLORS: [[f64; 4]; 6] = [
+                    [0.85, 0.32, 0.27, 1.0],
+                    [0.92, 0.62, 0.22, 1.0],
+                    [0.30, 0.62, 0.58, 1.0],
+                    [0.30, 0.45, 0.78, 1.0],
+                    [0.55, 0.42, 0.76, 1.0],
+                    [0.90, 0.90, 0.88, 1.0],
+                ];
+                let name = self.layer_name(comp, "solid-default-name");
+                whole(name, COLORS[n % COLORS.len()])
+            }
         };
         if let Some(pos) = layer
             .props
@@ -360,17 +369,7 @@ impl MishApp {
         {
             pos.value = Value::Vec3([w / 2.0, h / 2.0, 0.0]);
         }
-        let id = p.peek_id();
-        s.apply_in(
-            Command::AddLayer {
-                comp,
-                id,
-                index: 0,
-                layer: Box::new(layer),
-            },
-            None,
-        );
-        self.timelines.entry(comp).or_default().choose([id]);
+        self.insert_layer(comp, layer);
     }
 
     /// Requests from the panels that need the whole window.
@@ -451,42 +450,6 @@ impl MishApp {
         if s.doc.project().comp(comp).is_some() {
             self.active_comp = Some(comp);
         }
-    }
-
-    /// The footage as the top layer of the active composition, from the current frame.
-    fn add_to_comp(&mut self, item: Id) {
-        let (Some(s), Some(comp)) = (&mut self.session, self.active_comp) else {
-            return;
-        };
-        let p = s.doc.project();
-        let (Some(it), Some(c)) = (p.items.get(&item), p.comp(comp)) else {
-            return;
-        };
-        let ItemKind::Footage(f) = &it.kind else {
-            return;
-        };
-        let Some(m) = f.meta.clone() else {
-            return;
-        };
-        let mut layer = mish_media::source::footage_layer(&it.name, item, &m, &c.settings);
-        // Start where the playhead is.
-        let fr: FrameRate = c.settings.frame_rate;
-        let at = fr.frame_to_time(self.times.get(&comp).copied().unwrap_or(0));
-        let len = Time(layer.out_point.0 - layer.in_point.0);
-        layer.start_time = at;
-        layer.in_point = at;
-        layer.out_point = Time(at.0.saturating_add(len.0)).min(c.settings.duration);
-        let id = p.peek_id();
-        s.apply_in(
-            Command::AddLayer {
-                comp,
-                id,
-                index: 0,
-                layer: Box::new(layer),
-            },
-            None,
-        );
-        self.timelines.entry(comp).or_default().choose([id]);
     }
 
     /// Files dropped on the window: a project opens, anything else is imported.

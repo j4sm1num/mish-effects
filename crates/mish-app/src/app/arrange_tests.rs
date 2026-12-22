@@ -13,9 +13,9 @@ use mish_core::layer::{Layer, LayerKind, Switch, props};
 use mish_core::property::{Keyframe, path};
 use mish_core::{Command, FrameRate, Id, LayerRef, Time, Value};
 
-const COMP: Id = Id(1);
-const A: Id = Id(2);
-const B: Id = Id(3);
+pub(super) const COMP: Id = Id(1);
+pub(super) const A: Id = Id(2);
+pub(super) const B: Id = Id(3);
 const C: Id = Id(4);
 
 fn at(layer: Id) -> LayerRef {
@@ -32,7 +32,7 @@ fn rate() -> FrameRate {
 
 /// Layers A, B and C from the top, all of the composition long. Opacity of A has keyframes
 /// at frames 10 and 20.
-fn window() -> Harness<'static, MishApp> {
+pub(super) fn window() -> Harness<'static, MishApp> {
     let mut s = Session::untitled();
     let settings = crate::dialogs::default_comp();
     let end = settings.duration;
@@ -79,9 +79,9 @@ fn window() -> Harness<'static, MishApp> {
     h
 }
 
-type Window = Harness<'static, MishApp>;
+pub(super) type Window = Harness<'static, MishApp>;
 
-fn press(h: &mut Window, m: Modifiers, key: Key) {
+pub(super) fn press(h: &mut Window, m: Modifiers, key: Key) {
     h.key_press_modifiers(m, key);
     h.run_steps(3);
 }
@@ -98,13 +98,13 @@ fn paste(h: &mut Window) {
     clipboard(h, Event::Paste("anything".into()));
 }
 
-fn comp(h: &Window) -> &mish_core::Comp {
+pub(super) fn comp(h: &Window) -> &mish_core::Comp {
     let s = h.state().session.as_ref().expect("session");
     s.doc.project().comp(COMP).expect("comp")
 }
 
 /// Names from the top; the selected ones in brackets.
-fn stack(h: &Window) -> String {
+pub(super) fn stack(h: &Window) -> String {
     let st = h.state().timelines.get(&COMP);
     let on = |id: &Id| st.is_some_and(|t| t.selected.contains(id));
     let name = |(id, l): (Id, &Layer)| {
@@ -118,7 +118,7 @@ fn stack(h: &Window) -> String {
     names.join(" ")
 }
 
-fn select(h: &mut Window, ids: &[Id]) {
+pub(super) fn select(h: &mut Window, ids: &[Id]) {
     let st = h.state_mut().timelines.entry(COMP).or_default();
     st.choose(ids.iter().copied());
     h.run_steps(2);

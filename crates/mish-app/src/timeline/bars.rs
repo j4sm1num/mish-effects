@@ -116,6 +116,10 @@ pub(super) fn bar_ui(
         if resp.clicked() {
             select(st, id, rows, ui.input(|i| i.modifiers));
         }
+        // Into the composition the layer shows.
+        if resp.double_clicked() && matches!(l.kind, mish_core::LayerKind::Comp { .. }) {
+            *cx.run = Some(Action::OpenLayer);
+        }
         if resp.drag_started()
             && let Some(q) = ui.input(|i| i.pointer.press_origin())
         {

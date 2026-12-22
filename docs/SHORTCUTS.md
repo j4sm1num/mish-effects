@@ -66,8 +66,13 @@ fails when it is out of date.
 |---|---|---|
 | New Text Layer | `⌥⌘T` | `Ctrl+Alt+T` |
 | New Solid Layer | `⌥⌘S` | `Ctrl+Alt+S` |
+| New Adjustment Layer | `⌥⌘A` | `Ctrl+Alt+A` |
+| New Null Layer | `⌥⌘E` | `Ctrl+Alt+E` |
 | Rename Layer | `F2` | `F2` |
 | Split Layer at Current Frame | `⌘B` | `Ctrl+B` |
+| Precompose | `⇧⌘C` | `Ctrl+Shift+C` |
+| Open Composition of Layer | `⌘Enter` | `Ctrl+Enter` |
+| Replace Source with Project Selection | `⌥⌘V` | `Ctrl+Alt+V` |
 | Move Layer Up | `⌥↑` | `Alt+↑` |
 | Move Layer Down | `⌥↓` | `Alt+↓` |
 | Move Layer to Top | `⌥⇧↑` | `Shift+Alt+↑` |
@@ -112,8 +117,8 @@ fails when it is out of date.
 | Graph Editor | `G` | `G` |
 | Hide Shy Layers |  |  |
 | Transparency Grid | `⇧⌘T` | `Ctrl+Shift+T` |
-| Grid | `⌘Quote` | `Ctrl+Quote` |
-| Safe Zones | `⌥⌘Quote` | `Ctrl+Alt+Quote` |
+| Grid | `⌘'` | `Ctrl+'` |
+| Safe Zones | `⌥⌘'` | `Ctrl+Alt+'` |
 | Rulers and Guides | `⌘R` | `Ctrl+R` |
 | Region of Interest | `⇧⌘R` | `Ctrl+Shift+R` |
 | Take Snapshot | `⇧⌘P` | `Ctrl+Shift+P` |

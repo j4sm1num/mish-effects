@@ -24,6 +24,7 @@ mod panels;
 #[cfg(test)]
 mod perf;
 mod playback;
+mod precompose;
 mod preview_panel;
 mod properties;
 mod queue;

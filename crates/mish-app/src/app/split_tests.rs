@@ -96,7 +96,7 @@ fn a_layer_is_split_at_the_current_frame_and_joined_by_undo() {
     h.run_steps(4);
     // The menu opens at the top; the button of the same name is in the timeline.
     h.get_all_by_label_contains("Split Layer at Current Frame")
-        .find(|n| n.rect().top() < 200.0)
+        .find(|n| n.rect().top() < 400.0)
         .expect("the menu item")
         .click();
     h.run_steps(4);

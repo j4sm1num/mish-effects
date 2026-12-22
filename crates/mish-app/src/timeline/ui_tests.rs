@@ -106,7 +106,7 @@ fn harness(w: World) -> Harness<'static, World> {
 /// The x of a frame and the y of a row, from the same geometry `show` uses.
 fn aim(w: &World, frame: f64, row: usize) -> egui::Pos2 {
     let a = w.area;
-    let list_w = LIST.min(a.width() * 0.6);
+    let list_w = columns::layout(a.width(), &w.columns).width;
     let left = a.left() + list_w + 1.0;
     let ppf = w.st.px_per_frame;
     let x = left + ((frame - w.st.start) as f32) * ppf;
@@ -204,6 +204,56 @@ fn selected_layers_move_and_trim_together() {
     assert_eq!(frames(h.state(), 5), [5, 55, 5]);
     assert_eq!(frames(h.state(), 1), [10, 50, 10]);
     assert_eq!(h.state().st.selected, [Id(5)].into());
+}
+
+#[test]
+fn composition_layers_open_and_sources_are_replaced() {
+    let mut w = solids(2);
+    let inner = w.doc.project().peek_id();
+    let settings = w.doc.project().comp(COMP).expect("comp").settings.clone();
+    for c in [
+        Command::AddComp {
+            id: inner,
+            name: "Inner".into(),
+            parent: None,
+            settings,
+        },
+        Command::SetLayerKind {
+            at: at(2),
+            kind: LayerKind::Comp { item: inner },
+        },
+    ] {
+        w.doc.apply(c).expect("applies");
+    }
+    let mut h = harness(w);
+    h.run_steps(2);
+    let bar = aim(h.state(), 20.0, 0);
+    double_click(&mut h, bar);
+    assert_eq!(h.state_mut().run.take(), None, "a solid has no inside");
+    let bar = aim(h.state(), 20.0, 1);
+    double_click(&mut h, bar);
+    assert_eq!(h.state_mut().run.take(), Some(Action::OpenLayer));
+
+    // Room for the whole menu.
+    h.set_size(Vec2::new(1180.0, 900.0));
+    h.run_steps(2);
+    let name = name_at(h.state(), 0);
+    h.hover_at(name);
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: name,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+    click(&mut h, "Replace Source");
+    assert!(h.query_by_label("Main").is_none(), "not the one it is in");
+    click(&mut h, "Inner");
+    assert_eq!(layer(&h, 1).kind, LayerKind::Comp { item: inner });
+    assert_eq!(layer(&h, 1).name, "Layer 1", "its own name stays");
 }
 
 /// The name of a row, and the line above it.

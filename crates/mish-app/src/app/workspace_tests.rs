@@ -85,10 +85,10 @@ fn workspaces_open_from_the_menu_and_the_keyboard() {
 #[test]
 fn panels_are_hidden_and_shown_from_the_menu() {
     let mut h = window();
-    toggle(&mut h, "Effect Controls");
-    assert!(!now(&h).has(Panel::EffectControls));
-    toggle(&mut h, "Effect Controls");
-    assert!(now(&h).has(Panel::EffectControls));
+    toggle(&mut h, "Properties");
+    assert!(!now(&h).has(Panel::Properties));
+    toggle(&mut h, "Properties");
+    assert!(now(&h).has(Panel::Properties));
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Num0);
     h.run_steps(3);
     assert_eq!(now(&h), Preset::Standard.workspace());

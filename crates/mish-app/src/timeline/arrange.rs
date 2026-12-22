@@ -110,7 +110,13 @@ pub(super) fn name_ui(
 /// What can be done with the selected layers.
 fn row_menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &Layer) {
     const ITEMS: [&[Action]; 3] = [
-        &[Action::RenameLayer, Action::Duplicate, Action::SplitLayer],
+        &[
+            Action::RenameLayer,
+            Action::Duplicate,
+            Action::SplitLayer,
+            Action::Precompose,
+            Action::OpenLayer,
+        ],
         &[Action::Cut, Action::Copy, Action::Paste, Action::Delete],
         &[
             Action::LayerUp,
@@ -119,14 +125,18 @@ fn row_menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &L
             Action::LayerBottom,
         ],
     ];
-    // Items fill what there is, which is most of the window here.
-    ui.set_max_width(280.0);
+    widgets::menu_frame(ui, 280.0);
     for (n, group) in ITEMS.iter().enumerate() {
         if n > 0 {
             ui.separator();
         }
         for a in *group {
-            let ready = *a != Action::Paste || cx.can_paste;
+            let ready = match a {
+                Action::Paste => cx.can_paste,
+                Action::OpenLayer => matches!(l.kind, mish_core::LayerKind::Comp { .. }),
+                Action::Precompose => !l.switches.lock,
+                _ => true,
+            };
             let keys = cx.keymap.first(*a);
             if widgets::menu_item(ui, tr(a.label_key()), keys, ready).clicked() {
                 *cx.run = Some(*a);
@@ -135,10 +145,16 @@ fn row_menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &L
         }
     }
     ui.separator();
-    for what in Picker::COLUMNS.into_iter().chain([Picker::Label]) {
-        let ready = !l.switches.lock
-            && (matches!(what, Picker::Parent | Picker::Label)
-                || columns::has_picture(cx.project, l));
+    for what in Picker::COLUMNS
+        .into_iter()
+        .chain([Picker::Label, Picker::Source])
+    {
+        let fits = match what {
+            Picker::Parent | Picker::Label => true,
+            Picker::Source => mish_anim::nesting::is_replaceable(l),
+            Picker::Blend | Picker::Matte => columns::has_picture(cx.project, l),
+        };
+        let ready = fits && !l.switches.lock;
         ui.add_enabled_ui(ready, |ui| {
             ui.menu_button(tr(what.name_key()), |ui| {
                 menus::menu(ui, st, cx, id, l, what);
@@ -174,12 +190,7 @@ fn name_field(
     crate::focus::name(&resp, &label);
     if std::mem::take(&mut r.fresh) {
         resp.request_focus();
-        if let Some(mut s) = egui::TextEdit::load_state(ui.ctx(), edit) {
-            let end = egui::text::CCursor::new(r.text.chars().count());
-            let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), end);
-            s.cursor.set_char_range(Some(all));
-            s.store(ui.ctx(), edit);
-        }
+        widgets::select_all(ui, edit, &r.text);
         return;
     }
     if resp.has_focus() {
