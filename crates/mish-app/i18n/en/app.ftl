@@ -128,3 +128,25 @@ size-square = Square
 size-vertical = Vertical 9:16
 size-4-5 = Portrait 4:5
 size-custom = Custom
+
+size-mb = { $n } MB
+size-gb = { $n } GB
+
+dialog-replace-title = Choose a file
+dialog-find-title = Where to look for the missing files
+dialog-collect-title = Where to put the folder with the project
+
+status-replaced = File replaced
+status-finding = Looking for the missing files…
+status-found = Found { $n } of { $all } missing files
+status-collecting = Copying files: { $percent } %
+status-collected = Copied { $n ->
+        [one] { $n } file
+       *[other] { $n } files
+    }, { $size }: { $path }
+status-collect-missing = { $n ->
+        [one] { $n } file was not found
+       *[other] { $n } files were not found
+    }
+status-collect-stopped = Copying stopped, the new folder is removed
+status-collect-failed = The project was not collected: { $why }

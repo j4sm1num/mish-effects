@@ -245,6 +245,11 @@ actions! {
     Import = "file.import", File, "action-import";
     ImportFolder = "file.import-folder", File, "action-import-folder";
     NewFolder = "file.new-folder", File, "action-new-folder";
+    FootageSettings = "footage.settings", File, "action-footage-settings";
+    ReplaceFootage = "footage.replace", File, "action-replace-footage";
+    UseProxy = "footage.use-proxy", File, "action-use-proxy";
+    FindMissing = "file.find-missing", File, "action-find-missing";
+    Collect = "file.collect", File, "action-collect";
     Export = "file.export", File, "action-export";
     NewComp = "comp.new", Comp, "action-new-comp";
     CompSettings = "comp.settings", Comp, "action-comp-settings";
@@ -410,6 +415,11 @@ impl Action {
             Action::Import => keys![Chord::primary(I)],
             Action::ImportFolder => keys![Chord::primary(I).shift()],
             Action::NewFolder => keys![Chord::primary(N).shift()],
+            // J for how the footage is judged: rate, transparency, colour.
+            Action::FootageSettings => keys![Chord::primary(J)],
+            Action::ReplaceFootage | Action::UseProxy | Action::FindMissing | Action::Collect => {
+                keys![]
+            }
             Action::Export => keys![Chord::primary(E)],
             // Compositions: the primary key and Alt, N for new, C for its settings.
             Action::NewComp => keys![Chord::primary(N).alt()],

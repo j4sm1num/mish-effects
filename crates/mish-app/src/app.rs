@@ -6,6 +6,7 @@
 use crate::actions::{ClipboardKeys, Keymap};
 use crate::dialogs::{self, After, Dialog};
 use crate::files::Jobs;
+use crate::gone::Gone;
 use crate::i18n::{self, Lang, tr};
 use crate::panels::{Panel, Panels};
 use crate::playback::Playback;
@@ -21,6 +22,7 @@ use crate::workspace::{Preset, Workspace};
 use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke};
 use egui_dock::{DockArea, DockState};
 use mish_core::Id;
+use mish_core::project::ItemKind;
 use mish_project::store::Store;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -74,6 +76,7 @@ pub const SHOWABLE: &[&str] = &[
     "info",
     "audio",
     "preview",
+    "footage",
 ];
 
 pub struct MishApp {
@@ -114,6 +117,8 @@ pub struct MishApp {
     generation: u64,
     /// The item selected in the Project panel.
     project: ProjectState,
+    /// Files of the project that are not there.
+    gone: Gone,
     ctx: egui::Context,
     playback: Option<Playback>,
     /// Project revision the playback was last given.
@@ -157,6 +162,9 @@ mod film_tests;
 mod flow_tests;
 #[cfg(test)]
 mod focus_tests;
+mod footage;
+#[cfg(test)]
+mod footage_tests;
 #[cfg(test)]
 mod handle_tests;
 mod items;
@@ -292,6 +300,14 @@ impl MishApp {
             ))),
             Some("unsaved") => Dialog::Unsaved(After::Quit),
             Some("graph" | "speed") => Dialog::None,
+            Some("footage") => launch.session.as_ref().map_or(Dialog::None, |s| {
+                let p = s.doc.project();
+                let first = p
+                    .items
+                    .iter()
+                    .find(|(_, i)| matches!(i.kind, ItemKind::Footage(_)));
+                first.map_or(Dialog::None, |(id, _)| footage::settings_of(p, &[*id], *id))
+            }),
             _ if shown.is_some() => Dialog::None,
             _ if launch.in_use.is_some() => Dialog::InUse(launch.in_use.unwrap_or_default()),
             _ if settings.answered() => Dialog::None,
@@ -338,6 +354,7 @@ impl MishApp {
             allow_close: false,
             generation: 0,
             project: ProjectState::default(),
+            gone: Gone::default(),
             ctx: cc.egui_ctx.clone(),
             playback: None,
             played_revision: 0,
@@ -473,6 +490,11 @@ impl eframe::App for MishApp {
             .frame(bar(true))
             .show_separator_line(false)
             .show(ui, |ui| self.status_bar(ui));
+        if let Some(s) = &self.session {
+            let (doc, project) = (&s.doc, self.generation);
+            self.gone
+                .follow(&ctx, doc.project(), project, doc.revision());
+        }
         let dock_style = theme::dock_style(&ctx, self.theme());
         self.probe.wanted = std::mem::take(&mut self.probe.drawn);
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
@@ -489,6 +511,7 @@ impl eframe::App for MishApp {
             timelines: &mut self.timelines,
             generation: self.generation,
             project: &mut self.project,
+            gone: &self.gone,
             requests: Vec::new(),
             playing: self.playback.is_some(),
             queue: &mut self.queue,

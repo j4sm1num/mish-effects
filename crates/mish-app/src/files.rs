@@ -5,13 +5,17 @@
 
 use crate::i18n::tr;
 use crate::session::{Access, OpenError, Session};
+use mish_core::frames::{frame_number, is_picture, sequence_frame_path};
 use mish_core::project::Footage;
-use mish_core::{FrameRate, Id};
+use mish_core::{FrameRate, Id, Project};
 use mish_media::client::{MediaClient, OpenOptions};
 use mish_media::sequences::{self, Found};
-use mish_media::source::sequence_frame_path;
+use mish_project::collect::CollectReport;
+use mish_project::relink;
 use mish_project::store::Store;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 /// File types offered for import, by extension.
@@ -75,6 +79,37 @@ pub fn pick_media() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+pub fn pick_folder(title: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title(tr(title)).pick_folder()
+}
+
+/// A file to show in place of `old`, looked for where that one is.
+pub fn pick_replacement(old: &str) -> Option<PathBuf> {
+    let mut d = rfd::FileDialog::new()
+        .set_title(tr("dialog-replace-title"))
+        .add_filter(tr("dialog-filter-media"), MEDIA)
+        .add_filter(tr("dialog-filter-all"), &["*"]);
+    // System dialogs do not take the long form of Windows paths.
+    let old = Path::new(old.strip_prefix(r"\\?\").unwrap_or(old));
+    if let Some(dir) = old.parent().filter(|d| d.is_dir()) {
+        d = d.set_directory(dir);
+    }
+    d.pick_file()
+}
+
+/// The proxy of footage: for a sequence of pictures the file that has the number of its
+/// first frame, whichever frame was chosen.
+pub fn first_frame(file: &Path, f: &Footage) -> String {
+    let number = Path::new(&f.path);
+    let number = frame_number(number).and_then(|(_, n, _)| n.parse().ok());
+    let first = number
+        .filter(|_| f.sequence.is_some() && is_picture(file))
+        .and_then(|n| sequence_frame_path(file, n))
+        .filter(|p| p.exists());
+    let file = first.as_deref().unwrap_or(file);
+    file.to_string_lossy().into_owned()
+}
+
 pub fn pick_folders() -> Vec<PathBuf> {
     rfd::FileDialog::new()
         .set_title(tr("dialog-import-folder-title"))
@@ -95,6 +130,8 @@ pub struct Entry {
 /// What there is to import: files and the folders they were in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
+    /// The item that shows the one file from now on; none to add items.
+    pub replace: Option<Id>,
     /// The folder of the project that everything goes into.
     pub into: Option<Id>,
     /// Names of the folders, each with the one it is in, which comes before it.
@@ -257,6 +294,7 @@ pub struct Imported {
 
 /// Everything read for one import.
 pub struct Batch {
+    pub replace: Option<Id>,
     pub into: Option<Id>,
     pub folders: Vec<(String, Option<usize>)>,
     pub files: Vec<Imported>,
@@ -269,6 +307,42 @@ pub enum Done {
     /// What there is to import.
     Found(Plan),
     Imported(Batch),
+    /// Files that were missing, where they are now, and how many were missing.
+    Relinked(Vec<relink::Found>, usize),
+    Collected(Result<CollectReport, NotCollected>),
+}
+
+/// Why a project was not collected.
+pub enum NotCollected {
+    Stopped,
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Progress {
+    pub done: u64,
+    pub all: u64,
+}
+
+/// Files being copied, seen from the window.
+#[derive(Debug, Default)]
+pub struct Copying {
+    done: AtomicU64,
+    all: AtomicU64,
+    stop: AtomicBool,
+}
+
+impl Copying {
+    pub fn now(&self) -> Progress {
+        Progress {
+            done: self.done.load(Ordering::Relaxed),
+            all: self.all.load(Ordering::Relaxed),
+        }
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Background work started from the interface.
@@ -277,6 +351,7 @@ pub struct Jobs {
     rx: Receiver<Done>,
     ctx: egui::Context,
     running: usize,
+    copying: Option<Arc<Copying>>,
 }
 
 impl Jobs {
@@ -287,6 +362,7 @@ impl Jobs {
             rx,
             ctx,
             running: 0,
+            copying: None,
         }
     }
 
@@ -354,6 +430,49 @@ impl Jobs {
         self.spawn(move || Done::Found(Plan::look(paths, into)));
     }
 
+    /// Look at a file that an item is to show from now on.
+    pub fn look_to_replace(&mut self, file: PathBuf, item: Id) {
+        self.spawn(move || {
+            let mut plan = Plan::look(vec![file], None);
+            plan.replace = Some(item);
+            Done::Found(plan)
+        });
+    }
+
+    /// Look for the missing files of a project under a folder.
+    pub fn relink(&mut self, project: Project, folder: PathBuf) {
+        self.spawn(move || {
+            let lost = relink::missing(&project).len();
+            Done::Relinked(relink::search(&project, &[folder]), lost)
+        });
+    }
+
+    /// Copy a project with its files into a new folder in `parent`.
+    pub fn collect(&mut self, project: Project, name: String, parent: PathBuf) {
+        let copying = Arc::new(Copying::default());
+        self.copying = Some(copying.clone());
+        self.spawn(move || {
+            let mut on = |done, all| {
+                copying.done.store(done, Ordering::Relaxed);
+                copying.all.store(all, Ordering::Relaxed);
+                !copying.stop.load(Ordering::Relaxed)
+            };
+            let r = mish_project::collect::collect_new(&project, &name, &parent, &mut on);
+            Done::Collected(r.map_err(|e| {
+                if copying.stop.load(Ordering::Relaxed) {
+                    NotCollected::Stopped
+                } else {
+                    NotCollected::Failed(e.to_string())
+                }
+            }))
+        });
+    }
+
+    /// The copying that goes on now.
+    pub fn collecting(&self) -> Option<&Copying> {
+        self.copying.as_deref()
+    }
+
     /// Read media files for import. `managed`: the project manages colour, so files'
     /// colour tags are used. `rate` is how fast sequences play.
     pub fn import(&mut self, plan: Plan, managed: bool, rate: FrameRate) {
@@ -381,6 +500,7 @@ impl Jobs {
                 result: Err(why),
             }));
             Done::Imported(Batch {
+                replace: plan.replace,
                 into: plan.into,
                 folders: plan.folders,
                 files,
@@ -392,6 +512,9 @@ impl Jobs {
     pub fn poll(&mut self) -> Vec<Done> {
         let done: Vec<Done> = self.rx.try_iter().collect();
         self.running = self.running.saturating_sub(done.len());
+        if done.iter().any(|d| matches!(d, Done::Collected(_))) {
+            self.copying = None;
+        }
         done
     }
 }

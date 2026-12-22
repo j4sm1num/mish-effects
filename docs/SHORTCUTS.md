@@ -38,6 +38,11 @@ fails when it is out of date.
 | Import | `⌘I` | `Ctrl+I` |
 | Import Folder | `⇧⌘I` | `Ctrl+Shift+I` |
 | New Folder | `⇧⌘N` | `Ctrl+Shift+N` |
+| Footage Settings | `⌘J` | `Ctrl+J` |
+| Replace File |  |  |
+| Use Proxy |  |  |
+| Find Missing Files |  |  |
+| Collect Project with Files |  |  |
 | Export | `⌘E` | `Ctrl+E` |
 
 ### Edit

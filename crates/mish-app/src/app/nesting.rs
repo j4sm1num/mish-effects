@@ -200,8 +200,8 @@ fn layer_of(p: &Project, comp: Id, item: Id) -> Option<Layer> {
     let it = p.items.get(&item)?;
     match &it.kind {
         ItemKind::Footage(f) => {
-            let m = f.meta.as_ref()?;
-            Some(mish_media::source::footage_layer(&it.name, item, m, into))
+            f.meta.as_ref()?;
+            Some(mish_media::source::footage_layer(&it.name, item, f, into))
         }
         ItemKind::Comp(c) if nesting::can_show(p, comp, item) => {
             Some(nesting::comp_layer(&it.name, item, &c.settings, into))

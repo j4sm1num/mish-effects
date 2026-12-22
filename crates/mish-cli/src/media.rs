@@ -68,11 +68,7 @@ pub fn import(
             .ok_or("no such composition")?
             .settings
             .clone();
-        let meta = footage
-            .meta
-            .clone()
-            .unwrap_or_else(|| mish_media::source::meta(&info));
-        let layer = mish_media::source::footage_layer(&name, item, &meta, &c);
+        let layer = mish_media::source::footage_layer(&name, item, &footage, &c);
         let id = doc.project().peek_id();
         doc.apply(Command::AddLayer {
             comp,

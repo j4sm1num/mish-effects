@@ -126,3 +126,9 @@ action-back-10 = Back 10 Frames
 action-forward-10 = Forward 10 Frames
 action-first-frame = First Frame
 action-last-frame = Last Frame
+
+action-footage-settings = Footage Settings
+action-replace-footage = Replace File
+action-use-proxy = Use Proxy
+action-find-missing = Find Missing Files
+action-collect = Collect Project with Files

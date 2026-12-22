@@ -52,6 +52,7 @@ impl MishApp {
                 ui.add_space(8.0);
                 ui.label(egui::RichText::new(text).size(11.0).color(p.text));
             }
+            self.collecting(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let version = trf(
                     "status-version",

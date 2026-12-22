@@ -2,15 +2,10 @@
 //! Finding image sequences: pictures whose names differ only in a number that goes up by
 //! one, such as `shot_0001.png`, `shot_0002.png`.
 
-use crate::source::{frame_number, sequence_frame_path};
+use mish_core::frames::{frame_number, is_picture, sequence_frame_path};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-
-/// File types that hold one picture.
-const PICTURES: [&str; 9] = [
-    "png", "jpg", "jpeg", "tif", "tiff", "dpx", "exr", "webp", "bmp",
-];
 
 /// Fewer pictures in a row are not taken for a sequence: photos have such names too.
 pub const MIN_FRAMES: usize = 3;
@@ -24,12 +19,6 @@ pub enum Found {
         /// First and last frame number.
         range: [u32; 2],
     },
-}
-
-fn is_picture(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| PICTURES.iter().any(|p| e.eq_ignore_ascii_case(p)))
 }
 
 /// Digits in the number of the next frame: `09` is followed by `10`, and `9` too.

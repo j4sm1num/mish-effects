@@ -136,3 +136,23 @@ size-square = Квадрат
 size-vertical = Вертикальное 9:16
 size-4-5 = Портрет 4:5
 size-custom = Свой
+
+size-mb = { $n } МБ
+size-gb = { $n } ГБ
+
+dialog-replace-title = Выберите файл
+dialog-find-title = Где искать потерянные файлы
+dialog-collect-title = Куда положить папку с проектом
+
+status-replaced = Файл заменён
+status-finding = Поиск потерянных файлов…
+status-found = Найдено потерянных файлов: { $n } из { $all }
+status-collecting = Копирование файлов: { $percent } %
+status-collected = Скопировано: { $n ->
+        [one] { $n } файл
+        [few] { $n } файла
+       *[many] { $n } файлов
+    }, { $size }: { $path }
+status-collect-missing = Не найдено файлов: { $n }
+status-collect-stopped = Копирование остановлено, новая папка удалена
+status-collect-failed = Собрать проект не удалось: { $why }

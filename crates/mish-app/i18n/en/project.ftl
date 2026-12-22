@@ -64,3 +64,42 @@ project-delete-body = { $n ->
        *[other] { $n } layers show what you are deleting, and will be deleted too.
     } Undo brings everything back.
 project-delete-all = Delete All
+
+project-missing = { $n ->
+        [one] { $n } file is missing
+       *[other] { $n } files are missing
+    }
+project-missing-find = Find…
+project-file-missing = missing
+project-proxy = proxy
+project-proxy-off = Use Original
+
+footage-title = Footage Settings
+footage-many = { $n } files
+footage-many-hint = Only what you change here is set for all of them
+footage-rate-file = From the file ({ $rate })
+footage-rate-set = Set
+footage-loops = Times to play
+footage-alpha = Transparency
+footage-alpha-straight = Straight
+footage-alpha-premultiplied = Premultiplied
+footage-alpha-ignore = Ignore
+footage-fields = Interlaced video
+footage-fields-off = No
+footage-fields-upper = Upper field first
+footage-fields-lower = Lower field first
+footage-pixels = Pixel shape
+footage-pixels-square = Square
+footage-pixels-ntsc = NTSC
+footage-pixels-ntsc-wide = NTSC wide
+footage-pixels-pal = PAL
+footage-pixels-pal-wide = PAL wide
+footage-pixels-hdv = HDV 1080
+footage-pixels-dvcpro = DVCPRO HD 1080
+footage-pixels-anamorphic = Anamorphic
+footage-colour = Colour space
+footage-colour-project = As the project
+footage-proxy = Proxy
+footage-proxy-none = A lighter copy to work with. None is chosen
+footage-proxy-choose = Choose…
+footage-proxy-remove = Remove

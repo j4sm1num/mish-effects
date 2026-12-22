@@ -126,3 +126,9 @@ action-back-10 = На 10 кадров назад
 action-forward-10 = На 10 кадров вперёд
 action-first-frame = Первый кадр
 action-last-frame = Последний кадр
+
+action-footage-settings = Настройки футажа
+action-replace-footage = Заменить файл
+action-use-proxy = Показывать прокси
+action-find-missing = Найти потерянные файлы
+action-collect = Собрать проект с файлами

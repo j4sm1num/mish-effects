@@ -83,11 +83,10 @@ fn frame_of(p: &Project, l: &Layer) -> Option<Frame> {
                 return None;
             };
             let m = f.meta.as_ref().filter(|m| m.has_video)?;
-            let long = m.duration.0.saturating_mul(i64::from(f.loops.max(1)));
             Some(Frame {
                 size: [m.width, m.height],
                 pixel_aspect: Some(f.pixel_aspect),
-                length: (!m.still && long > 0).then_some(Time(long)),
+                length: f.length(),
             })
         }
         LayerKind::Comp { item } => {

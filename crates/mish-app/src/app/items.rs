@@ -10,6 +10,7 @@ use crate::i18n::{tr, trf};
 use crate::panels::Panel;
 use crate::project_panel::{self, Deletion};
 use mish_core::command::Command;
+use mish_core::project::ItemKind;
 use mish_core::{FrameRate, Id};
 use std::path::PathBuf;
 
@@ -131,6 +132,15 @@ impl MishApp {
             .active_comp
             .and_then(|id| self.session.as_ref()?.doc.project().comp(id))
             .map_or(FrameRate::FPS_30, |c| c.settings.frame_rate);
+        // In place of another sequence: as fast as that one.
+        let old = plan.replace.and_then(|id| {
+            let p = self.session.as_ref()?.doc.project();
+            match &p.items.get(&id)?.kind {
+                ItemKind::Footage(f) => f.frame_rate.filter(|_| f.sequence.is_some()),
+                _ => None,
+            }
+        });
+        let rate = old.unwrap_or(rate);
         if plan.sequences().next().is_some() {
             self.notice = None;
             self.dialog = Dialog::Sequences(SequencesForm { plan, rate });
@@ -153,7 +163,16 @@ impl MishApp {
         self.jobs.import(plan, managed, rate);
     }
 
-    pub(super) fn add_imported(&mut self, batch: files::Batch) {
+    pub(super) fn add_imported(&mut self, mut batch: files::Batch) {
+        if let Some(item) = batch.replace
+            && batch.files.iter().any(|f| f.result.is_ok())
+        {
+            let read = batch.files.drain(..).find_map(|f| f.result.ok());
+            if let Some((_, footage)) = read {
+                self.replace_read(item, footage);
+            }
+            return;
+        }
         let Some(s) = &mut self.session else {
             return;
         };

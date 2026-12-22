@@ -211,6 +211,8 @@ impl MishApp {
                 }
                 files::Done::Found(plan) => self.import_found(plan),
                 files::Done::Imported(batch) => self.add_imported(batch),
+                files::Done::Relinked(found, lost) => self.relinked(&found, lost),
+                files::Done::Collected(r) => self.collected(r),
             }
         }
         // After the first-run questions, or whatever else is open.
@@ -411,7 +413,7 @@ impl MishApp {
     }
 
     /// A composition the size, rate and length of a footage item, with it as a layer.
-    fn comp_from_footage(&mut self, item: Id) {
+    pub(super) fn comp_from_footage(&mut self, item: Id) {
         let Some(s) = &mut self.session else {
             return;
         };
@@ -431,14 +433,14 @@ impl MishApp {
         } else {
             base.frame_rate
         };
-        let duration = if m.still || m.duration <= Time::ZERO {
-            base.duration
-        } else {
+        let duration = if let Some(length) = f.length() {
             // Whole frames, at least the footage's length.
-            let frames = (m.duration.as_seconds_f64() * rate.as_f64())
+            let frames = (length.as_seconds_f64() * rate.as_f64() - 1e-6)
                 .ceil()
                 .max(1.0) as i64;
             rate.frame_to_time(frames)
+        } else {
+            base.duration
         };
         let settings = CompSettings {
             width: if m.width > 0 { m.width } else { base.width },
@@ -448,7 +450,7 @@ impl MishApp {
             ..base
         };
         let comp = p.peek_id();
-        let layer = mish_media::source::footage_layer(&it.name, item, &m, &settings);
+        let layer = mish_media::source::footage_layer(&it.name, item, f, &settings);
         let (name, parent) = (it.name.clone(), it.parent);
         s.apply_in(
             Command::Batch {

@@ -2,13 +2,14 @@
 //! Collect Files: copy a project and all its media into one folder.
 //!
 //! Layout: `<dest>/<name>.mish` and `<dest>/media/<item id>/<file>`, with a proxy in
-//! `<dest>/media/<item id>/proxy`. Image sequences
-//! copy every file of their folder that has the same name pattern (digits in the
-//! middle differ). The original project is not changed.
+//! `<dest>/media/<item id>/proxy`. Of image sequences the frames in their range are
+//! copied. The original project is not changed.
 
 use crate::{SaveError, save};
-use mish_core::Project;
-use mish_core::project::ItemKind;
+use mish_core::frames::{frame_number, is_picture, sequence_frame_path};
+use mish_core::project::{Footage, ItemKind};
+use mish_core::{Id, Project};
+use std::io::{Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
@@ -20,109 +21,139 @@ pub struct CollectReport {
     pub missing: Vec<String>,
 }
 
-// FIXME(TopNots): only a number at the end of the name is seen, while a sequence may have it
-// anywhere (`source::frame_number` in `mish-media`): of `shot_0001_left.exr` only the first
-// frame is copied. Needed before the window offers collecting files.
-/// Split "shot_0012.exr" into ("shot_", "0012", ".exr").
-fn sequence_pattern(name: &str) -> Option<(String, String)> {
-    let (stem, ext) = name.rsplit_once('.').map_or((name, ""), |(s, e)| (s, e));
-    let digits = stem.chars().rev().take_while(char::is_ascii_digit).count();
-    if digits == 0 {
-        return None;
-    }
-    let prefix = &stem[..stem.len() - digits];
-    Some((
-        prefix.to_owned(),
-        if ext.is_empty() {
-            String::new()
-        } else {
-            format!(".{ext}")
-        },
-    ))
-}
+/// Called while files are copied with the bytes done and all there are. False stops.
+pub type Progress<'a> = &'a mut dyn FnMut(u64, u64) -> bool;
 
-fn sequence_files(first: &Path) -> std::io::Result<Vec<PathBuf>> {
-    let Some(name) = first.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-        return Ok(vec![]);
-    };
-    let Some((prefix, suffix)) = sequence_pattern(&name) else {
-        return Ok(vec![first.to_path_buf()]);
-    };
+/// The frames of a sequence that there are, by the numbers in `range`.
+fn sequence_files(first: &Path, range: [u32; 2]) -> std::io::Result<Vec<PathBuf>> {
     let dir = first.parent().unwrap_or(Path::new("."));
+    // The folder is listed, not every number tried: a range can be billions long.
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let n = entry.file_name().to_string_lossy().into_owned();
-        if let Some(mid) = n
-            .strip_prefix(&prefix)
-            .and_then(|r| r.strip_suffix(&suffix))
-            && !mid.is_empty()
-            && mid.chars().all(|c| c.is_ascii_digit())
+        let path = entry?.path();
+        let number = frame_number(&path).and_then(|(_, n, _)| n.parse::<u32>().ok());
+        if let Some(n) = number
+            && (range[0]..=range[1]).contains(&n)
+            && sequence_frame_path(first, n).is_some_and(|p| p.file_name() == path.file_name())
         {
-            out.push(entry.path());
+            out.push(path);
         }
     }
     out.sort();
     Ok(out)
 }
 
-/// Copy one media file, or the sequence it belongs to, into `folder`. Its new path; `None`
-/// if there is nothing to copy.
-fn bring(
-    src: &Path,
-    sequence: bool,
-    folder: &Path,
-    report: &mut CollectReport,
-) -> std::io::Result<Option<String>> {
-    let files = if sequence {
-        sequence_files(src).unwrap_or_default()
-    } else {
-        vec![src.to_path_buf()]
-    };
-    let present: Vec<&PathBuf> = files.iter().filter(|p| p.is_file()).collect();
-    if present.is_empty() {
-        report.missing.push(src.to_string_lossy().into_owned());
-        return Ok(None);
-    }
-    std::fs::create_dir_all(folder)?;
-    for file in present {
-        let Some(name) = file.file_name() else {
-            continue;
-        };
-        let to = folder.join(name);
-        // Collected into the same folder again: copying a file onto itself empties it.
-        if to.exists() && to.canonicalize()? == file.canonicalize()? {
-            continue;
+/// A media file, or the frames of a sequence, to be copied into a folder.
+struct Job {
+    item: Id,
+    proxy: bool,
+    src: PathBuf,
+    folder: PathBuf,
+    files: Vec<(PathBuf, u64)>,
+}
+
+fn job(item: Id, proxy: bool, src: &str, f: &Footage, folder: PathBuf) -> Job {
+    let src = PathBuf::from(src);
+    let files = match f.sequence {
+        // A movie can stand in for a sequence.
+        Some(range) if !proxy || is_picture(&src) => {
+            sequence_files(&src, range).unwrap_or_default()
         }
-        report.bytes_copied += std::fs::copy(file, to)?;
-        report.files_copied += 1;
+        _ => vec![src.clone()],
+    };
+    let size = |p: &PathBuf| std::fs::metadata(p).ok().filter(|m| m.is_file());
+    let files = files
+        .into_iter()
+        .filter_map(|p| size(&p).map(|m| (p, m.len())))
+        .collect();
+    Job {
+        item,
+        proxy,
+        src,
+        folder,
+        files,
     }
-    let new = folder.join(src.file_name().unwrap_or_default());
-    let abs = std::path::absolute(&new).unwrap_or(new);
-    Ok(Some(abs.to_string_lossy().into_owned()))
+}
+
+fn copy(from: &Path, to: &Path, mut on: impl FnMut(u64) -> bool) -> std::io::Result<()> {
+    let mut from = std::fs::File::open(from)?;
+    let mut to = std::fs::File::create(to)?;
+    let mut piece = vec![0; 4 << 20];
+    loop {
+        let n = from.read(&mut piece)?;
+        if n == 0 {
+            return to.sync_all();
+        }
+        to.write_all(&piece[..n])?;
+        if !on(n as u64) {
+            return Err(Error::new(ErrorKind::Interrupted, "stopped"));
+        }
+    }
 }
 
 /// Copy the project and its media into `dest` (created if missing).
 pub fn collect(project: &Project, name: &str, dest: &Path) -> Result<CollectReport, SaveError> {
+    collect_with(project, name, dest, &mut |_, _| true)
+}
+
+/// [`collect`] that tells how far it is and can be stopped; an error of the kind
+/// `Interrupted` then.
+pub fn collect_with(
+    project: &Project,
+    name: &str,
+    dest: &Path,
+    progress: Progress<'_>,
+) -> Result<CollectReport, SaveError> {
     std::fs::create_dir_all(dest)?;
     let mut report = CollectReport::default();
     let mut out = project.clone();
+    let mut jobs = Vec::new();
     for (id, item) in project.items.iter() {
         let ItemKind::Footage(f) = &item.kind else {
             continue;
         };
         let folder = dest.join("media").join(id.0.to_string());
-        let sequence = f.sequence.is_some();
-        let path = bring(Path::new(&f.path), sequence, &folder, &mut report)?;
-        let proxy = match &f.proxy {
-            Some(p) => bring(Path::new(p), sequence, &folder.join("proxy"), &mut report)?,
-            None => None,
-        };
-        if let Some(it) = out.items.get_mut(id)
-            && let ItemKind::Footage(nf) = &mut it.kind
+        if let Some(p) = &f.proxy {
+            jobs.push(job(*id, true, p, f, folder.join("proxy")));
+        }
+        jobs.push(job(*id, false, &f.path, f, folder));
+    }
+    let all: u64 = jobs.iter().flat_map(|j| &j.files).map(|(_, n)| n).sum();
+    let mut done = 0;
+    for j in jobs {
+        if j.files.is_empty() {
+            report.missing.push(j.src.to_string_lossy().into_owned());
+            continue;
+        }
+        std::fs::create_dir_all(&j.folder)?;
+        for (file, size) in &j.files {
+            let Some(name) = file.file_name() else {
+                continue;
+            };
+            let to = j.folder.join(name);
+            // Collected into the same folder again: copying a file onto itself empties it.
+            if to.exists() && to.canonicalize()? == file.canonicalize()? {
+                done += size;
+                continue;
+            }
+            copy(file, &to, |n| {
+                done += n;
+                report.bytes_copied += n;
+                progress(done, all)
+            })?;
+            report.files_copied += 1;
+        }
+        let new = j.folder.join(j.src.file_name().unwrap_or_default());
+        let new = std::path::absolute(&new).unwrap_or(new);
+        let new = new.to_string_lossy().into_owned();
+        if let Some(it) = out.items.get_mut(&j.item)
+            && let ItemKind::Footage(f) = &mut it.kind
         {
-            nf.path = path.unwrap_or_else(|| f.path.clone());
-            nf.proxy = proxy.or_else(|| f.proxy.clone());
+            if j.proxy {
+                f.proxy = Some(new);
+            } else {
+                f.path = new;
+            }
         }
     }
     let file = dest.join(format!("{name}.mish"));
@@ -131,16 +162,31 @@ pub fn collect(project: &Project, name: &str, dest: &Path) -> Result<CollectRepo
     Ok(report)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pattern() {
-        assert_eq!(
-            sequence_pattern("shot_0012.exr"),
-            Some(("shot_".into(), ".exr".into()))
-        );
-        assert_eq!(sequence_pattern("plate.mov"), None);
+/// Collect into a new folder in `parent`, named after the project. Nothing that is there
+/// is written over: a name that is taken gets a number. If it fails or is stopped, the new
+/// folder goes.
+pub fn collect_new(
+    project: &Project,
+    name: &str,
+    parent: &Path,
+    progress: Progress<'_>,
+) -> Result<CollectReport, SaveError> {
+    let mut n = 1;
+    let dest = loop {
+        let dest = parent.join(match n {
+            1 => name.to_owned(),
+            n => format!("{name} {n}"),
+        });
+        match std::fs::create_dir(&dest) {
+            Ok(()) => break dest,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let r = collect_with(project, name, &dest, progress);
+    if r.is_err() {
+        // Made above, so everything in it is a copy.
+        let _ = std::fs::remove_dir_all(&dest);
     }
+    r
 }

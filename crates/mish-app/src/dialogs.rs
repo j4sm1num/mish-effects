@@ -42,6 +42,8 @@ pub enum Dialog {
     Stretch(crate::stretch::Form),
     /// Numbered pictures were found among the files to import.
     Sequences(SequencesForm),
+    /// How footage is read.
+    Footage(Box<crate::footage::Form>),
     /// Deleting items takes layers along.
     DeleteItems(crate::project_panel::Deletion),
 }
@@ -176,7 +178,7 @@ impl CompForm {
 }
 
 /// A frame rate as a number: `23.976`, `12.5`, `12`.
-fn trim_rate(r: FrameRate) -> String {
+pub(crate) fn trim_rate(r: FrameRate) -> String {
     let label = format!("{:.3}", r.as_f64());
     label.trim_end_matches('0').trim_end_matches('.').to_owned()
 }

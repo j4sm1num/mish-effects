@@ -18,6 +18,8 @@ mod drawing;
 mod fields;
 mod files;
 mod focus;
+mod footage;
+mod gone;
 mod gradient;
 mod handles;
 mod i18n;
@@ -58,7 +60,7 @@ use theme::Theme;
 
 const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
-                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph|info|audio|preview] \
+                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|character|paragraph|info|audio|preview|footage] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";
 /// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
 /// so it follows the macOS icon grid; elsewhere the rounded tile.

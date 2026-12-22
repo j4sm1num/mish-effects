@@ -415,3 +415,44 @@ fn schema_4_has_no_masks_and_schema_5_keeps_them() {
     assert!(from_bytes(broken.as_bytes(), Path::new("/")).is_err());
     assert!(l.props.get(&Mask::prop(mask, props::PATH)).is_some());
 }
+
+#[test]
+fn collecting_takes_every_frame_wherever_its_number_is() {
+    use mish_core::project::{Footage, ItemKind};
+    let dir = scratch("collect-frames");
+    for n in 1..=5 {
+        std::fs::write(dir.join(format!("shot_{n:03}_v.png")), b"frame").expect("write");
+    }
+    std::fs::write(dir.join("shot_7_v.png"), b"another").expect("write");
+    let mut p = Project::new();
+    let mut footage = Footage::file(dir.join("shot_002_v.png").to_string_lossy());
+    footage.sequence = Some([2, 4]);
+    let add = mish_core::Command::AddFootage {
+        id: p.peek_id(),
+        name: "f".into(),
+        parent: None,
+        footage,
+    };
+    add.apply(&mut p).expect("add");
+    let mut go = |_, _| true;
+    let first = mish_project::collect::collect_new(&p, "show", &dir, &mut go).expect("collect");
+    assert_eq!((first.files_copied, first.missing.len()), (3, 0));
+    // The name is taken now.
+    let next = mish_project::collect::collect_new(&p, "show", &dir, &mut go).expect("collect");
+    assert_eq!(next.project_file, dir.join("show 2").join("show.mish"));
+    assert!(first.project_file.is_file());
+    let copy = load(&next.project_file).expect("load");
+    let Some(ItemKind::Footage(f)) = copy.items.values().next().map(|i| &i.kind) else {
+        panic!("footage");
+    };
+    for n in 2..=4 {
+        let file = mish_core::frames::sequence_frame_path(Path::new(&f.path), n);
+        assert!(file.expect("name").is_file(), "{n}");
+    }
+    // Stopped: what was there stays, what was begun goes.
+    let mut stop = |_, _| false;
+    assert!(mish_project::collect::collect_new(&p, "show", &dir, &mut stop).is_err());
+    assert!(!dir.join("show 3").exists());
+    assert!(dir.join("show 2").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}

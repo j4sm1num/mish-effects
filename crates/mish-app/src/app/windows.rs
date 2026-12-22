@@ -108,6 +108,23 @@ impl MishApp {
                 }
                 o
             }
+            Dialog::Footage(form) => {
+                let o = crate::footage::dialog(ctx, form);
+                if std::mem::take(&mut form.choose_proxy)
+                    && let Some(file) = crate::files::pick_replacement(&form.now.path)
+                {
+                    let file = file.canonicalize().unwrap_or(file);
+                    form.now.proxy = Some(crate::files::first_frame(&file, &form.now));
+                    form.now.use_proxy = true;
+                }
+                if o == Outcome::Accept {
+                    let form = form.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_footage(&form);
+                    return;
+                }
+                o
+            }
             Dialog::DeleteItems(d) => {
                 let o = dialogs::delete_items(ctx, d);
                 if o == Outcome::Accept {

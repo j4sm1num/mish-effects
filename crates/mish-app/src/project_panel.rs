@@ -3,6 +3,7 @@
 //! dragged into folders, renamed in place and deleted.
 
 use crate::actions::{Action, Keymap};
+use crate::gone::Gone;
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::panels::{Request, fps, timecode};
@@ -302,6 +303,7 @@ pub struct Ctx<'a> {
     pub requests: &'a mut Vec<Request>,
     pub edits: &'a mut Vec<Edit>,
     pub keymap: &'a Keymap,
+    pub gone: &'a Gone,
 }
 
 pub fn show(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
@@ -316,6 +318,7 @@ pub fn show(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
         );
         return;
     }
+    missing(ui, cx);
     let rows = st.rows(cx.project);
     if rows.is_empty() {
         widgets::empty(ui, Icon::Search, tr("project-nothing-found"), "");
@@ -390,7 +393,42 @@ fn toolbar(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
     });
 }
 
-fn detail(it: &Item) -> String {
+/// Says that files are not there, and offers to look for them.
+fn missing(ui: &mut Ui, cx: &mut Ctx<'_>) {
+    let n = cx.gone.count(cx.project);
+    if n == 0 {
+        return;
+    }
+    let p = widgets::palette(ui);
+    let inner = egui::Margin::symmetric(8, 2);
+    egui::Frame::new().inner_margin(inner).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+            icons::paint(ui, Icon::Warning, r.shrink(1.0), p.warn);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(tr("project-missing-find")).clicked() {
+                    cx.requests.push(Request::Run(Action::FindMissing));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let text = trf("project-missing", &[("n", (n as i64).into())]);
+                    let text = egui::RichText::new(text).color(p.warn);
+                    ui.add(egui::Label::new(text).truncate());
+                });
+            });
+        });
+    });
+}
+
+fn detail(it: &Item, gone: &Gone) -> String {
+    let text = facts(it);
+    match &it.kind {
+        ItemKind::Footage(f) if gone.is_gone(f) => tr("project-file-missing").to_owned(),
+        ItemKind::Footage(f) if f.use_proxy => format!("{}  {text}", tr("project-proxy")),
+        _ => text,
+    }
+}
+
+fn facts(it: &Item) -> String {
     match &it.kind {
         ItemKind::Folder => String::new(),
         ItemKind::Comp(c) => {
@@ -432,10 +470,11 @@ fn row(
             (ItemKind::Folder, Some(false)) => Icon::Folder,
             (ItemKind::Folder, _) => Icon::FolderOpen,
             (ItemKind::Comp(_), _) => Icon::Comp,
+            (ItemKind::Footage(f), _) if cx.gone.is_gone(f) => Icon::Warning,
             (ItemKind::Footage(_), _) => Icon::Footage,
         }),
         name: &it.name,
-        detail: &detail(it),
+        detail: &detail(it, cx.gone),
         selected: st.selected.contains(&id),
         open: *cx.active == Some(id),
         alternate: n % 2 == 1,
@@ -479,6 +518,10 @@ fn row(
     let held = resp.drag_started_by(egui::PointerButton::Primary);
     if (held || resp.secondary_clicked()) && !st.selected.contains(&id) {
         st.click(id, rows, egui::Modifiers::NONE);
+    }
+    if resp.secondary_clicked() {
+        // The menu is about this one first.
+        st.anchor = Some(id);
     }
     st.dragging |= held && st.renaming.is_none();
     resp.context_menu(|ui| menu(ui, st, cx, id, it));
@@ -528,12 +571,30 @@ fn menu(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>, id: Id, it: &Item)
             }
             ui.separator();
         }
-        ItemKind::Footage(_) => {
+        ItemKind::Footage(f) => {
             if item(ui, add, None, open.is_some()) {
                 cx.requests.push(Request::AddToComp(id));
             }
             if item(ui, tr("project-comp-from-footage"), None, true) {
                 cx.requests.push(Request::CompFromFootage(id));
+            }
+            ui.separator();
+            let one = st.selected.len() == 1;
+            for (a, on) in [
+                (Action::FootageSettings, true),
+                (Action::ReplaceFootage, one),
+            ] {
+                if item(ui, &format!("{}…", tr(a.label_key())), Some(a), on) {
+                    cx.requests.push(Request::Run(a));
+                }
+            }
+            let key = match f.use_proxy {
+                true => "project-proxy-off",
+                false => "action-use-proxy",
+            };
+            let a = Action::UseProxy;
+            if item(ui, tr(key), Some(a), f.proxy.is_some()) {
+                cx.requests.push(Request::Run(a));
             }
             ui.separator();
         }

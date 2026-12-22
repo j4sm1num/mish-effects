@@ -189,6 +189,21 @@ pub struct FootageMeta {
 }
 
 impl Footage {
+    /// How long it plays, at the rate and as many times as is set. None for stills, and if
+    /// it is not known.
+    pub fn length(&self) -> Option<Time> {
+        let m = self.meta.as_ref().filter(|m| !m.still)?;
+        let once = match self.frame_rate {
+            Some(r) if m.has_video && m.frames > 0 => {
+                let flicks = crate::time::FLICKS_PER_SECOND as f64;
+                (m.frames as f64 / r.as_f64() * flicks).round() as i64
+            }
+            _ => m.duration.0,
+        };
+        let all = Time(once.saturating_mul(i64::from(self.loops.max(1)))).min(Time::MAX);
+        (all > Time::ZERO).then_some(all)
+    }
+
     pub fn file(path: impl Into<String>) -> Footage {
         Footage {
             path: path.into(),

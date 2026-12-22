@@ -8,10 +8,7 @@ use mish_core::layer::Switch;
 use std::path::Path;
 
 /// Commands without a control yet, and what they wait for.
-const WAITING: [(&str, &str); 2] = [
-    ("SetProjectSettings", "the project settings window"),
-    ("SetFootage", "the footage interpretation window"),
-];
+const WAITING: [(&str, &str); 1] = [("SetProjectSettings", "the project settings window")];
 
 /// Commands that `mish-anim` makes, and the function the interface calls for them.
 const MADE_BY: [(&str, &str); 7] = [

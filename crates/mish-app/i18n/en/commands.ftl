@@ -76,3 +76,7 @@ err-cycle = This change would create a cycle
 err-in-use = Item { $id } is used by a layer
 err-folder-not-empty = Folder { $id } is not empty
 err-locked = Layer { $id } is locked
+
+cmd-footage = Footage Settings
+cmd-proxy = Proxy
+cmd-replace-footage = Replace File

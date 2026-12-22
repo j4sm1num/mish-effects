@@ -76,3 +76,7 @@ err-cycle = Это изменение создало бы цикл
 err-in-use = Элемент { $id } используется слоем
 err-folder-not-empty = Папка { $id } не пуста
 err-locked = Слой { $id } заблокирован
+
+cmd-footage = Настройки футажа
+cmd-proxy = Прокси
+cmd-replace-footage = Замена файла

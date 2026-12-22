@@ -186,7 +186,7 @@ fn open(inner: &mut Inner, item: Id) {
         e.missing = false;
     }
     let opts = OpenOptions {
-        sequence: e.footage.sequence,
+        sequence: source::opened_sequence(&e.footage),
         hardware,
     };
     match inner.client.open(Path::new(&path), opts) {

@@ -29,6 +29,11 @@ impl MishApp {
             Action::Import => self.import_dialog(),
             Action::ImportFolder => self.import(files::pick_folders()),
             Action::NewFolder => self.new_folder(),
+            Action::FootageSettings => self.footage_dialog(),
+            Action::ReplaceFootage => self.replace_dialog(),
+            Action::UseProxy => self.toggle_proxy(),
+            Action::FindMissing => self.find_missing_dialog(),
+            Action::Collect => self.collect_dialog(),
             Action::Export => self.export_dialog(),
             Action::NewComp => {
                 self.dialog = Dialog::Comp(dialogs::CompForm::new(self.new_comp_name()));
@@ -220,6 +225,11 @@ impl MishApp {
             | Action::ImportFolder
             | Action::NewFolder
             | Action::NewComp => s.is_some(),
+            Action::FootageSettings
+            | Action::ReplaceFootage
+            | Action::UseProxy
+            | Action::FindMissing
+            | Action::Collect => self.can_footage(a),
             Action::Export => self.comp_info().is_some(),
             Action::Versions => {
                 self.store.is_some()
@@ -356,6 +366,10 @@ impl MishApp {
             | Action::Versions
             | Action::Import
             | Action::ImportFolder
+            | Action::FootageSettings
+            | Action::ReplaceFootage
+            | Action::FindMissing
+            | Action::Collect
             | Action::Export
             | Action::NewComp
             | Action::WorkspaceSave

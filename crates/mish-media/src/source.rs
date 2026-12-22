@@ -20,7 +20,7 @@ use mish_core::project::{AlphaMode, CompSettings, FieldMode, Footage, FootageMet
 use mish_core::property::path;
 use mish_core::time::{FLICKS_PER_SECOND, FrameRate, Time};
 use mish_core::value::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Allowance for `f64` rounding of times that sit exactly on a frame boundary.
 const EPS_FRAMES: f64 = 1e-9;
@@ -122,30 +122,14 @@ pub fn audio_sample(info: &MediaInfo, footage: &Footage, seconds: f64, rate: u32
     (s * f64::from(rate)).floor() as i64
 }
 
-/// The file for frame `number` of an image sequence whose frames are named like `path`:
-/// the last run of digits in the file name is replaced, keeping its width.
-pub fn sequence_frame_path(path: &Path, number: u32) -> Option<PathBuf> {
-    let (before, digits, after) = frame_number(path)?;
-    let width = digits.len();
-    Some(path.with_file_name(format!("{before}{number:0width$}{after}")))
-}
+pub use mish_core::frames::{frame_number, sequence_frame_path};
 
-/// The number in a file name that tells the frames of a sequence apart, the last run of
-/// digits, with what is before and after it.
-pub fn frame_number(path: &Path) -> Option<(&str, &str, &str)> {
-    let name = path.file_name()?.to_str()?;
-    let stem_end = name.rfind('.').unwrap_or(name.len());
-    let stem = &name[..stem_end];
-    let end = stem.rfind(|c: char| c.is_ascii_digit())? + 1;
-    // Digits are one byte each, so counting them back from `end` stays on character
-    // boundaries whatever the letters before them are.
-    let digits = stem[..end]
-        .bytes()
-        .rev()
-        .take_while(u8::is_ascii_digit)
-        .count();
-    let start = end - digits;
-    Some((&name[..start], &name[start..end], &name[end..]))
+/// The numbers of the sequence that is opened for footage; none for one file. A movie can
+/// be the proxy of a sequence.
+pub fn opened_sequence(f: &Footage) -> Option<[u32; 2]> {
+    let proxy = f.proxy.as_ref().filter(|_| f.use_proxy);
+    let one = proxy.is_some_and(|p| !mish_core::frames::is_picture(Path::new(p)));
+    f.sequence.filter(|_| !one)
 }
 
 /// The footage item for a file just opened: its interpretation from what the file says.
@@ -173,16 +157,14 @@ pub fn footage_for(
 
 /// A layer showing footage `item` in a composition: centred, as long as the footage
 /// (or the composition, for stills and longer footage), with sound if it has any.
-pub fn footage_layer(name: &str, item: Id, m: &FootageMeta, comp: &CompSettings) -> Layer {
-    let len = if m.still || m.duration <= Time::ZERO {
-        comp.duration
-    } else {
-        m.duration.min(comp.duration)
-    };
+pub fn footage_layer(name: &str, item: Id, f: &Footage, comp: &CompSettings) -> Layer {
+    let len = f.length().map_or(comp.duration, |l| l.min(comp.duration));
+    let m = f.meta.as_ref();
+    let (w, h) = m.map_or((0, 0), |m| (m.width, m.height));
     let mut layer = Layer::new(name, LayerKind::Footage { item }, Time::ZERO, len);
     let t = |n: &str| path(&[props::TRANSFORM, n]);
     if let Some(p) = layer.props.get_mut(&t(props::ANCHOR)) {
-        p.value = Value::Vec3([f64::from(m.width) / 2.0, f64::from(m.height) / 2.0, 0.0]);
+        p.value = Value::Vec3([f64::from(w) / 2.0, f64::from(h) / 2.0, 0.0]);
     }
     if let Some(p) = layer.props.get_mut(&t(props::POSITION)) {
         p.value = Value::Vec3([
@@ -191,7 +173,7 @@ pub fn footage_layer(name: &str, item: Id, m: &FootageMeta, comp: &CompSettings)
             0.0,
         ]);
     }
-    if m.has_audio {
+    if m.is_some_and(|m| m.has_audio) {
         layer = layer.with_audio();
     }
     layer
@@ -420,6 +402,18 @@ mod tests {
         v.color.primaries = 9;
         v.color.transfer = 18;
         assert_eq!(suggest_color_space(&v), Some("Rec.2100-HLG - Display"));
+    }
+
+    #[test]
+    fn a_movie_can_stand_in_for_a_sequence() {
+        let mut f = Footage::file("s_01.exr");
+        f.sequence = Some([1, 9]);
+        f.proxy = Some("small.mov".into());
+        assert_eq!(opened_sequence(&f), Some([1, 9]), "not used");
+        f.use_proxy = true;
+        assert_eq!(opened_sequence(&f), None);
+        f.proxy = Some("small_01.jpg".into());
+        assert_eq!(opened_sequence(&f), Some([1, 9]));
     }
 
     #[test]

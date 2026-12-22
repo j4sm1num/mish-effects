@@ -67,3 +67,39 @@ project-delete-body = { $n ->
        *[many] Вместе с этим удалятся { $n } слоёв, которые это показывают.
     } Отмена вернёт всё обратно.
 project-delete-all = Удалить всё
+
+project-missing = Не найдено файлов: { $n }
+project-missing-find = Найти…
+project-file-missing = не найден
+project-proxy = прокси
+project-proxy-off = Показывать оригинал
+
+footage-title = Настройки футажа
+footage-many = Файлов: { $n }
+footage-many-hint = Для всех изменится только то, что вы здесь поменяете
+footage-rate-file = Из файла ({ $rate })
+footage-rate-set = Своя
+footage-loops = Сколько раз проиграть
+footage-alpha = Прозрачность
+footage-alpha-straight = Прямая
+footage-alpha-premultiplied = Умноженная
+footage-alpha-ignore = Не учитывать
+footage-fields = Чересстрочное видео
+footage-fields-off = Нет
+footage-fields-upper = Сначала верхнее поле
+footage-fields-lower = Сначала нижнее поле
+footage-pixels = Форма пикселя
+footage-pixels-square = Квадратный
+footage-pixels-ntsc = NTSC
+footage-pixels-ntsc-wide = NTSC широкий
+footage-pixels-pal = PAL
+footage-pixels-pal-wide = PAL широкий
+footage-pixels-hdv = HDV 1080
+footage-pixels-dvcpro = DVCPRO HD 1080
+footage-pixels-anamorphic = Анаморфный
+footage-colour = Цветовое пространство
+footage-colour-project = Как в проекте
+footage-proxy = Прокси
+footage-proxy-none = Лёгкая копия для работы. Не выбрана
+footage-proxy-choose = Выбрать…
+footage-proxy-remove = Убрать

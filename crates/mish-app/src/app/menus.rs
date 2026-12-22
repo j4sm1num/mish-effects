@@ -42,6 +42,13 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Import));
                     clicked = clicked.or(self.menu_item(ui, Action::ImportFolder));
                     clicked = clicked.or(self.menu_item(ui, Action::Export));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::FootageSettings));
+                    clicked = clicked.or(self.menu_item(ui, Action::ReplaceFootage));
+                    clicked = clicked.or(self.menu_item(ui, Action::UseProxy));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::FindMissing));
+                    clicked = clicked.or(self.menu_item(ui, Action::Collect));
                 });
                 ui.menu_button(tr("menu-edit"), |ui| {
                     widgets::menu_frame(ui, 240.0);
