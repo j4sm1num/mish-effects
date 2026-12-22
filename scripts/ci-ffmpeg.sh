@@ -17,6 +17,10 @@ set -euo pipefail
 builds=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
 dir="$RUNNER_TEMP/ffmpeg"
 
+# Into a file, and again if it fails: names do not always resolve on a runner that has just
+# started, and a piped download cannot be repeated.
+fetch() { curl -fsSL --retry 8 --retry-delay 5 --retry-all-errors -o "$2" "$1"; }
+
 case "$RUNNER_OS" in
   macOS)
     if [ "$(uname -m)" = arm64 ] && [ "${MISH_FFMPEG:-}" != conda ]; then
@@ -29,8 +33,8 @@ case "$RUNNER_OS" in
       # its whole dependency tree, over an hour, and failed linking an unrelated Python.
       # conda-forge publishes FFmpeg 9.1 GPL for both with headers, dylibs and tools.
       if [ "$(uname -m)" = arm64 ]; then platform=osx-arm64; else platform=osx-64; fi
-      curl -fsSL "https://micro.mamba.pm/api/micromamba/$platform/latest" \
-        | tar -xj -C "$RUNNER_TEMP" bin/micromamba
+      fetch "https://micro.mamba.pm/api/micromamba/$platform/latest" "$RUNNER_TEMP/micromamba.tar.bz2"
+      tar -xj -C "$RUNNER_TEMP" -f "$RUNNER_TEMP/micromamba.tar.bz2" bin/micromamba
       "$RUNNER_TEMP/bin/micromamba" create --yes --quiet \
         --root-prefix "$RUNNER_TEMP/mamba" --prefix "$dir" \
         --override-channels --channel conda-forge "ffmpeg=9.1.*=gpl*"
@@ -52,15 +56,15 @@ case "$RUNNER_OS" in
   Linux)
     sudo apt-get install -y libclang-dev
     mkdir -p "$dir"
-    curl -fsSL "$builds/ffmpeg-n9.1-latest-linux64-gpl-shared-9.1.tar.xz" \
-      | tar -xJ -C "$dir" --strip-components=1
+    fetch "$builds/ffmpeg-n9.1-latest-linux64-gpl-shared-9.1.tar.xz" "$RUNNER_TEMP/ffmpeg.tar.xz"
+    tar -xJ -C "$dir" --strip-components=1 -f "$RUNNER_TEMP/ffmpeg.tar.xz"
     echo "FFMPEG_DIR=$dir" >> "$GITHUB_ENV"
     echo "LD_LIBRARY_PATH=$dir/lib" >> "$GITHUB_ENV"
     echo "$dir/bin" >> "$GITHUB_PATH"
     echo "FFMPEG_CACHE_KEY=btbn-9.1" >> "$GITHUB_ENV"
     ;;
   Windows)
-    curl -fsSL -o "$RUNNER_TEMP/ffmpeg.zip" "$builds/ffmpeg-n9.1-latest-win64-gpl-shared-9.1.zip"
+    fetch "$builds/ffmpeg-n9.1-latest-win64-gpl-shared-9.1.zip" "$RUNNER_TEMP/ffmpeg.zip"
     7z x -y -o"$RUNNER_TEMP/ffmpeg-unpack" "$RUNNER_TEMP/ffmpeg.zip" > /dev/null
     mv "$RUNNER_TEMP"/ffmpeg-unpack/ffmpeg-* "$dir"
     echo "FFMPEG_DIR=$(cygpath -w "$dir")" >> "$GITHUB_ENV"
