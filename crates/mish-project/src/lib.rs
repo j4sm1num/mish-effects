@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 /// The newest schema this build can read and the one it writes.
 ///
 /// History: 0 compositions only; 1 full model (phase 1); 2 blending modes, track mattes,
-/// preserve transparency, motion blur; 3 footage fields, proxy switch and file info.
-/// Schemas 1 and 2 read as 3 with defaults.
+/// preserve transparency, motion blur; 3 footage fields, proxy switch and file info;
+/// 4 guides. Schemas 1 to 3 read as 4 with defaults.
 pub const SCHEMA_VERSION: u32 = 4;
 
 /// Refuse project files larger than this before parsing them.
@@ -83,7 +83,7 @@ pub fn from_bytes(bytes: &[u8], base_dir: &Path) -> Result<Project, LoadError> {
     let header: Header = serde_json::from_slice(bytes)?;
     let project = match header.schema {
         0 => migrate_v0(serde_json::from_slice(bytes)?),
-        // Schemas 1 and 2 differ only by fields that have defaults.
+        // Schemas 1 to 3 differ only by fields that have defaults.
         1..=3 | SCHEMA_VERSION => serde_json::from_slice::<FileV2>(bytes)?.project,
         found => return Err(LoadError::NewerSchema { found }),
     };

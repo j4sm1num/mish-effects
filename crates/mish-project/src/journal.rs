@@ -6,13 +6,19 @@
 //! replays the events, undo steps included. A half-written last line is ignored. A journal
 //! whose base does not match the file on disk is stale (the project was saved later) and
 //! is not replayed.
+//!
+//! A program with a window writes through a [`Writer`]: flushing to disk takes
+//! milliseconds, which a drag that changes the project on every frame does not have.
 
 use crate::{LoadError, base_dir, from_bytes};
 use mish_core::{Doc, Event, Project};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
 
 pub const JOURNAL_VERSION: u32 = 1;
 
@@ -47,6 +53,8 @@ struct Header {
 pub struct Journal {
     file: File,
     path: PathBuf,
+    /// Bytes of whole lines written so far.
+    len: u64,
 }
 
 impl Journal {
@@ -60,23 +68,35 @@ impl Journal {
         let mut line = serde_json::to_vec(&header).map_err(std::io::Error::other)?;
         line.push(b'\n');
         crate::write_atomic(path, &line)?;
-        let file = OpenOptions::new().append(true).open(path)?;
+        Journal::append_to(path, line.len() as u64)
+    }
+
+    /// Continue an existing journal after recovering from it. Only its first `good` bytes
+    /// ([`Recovered::good`]) stay: what follows did not replay, and new events after it
+    /// would not either.
+    pub fn resume(path: &Path, good: u64) -> std::io::Result<Journal> {
+        cut(path, good)?;
+        let mut last = [0u8];
+        let mut f = File::open(path)?;
+        f.seek(SeekFrom::Start(good.saturating_sub(1)))?;
+        f.read_exact(&mut last)?;
+        let mut j = Journal::append_to(path, good)?;
+        if last != *b"\n" {
+            j.write(b"\n")?;
+        }
+        Ok(j)
+    }
+
+    fn append_to(path: &Path, len: u64) -> std::io::Result<Journal> {
         Ok(Journal {
-            file,
+            file: OpenOptions::new().append(true).open(path)?,
             path: path.to_path_buf(),
+            len,
         })
     }
 
-    /// Continue an existing journal (after recovering from it).
-    pub fn open_append(path: &Path) -> std::io::Result<Journal> {
-        let file = OpenOptions::new().append(true).open(path)?;
-        Ok(Journal {
-            file,
-            path: path.to_path_buf(),
-        })
-    }
-
-    /// Append events and flush them to disk.
+    /// Append events and flush them to disk. After an error none of them is in the
+    /// journal, so they can be tried again.
     pub fn append(&mut self, events: &[Event]) -> std::io::Result<()> {
         if events.is_empty() {
             return Ok(());
@@ -86,8 +106,20 @@ impl Journal {
             serde_json::to_writer(&mut buf, ev).map_err(std::io::Error::other)?;
             buf.push(b'\n');
         }
-        self.file.write_all(&buf)?;
-        self.file.sync_data()
+        self.write(&buf)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        let written = self
+            .file
+            .write_all(bytes)
+            .and_then(|()| self.file.sync_data());
+        match written {
+            Ok(()) => self.len += bytes.len() as u64,
+            // A line written in part (a full disk) would end the replay there.
+            Err(_) => cut(&self.path, self.len)?,
+        }
+        written
     }
 
     pub fn path(&self) -> &Path {
@@ -101,6 +133,171 @@ impl Journal {
     }
 }
 
+/// Shorten a file. Not through the journal's own handle: on Windows one opened for
+/// appending may not do it.
+fn cut(path: &Path, len: u64) -> std::io::Result<()> {
+    let f = OpenOptions::new().write(true).open(path)?;
+    if f.metadata()?.len() > len {
+        f.set_len(len)?;
+    }
+    Ok(())
+}
+
+enum Op {
+    Start(PathBuf, Option<Arc<Vec<u8>>>),
+    Resume(PathBuf, u64),
+    Append(Vec<Event>),
+    Discard,
+    Settle(Sender<()>),
+}
+
+/// Writes a journal on a thread of its own, in the order it is asked to. Events that could
+/// not be written (a full disk, a folder that is not writable) are kept and tried again
+/// with the next ones.
+#[derive(Debug, Default)]
+pub struct Writer {
+    worker: Option<Worker>,
+}
+
+#[derive(Debug)]
+struct Worker {
+    ops: Sender<Op>,
+    problems: Receiver<String>,
+    thread: JoinHandle<()>,
+}
+
+impl Writer {
+    /// A fresh journal at `path`; see [`Journal::create`].
+    pub fn start(&mut self, path: PathBuf, base: Option<Arc<Vec<u8>>>) {
+        self.send(Op::Start(path, base));
+    }
+
+    /// Continue a journal; see [`Journal::resume`].
+    pub fn resume(&mut self, path: PathBuf, good: u64) {
+        self.send(Op::Resume(path, good));
+    }
+
+    pub fn append(&mut self, events: Vec<Event>) {
+        self.send(Op::Append(events));
+    }
+
+    /// Remove the journal: its events are saved, or not wanted.
+    pub fn discard(&mut self) {
+        self.send(Op::Discard);
+    }
+
+    /// Wait until everything asked for is done.
+    pub fn settle(&mut self) {
+        if self.worker.is_some() {
+            let (tx, rx) = mpsc::channel();
+            self.send(Op::Settle(tx));
+            let _ = rx.recv();
+        }
+    }
+
+    /// What went wrong since the last call, newest.
+    pub fn problem(&self) -> Option<String> {
+        self.worker.as_ref()?.problems.try_iter().last()
+    }
+
+    fn send(&mut self, op: Op) {
+        if self.worker.is_none() {
+            let (ops, rx) = mpsc::channel();
+            let (tx, problems) = mpsc::channel();
+            let started = std::thread::Builder::new()
+                .name("mish-journal".into())
+                .spawn(move || write_loop(&rx, &tx));
+            let Ok(thread) = started else { return };
+            self.worker = Some(Worker {
+                ops,
+                problems,
+                thread,
+            });
+        }
+        if let Some(w) = &self.worker {
+            let _ = w.ops.send(op);
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        if let Some(w) = self.worker.take() {
+            drop(w.ops);
+            let _ = w.thread.join();
+        }
+    }
+}
+
+fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>) {
+    /// Where the journal is, or how to make it.
+    enum Place {
+        None,
+        Wanted(PathBuf, Option<Arc<Vec<u8>>>),
+        Open(Journal),
+    }
+    let mut place = Place::None;
+    let mut waiting: Vec<Event> = Vec::new();
+    let mut next = None;
+    while let Some(op) = next.take().or_else(|| ops.recv().ok()) {
+        let tell = |what: std::io::Error| {
+            let _ = problems.send(what.to_string());
+        };
+        match op {
+            Op::Start(path, base) => {
+                waiting.clear();
+                place = Place::Wanted(path, base);
+            }
+            Op::Resume(path, good) => {
+                waiting.clear();
+                place = match Journal::resume(&path, good) {
+                    Ok(j) => Place::Open(j),
+                    Err(e) => {
+                        tell(e);
+                        Place::None
+                    }
+                };
+            }
+            Op::Append(events) => {
+                waiting.extend(events);
+                // Everything that came meanwhile goes to disk in one flush.
+                while let Ok(op) = ops.try_recv() {
+                    match op {
+                        Op::Append(more) => waiting.extend(more),
+                        other => {
+                            next = Some(other);
+                            break;
+                        }
+                    }
+                }
+                if let Place::Wanted(path, base) = &place {
+                    match Journal::create(path, base.as_ref().map(|b| b.as_slice())) {
+                        Ok(j) => place = Place::Open(j),
+                        Err(e) => tell(e),
+                    }
+                }
+                if let Place::Open(j) = &mut place {
+                    match j.append(&waiting) {
+                        Ok(()) => waiting.clear(),
+                        Err(e) => tell(e),
+                    }
+                }
+            }
+            Op::Discard => {
+                waiting.clear();
+                if let Place::Open(j) = std::mem::replace(&mut place, Place::None)
+                    && let Err(e) = j.discard()
+                {
+                    tell(e);
+                }
+            }
+            Op::Settle(done) => {
+                let _ = done.send(());
+            }
+        }
+    }
+}
+
 /// What [`recover`] found.
 #[derive(Debug)]
 pub struct Recovered {
@@ -109,6 +306,8 @@ pub struct Recovered {
     pub replayed: usize,
     /// Events that could not be applied (the rest after the first failure is skipped).
     pub skipped: usize,
+    /// Length of the part that was replayed, in bytes, to go on from ([`Journal::resume`]).
+    pub good: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -130,17 +329,20 @@ pub fn recover(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    let mut lines = BufReader::new(f).lines();
-    let Some(Ok(first)) = lines.next() else {
-        return Ok(None);
-    };
-    let Ok(header) = serde_json::from_str::<Header>(&first) else {
+    let mut f = BufReader::new(f);
+    let mut line = Vec::new();
+    let mut good = f.read_until(b'\n', &mut line)? as u64;
+    let Ok(header) = serde_json::from_slice::<Header>(&line) else {
         return Ok(None);
     };
     if header.journal != JOURNAL_VERSION {
         return Ok(None);
     }
     let project = if header.base == "new" {
+        // A file that is there now was not made from this journal's empty project.
+        if project_file.exists() {
+            return Ok(None);
+        }
         Project::new()
     } else {
         let bytes = match std::fs::read(project_file) {
@@ -155,23 +357,20 @@ pub fn recover(
     };
     let mut doc = Doc::new(project);
     let (mut replayed, mut skipped) = (0, 0);
-    let mut failed = false;
-    for line in lines {
+    loop {
+        line.clear();
         // A torn final line (or unreadable bytes) ends the journal.
-        let Ok(line) = line else { break };
-        let Ok(ev) = serde_json::from_str::<Event>(&line) else {
+        let Ok(n) = f.read_until(b'\n', &mut line) else {
             break;
         };
-        if failed {
+        let Ok(ev) = serde_json::from_slice::<Event>(&line) else {
+            break;
+        };
+        if skipped == 0 && doc.replay(ev).is_ok() {
+            replayed += 1;
+            good += n as u64;
+        } else {
             skipped += 1;
-            continue;
-        }
-        match doc.replay(ev) {
-            Ok(()) => replayed += 1,
-            Err(_) => {
-                failed = true;
-                skipped += 1;
-            }
         }
     }
     doc.take_events();
@@ -179,5 +378,6 @@ pub fn recover(
         doc,
         replayed,
         skipped,
+        good,
     }))
 }

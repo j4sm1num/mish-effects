@@ -146,7 +146,8 @@ fn dropped_footage_becomes_a_composition_that_saves_and_opens() {
     // Save under a name, open it again in the background.
     let file = dir.join("flow.mish");
     let _ = std::fs::remove_file(&file);
-    w.app.session.as_mut().expect("session").save_as(&file);
+    let s = w.app.session.as_mut().expect("session");
+    s.save_as(&file).expect("saved");
     assert!(file.is_file());
     assert!(!w.app.is_dirty());
     w.app.go(super::After::Open(file.clone()));

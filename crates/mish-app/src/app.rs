@@ -120,6 +120,8 @@ pub struct MishApp {
     tabs: HashMap<Panel, egui::Id>,
     /// The keyframes last moved from the keyboard, and the undo step they moved in.
     nudge: Option<(BTreeSet<KeyRef>, mish_core::Gesture)>,
+    /// The unsaved changes are given up once the project is replaced or the window closes.
+    abandon: bool,
 }
 
 #[cfg(test)]
@@ -295,6 +297,7 @@ impl MishApp {
             updates: Updates::new(cc.egui_ctx.clone()),
             tabs: HashMap::new(),
             nudge: None,
+            abandon: false,
         };
         app.apply_settings(&cc.egui_ctx);
         // Asked for by the user on the first run or in the settings.
@@ -927,6 +930,7 @@ impl MishApp {
                     }
                     Outcome::Discard => {
                         self.dialog = Dialog::None;
+                        self.abandon = true;
                         self.go(after);
                         return;
                     }

@@ -7,12 +7,12 @@ use crate::dialogs::{After, CompForm, Dialog};
 use crate::files;
 use crate::i18n::{tr, trf};
 use crate::panels::Request;
-use crate::session::Session;
+use crate::session::{NotSaved, Session};
 use mish_core::command::Command;
 use mish_core::project::{CompSettings, ItemKind};
 use mish_core::time::FrameRate;
 use mish_core::{Id, Time};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl MishApp {
     /// Leave the current project for `after`, asking first if it has unsaved changes.
@@ -29,13 +29,22 @@ impl MishApp {
         match after {
             After::New => self.replace_session(Session::untitled()),
             After::Open(path) => {
+                // Opening the same file again without saving goes back to the saved one.
+                let open = self.session.as_ref().and_then(|s| s.path.as_deref());
+                let same = |a: &Path| a.canonicalize().ok() == path.canonicalize().ok();
+                let saved = self.abandon && open.is_some_and(same);
                 self.notice = Some(trf(
                     "status-opening",
                     &[("path", path.display().to_string().into())],
                 ));
-                self.jobs.open(path);
+                self.jobs.open(path, saved);
             }
             After::Quit => {
+                if std::mem::take(&mut self.abandon)
+                    && let Some(s) = &mut self.session
+                {
+                    s.abandon();
+                }
                 self.allow_close = true;
                 self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -53,10 +62,11 @@ impl MishApp {
         let Some(s) = &mut self.session else {
             return false;
         };
-        if s.save() {
-            return true;
+        match s.save() {
+            Ok(()) => true,
+            Err(NotSaved::NoFile) => self.save_as(),
+            Err(NotSaved::Failed) => false,
         }
-        self.save_as()
     }
 
     pub(super) fn save_as(&mut self) -> bool {
@@ -64,10 +74,7 @@ impl MishApp {
             return false;
         };
         match files::pick_save(s.path.as_deref()) {
-            Some(path) => {
-                s.save_as(&path);
-                true
-            }
+            Some(path) => s.save_as(&path).is_ok(),
             None => false,
         }
     }
@@ -99,6 +106,11 @@ impl MishApp {
             .comps()
             .max_by_key(|(id, _, c)| (c.layers.len(), std::cmp::Reverse(*id)))
             .map(|(id, _, _)| id);
+        if std::mem::take(&mut self.abandon)
+            && let Some(old) = &mut self.session
+        {
+            old.abandon();
+        }
         self.session = Some(s);
         self.times.clear();
         self.views.clear();
@@ -117,6 +129,8 @@ impl MishApp {
                     self.replace_session(*s);
                 }
                 files::Done::Opened(path, Err(e)) => {
+                    // The project in the window stays, with its unsaved changes.
+                    self.abandon = false;
                     self.notice = Some(trf(
                         "status-open-failed",
                         &[

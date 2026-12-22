@@ -116,9 +116,15 @@ impl Jobs {
         }
     }
 
-    pub fn open(&mut self, path: PathBuf) {
+    /// Open a project; `saved` leaves out changes a journal has that were not saved.
+    pub fn open(&mut self, path: PathBuf, saved: bool) {
         self.spawn(move || {
-            let r = Session::open(&path).map(Box::new);
+            let open = if saved {
+                Session::open_saved
+            } else {
+                Session::open
+            };
+            let r = open(&path).map(Box::new);
             Done::Opened(path, r)
         });
     }
