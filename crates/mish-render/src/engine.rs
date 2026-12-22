@@ -560,6 +560,9 @@ struct Run<'a> {
     enc: wgpu::CommandEncoder,
     media: &'a dyn Media,
     cancel: &'a CancelToken,
+    /// Some footage could not be read. What is drawn from then on may lack it and is not
+    /// kept: the plan's keys do not know, and the footage may be there next time.
+    incomplete: bool,
 }
 
 impl Engine {
@@ -869,9 +872,13 @@ impl Engine {
             enc: self.gpu.device.create_command_encoder(&Default::default()),
             media,
             cancel,
+            incomplete: false,
         };
-        let held = self.render_comp(plan, &mut run)?;
+        let held = self.render_comp(plan, &mut run);
+        // Also after a cancellation or an error: the cache already has the composites
+        // finished before it, and without these commands they would stay blank.
         self.gpu.queue.submit([run.enc.finish()]);
+        let held = held?;
         let texture = held.tex().clone();
         Ok(Frame {
             texture,
@@ -941,6 +948,7 @@ impl Engine {
             let old = std::mem::replace(&mut acc, next);
             self.release(old);
             if (self.cache_prefixes || i + 1 == plan.ops.len())
+                && !run.incomplete
                 && let Held::Pooled(t) = &acc
             {
                 let t = t.clone();
@@ -1104,6 +1112,7 @@ impl Engine {
                 Some(t) => (1, Some(t), [0.0; 4], [0.0; 4]),
                 None => {
                     self.stats.missing_media += 1;
+                    run.incomplete = true;
                     (0, None, [0.0; 4], [0.0; 4])
                 }
             },
@@ -1221,6 +1230,9 @@ impl Engine {
         let format = working_format(c.depth);
         let mipped = self.with_mips(flat.tex(), format, run);
         self.release(flat);
+        if run.incomplete {
+            return Ok(Held::Pooled(mipped));
+        }
         self.cache.insert(key, mipped.clone());
         Ok(Held::Shared(mipped))
     }
@@ -1494,6 +1506,7 @@ impl Engine {
             enc: self.gpu.device.create_command_encoder(&Default::default()),
             media: &media,
             cancel: &cancel,
+            incomplete: false,
         };
         self.convert_into(
             &frame.texture,
@@ -1596,6 +1609,7 @@ impl Engine {
             enc: self.gpu.device.create_command_encoder(&Default::default()),
             media: &media,
             cancel: &cancel,
+            incomplete: false,
         };
         let out = self.blend_pass(p, &b, &l, m.as_ref(), working_format(depth), &mut run);
         self.gpu.queue.submit([run.enc.finish()]);

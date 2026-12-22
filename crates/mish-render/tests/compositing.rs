@@ -6,7 +6,7 @@ mod common;
 use common::{B, S, at, close, render, render_with};
 use mish_core::layer::{BlendMode, LayerKind, MatteMode, Switch, TrackMatte, props};
 use mish_core::project::{BitDepth, MotionBlur};
-use mish_core::{Command, Time, Value};
+use mish_core::{Command, Id, Time, Value};
 use mish_render::{CancelToken, Latest, NoMedia, RenderError, RenderSettings};
 
 const TOL: f32 = 1.0 / 1024.0;
@@ -490,4 +490,231 @@ fn splitting_layers_changes_no_pixel() {
     for (f, px) in frames.iter().zip(&before) {
         assert_eq!(&render(&mut e, b.p(), c, *f).1, px, "frame {f}");
     }
+}
+
+/// Footage whose first frame arrives together with a newer request.
+struct Interrupted<'a>(&'a CancelToken);
+
+impl mish_render::Media for Interrupted<'_> {
+    fn frame(&self, _item: Id, _seconds: f64) -> Option<std::sync::Arc<mish_render::Image>> {
+        self.0.cancel();
+        Some(std::sync::Arc::new(mish_render::Image {
+            width: 8,
+            height: 8,
+            pixels: [0.1, 0.9, 0.2, 1.0].repeat(64),
+        }))
+    }
+}
+
+#[test]
+fn a_cancelled_render_leaves_no_unfinished_frames_in_the_cache() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let c = b.comp(32, 32, [0.2, 0.3, 0.4]);
+    b.solid(c, [0.9, 0.1, 0.1, 1.0], 16, 16, [0.0, 0.0]);
+    let item = b.p().peek_id();
+    b.ap(Command::AddFootage {
+        id: item,
+        name: "f".into(),
+        parent: None,
+        footage: mish_core::project::Footage::file("/f.mov"),
+    });
+    b.layer(c, LayerKind::Footage { item }, [12.0, 12.0]);
+    b.solid(c, [0.1, 0.1, 0.9, 1.0], 8, 8, [24.0, 24.0]);
+    let go = |e: &mut mish_render::Engine, cancel: &CancelToken, media: &CancelToken| {
+        let s = RenderSettings::default();
+        e.render(b.p(), c, Time::ZERO, &s, &Interrupted(media), cancel)
+    };
+    let token = CancelToken::new();
+    let r = go(&mut e, &token, &token);
+    assert!(matches!(r, Err(RenderError::Cancelled)), "{r:?}");
+    let other = CancelToken::new();
+    let after = go(&mut e, &CancelToken::new(), &other).expect("render");
+    let after = e.read_f32(&after).expect("read");
+    let mut fresh = common::engine().expect("engine");
+    let clean = go(&mut fresh, &CancelToken::new(), &other).expect("render");
+    assert_eq!(after, fresh.read_f32(&clean).expect("read"));
+}
+
+#[test]
+fn a_matte_works_only_between_its_own_ends() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    for (mode, after) in [
+        (MatteMode::Alpha, [0.0, 0.0, 0.0, 1.0]),
+        (MatteMode::AlphaInverted, [1.0; 4]),
+    ] {
+        let mut b = B::new();
+        let c = b.comp(16, 4, [0.0; 3]);
+        let m = b.solid(c, [1.0; 4], 8, 4, [0.0, 0.0]);
+        b.ap(Command::SetTiming {
+            at: m,
+            in_point: Time::ZERO,
+            out_point: Time(S),
+            start_time: Time::ZERO,
+            stretch: mish_core::layer::Stretch::NORMAL,
+        });
+        b.ap(Command::SetSwitch {
+            at: m,
+            switch: Switch::Visible,
+            on: false,
+        });
+        let l = b.solid(c, [1.0; 4], 16, 4, [0.0, 0.0]);
+        b.ap(Command::SetTrackMatte {
+            at: l,
+            matte: Some(TrackMatte {
+                layer: m.layer,
+                mode,
+            }),
+        });
+        let (w, px) = render(&mut e, b.p(), c, 29);
+        assert_ne!(
+            at(&px, w, 2, 1),
+            at(&px, w, 12, 1),
+            "{mode:?} while it lasts"
+        );
+        let (w, px) = render(&mut e, b.p(), c, 30);
+        for x in [2, 12] {
+            assert!(close(at(&px, w, x, 1), after, TOL), "{mode:?} at {x}");
+        }
+    }
+}
+
+#[test]
+fn a_collapsed_composition_mattes_with_all_its_layers() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let n = b.comp(16, 4, [0.0; 3]);
+    b.solid(n, [1.0; 4], 4, 4, [0.0, 0.0]);
+    b.solid(n, [1.0; 4], 4, 4, [8.0, 0.0]);
+    let c = b.comp(16, 4, [0.0; 3]);
+    let m = b.layer(c, LayerKind::Comp { item: n }, [0.0, 0.0]);
+    for (switch, on) in [(Switch::Collapse, true), (Switch::Visible, false)] {
+        b.ap(Command::SetSwitch { at: m, switch, on });
+    }
+    let l = b.solid(c, [1.0; 4], 16, 4, [0.0, 0.0]);
+    b.ap(Command::SetTrackMatte {
+        at: l,
+        matte: Some(TrackMatte {
+            layer: m.layer,
+            mode: MatteMode::Alpha,
+        }),
+    });
+    let (w, px) = render(&mut e, b.p(), c, 0);
+    let row: Vec<f32> = (0..16).map(|x| at(&px, w, x, 1)[0]).collect();
+    let want: Vec<f32> = (0..16)
+        .map(|x| if x / 4 % 2 == 0 { 1.0 } else { 0.0 })
+        .collect();
+    assert_eq!(row, want);
+}
+
+/// A green picture, once it can be read.
+struct Slides {
+    ready: std::cell::Cell<bool>,
+}
+
+impl mish_render::Media for Slides {
+    fn frame(&self, _item: Id, _seconds: f64) -> Option<std::sync::Arc<mish_render::Image>> {
+        self.ready.get().then(|| {
+            std::sync::Arc::new(mish_render::Image {
+                width: 8,
+                height: 8,
+                pixels: [0.0, 1.0, 0.0, 1.0].repeat(64),
+            })
+        })
+    }
+}
+
+#[test]
+fn a_frame_without_its_footage_is_not_kept() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let n = b.comp(4, 4, [0.0; 3]);
+    let item = b.p().peek_id();
+    b.ap(Command::AddFootage {
+        id: item,
+        name: "f".into(),
+        parent: None,
+        footage: mish_core::project::Footage::file("/f.mov"),
+    });
+    b.layer(n, LayerKind::Footage { item }, [-2.0, -2.0]);
+    let c = b.comp(4, 4, [0.0; 3]);
+    b.layer(c, LayerKind::Comp { item: n }, [0.0, 0.0]);
+    b.solid(c, [0.0, 0.0, 1.0, 1.0], 1, 1, [0.0, 0.0]);
+    let media = Slides {
+        ready: std::cell::Cell::new(false),
+    };
+    let mut go = || {
+        let s = RenderSettings::default();
+        let f = e
+            .render(b.p(), c, Time::ZERO, &s, &media, &CancelToken::new())
+            .expect("render");
+        at(&e.read_f32(&f).expect("read"), 4, 2, 2)
+    };
+    assert_eq!(go(), [0.0, 0.0, 0.0, 1.0]);
+    media.ready.set(true);
+    assert_eq!(go(), [0.0, 1.0, 0.0, 1.0]);
+}
+
+#[test]
+fn reading_footage_in_another_way_draws_it_again() {
+    let mut b = B::new();
+    let item = b.p().peek_id();
+    let file = mish_core::project::Footage::file("/f.mov");
+    b.ap(Command::AddFootage {
+        id: item,
+        name: "f".into(),
+        parent: None,
+        footage: file.clone(),
+    });
+    let c = b.comp(4, 4, [0.0; 3]);
+    b.layer(c, LayerKind::Footage { item }, [0.0, 0.0]);
+    let key = |b: &B| {
+        let s = RenderSettings::default();
+        mish_render::plan(b.p(), c, Time(S), &s).expect("plan").key
+    };
+    let mut keys = vec![key(&b)];
+    let changes: [fn(&mut mish_core::project::Footage); 5] = [
+        |f| f.path = "/other.mov".into(),
+        |f| f.frame_rate = Some(mish_core::FrameRate::FPS_25),
+        |f| f.loops = 3,
+        |f| f.fields = mish_core::project::FieldMode::UpperFirst,
+        |f| (f.proxy, f.use_proxy) = (Some("/small.mov".into()), true),
+    ];
+    for change in changes {
+        let mut footage = file.clone();
+        change(&mut footage);
+        b.ap(Command::SetFootage { id: item, footage });
+        keys.push(key(&b));
+    }
+    for (i, k) in keys.iter().enumerate() {
+        assert!(!keys[..i].contains(k), "change {i} keeps the old picture");
+    }
+}
+
+#[test]
+fn a_very_deep_project_is_refused_without_a_crash() {
+    let mut b = B::new();
+    let mut inner = b.comp(4, 4, [0.0; 3]);
+    b.solid(inner, [1.0; 4], 4, 4, [0.0, 0.0]);
+    for _ in 0..1500 {
+        let c = b.comp(4, 4, [0.0; 3]);
+        let at = b.layer(c, LayerKind::Comp { item: inner }, [0.0, 0.0]);
+        b.ap(Command::SetSwitch {
+            at,
+            switch: Switch::Collapse,
+            on: true,
+        });
+        inner = c;
+    }
+    let s = RenderSettings::default();
+    let r = mish_render::plan(b.p(), inner, Time::ZERO, &s);
+    assert_eq!(r.err(), Some(mish_render::plan::PlanError::TooDeep));
 }

@@ -190,6 +190,9 @@ pub struct TextPlan {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FootagePlan {
     pub item: Id,
+    /// Hash of the file and how it is read: the same item may show another picture once
+    /// its file, frame rate, fields, loops or proxy change.
+    pub reading: u64,
     pub seconds: f64,
     pub alpha: AlphaMode,
     /// Conversion from the footage's color space into the working space, if any.
@@ -495,6 +498,10 @@ fn plan_layer(
     outer: &[Outer],
     depth: usize,
 ) -> Result<Vec<LayerPlan>, PlanError> {
+    // Collapsed compositions and chains of mattes come here without a `plan_comp`.
+    if depth > MAX_DEPTH {
+        return Err(PlanError::TooDeep);
+    }
     let f = f64::from(ctx.settings.downsample);
     // Inherit the enclosing samples, or pick this layer's own.
     let outer: Vec<Outer> = if outer.len() > 1 && !layer.switches.motion_blur {
@@ -527,12 +534,18 @@ fn plan_layer(
         Some(m) => {
             blend.matte = Some(m.mode);
             match comp.layers.get(&m.layer) {
-                // The matte layer is drawn even when its own video is off.
-                Some(ml) => plan_layer(ctx, comp, m.layer, ml, &outer, depth)?
-                    .into_iter()
-                    .next()
-                    .map(Box::new),
-                None => None,
+                // The matte layer is drawn even when its own video is off, but only from
+                // its in point to its out point.
+                Some(ml) if is_active(ml, outer[outer.len() / 2].t) => {
+                    let mut plans = plan_layer(ctx, comp, m.layer, ml, &outer, depth + 1)?;
+                    match plans.len() {
+                        0 | 1 => plans.pop(),
+                        // A collapsed composition: its layers together are the matte.
+                        _ => Some(LayerPlan::group(m.layer, plans, blend)),
+                    }
+                    .map(Box::new)
+                }
+                _ => None,
             }
         }
         None => None,
@@ -647,6 +660,11 @@ fn plan_layer_body(
             (
                 SourcePlan::Footage(FootagePlan {
                     item: *item,
+                    reading: {
+                        let mut k = Key::new();
+                        k.str(&format!("{fp:?}"));
+                        k.finish()
+                    },
                     seconds: source_seconds(layer, center),
                     alpha: fp.alpha,
                     conversion,
@@ -736,6 +754,30 @@ fn plan_layer_body(
 }
 
 impl LayerPlan {
+    /// Several layers drawn together as one, for a layer that needs them as its matte.
+    fn group(layer: Id, plans: Vec<LayerPlan>, like: BlendParams) -> LayerPlan {
+        let mut p = LayerPlan {
+            key: 0,
+            layer,
+            source: SourcePlan::Group(plans),
+            samples: vec![Sample {
+                inv: AFFINE_ID,
+                opacity: 1.0,
+                lod: 0.0,
+            }],
+            adjustment: false,
+            blend: BlendParams {
+                mode: BlendMode::Normal,
+                matte: None,
+                preserve_transparency: false,
+                ..like
+            },
+            matte: None,
+        };
+        p.rekey();
+        p
+    }
+
     fn rekey(&mut self) {
         let mut k = Key::new();
         k.u64(self.layer.0);
@@ -783,6 +825,7 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
         SourcePlan::Footage(f) => {
             k.u64(3);
             k.u64(f.item.0);
+            k.u64(f.reading);
             k.f64s(&[f.seconds]);
             k.u64(f.alpha as u64);
             k.u64(u64::from(f.linearize));
