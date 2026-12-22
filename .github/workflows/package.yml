@@ -56,6 +56,7 @@ jobs:
         run: cargo xtask package
 
       - name: Install, use, remove
+        timeout-minutes: 12
         run: |
           ffmpeg -v error -f lavfi -i testsrc2=s=320x180:r=25:d=1 -c:v libx264 -pix_fmt yuv420p clip.mp4
           scripts/package-smoke-macos.sh out/package/*.dmg clip.mp4
@@ -98,6 +99,7 @@ jobs:
         run: cargo xtask package
 
       - name: Install, use, remove
+        timeout-minutes: 12
         shell: powershell
         run: |
           ffmpeg -v error -f lavfi -i testsrc2=s=320x180:r=25:d=1 -c:v libx264 -pix_fmt yuv420p clip.mp4

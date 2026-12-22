@@ -16,14 +16,24 @@ $out = 'out\package-smoke'
 New-Item -ItemType Directory -Force $out | Out-Null
 
 function Check([bool]$ok, [string]$what) { if (-not $ok) { throw $what } }
-function Run([string]$exe, [string[]]$arguments) {
+function Run([string]$exe, [string[]]$arguments, [int]$seconds = 120) {
     # Start-Process joins the arguments as they are, so paths with spaces need quotes.
     $quoted = $arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
+    $name = Split-Path -Leaf $exe
+    Write-Host "$(Get-Date -Format HH:mm:ss) $name $quoted"
     $p = Start-Process -PassThru -NoNewWindow -FilePath $exe -ArgumentList $quoted
     # The handle has to be taken while it runs, or there is no exit code.
     $null = $p.Handle
-    if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "$exe did not end in three minutes" }
-    Check ($p.ExitCode -eq 0) "$exe ended with $($p.ExitCode)"
+    if (-not $p.WaitForExit($seconds * 1000)) {
+        # What it waits for, then the end of it and of everything it started: a child left
+        # behind keeps the output open, and the step would not end either.
+        $p.Refresh()
+        Write-Host "$name hangs; processor time $($p.TotalProcessorTime), threads:"
+        $p.Threads | Group-Object ThreadState, WaitReason | ForEach-Object { Write-Host "  $($_.Count) x $($_.Name)" }
+        & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $p.Id | Out-Host
+        throw "$name did not end in $seconds seconds"
+    }
+    Check ($p.ExitCode -eq 0) "$name ended with $($p.ExitCode)"
 }
 
 foreach ($p in $places) { Check (-not (Test-Path -LiteralPath $p)) "$p is there already" }
@@ -48,7 +58,10 @@ try {
     try {
         Run "$app\mish-cli.exe" 'probe', '--file', $Clip
         Run "$app\mish-cli.exe" 'render', '--project', 'examples\compositing.mish', '--comp', 'Main', '--frame', '0', '--out', "$out\frame.png"
-        Run "$app\mish.exe" 'examples\compositing.mish', '--screenshot', "$out\window.png"
+        # Several times: what goes wrong while a window opens or closes does so now and then.
+        for ($i = 0; $i -lt 5; $i++) {
+            Run "$app\mish.exe" 'examples\compositing.mish', '--screenshot', "$out\window.png" 60
+        }
     } finally { $env:PATH = $path }
     foreach ($f in 'frame.png', 'window.png') { Check ((Get-Item "$out\$f").Length -gt 0) "$f is empty" }
 
