@@ -9,7 +9,6 @@
 use crate::widgets;
 use egui::{Align2, CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
 use mish_core::history::Gesture;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The value of an arithmetic expression, or why it has none.
 pub fn eval(text: &str) -> Result<f64, String> {
@@ -216,11 +215,6 @@ pub struct Change {
     pub gesture: Option<Gesture>,
 }
 
-fn new_gesture() -> Gesture {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    Gesture((2 << 48) | NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
 #[derive(Clone, Debug, Default)]
 struct State {
     /// Text being typed, when the field is in typing mode.
@@ -320,7 +314,7 @@ pub fn number(
     } else {
         let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
         if resp.drag_started() {
-            st.drag = Some((value, new_gesture()));
+            st.drag = Some((value, Gesture::fresh()));
         }
         if resp.dragged()
             && let Some((start, gesture)) = st.drag
@@ -372,7 +366,7 @@ pub fn number(
             if steps != 0.0 && v != value {
                 out = Some(Change {
                     value: v,
-                    gesture: Some(*st.step.get_or_insert_with(new_gesture)),
+                    gesture: Some(*st.step.get_or_insert_with(Gesture::fresh)),
                 });
             }
         } else {

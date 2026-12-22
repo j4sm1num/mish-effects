@@ -236,8 +236,7 @@ pub fn picker_gesture(ui: &Ui, id: egui::Id) -> Gesture {
     match (kept, down) {
         (Some(g), true) => g,
         _ => {
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-            let g = Gesture((3 << 48) | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            let g = Gesture::fresh();
             if down {
                 ui.data_mut(|d| d.insert_temp(key, g));
             } else {

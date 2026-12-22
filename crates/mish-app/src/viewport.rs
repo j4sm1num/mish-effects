@@ -21,17 +21,11 @@ use mish_core::command::Command;
 use mish_core::history::Gesture;
 use mish_core::project::{Comp, Guide};
 use mish_render::Channel;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Width of the rulers along the top and the left of the viewer.
 pub const RULER: f32 = 16.0;
 /// The colour of guides.
 const GUIDE: Color32 = Color32::from_rgb(0x4F, 0xB8, 0xD9);
-
-fn new_gesture() -> Gesture {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    Gesture((3 << 48) | NEXT.fetch_add(1, Ordering::Relaxed))
-}
 
 /// A guide on the move: a new one from a ruler, or one already there.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -240,7 +234,7 @@ pub fn guides(ui: &mut Ui, view: &mut View, g: Guides<'_>) {
             view.guide_drag = Some(GuideDrag {
                 index: Some(i),
                 vertical: guide.vertical,
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }
@@ -269,7 +263,7 @@ pub fn guides(ui: &mut Ui, view: &mut View, g: Guides<'_>) {
             view.guide_drag = Some(GuideDrag {
                 index: None,
                 vertical,
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }

@@ -43,11 +43,7 @@ impl MishApp {
         // Moving the same keyframes on is the same step to undo.
         let gesture = match self.nudge.take() {
             Some((keys, g)) if keys == before => g,
-            _ => {
-                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-                let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                mish_core::Gesture((5 << 48) | n)
-            }
+            _ => mish_core::Gesture::fresh(),
         };
         self.nudge = Some((after, gesture));
         if let (Some(cmd), Some(s)) = (command, &mut self.session) {

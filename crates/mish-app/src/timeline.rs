@@ -22,7 +22,6 @@ use mish_core::property::{Property, path};
 use mish_core::time::FrameRate;
 use mish_core::{Id, Layer, Time};
 use std::collections::{BTreeSet, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 mod graph;
 mod keyboard;
@@ -43,12 +42,6 @@ const EDGE: f32 = 6.0;
 
 /// A change to the project, possibly part of a drag.
 pub type Edit = (Command, Option<Gesture>);
-
-fn new_gesture() -> Gesture {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    // High bits keep timeline gestures apart from other panels' ones.
-    Gesture((1 << 48) | NEXT.fetch_add(1, Ordering::Relaxed))
-}
 
 /// The transform properties shown under a layer: translation key and path.
 pub fn transform_props(layer: &Layer) -> Vec<(&'static str, Vec<String>)> {
@@ -662,7 +655,7 @@ fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, le
         if resp.drag_started() {
             st.drag = Some(Drag::WorkArea {
                 end,
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }
@@ -1345,7 +1338,7 @@ fn bar_ui(
                 orig: (l.in_point, l.out_point, l.start_time),
                 from: geo.frame_at(q.x),
                 last: 0,
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }
@@ -1467,7 +1460,7 @@ fn keys_ui(
                 from: geo.frame_at(q.x),
                 last: 0,
                 orig,
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }

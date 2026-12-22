@@ -694,7 +694,7 @@ fn selection_box(
                 orig: snapshot(cx.comp, &sel),
                 sel,
                 dims: dims.clone(),
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }
@@ -794,7 +794,7 @@ fn keys(
                     orig: snapshot(cx.comp, &sel),
                     sel,
                     grabbed: (c.layer, c.path.clone(), c.dim),
-                    gesture: new_gesture(),
+                    gesture: Gesture::fresh(),
                 });
             }
             if !on {
@@ -837,7 +837,7 @@ fn keys(
                         incoming,
                         orig: Box::new(c.prop.clone()),
                         last: None,
-                        gesture: new_gesture(),
+                        gesture: Gesture::fresh(),
                     });
                 }
             }

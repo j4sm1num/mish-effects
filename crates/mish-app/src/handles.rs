@@ -21,17 +21,11 @@ use mish_core::project::{Comp, ItemKind};
 use mish_core::property::{Keyframe, path};
 use mish_core::value::Value;
 use mish_core::{Id, Layer, Project, Time};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Half the size of a handle's grab area, in points.
 const GRAB: f32 = 6.0;
 /// How far outside a corner turning starts and ends, in points.
 const TURN: f32 = 18.0;
-
-fn new_gesture() -> Gesture {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    Gesture((4 << 48) | NEXT.fetch_add(1, Ordering::Relaxed))
-}
 
 /// A 2D affine map: x' = a·x + b·y + c, y' = d·x + e·y + f.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -448,7 +442,7 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
             grab = Some(Grab::Move {
                 press: q,
                 layers,
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }
@@ -570,7 +564,7 @@ fn layer_box(
                     id,
                     layer: l.clone(),
                     world,
-                    gesture: new_gesture(),
+                    gesture: Gesture::fresh(),
                 });
             }
         }
@@ -615,7 +609,7 @@ fn layer_box(
                 handle: *hp,
                 axes: *axes,
                 world,
-                gesture: new_gesture(),
+                gesture: Gesture::fresh(),
             });
         }
     }
@@ -710,7 +704,7 @@ fn motion_path(ui: &mut Ui, h: &mut Handles<'_>, id: Id, l: &Layer, grab: &mut O
                     layer: l.clone(),
                     index: i,
                     out,
-                    gesture: new_gesture(),
+                    gesture: Gesture::fresh(),
                 });
             }
         }
@@ -753,7 +747,7 @@ fn motion_path(ui: &mut Ui, h: &mut Handles<'_>, id: Id, l: &Layer, grab: &mut O
                     layer: l.clone(),
                     index: i,
                     out: true,
-                    gesture: new_gesture(),
+                    gesture: Gesture::fresh(),
                 }
             } else {
                 Grab::PathKey {
@@ -761,7 +755,7 @@ fn motion_path(ui: &mut Ui, h: &mut Handles<'_>, id: Id, l: &Layer, grab: &mut O
                     id,
                     layer: l.clone(),
                     index: i,
-                    gesture: new_gesture(),
+                    gesture: Gesture::fresh(),
                 }
             });
         }

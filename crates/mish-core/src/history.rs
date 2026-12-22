@@ -8,11 +8,28 @@
 use crate::command::{CmdError, Command};
 use crate::project::Project;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Identifies one continuous user gesture (a drag). Commands applied with the same
 /// gesture id, one after another, become a single undo step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Gesture(pub u64);
+
+impl Gesture {
+    /// The id of a new gesture. No other gesture has it: neither one from another part of
+    /// the program, nor one of an earlier run whose journal was replayed, as either would
+    /// make two edits one undo step.
+    pub fn fresh() -> Gesture {
+        static NEXT: OnceLock<AtomicU64> = OnceLock::new();
+        let next = NEXT.get_or_init(|| {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            // Microseconds: later runs start above anything an earlier one has used.
+            AtomicU64::new(now.map_or(1, |d| d.as_micros() as u64))
+        });
+        Gesture(next.fetch_add(1, Ordering::Relaxed))
+    }
+}
 
 /// What happened to a document, in order. The crash journal stores these.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
