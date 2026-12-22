@@ -11,6 +11,9 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # A branch sees only its own build cache and that of `main`, where nothing else runs.
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
@@ -82,6 +85,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ env.FFMPEG_CACHE_KEY }}
+          # One for all branches: each with its own would push the others out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-deny and cargo-nextest
         uses: taiki-e/install-action@v2
