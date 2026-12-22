@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A short film made through the interface, as release 0.1 promises: footage in, a matte,
-//! a blending mode, a parent, a composition in a composition, sound that fades, saved,
+//! A short film made through the interface, as release 0.1 promises: footage and an image
+//! sequence in, a matte, a blending mode, a parent, a composition in a composition, sound that fades, saved,
 //! rendered and opened again. What comes out is checked in the finished file.
 //!
 //! Needs ffmpeg, the media helper and a GPU, see `scenario`.
-// TODO(j4sm1num): begin with an image sequence too, once the window finds sequences.
 
 use super::scenario::{Dropped, ready, wait};
 use super::{Launch, MishApp};
@@ -93,8 +92,9 @@ fn a_first_film() {
     }
     let dir = std::env::temp_dir().join("mish-first-film");
     std::fs::create_dir_all(&dir).expect("dir");
-    let (clip, mask) = (dir.join("clip.mp4"), dir.join("mask.png"));
-    // A dark blue shot with a tone, and a picture that is white on its right half.
+    let clip = dir.join("clip.mp4");
+    // A dark blue shot with a tone, and numbered pictures: white on the right half for a
+    // second, then on the left one.
     ffmpeg(
         &[
             "-f",
@@ -114,17 +114,12 @@ fn a_first_film() {
         ],
         &clip,
     );
-    ffmpeg(
-        &[
-            "-f",
-            "lavfi",
-            "-i",
-            "color=black:s=320x180,drawbox=x=160:y=0:w=160:h=180:c=white:t=fill",
-            "-frames:v",
-            "1",
-        ],
-        &mask,
-    );
+    let halves = "color=black:s=320x180:r=25:d=2,\
+        drawbox=x=160:y=0:w=160:h=180:c=white:t=fill:enable='lt(n,25)',\
+        drawbox=x=0:y=0:w=160:h=180:c=white:t=fill:enable='gte(n,25)'";
+    ffmpeg(&["-f", "lavfi", "-i", halves], &dir.join("m_%02d.png"));
+    let pictures = (1..=50).map(|n| dir.join(format!("m_{n:02}.png")));
+    const MASK: &str = "m_[01-50].png";
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(|cc| {
@@ -141,11 +136,17 @@ fn a_first_film() {
     h.run_steps(3);
 
     // Footage, and a composition of it.
-    for file in [&clip, &mask] {
-        let dropped = std::sync::Arc::new(Dropped(file.clone()));
+    for file in pictures.chain([clip]) {
+        let dropped = std::sync::Arc::new(Dropped(file));
         h.input_mut().dropped_files.push(dropped);
     }
     h.step();
+    wait(&mut h, Duration::from_secs(30), |a| a.dialog.is_open());
+    h.get_by_role_and_label(Role::ComboBox, "Frame rate")
+        .click();
+    h.run_steps(3);
+    click(&mut h, "25");
+    click(&mut h, "Import as Sequence");
     wait(&mut h, Duration::from_secs(30), |a| {
         let items = |s: &Session| s.doc.project().items.len();
         !a.jobs.busy() && a.session.as_ref().is_some_and(|s| items(s) == 2)
@@ -154,7 +155,7 @@ fn a_first_film() {
     h.run_steps(3);
     click(&mut h, "New Composition from Footage");
     let main = h.state().active_comp.expect("open");
-    h.get_by_role_and_label(Role::ListItem, "mask.png")
+    h.get_by_role_and_label(Role::ListItem, MASK)
         .click_secondary();
     h.run_steps(3);
     click(&mut h, "Add to Composition");
@@ -164,7 +165,7 @@ fn a_first_film() {
     menu(&mut h, "Layer", "New Solid Layer");
     click(&mut h, "Show blending modes, mattes and parents");
     click(&mut h, "Track Matte: Solid 1");
-    click(&mut h, "2  mask.png");
+    click(&mut h, &format!("2  {MASK}"));
     click(&mut h, "Luma");
     press(&mut h, Modifiers::NONE, Key::Escape);
     click(&mut h, "Blending Mode: Solid 1");
@@ -175,15 +176,12 @@ fn a_first_film() {
     menu(&mut h, "Layer", "New Null Layer");
     click(&mut h, "Parent: Solid 1");
     click(&mut h, "1  Null 1");
-    assert_eq!(
-        names(&h, main),
-        ["Null 1", "Solid 1", "mask.png", "clip.mp4"]
-    );
+    assert_eq!(names(&h, main), ["Null 1", "Solid 1", MASK, "clip.mp4"]);
 
     // All of that goes into a composition of its own.
     h.get_by_role_and_label(Role::Row, "Null 1").click();
     h.run_steps(2);
-    let last = h.get_by_role_and_label(Role::Row, "mask.png");
+    let last = h.get_by_role_and_label(Role::Row, MASK);
     last.click_modifiers(Modifiers::SHIFT);
     h.run_steps(4);
     press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::C);
@@ -239,12 +237,19 @@ fn a_first_film() {
     assert!(matches!(state, crate::queue::State::Done(_)), "{state:?}");
 
     let blue = [0x10, 0x28, 0x40];
-    let (left, right) = (pixel(&film, 10, 60, 90), pixel(&film, 10, 260, 90));
-    assert!(near(left, blue), "left as it was: {left:?}");
-    // The first solid's colour and the blue together.
+    // The first solid's colour and the blue together, where the pictures are white.
     let sum = [0.85, 0.32, 0.27].map(|v: f64| (v * 255.0).round() as u8);
     let sum = [0, 1, 2].map(|i| sum[i].saturating_add(blue[i]));
-    assert!(near(right, sum), "right {right:?}, not {sum:?}");
+    for (frame, left, right) in [
+        (10, blue, sum),
+        (24, blue, sum),
+        (25, sum, blue),
+        (40, sum, blue),
+    ] {
+        let got = [60, 260].map(|x| pixel(&film, frame, x, 90));
+        let same = near(got[0], left) && near(got[1], right);
+        assert!(same, "frame {frame}: {got:?}, not {left:?} and {right:?}");
+    }
     let (start, end) = (loudness(&film, "0"), loudness(&film, "1.75"));
     assert!(start - end > 30.0, "the sound fades: {start} to {end} dB");
 
