@@ -72,17 +72,74 @@ pub fn shape_nodes(layer: &Layer, tau: Time) -> Vec<Node> {
         .collect()
 }
 
-fn node(layer: &Layer, s: &Shape, tau: Time) -> Option<Node> {
-    if !s.visible {
-        return None;
-    }
-    let v = Values {
+fn shape_values<'a>(layer: &'a Layer, s: &Shape, tau: Time) -> Values<'a> {
+    Values {
         layer,
         group: props::SHAPES,
         id: s.id,
         defaults: s.kind.defaults(),
         tau,
-    };
+    }
+}
+
+fn group_transform(v: &Values<'_>) -> Affine {
+    GroupTransform {
+        anchor: v.numbers(props::ANCHOR),
+        position: v.numbers(props::POSITION),
+        scale: v.numbers(props::SCALE),
+        rotation: v.number(props::ROTATION_Z),
+        skew: v.number(props::SKEW),
+        skew_axis: v.number(props::SKEW_AXIS),
+    }
+    .affine()
+}
+
+/// The map from the list that a shape is in to the space of its layer: the transforms of the
+/// groups around it at layer time `tau`.
+pub fn shape_space(layer: &Layer, shape: Id, tau: Time) -> Option<Affine> {
+    let mut lists = vec![(&layer.shapes, Affine::IDENTITY)];
+    while let Some((list, space)) = lists.pop() {
+        for s in list {
+            if s.id == shape {
+                return Some(space);
+            }
+            if let Some(items) = s.items() {
+                let own = group_transform(&shape_values(layer, s, tau));
+                lists.push((items, space * own));
+            }
+        }
+    }
+    None
+}
+
+/// The map from what is in a group of shapes to the space of the layer.
+pub fn group_space(layer: &Layer, group: Id, tau: Time) -> Option<Affine> {
+    let s = mish_core::drawing::find(&layer.shapes, group)?;
+    let own = group_transform(&shape_values(layer, s, tau));
+    shape_space(layer, group, tau).map(|space| space * own)
+}
+
+/// The paths of a shape and of all in it, in the space of the layer. None if it has none or
+/// is hidden.
+pub fn shape_outline(layer: &Layer, shape: Id, tau: Time) -> Option<BezPath> {
+    let s = mish_core::drawing::find(&layer.shapes, shape)?;
+    let paths = scene::paths(&[node(layer, s, tau)?]);
+    let space = shape_space(layer, shape, tau)?;
+    (!paths.elements().is_empty()).then(|| space * paths)
+}
+
+/// The box around all that a shape layer draws, in its own space.
+pub fn shape_bounds(layer: &Layer, tau: Time) -> Option<Rect> {
+    let drawn = scene::drawn(&shape_nodes(layer, tau), 1.0);
+    let boxes = drawn.iter().map(|d| d.outline.bounding_box());
+    boxes.filter(|b| b.is_finite()).reduce(|a, b| a.union(b))
+}
+
+fn node(layer: &Layer, s: &Shape, tau: Time) -> Option<Node> {
+    if !s.visible {
+        return None;
+    }
+    let v = shape_values(layer, s, tau);
     let opacity = v.number(props::OPACITY) / 100.0;
     let paint = |kind: PaintKind| {
         if kind == PaintKind::Color {
@@ -112,15 +169,7 @@ fn node(layer: &Layer, s: &Shape, tau: Time) -> Option<Node> {
     Some(match &s.kind {
         ShapeKind::Group { items } => Node::Group {
             items: items.iter().filter_map(|s| node(layer, s, tau)).collect(),
-            transform: GroupTransform {
-                anchor: v.numbers(props::ANCHOR),
-                position: v.numbers(props::POSITION),
-                scale: v.numbers(props::SCALE),
-                rotation: v.number(props::ROTATION_Z),
-                skew: v.number(props::SKEW),
-                skew_axis: v.number(props::SKEW_AXIS),
-            }
-            .affine(),
+            transform: group_transform(&v),
             opacity,
         },
         ShapeKind::Rectangle => Node::Path(geometry::rectangle(
@@ -615,6 +664,54 @@ mod tests {
             assert!(w.len() as f64 <= width / 2.0 + 1.5, "{width}: {}", w.len());
         }
         assert_eq!(feather_weights(0.0), [1.0]);
+    }
+
+    /// A rectangle in a group in a group, with a stroke around it.
+    #[test]
+    fn shapes_know_where_they_are_in_their_layer() {
+        use mish_core::LayerKind;
+        let shape = |id, kind| Shape::new(Id(id), "s", kind);
+        let line = ShapeKind::Stroke {
+            paint: PaintKind::Color,
+            cap: Default::default(),
+            join: Default::default(),
+        };
+        let inner = ShapeKind::Group {
+            items: [shape(3, ShapeKind::Rectangle), shape(4, line)]
+                .into_iter()
+                .collect(),
+        };
+        let outer = ShapeKind::Group {
+            items: [shape(2, inner)].into_iter().collect(),
+        };
+        let mut l = Layer::new("l", LayerKind::Shape, Time::ZERO, Time(1));
+        l.shapes.push_back(shape(1, outer));
+        for (id, name, v) in [
+            (1, props::SCALE, Value::Vec2([200.0, 100.0])),
+            (2, props::POSITION, Value::Vec2([10.0, 20.0])),
+            (3, props::SIZE, Value::Vec2([4.0, 6.0])),
+            (4, props::STROKE_WIDTH, Value::Scalar(2.0)),
+        ] {
+            l.props.insert(&Shape::prop(Id(id), name), Property::new(v));
+        }
+        let at = |id| shape_space(&l, Id(id), Time::ZERO).map(|m| m.as_coeffs());
+        assert_eq!(at(1), Some([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
+        assert_eq!(at(2), Some([2.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
+        assert_eq!(at(3), Some([2.0, 0.0, 0.0, 1.0, 20.0, 20.0]));
+        assert_eq!(at(9), None);
+        assert_eq!(
+            group_space(&l, Id(2), Time::ZERO),
+            shape_space(&l, Id(3), Time::ZERO)
+        );
+        let around = |id| shape_outline(&l, Id(id), Time::ZERO).map(|p| p.bounding_box());
+        let rect = Some(Rect::new(16.0, 17.0, 24.0, 23.0));
+        assert_eq!([around(1), around(2), around(3)], [rect; 3]);
+        assert_eq!(around(4), None, "a stroke has no path of its own");
+        let b = shape_bounds(&l, Time::ZERO).expect("drawn");
+        assert_eq!(b, Rect::new(14.0, 16.0, 26.0, 24.0), "with the stroke");
+        l.shapes[0].visible = false;
+        assert_eq!(shape_bounds(&l, Time::ZERO), None);
+        assert_eq!(shape_outline(&l, Id(1), Time::ZERO), None);
     }
 
     #[test]
