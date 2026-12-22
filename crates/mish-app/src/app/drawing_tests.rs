@@ -658,6 +658,104 @@ fn operations_are_added_below_what_they_change() {
     assert_eq!(now(h).shapes[0].id, figure);
 }
 
+/// Double-click a number field, type and press Enter.
+fn enter(h: &mut Window, label: &str, text: &str) {
+    let at = h.get_by_label(label).rect().center();
+    for _ in 0..2 {
+        h.hover_at(at);
+        h.drag_at(at);
+        h.drop_at(at);
+        h.step();
+    }
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(egui::Event::Text(text.into()));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+}
+
+#[test]
+fn selected_vertices_are_scaled_and_turned_together() {
+    let Some(_turn) = gpu() else { return };
+    let mut b = masked();
+    let item = mask(layer(&b, BOX), 0);
+    // A tangent, to see it go along.
+    b.drag(
+        b.at("Vertex 1 of Mask 1"),
+        b.screen(360.0, 140.0),
+        Modifiers::ALT,
+    );
+    b.click(b.at("Vertex 1 of Mask 1"), NONE);
+    let frame = "Resize selected vertices (bottom right)";
+    assert!(b.h.query_by_label(frame).is_none(), "one has no size");
+    for i in 2..=4 {
+        b.click(b.at(&format!("Vertex {i} of Mask 1")), Modifiers::SHIFT);
+    }
+    let start = path_of(layer(&b, BOX), item);
+    near(
+        &start.vertices.concat(),
+        &[120.0, 10.0, 120.0, 60.0, 20.0, 60.0, 20.0, 10.0],
+    );
+    near(&start.out_tangents[0], &[20.0, 0.0]);
+    // The box of the layer stands back.
+    assert!(b.h.query_by_label("Resize Box (bottom right)").is_none());
+    let steps = undo_steps(&b.h);
+
+    // Twice as large, away from the opposite corner.
+    let by = |b: &Bench, x: f64, y: f64| b.screen(x, y) - b.screen(0.0, 0.0);
+    let corner = b.at(frame);
+    b.drag(corner, corner + by(&b, 100.0, 50.0), NONE);
+    let p = path_of(layer(&b, BOX), item);
+    near(
+        &p.vertices.concat(),
+        &[220.0, 10.0, 220.0, 110.0, 20.0, 110.0, 20.0, 10.0],
+    );
+    near(&p.out_tangents[0], &[40.0, 0.0]);
+    assert_eq!(undo_steps(&b.h), steps + 1, "one step");
+    b.undo();
+    // With Alt around the middle, with Shift in proportion.
+    b.drag(corner, corner + by(&b, 50.0, 25.0), Modifiers::ALT);
+    let p = path_of(layer(&b, BOX), item);
+    near(&p.vertices[1], &[170.0, 85.0]);
+    near(&p.vertices[3], &[-30.0, -15.0]);
+    b.undo();
+    let right = b.at("Resize selected vertices (right)");
+    b.drag(right, right + by(&b, 100.0, 0.0), Modifiers::SHIFT);
+    let p = path_of(layer(&b, BOX), item);
+    near(&p.vertices[1], &[220.0, 85.0]);
+    b.undo();
+
+    // A quarter of a turn from outside a corner, around (70, 35).
+    let centre = b.screen(290.0, 165.0);
+    let corner = b.at("Resize selected vertices (top right)");
+    let from = corner + (corner - centre).normalized() * 14.0;
+    let to = centre + egui::emath::Rot2::from_angle(90f32.to_radians()) * (from - centre);
+    b.drag(from, to, Modifiers::SHIFT);
+    let p = path_of(layer(&b, BOX), item);
+    near(&p.vertices[0], &[95.0, 85.0]);
+    near(&p.out_tangents[0], &[0.0, 20.0]);
+    b.undo();
+    assert_eq!(path_of(layer(&b, BOX), item), start);
+
+    // The same by numbers.
+    let h = &mut b.h;
+    enter(h, "Vertices, width", "200");
+    let now = |h: &Window| path_of(&comp(h).layers[&BOX], item);
+    near(
+        &now(h).vertices.concat(),
+        &[170.0, 10.0, 170.0, 60.0, -30.0, 60.0, -30.0, 10.0],
+    );
+    enter(h, "Vertices, X", "100");
+    near(&now(h).vertices[0], &[200.0, 10.0]);
+    press(h, Modifiers::COMMAND, Key::Z);
+    press(h, Modifiers::COMMAND, Key::Z);
+    enter(h, "Turn vertices by", "90");
+    near(&now(h).vertices[0], &[95.0, 85.0]);
+    enter(h, "Turn vertices by", "90");
+    near(&now(h).vertices[0], &[20.0, 60.0]);
+}
+
 #[test]
 fn figures_become_paths_without_a_change_to_the_picture() {
     let Some(_turn) = gpu() else { return };

@@ -18,4 +18,5 @@
 - Operations on the paths of shapes: trim paths, repeater, merge paths, offset, round corners, zig zag, pucker and bloat, twist, wiggle paths and wiggle transform. They are added from the same menus as shapes, change all that is above them, also in groups, and have keyframes like everything else; curves stay curves when areas are merged; `.mish` schema 6; `examples/operations.mish` (ADR 012).
 - Strokes can get thinner towards their ends and wider and narrower in waves, with dashes too. A stroke wider than the bend of its path no longer has a hole there.
 - Rectangles, ellipses, polygons and stars become paths (Ctrl+Alt+B, ⌘⌥B) without a change to the picture, also while they move.
+- Several selected vertices have a box around them, to scale and turn them together, and their position, size and turn as numbers in the Properties panel.
 - Shapes are drawn the same on every system: the tips of outlined stars depended on the last bit of a number, by twice what a pixel may be off.
