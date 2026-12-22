@@ -81,6 +81,13 @@ struct Done {
     result: Result<(wgpu::Texture, u32, u32), String>,
 }
 
+/// From the render thread, in order: a frame comes after the commands that draw it.
+enum News {
+    /// To submit here: see [`mish_gpu::Gpu::submit_through`].
+    Commands(wgpu::CommandBuffer),
+    Done(Done),
+}
+
 /// A rendered frame registered with the window's renderer.
 struct Shown {
     key: FrameKey,
@@ -105,7 +112,7 @@ pub struct Viewer {
     jobs: Option<Sender<Job>>,
     /// The render thread, waited for on closing.
     thread: Option<Worker>,
-    done: Receiver<Done>,
+    news: Receiver<News>,
     pending: Pending,
     render_state: egui_wgpu::RenderState,
     shown: Option<Shown>,
@@ -128,7 +135,7 @@ impl Viewer {
         media: Option<FootageMedia>,
     ) -> Viewer {
         let (jobs, rx) = mpsc::channel::<Job>();
-        let (tx, done) = mpsc::channel::<Done>();
+        let (tx, news) = mpsc::channel::<News>();
         let info = render_state.adapter.get_info();
         let software = info.device_type == wgpu::DeviceType::Cpu;
         let gpu = mish_gpu::Gpu::from_parts(
@@ -137,6 +144,10 @@ impl Viewer {
             info,
             software,
         );
+        let commands = tx.clone();
+        let gpu = gpu.submit_through(move |c| {
+            let _ = commands.send(News::Commands(c));
+        });
         let spawned = Worker::spawn("mish-viewer-render", move || {
             // The window's device cannot be recreated from here: if it is lost, the
             // window is gone too, and the engine reports it.
@@ -160,10 +171,10 @@ impl Viewer {
                 }
                 job.cancel.cancel();
                 if tx
-                    .send(Done {
+                    .send(News::Done(Done {
                         key: job.key,
                         result,
-                    })
+                    }))
                     .is_err()
                 {
                     break;
@@ -178,7 +189,7 @@ impl Viewer {
         Viewer {
             jobs: Some(jobs),
             thread,
-            done,
+            news,
             pending: Pending::default(),
             render_state,
             shown: None,
@@ -213,8 +224,14 @@ impl Viewer {
     pub fn poll(&mut self) {
         self.poll_fetch();
         let mut newest = None;
-        while let Ok(d) = self.done.try_recv() {
-            newest = Some(d);
+        for news in self.news.try_iter() {
+            match news {
+                // Of cancelled renders too: what they finished is in the engine's cache.
+                News::Commands(c) => {
+                    self.render_state.queue.submit([c]);
+                }
+                News::Done(d) => newest = Some(d),
+            }
         }
         let Some(d) = newest else {
             return;

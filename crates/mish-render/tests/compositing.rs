@@ -748,3 +748,96 @@ fn a_solid_squeezed_in_one_direction_stays_sharp_in_the_other() {
         }
     }
 }
+
+#[test]
+fn another_thread_can_submit_the_commands() {
+    let Some(mut plain) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let c = b.comp(16, 16, [0.2, 0.3, 0.4]);
+    b.solid(c, [0.9, 0.5, 0.1, 1.0], 8, 8, [4.0, 4.0]);
+    let (_, want) = render(&mut plain, b.p(), c, 0);
+
+    let gpu = mish_gpu::Gpu::new_headless(mish_gpu::AdapterChoice::Auto).expect("gpu");
+    let queue = gpu.queue.clone();
+    let (tx, commands) = std::sync::mpsc::channel();
+    let gpu = gpu.submit_through(move |c| tx.send(c).expect("sent"));
+    let mut e = mish_render::Engine::with_gpu(
+        gpu,
+        Box::new(|| Err(mish_gpu::GpuError::Lost)),
+        std::sync::Arc::new(mish_color::Ocio::new()),
+    );
+    let s = RenderSettings::default();
+    let f = e
+        .render(b.p(), c, Time::ZERO, &s, &NoMedia, &CancelToken::new())
+        .expect("render");
+    let waiting: Vec<_> = commands.try_iter().collect();
+    assert_eq!(waiting.len(), 1, "nothing is submitted behind our back");
+    queue.submit(waiting);
+    assert_eq!(e.read_f32(&f).expect("read"), want);
+}
+
+/// How often the device is not idle right after waiting for it, while another thread
+/// draws. Configuring a window's surface does the same wait and fails then.
+fn busy_after_waiting(through: bool) -> Option<usize> {
+    use mish_gpu::{AdapterChoice, Gpu};
+    let gpu = Gpu::new_headless(AdapterChoice::Auto).ok()?;
+    let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
+    // A device takes only so many commands that wait to be submitted.
+    let (tx, commands) = std::sync::mpsc::sync_channel(4);
+    let gpu = if through {
+        gpu.submit_through(move |c| drop(tx.send(c)))
+    } else {
+        gpu
+    };
+    let stop = CancelToken::new();
+    let stopped = stop.clone();
+    let drawing = std::thread::spawn(move || {
+        let color = std::sync::Arc::new(mish_color::Ocio::new());
+        let lost = Box::new(|| Err(mish_gpu::GpuError::Lost));
+        let mut e = mish_render::Engine::with_gpu(gpu, lost, color);
+        let mut b = B::new();
+        let c = b.comp(512, 512, [0.2, 0.3, 0.4]);
+        let l = b.solid(c, [0.9, 0.5, 0.1, 1.0], 300, 300, [4.0, 4.0]);
+        b.key(l, props::ROTATION_Z, Time::ZERO, Value::Scalar(0.0));
+        b.key(l, props::ROTATION_Z, Time(2 * S), Value::Scalar(90.0));
+        let s = RenderSettings::default();
+        for n in 0.. {
+            if stopped.is_cancelled() {
+                break;
+            }
+            let t = Time(n % 1000 * S / 500);
+            e.render(b.p(), c, t, &s, &NoMedia, &CancelToken::new())
+                .expect("render");
+        }
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let busy = (0..300)
+        .filter(|_| {
+            queue.submit(commands.try_iter().take(8));
+            let wait = device.poll(wgpu::PollType::wait_indefinitely());
+            !wait.expect("waits").is_queue_empty()
+        })
+        .count();
+    stop.cancel();
+    drop(commands);
+    drawing.join().expect("drawing thread");
+    Some(busy)
+}
+
+#[test]
+fn a_window_can_wait_for_its_device_while_frames_are_drawn() {
+    if common::engine().is_none() {
+        return;
+    }
+    assert_eq!(busy_after_waiting(true), Some(0));
+}
+
+#[test]
+#[ignore = "shows what the test above guards against; its result depends on the machine"]
+fn submitting_from_two_threads_keeps_the_device_busy() {
+    let n = busy_after_waiting(false).expect("gpu");
+    eprintln!("busy after {n} of 300 waits");
+    assert!(n > 0);
+}

@@ -34,8 +34,10 @@ pub enum GpuError {
     Lost,
 }
 
+/// Takes finished commands to submit them in order.
+type Submitter = Box<dyn Fn(wgpu::CommandBuffer) + Send + Sync>;
+
 /// A headless GPU context: device, queue and what we actually got.
-#[derive(Debug)]
 pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -45,6 +47,18 @@ pub struct Gpu {
     pub fell_back: bool,
     /// Set by the driver when the device is lost (driver reset, GPU removed, `destroy`).
     lost: Arc<AtomicBool>,
+    /// Who submits; the queue itself without one.
+    submitter: Option<Submitter>,
+}
+
+impl fmt::Debug for Gpu {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Gpu")
+            .field("info", &self.info)
+            .field("fell_back", &self.fell_back)
+            .field("lost", &self.is_lost())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Gpu {
@@ -108,6 +122,31 @@ impl Gpu {
             info,
             fell_back,
             lost,
+            submitter: None,
+        }
+    }
+
+    /// Hand commands to `submit` instead of the queue.
+    ///
+    /// A window's surface can be configured (after a resize, say) only while its device is
+    /// idle, and wgpu treats work that another thread submits in that moment as a fatal
+    /// error. A thread that draws with a window's device therefore lets the window's own
+    /// thread submit. Reading textures back does not go this way: do not mix the two.
+    pub fn submit_through(
+        mut self,
+        submit: impl Fn(wgpu::CommandBuffer) + Send + Sync + 'static,
+    ) -> Gpu {
+        self.submitter = Some(Box::new(submit));
+        self
+    }
+
+    /// Run commands on the GPU, after those given before.
+    pub fn submit(&self, commands: wgpu::CommandBuffer) {
+        match &self.submitter {
+            Some(submit) => submit(commands),
+            None => {
+                self.queue.submit([commands]);
+            }
         }
     }
 

@@ -877,7 +877,7 @@ impl Engine {
         let held = self.render_comp(plan, &mut run);
         // Also after a cancellation or an error: the cache already has the composites
         // finished before it, and without these commands they would stay blank.
-        self.gpu.queue.submit([run.enc.finish()]);
+        self.gpu.submit(run.enc.finish());
         let held = held?;
         let texture = held.tex().clone();
         Ok(Frame {
@@ -1516,7 +1516,7 @@ impl Engine {
             out.format,
             &mut run,
         )?;
-        self.gpu.queue.submit([run.enc.finish()]);
+        self.gpu.submit(run.enc.finish());
         Ok(t)
     }
 
@@ -1612,7 +1612,7 @@ impl Engine {
             incomplete: false,
         };
         let out = self.blend_pass(p, &b, &l, m.as_ref(), working_format(depth), &mut run);
-        self.gpu.queue.submit([run.enc.finish()]);
+        self.gpu.submit(run.enc.finish());
         let px = self.gpu.read_texture_rgba_f32(out.tex())?;
         self.release(out);
         Ok(px)
