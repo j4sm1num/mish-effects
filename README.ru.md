@@ -63,7 +63,7 @@ cargo xtask ci                              # всё, что проверяет 
 
 [CONTRIBUTING.md](CONTRIBUTING.md), архитектура в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), дорожная карта в [docs/ROADMAP.md](docs/ROADMAP.md), решения в [docs/adr](docs/adr). Сообщения об уязвимостях: [SECURITY.md](SECURITY.md).
 
-## Авторы
+## Авторы и полноправные совладельцы
 
 - [j4sm1num](https://github.com/j4sm1num)
 - [TopNots](https://github.com/TopNots)

@@ -65,7 +65,7 @@ Almost everything: see [docs/PARITY.md](docs/PARITY.md), which counts every Afte
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), the architecture in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the roadmap in [docs/ROADMAP.md](docs/ROADMAP.md) and the design decisions in [docs/adr](docs/adr). Security reports: [SECURITY.md](SECURITY.md).
 
-## Authors
+## Authors and full co-owners
 
 - [j4sm1num](https://github.com/j4sm1num)
 - [TopNots](https://github.com/TopNots)
