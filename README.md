@@ -14,11 +14,9 @@
   <img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-E6FF5C">
 </p>
 
-> **Status: pre-alpha.** The engine works from the command line: it composites on the GPU, decodes and exports video and sound. The window shows the project and its layers but has no viewer yet; that comes with version 0.1 (phase 4). Nothing here is usable for real work yet. This README describes the goal; the [parity table](docs/PARITY.md) says what exists.
+> **Status: pre-alpha.** You can import footage, animate layers and titles with keyframes and curves, play them with sound and export a movie. Much of what the engine can do has no control in the window yet, there are no effects, shapes or masks, and there has been no release. The [roadmap](docs/ROADMAP.md) says what comes when, the [parity table](docs/PARITY.md) what exists today.
 
-![The MISH Effects window: Graphite theme, project panel and timeline](docs/screenshots/window.png)
-
-<sub>Graphite theme. A black theme is in View → Theme ([screenshot](docs/screenshots/window-black.png)).</sub>
+![The MISH Effects window: a title with its motion path in the viewer, its keyframes in the timeline](docs/screenshots/window.png)
 
 ## What it is
 
@@ -28,38 +26,46 @@ It is for motion designers and compositors who want a tool that runs the same on
 
 It aims to differ in five ways: the preview stays on the GPU end to end, video is decoded and encoded in hardware, render accuracy is measured against reference frames rather than claimed, OpenFX plugins are part of the architecture from the start, and media decoders and plugins run in separate sandboxed processes so a bad file cannot take the project down.
 
-## Features
+## What works today
 
-Planned, phase by phase (see [docs/ROADMAP.md](docs/ROADMAP.md)). Each block gets a screenshot when it works:
+| | |
+|---|---|
+| ![Graph editor with the curves of a title's position and opacity](docs/screenshots/graph.png) | ![The light theme in Russian, a layer with its handles and motion path](docs/screenshots/window-light-ru.png) |
+| **Animation.** Keyframes with Bezier easing, a graph editor for values and speeds, motion paths and layer handles in the viewer. | **Interface.** Graphite, black and light themes, English and Russian, workspaces, a shortcut editor, everything reachable from the keyboard. |
 
-- **Layers and keyframes**: compositions, precomps, parenting, Bezier and hold keys, graph editor, time remapping.
-- **Rendering and color**: 38 blend modes, 8/16/32-bit, linear and gamma blending, OCIO with ACES 1.3 and 2.0.
-- **Shapes, masks and text**: shape operators, feathered masks, OpenType text with animators and 12+ scripts.
-- **Expressions**: JavaScript expressions with the familiar object model, sandboxed with time and memory limits.
-- **Effects and 3D**: blur, color, keying, distortion, particles; 3D layers, cameras, lights, glTF models.
-- **Media and delivery**: hardware decoding, ProRes, HEVC, AV1, EXR sequences, a render queue and a command-line renderer.
+- **Layers:** footage, solids, text and compositions; splitting, trimming, snapping, aligning.
+- **Viewer:** rendered on the GPU and never read back; zoom, region of interest, guides, safe zones, channels, exposure, comparison with a snapshot.
+- **Media:** H.264, HEVC, AV1, VP9, ProRes, DNxHR and more, decoded in hardware where possible, in a process of its own, so a broken file does not take the project down. Frame-accurate, also with a variable frame rate.
+- **Sound:** plays in step with the picture, with keyframed levels and meters.
+- **Export:** H.264, HEVC, ProRes, PNG, EXR and WAV from a render queue or the command line.
+- **Safety:** every edit goes into a journal next to the project and is there again after a crash.
+
+In the engine, but without a control in the window until version 0.1: 38 blend modes, track mattes, parenting, collapsed compositions, motion blur, time remapping, 16 and 32 bits, colour management with ACES 1.3 and 2.0.
+
+Planned: masks, shapes, effects, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
 
 ## Download
 
-No builds yet. The first installers come with version 0.1 (phase 4).
+No release yet. Installers for macOS, Windows and Linux are built and tested on every change to them ([docs/PACKAGING.md](docs/PACKAGING.md)); the first ones to download come with version 0.1.
 
 ## Build from source
 
-Requirements: Rust 1.97 (pinned by `rust-toolchain.toml`, rustup installs it).
+Requirements: Rust 1.97 (pinned by `rust-toolchain.toml`, rustup installs it) and the development files of FFmpeg 9.1.
 
 ```sh
-cargo run -p mish-app                       # the application
+cargo build -p mish-media-helper            # reads and writes media; the application looks for it
+cargo run -p mish-app -- examples/opener.mish
 cargo run -p mish-cli -- render --project examples/hello.mish --comp Main --frame 0 --out frame.png
 cargo xtask ci                              # everything CI checks
 ```
 
-- **Linux**: install the Vulkan driver and X11/Wayland headers, for example `mesa-vulkan-drivers libxkbcommon-dev libwayland-dev libx11-dev`.
-- **macOS**: Xcode command line tools.
-- **Windows**: the MSVC toolchain.
+- **Linux**: the Vulkan driver, X11, Wayland and ALSA headers and libclang, for example `mesa-vulkan-drivers libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libasound2-dev libclang-dev`, and FFmpeg 9.1 with `FFMPEG_DIR` naming its folder.
+- **macOS**: Xcode command line tools and `brew install ffmpeg`.
+- **Windows**: the MSVC toolchain, LLVM (`LIBCLANG_PATH`), and a shared build of FFmpeg 9.1 named by `FFMPEG_DIR`, with its `bin` in `PATH`.
 
 ## What does not work yet
 
-Almost everything: see [docs/PARITY.md](docs/PARITY.md), which counts every After Effects feature and its status, and [docs/ROADMAP.md](docs/ROADMAP.md) for the order of work.
+[docs/PARITY.md](docs/PARITY.md) lists 505 functions of After Effects and the state of each. Not one has been compared with a frame rendered by After Effects yet: the scenes and the script are ready ([docs/FIDELITY.md](docs/FIDELITY.md)) and wait for someone who has it. The decoding process does not run in a sandbox yet, so open only media you trust.
 
 ## Contributing
 

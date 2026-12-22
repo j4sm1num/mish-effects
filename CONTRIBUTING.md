@@ -1,13 +1,14 @@
 # Contributing
 
-The project is in phase 0 (scaffolding). Before a pull request:
+The project works towards version 0.1; [docs/ROADMAP.md](docs/ROADMAP.md) has the order of work and the track where help is wanted most. Before a pull request:
 
 1. `cargo xtask ci` passes (fmt, clippy with no warnings, tests, cargo deny, dependency layers).
 2. A fixed bug comes with a test that failed before the fix.
 3. A change to pixels comes with a reference image or a formula test; tolerances are never loosened to make a test pass.
 4. No code, icons, presets or help text from Adobe products. Third-party trade names (for example vendor effect names) are not used in the interface.
 5. Commits follow Conventional Commits, one idea per commit.
-6. Contributions are accepted under the project license, GPL-3.0-only. New source files start with `// SPDX-License-Identifier: GPL-3.0-only`.
+6. A feature reaches the window: with its control, undo, both languages and the keyboard. Until then the parity table says "частично" (partial).
+7. Contributions are accepted under the project license, GPL-3.0-only. New source files start with `// SPDX-License-Identifier: GPL-3.0-only`.
 
 ## Notes in the code
 
