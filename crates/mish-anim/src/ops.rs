@@ -86,6 +86,11 @@ pub fn reverse_layer(p: &Project, at: LayerRef) -> Result<Command, CmdError> {
     })
 }
 
+/// Whether a cut at composition time `t` can go through the layer.
+pub fn can_split(l: &Layer, t: Time) -> bool {
+    !l.switches.lock && l.in_point < t && t < l.out_point
+}
+
 /// Cut layers in two at composition time `t`: each keeps its part before `t`, and a copy
 /// right above it takes the rest. Neither the picture nor the sound changes: keyframes,
 /// markers and the source stay where they were in time.
@@ -102,17 +107,16 @@ pub fn split_layers(
     t: Time,
 ) -> Result<(Vec<Command>, Vec<Id>), CmdError> {
     let c = p.comp(comp).ok_or(CmdError::NotComp(comp))?;
-    let crossed = |l: &Layer| !l.switches.lock && l.in_point < t && t < l.out_point;
     let mut cut: BTreeSet<Id> = layers
         .iter()
         .copied()
-        .filter(|id| c.layers.get(id).is_some_and(crossed))
+        .filter(|id| c.layers.get(id).is_some_and(|l| can_split(l, t)))
         .collect();
     // A matte may have a matte of its own.
     loop {
         let before = cut.len();
         for (id, l) in &c.layers {
-            if crossed(l) && l.track_matte.is_some_and(|m| cut.contains(&m.layer)) {
+            if can_split(l, t) && l.track_matte.is_some_and(|m| cut.contains(&m.layer)) {
                 cut.insert(*id);
             }
         }

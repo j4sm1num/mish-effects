@@ -257,6 +257,7 @@ layers-count =
 timeline-layer-name = Layer name
 timeline-type = Type
 timeline-search = Find layers and properties
+timeline-split-how = Select a layer that crosses the current frame
 timeline-snap-on = Snapping on (hold the primary key to drag freely)
 timeline-snap-off = Snapping off (hold the primary key to snap)
 timeline-work-area = Work area: drag to set the range that previews and renders

@@ -81,6 +81,7 @@ icons! {
     Search => "search",
     Snapshot => "snapshot",
     Shape => "shape",
+    Split => "split",
     SpreadBottom => "spread-bottom",
     SpreadCenter => "spread-center",
     SpreadLeft => "spread-left",

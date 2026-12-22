@@ -8,6 +8,7 @@
 //! sends one command per change of position, all under one gesture, which makes it a
 //! single undo step.
 
+use crate::actions::{Action, Chord};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::widgets::{self, ROW};
@@ -297,6 +298,10 @@ pub struct Ctx<'a> {
     /// The current frame; scrubbing moves it.
     pub frame: &'a mut i64,
     pub edits: &'a mut Vec<Edit>,
+    /// The shortcut that splits layers, for the button's hint.
+    pub split_key: Option<Chord>,
+    /// An action asked for with a button.
+    pub run: &'a mut Option<Action>,
 }
 
 impl Ctx<'_> {
@@ -419,6 +424,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     header_list(
         ui,
         st,
+        &mut cx,
         Rect::from_min_max(header.min, pos2(list.right(), header.bottom())),
     );
     ruler_ui(ui, st, &geo, &mut cx, len);
@@ -495,7 +501,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     }
 }
 
-fn header_list(ui: &mut Ui, st: &mut TimelineState, rect: Rect) {
+fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, rect: Rect) {
     let p = widgets::palette(ui);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -507,8 +513,31 @@ fn header_list(ui: &mut Ui, st: &mut TimelineState, rect: Rect) {
     child.add(
         egui::TextEdit::singleline(&mut st.search)
             .hint_text(tr("timeline-search"))
-            .desired_width((rect.width() - 116.0).max(40.0)),
+            .desired_width((rect.width() - 152.0).max(40.0)),
     );
+    let t = cx.fr().frame_to_time(*cx.frame);
+    let ready = st.selected.iter().any(|id| {
+        let l = cx.comp.layers.get(id);
+        l.is_some_and(|l| mish_anim::ops::can_split(l, t))
+    });
+    let tip = tr(Action::SplitLayer.label_key());
+    let key = cx.split_key;
+    if widgets::icon_button_with(&mut child, Icon::Split, tip, ready, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tip);
+            if let Some(c) = key {
+                widgets::shortcut(ui, c, p.text_dim);
+            }
+        });
+        if !ready {
+            let why = egui::RichText::new(tr("timeline-split-how")).size(11.0);
+            ui.label(why.color(p.text_dim));
+        }
+    })
+    .clicked()
+    {
+        *cx.run = Some(Action::SplitLayer);
+    }
     let (icon, tip) = if st.snap {
         (Icon::Magnet, tr("timeline-snap-on"))
     } else {
@@ -1769,6 +1798,8 @@ mod ui_tests {
                             comp,
                             frame: &mut w.frame,
                             edits: &mut edits,
+                            split_key: None,
+                            run: &mut None,
                         },
                     );
                     for (cmd, gesture) in edits {

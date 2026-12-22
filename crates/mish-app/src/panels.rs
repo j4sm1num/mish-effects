@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The dockable panels.
 
+use crate::actions::Action;
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
 use crate::region;
@@ -109,6 +110,7 @@ pub struct Panels<'a> {
     pub preview: &'a mut crate::settings::Preview,
     pub probe: &'a mut crate::info::Probe,
     pub meter: &'a crate::audio_panel::Meter,
+    pub keymap: &'a crate::actions::Keymap,
 }
 
 /// Work a panel asks the window to do.
@@ -396,6 +398,7 @@ impl TabViewer for Panels<'_> {
                         let id = self.active_comp.unwrap_or(Id(0));
                         let st = self.timelines.entry(id).or_default();
                         let frame = self.times.entry(id).or_insert(0);
+                        let mut run = None;
                         timeline::show(
                             ui,
                             st,
@@ -404,8 +407,11 @@ impl TabViewer for Panels<'_> {
                                 comp: c,
                                 frame,
                                 edits: &mut self.pending,
+                                split_key: self.keymap.first(Action::SplitLayer),
+                                run: &mut run,
                             },
                         );
+                        self.requests.extend(run.map(Request::Run));
                     }
                     Some(_) => widgets::empty(ui, Icon::Layers, tr("empty-no-layers"), ""),
                     None => widgets::empty(ui, Icon::Layers, no_comp, pick_comp),

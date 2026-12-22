@@ -4,9 +4,10 @@
 use super::{Launch, MishApp};
 use crate::i18n::Lang;
 use crate::session::Session;
+use egui::accesskit::Role;
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use mish_core::layer::{Layer, LayerKind};
 use mish_core::{Command, Id, Time};
 
@@ -93,7 +94,10 @@ fn a_layer_is_split_at_the_current_frame_and_joined_by_undo() {
     h.state_mut().times.insert(COMP, 200);
     h.get_by_label("Layer").click();
     h.run_steps(4);
-    h.get_by_label_contains("Split Layer at Current Frame")
+    // The menu opens at the top; the button of the same name is in the timeline.
+    h.get_all_by_label_contains("Split Layer at Current Frame")
+        .find(|n| n.rect().top() < 200.0)
+        .expect("the menu item")
         .click();
     h.run_steps(4);
     assert_eq!(spans(&h), [(200, 300), (100, 200), (0, 100)]);
@@ -102,4 +106,21 @@ fn a_layer_is_split_at_the_current_frame_and_joined_by_undo() {
     assert_eq!(spans(&h), [(100, 300), (0, 100)]);
     press(&mut h, Key::Z);
     assert_eq!(spans(&h), [(0, 300)]);
+}
+
+#[test]
+fn the_timeline_button_splits_when_there_is_something_to_split() {
+    const NAME: &str = "Split Layer at Current Frame";
+    let mut h = window();
+    let off = |h: &Harness<'_, MishApp>| {
+        let b = h.get_by_role_and_label(Role::Button, NAME);
+        b.accesskit_node().is_disabled()
+    };
+    assert!(off(&h), "nothing is selected");
+    press(&mut h, Key::A);
+    assert!(!off(&h));
+    h.get_by_role_and_label(Role::Button, NAME).click();
+    h.run_steps(4);
+    assert_eq!(spans(&h), [(100, 300), (0, 100)]);
+    assert!(off(&h), "the new part begins at the current frame");
 }

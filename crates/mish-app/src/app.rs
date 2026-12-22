@@ -1262,6 +1262,7 @@ impl eframe::App for MishApp {
             preview: &mut self.settings.preview,
             probe: &mut self.probe,
             meter: &self.meter,
+            keymap: &self.keymap,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)
