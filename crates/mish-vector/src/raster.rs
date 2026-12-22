@@ -10,8 +10,9 @@
 use kurbo::{Affine, BezPath, PathEl, Point};
 use mish_core::drawing::FillRule;
 
-/// How far a line may be from the curve it stands for, in pixels.
-pub const FLATNESS: f64 = 0.001;
+/// How far a line may be from the curve it stands for, in pixels. Another machine may cut a
+/// curve elsewhere, so this has to be well within what a pixel may be off, 1/1024.
+pub const FLATNESS: f64 = 0.0002;
 
 /// Larger areas than this many pixels are shared among threads.
 const SHARE: usize = 1 << 19;
@@ -357,6 +358,61 @@ mod tests {
         }
         p.close_path();
         p
+    }
+
+    /// The outline of the tip of a star falls into a thousand pieces, more or less of them
+    /// with the last bit of its numbers, which depends on the system. The pixels must not.
+    #[test]
+    fn sharp_tips_of_lines_do_not_depend_on_the_last_bit() {
+        use crate::geometry::{Line, Polygon, outline, polygon};
+        use mish_core::drawing::LineJoin;
+        const SCALE: f64 = 0.25;
+        const FINER: i32 = 8;
+        let line = Line {
+            width: 10.0,
+            join: LineJoin::Round,
+            ..Line::default()
+        };
+        let drawn = |rotation: f64, size: f64, finer: i32| {
+            let star = polygon(&Polygon {
+                points: 5.0,
+                center: [0.0; 2],
+                rotation,
+                outer: 150.0 * size,
+                outer_roundness: 18.0,
+                inner: Some([72.0 * size, 0.0]),
+            });
+            let scale = SCALE * f64::from(finer);
+            let line = outline(&star, &line, scale);
+            let part = Part {
+                path: &line,
+                rule: FillRule::NonZero,
+            };
+            let all = ALL.map(|v| v * finer);
+            coverage(&[part], Affine::scale(scale), all, |i| i[0]).expect("a star")
+        };
+        for rotation in [0.0, 24.0, 40.0] {
+            let c = drawn(rotation, 1.0, 1);
+            let fine = drawn(rotation, 1.0, FINER);
+            let exact = |x: i32, y: i32| {
+                let of = |i: i32| at(&fine, x * FINER + i % FINER, y * FINER + i / FINER);
+                (0..FINER * FINER).map(of).sum::<f32>() / (FINER * FINER) as f32
+            };
+            let others: Vec<Coverage> = (1..12)
+                .map(|k| drawn(rotation, 1.0 + f64::from(k - 6) * 3e-15, 1))
+                .collect();
+            for y in c.y..c.y + c.height as i32 {
+                for x in c.x..c.x + c.width as i32 {
+                    let (v, e) = (at(&c, x, y), exact(x, y));
+                    let place = format!("at ({x}, {y}), turned by {rotation}");
+                    assert!((v - e).abs() < 1.0 / 2048.0, "{v}, not {e}, {place}");
+                    for o in &others {
+                        let o = at(o, x, y);
+                        assert!((v - o).abs() < 1.0 / 2048.0, "{v} or {o} {place}");
+                    }
+                }
+            }
+        }
     }
 
     fn at(c: &Coverage, x: i32, y: i32) -> f32 {

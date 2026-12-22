@@ -6,7 +6,7 @@ use mish_core::drawing::{LineCap, LineJoin};
 use mish_core::value::BezierPath;
 
 /// How well arcs and strokes are drawn, in the units of their path.
-const TOLERANCE: f64 = 1e-3;
+const TOLERANCE: f64 = 1e-4;
 
 /// More dashes than this are drawn as one line: they would be finer than any pixel.
 const MAX_DASHES: f64 = 50_000.0;
