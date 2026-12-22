@@ -70,7 +70,7 @@ pub struct CompForm {
     pub name: String,
     pub width: f64,
     pub height: f64,
-    pub rate: usize,
+    pub rate: FrameRate,
     pub seconds: f64,
     pub background: [f32; 3],
     /// Keep other settings of an existing composition.
@@ -87,33 +87,49 @@ impl CompForm {
         name: String,
         c: &CompSettings,
     ) -> CompForm {
-        let rate = RATES
-            .iter()
-            .position(|(r, _)| *r == c.frame_rate)
-            .unwrap_or(3);
         CompForm {
             editing,
             name,
             width: f64::from(c.width),
             height: f64::from(c.height),
-            rate,
+            rate: c.frame_rate,
             seconds: c.duration.as_seconds_f64(),
             background: c.background.map(|v| v as f32),
             base: c.clone(),
         }
     }
 
+    /// The rates to choose from: the usual ones, and the composition's own if it is none of
+    /// them, as that of footage often is.
+    pub fn rates(&self) -> Vec<(FrameRate, String)> {
+        let own = self.base.frame_rate;
+        let usual = RATES.map(|(r, label)| (r, label.to_owned()));
+        let mut all = usual.to_vec();
+        if !all.iter().any(|(r, _)| *r == own) {
+            let label = format!("{:.3}", own.as_f64());
+            let label = label.trim_end_matches('0').trim_end_matches('.');
+            all.push((own, label.to_owned()));
+        }
+        all
+    }
+
     /// The settings the form describes.
     pub fn settings(&self) -> CompSettings {
-        let fr = RATES[self.rate.min(RATES.len() - 1)].0;
+        let fr = self.rate;
         // Whole frames: the duration rounds to the nearest frame of the rate.
         let frames = (self.seconds * fr.as_f64()).round().max(1.0) as i64;
+        // The colour button rounds: a colour that was not touched stays exactly as it was.
+        let base = self.base.background;
         CompSettings {
             width: self.width.round().clamp(1.0, 30_000.0) as u32,
             height: self.height.round().clamp(1.0, 30_000.0) as u32,
             frame_rate: fr,
             duration: fr.frame_to_time(frames),
-            background: self.background.map(f64::from),
+            background: if self.background == base.map(|v| v as f32) {
+                base
+            } else {
+                self.background.map(f64::from)
+            },
             ..self.base.clone()
         }
     }
@@ -1055,9 +1071,9 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
             });
             section(ui, tr("comp-rate"));
             ui.horizontal_wrapped(|ui| {
-                for (i, (_, label)) in RATES.iter().enumerate() {
-                    if ui.selectable_label(f.rate == i, *label).clicked() {
-                        f.rate = i;
+                for (rate, label) in f.rates() {
+                    if ui.selectable_label(f.rate == rate, label).clicked() {
+                        f.rate = rate;
                     }
                 }
             });
@@ -1076,8 +1092,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
                 ) {
                     f.seconds = c.value;
                 }
-                let fr = RATES[f.rate].0;
-                let frames = (f.seconds * fr.as_f64()).round().max(1.0) as i64;
+                let frames = (f.seconds * f.rate.as_f64()).round().max(1.0) as i64;
                 ui.label(
                     egui::RichText::new(trf("comp-frames", &[("n", frames.into())]))
                         .color(widgets::palette(ui).text_dim),
@@ -1108,6 +1123,28 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_composition_keeps_a_rate_that_is_not_in_the_list() {
+        let own = CompSettings {
+            frame_rate: FrameRate::new(12, 1).expect("rate"),
+            duration: FrameRate::new(12, 1).expect("rate").frame_to_time(30),
+            ..default_comp()
+        };
+        let form = CompForm::from_settings(None, "c".into(), &own);
+        assert_eq!(form.settings(), own);
+        assert_eq!(form.rates().last(), Some(&(own.frame_rate, "12".into())));
+        let phone = CompSettings {
+            frame_rate: FrameRate::new(5997, 100).expect("rate"),
+            ..default_comp()
+        };
+        let form = CompForm::from_settings(None, "c".into(), &phone);
+        assert_eq!(form.settings().frame_rate, phone.frame_rate);
+        assert_eq!(form.rates().last().map(|r| &*r.1), Some("59.97"));
+        let usual = CompForm::new("c".into());
+        assert_eq!(usual.rates().len(), RATES.len());
+        assert_eq!(usual.settings(), default_comp());
+    }
 
     #[test]
     fn fuzzy_prefers_word_starts_and_runs() {
