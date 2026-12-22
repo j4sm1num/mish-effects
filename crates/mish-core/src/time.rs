@@ -20,6 +20,9 @@ pub struct Time(pub i64);
 
 impl Time {
     pub const ZERO: Time = Time(0);
+    /// The latest time a project may hold, about 51 years; the earliest is its negative.
+    /// A few such times can be added without leaving `i64`.
+    pub const MAX: Time = Time(1 << 60);
 
     pub const fn from_flicks(flicks: i64) -> Self {
         Time(flicks)

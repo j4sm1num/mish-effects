@@ -24,6 +24,16 @@ pub fn name(n: &str) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Times come from files: those that calculations could overflow with are refused.
+fn times(t: impl IntoIterator<Item = Time>) -> Result<(), CmdError> {
+    if t.into_iter()
+        .any(|t| t > Time::MAX || t < Time(-Time::MAX.0))
+    {
+        return Err(invalid("time out of range"));
+    }
+    Ok(())
+}
+
 pub fn project_settings(s: &ProjectSettings) -> Result<(), CmdError> {
     if let Some(w) = &s.working_space {
         name(w)?;
@@ -33,7 +43,7 @@ pub fn project_settings(s: &ProjectSettings) -> Result<(), CmdError> {
 
 pub fn comp_settings(s: &CompSettings) -> Result<(), CmdError> {
     if s.is_valid() {
-        Ok(())
+        times([s.duration, s.start_time])
     } else {
         Err(invalid("composition settings out of range"))
     }
@@ -65,7 +75,7 @@ pub fn footage(f: &Footage) -> Result<(), CmdError> {
     {
         return Err(invalid("footage info out of range"));
     }
-    Ok(())
+    times(f.meta.as_ref().map(|m| m.duration))
 }
 
 pub fn markers(m: &[Marker]) -> Result<(), CmdError> {
@@ -77,7 +87,7 @@ pub fn markers(m: &[Marker]) -> Result<(), CmdError> {
             return Err(invalid("marker comment is too long or has a NUL character"));
         }
     }
-    Ok(())
+    times(m.iter().flat_map(|m| [m.time, m.duration]))
 }
 
 pub fn property(prop: &Property) -> Result<(), CmdError> {
@@ -97,7 +107,7 @@ pub fn property(prop: &Property) -> Result<(), CmdError> {
             return Err(invalid("keyframes are not in time order"));
         }
     }
-    Ok(())
+    times(prop.keys.iter().map(|k| k.time))
 }
 
 /// Check one layer of `comp` (which may be an edited copy of the composition `comp_id`).
@@ -108,8 +118,9 @@ pub fn layer(p: &Project, comp_id: Id, comp: &Comp, id: Id) -> Result<(), CmdErr
         return Err(invalid("in point is after out point"));
     }
     if !l.stretch.is_valid() {
-        return Err(invalid("time stretch is zero"));
+        return Err(invalid("time stretch is out of range"));
     }
+    times([l.in_point, l.out_point, l.start_time])?;
     markers(&l.markers.iter().cloned().collect::<Vec<_>>())?;
     // Parent: in this composition, and no loop through the parent chain.
     let mut cur = l.parent;

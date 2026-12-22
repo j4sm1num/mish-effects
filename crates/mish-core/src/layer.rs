@@ -293,7 +293,8 @@ impl Stretch {
     pub const REVERSED: Stretch = Stretch { num: -1, den: 1 };
 
     pub fn is_valid(&self) -> bool {
-        self.num != 0 && self.den != 0
+        // The smallest number has no opposite, which reversing takes.
+        self.num != 0 && self.num != i32::MIN && self.den != 0
     }
 
     pub fn is_reversed(&self) -> bool {

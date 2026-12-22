@@ -346,10 +346,12 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             validate::comp_settings(settings)?;
             let c = comp_mut(p, *comp)?;
             c.settings = settings.clone();
-            c.work_area = [
-                c.work_area[0].min(settings.duration),
-                c.work_area[1].min(settings.duration),
-            ];
+            let end = settings.duration;
+            c.work_area = c.work_area.map(|t| t.min(end));
+            // It was all after the new end: nothing would play or be rendered.
+            if c.work_area[0] >= c.work_area[1] {
+                c.work_area = [Time::ZERO, end];
+            }
         }
         SetWorkArea { comp, range } => {
             let c = comp_mut(p, *comp)?;
@@ -376,9 +378,7 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             index,
             layer,
         } => {
-            if p.id_in_use(*id) || *id == Id(0) {
-                return Err(CmdError::IdInUse(*id));
-            }
+            free_id(p, *id)?;
             let c = comp_ref(p, *comp)?;
             if *index > c.order.len() {
                 return Err(CmdError::Invalid(format!(
@@ -576,6 +576,15 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// An id a new item or layer may take. The last one is never used, as `next_id` is above
+/// every id in use.
+fn free_id(p: &Project, id: Id) -> Result<(), CmdError> {
+    if p.id_in_use(id) || id == Id(0) || id == Id(u64::MAX) {
+        return Err(CmdError::IdInUse(id));
+    }
+    Ok(())
+}
+
 fn add_item(
     p: &mut Project,
     id: Id,
@@ -583,9 +592,7 @@ fn add_item(
     parent: Option<Id>,
     kind: ItemKind,
 ) -> Result<(), CmdError> {
-    if p.id_in_use(id) || id == Id(0) {
-        return Err(CmdError::IdInUse(id));
-    }
+    free_id(p, id)?;
     validate::name(name)?;
     check_folder(p, parent)?;
     p.items.insert(

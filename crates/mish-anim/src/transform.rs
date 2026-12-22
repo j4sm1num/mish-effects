@@ -145,8 +145,8 @@ fn path_direction(layer: &Layer, tau: Time) -> Option<[f64; 3]> {
     let h = Time(mish_core::time::FLICKS_PER_SECOND / 1000);
     let x = tprop(layer, props::POSITION_X)?;
     let y = tprop(layer, props::POSITION_Y)?;
-    let a = Time(tau.0 - h.0);
-    let b = Time(tau.0 + h.0);
+    let a = Time(tau.0.saturating_sub(h.0));
+    let b = Time(tau.0.saturating_add(h.0));
     let d = [
         scalar_at(x, b) - scalar_at(x, a),
         scalar_at(y, b) - scalar_at(y, a),
