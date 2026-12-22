@@ -25,6 +25,7 @@ mod preview_panel;
 mod properties;
 mod queue;
 mod queue_panel;
+mod region;
 mod session;
 mod settings;
 mod text_panel;

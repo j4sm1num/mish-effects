@@ -55,6 +55,29 @@ pub struct RenderSettings {
     /// Leave the composition's background out, so its alpha shows (the viewer's
     /// transparency grid and alpha channel).
     pub transparent: bool,
+    /// Render only this part of the composition: left, top, width and height in
+    /// composition pixels. The frame is then the size of [`region_pixels`].
+    pub region: Option<[u32; 4]>,
+}
+
+/// The render pixels a region of a composition covers at 1/`downsample`: left, top, width
+/// and height. They lie on the grid of the whole frame, so they are the same pixels. A
+/// region that misses the composition gives the whole frame.
+pub fn region_pixels(size: [u32; 2], region: Option<[u32; 4]>, downsample: u32) -> [u32; 4] {
+    let d = downsample.max(1);
+    let whole = [0, 0, size[0].div_ceil(d).max(1), size[1].div_ceil(d).max(1)];
+    let Some([x, y, w, h]) = region else {
+        return whole;
+    };
+    let (right, bottom) = (
+        x.saturating_add(w).min(size[0]),
+        y.saturating_add(h).min(size[1]),
+    );
+    if x >= right || y >= bottom {
+        return whole;
+    }
+    let (x0, y0) = (x / d, y / d);
+    [x0, y0, right.div_ceil(d) - x0, bottom.div_ceil(d) - y0]
 }
 
 impl Default for RenderSettings {
@@ -64,6 +87,7 @@ impl Default for RenderSettings {
             motion_blur: true,
             guides: false,
             transparent: false,
+            region: None,
         }
     }
 }
@@ -298,10 +322,6 @@ fn invert(m: &Affine) -> Option<Affine> {
     Some([a, b, -(a * m[2] + b * m[5]), d, e, -(d * m[2] + e * m[5])])
 }
 
-fn scale_affine(s: f64) -> Affine {
-    [s, 0.0, 0.0, 0.0, s, 0.0]
-}
-
 fn scale_affine_xy(sx: f64, sy: f64) -> Affine {
     [sx, 0.0, 0.0, 0.0, sy, 0.0]
 }
@@ -313,6 +333,8 @@ struct Outer {
     to_render: Affine,
     opacity: f64,
     t: Time,
+    /// The render target's corner in the whole frame, in render pixels.
+    origin: [u32; 2],
 }
 
 struct Ctx<'a> {
@@ -365,12 +387,20 @@ fn plan_comp(
     }
     let comp = ctx.project.comp(id).ok_or(PlanError::NoComp(id))?;
     let f = f64::from(ctx.settings.downsample);
-    let width = comp.settings.width.div_ceil(ctx.settings.downsample).max(1);
-    let height = comp
-        .settings
-        .height
-        .div_ceil(ctx.settings.downsample)
-        .max(1);
+    // Nested compositions are rendered whole: the layer may show any part of them.
+    let [left, top, width, height] = region_pixels(
+        [comp.settings.width, comp.settings.height],
+        ctx.settings.region.filter(|_| root),
+        ctx.settings.downsample,
+    );
+    let to_render = [
+        1.0 / f,
+        0.0,
+        -f64::from(left),
+        0.0,
+        1.0 / f,
+        -f64::from(top),
+    ];
     let background = if root && !ctx.settings.transparent {
         let [r, g, b] = working_color(ctx, comp.settings.background);
         [r, g, b, 1.0]
@@ -381,9 +411,10 @@ fn plan_comp(
     let outer: Vec<Outer> = times
         .iter()
         .map(|&t| Outer {
-            to_render: scale_affine(1.0 / f),
+            to_render,
             opacity: 1.0,
             t,
+            origin: [left, top],
         })
         .collect();
     let ops = plan_layers(ctx, comp, &outer, depth)?;
@@ -487,6 +518,7 @@ fn plan_layer(
     blend.clamp = ctx.depth != Depth::ThirtyTwo;
     blend.quantize8 = ctx.depth == Depth::Eight;
     blend.seed = id.0 as u32;
+    blend.origin = outer[0].origin;
     if layer.blend_mode == BlendMode::DancingDissolve {
         let frame = comp.settings.frame_rate.time_to_frame(per[per.len() / 2].2);
         blend.seed ^= (frame as u32).wrapping_mul(0x2545_F491);
@@ -576,6 +608,7 @@ fn plan_layer_body(
                         to_render: *m,
                         opacity: *o,
                         t: time_from_seconds(source_seconds(layer, *t)),
+                        origin: blend.origin,
                     })
                     .collect();
                 let nested = ctx.project.comp(*item).ok_or(PlanError::NoComp(*item))?;
@@ -714,6 +747,14 @@ impl LayerPlan {
         k.u64(u64::from(self.adjustment));
         k.u64(self.blend.mode.index().into());
         k.u64(self.blend.seed.into());
+        if matches!(
+            self.blend.mode,
+            BlendMode::Dissolve | BlendMode::DancingDissolve
+        ) {
+            for v in self.blend.origin {
+                k.u64(v.into());
+            }
+        }
         k.u64(u64::from(self.blend.preserve_transparency));
         k.u64(u64::from(self.blend.clamp) | u64::from(self.blend.quantize8) << 1);
         k.u64(self.blend.matte.map_or(9, |m| m as u64));

@@ -8,6 +8,9 @@ struct BlendU {
     // bit 0 preserve transparency, bit 1 clamp, bit 2 quantize to 8 bits, bit 3 matte
     flags: u32,
     matte_mode: u32,
+    // the texture's corner in the whole frame, for the dissolve pattern
+    origin: vec2<u32>,
+    pad: vec2<u32>,
 };
 
 @group(0) @binding(0) var<uniform> bu: BlendU;
@@ -248,5 +251,5 @@ fn fs_blend(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ((bu.flags & 8u) != 0u) {
         m = textureLoad(matte, p, 0);
     }
-    return blend_px(d, s, m, vec2<u32>(p));
+    return blend_px(d, s, m, vec2<u32>(p) + bu.origin);
 }

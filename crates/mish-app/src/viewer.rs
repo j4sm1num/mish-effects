@@ -5,6 +5,7 @@
 //! never waits for a render: it asks for the frame it wants and shows the newest
 //! one that is ready.
 
+use crate::region::{Region, RegionDrag};
 use crate::worker::Worker;
 use eframe::egui_wgpu;
 use eframe::wgpu;
@@ -28,6 +29,8 @@ pub struct FrameKey {
     /// Without the composition's background, so its alpha shows.
     pub transparent: bool,
     pub look: Look,
+    /// The part of the composition rendered, all of it without one.
+    pub region: Option<Region>,
 }
 
 struct Job {
@@ -215,13 +218,32 @@ impl Viewer {
     }
 
     /// The premultiplied colour of the frame on screen at a composition pixel. It takes a
-    /// frame or two to arrive; until then the last one is given.
+    /// frame or two to arrive; until then the last one is given. None outside the region
+    /// that is rendered.
     pub fn pixel(&mut self, ctx: &egui::Context, comp: [u32; 2], at: [i64; 2]) -> Option<[u8; 4]> {
         let s = self.shown.as_ref()?;
-        let px = [0, 1].map(|i| {
-            let k = f64::from(s.size[i]) / f64::from(comp[i].max(1));
-            (((at[i] as f64 + 0.5) * k) as u32).min(s.size[i].saturating_sub(1))
-        });
+        let px = match s.key.region {
+            None => [0, 1].map(|i| {
+                let k = f64::from(s.size[i]) / f64::from(comp[i].max(1));
+                (((at[i] as f64 + 0.5) * k) as u32).min(s.size[i].saturating_sub(1))
+            }),
+            Some(r) => {
+                let inside = |i: usize| {
+                    let from = i64::from(r[i]);
+                    (from..from + i64::from(r[i + 2])).contains(&at[i])
+                };
+                if !(inside(0) && inside(1)) {
+                    return None;
+                }
+                let d = s.key.downsample.max(1);
+                let corner = mish_render::region_pixels(comp, s.key.region, d);
+                [0, 1].map(|i| {
+                    (at[i] as u32 / d)
+                        .saturating_sub(corner[i])
+                        .min(s.size[i].saturating_sub(1))
+                })
+            }
+        };
         let of = (s.key, px);
         if self.pixel.is_none_or(|(have, _)| have != of) {
             ctx.request_repaint();
@@ -370,6 +392,7 @@ fn render(
         motion_blur: true,
         guides: true,
         transparent: job.key.transparent,
+        region: job.key.region,
     };
     let frame = match media {
         Some(m) => {
@@ -409,6 +432,11 @@ pub struct View {
     pub compare: Option<f32>,
     /// A guide being dragged.
     pub guide_drag: Option<crate::viewport::GuideDrag>,
+    /// The part of the composition to render.
+    pub region: Option<Region>,
+    /// The next drag on the image draws a region.
+    pub region_tool: bool,
+    pub region_drag: Option<RegionDrag>,
 }
 
 impl Default for View {
@@ -424,6 +452,9 @@ impl Default for View {
             rulers: false,
             compare: None,
             guide_drag: None,
+            region: None,
+            region_tool: false,
+            region_drag: None,
         }
     }
 }

@@ -79,6 +79,7 @@ fails when it is out of date.
 | Grid | `⌘Quote` | `Ctrl+Quote` |
 | Safe Zones | `⌥⌘Quote` | `Ctrl+Alt+Quote` |
 | Rulers and Guides | `⌘R` | `Ctrl+R` |
+| Region of Interest | `⇧⌘R` | `Ctrl+Shift+R` |
 | Take Snapshot | `⇧⌘P` | `Ctrl+Shift+P` |
 | Compare with Snapshot | `⌥⌘P` | `Ctrl+Alt+P` |
 | Zoom In | `⌘=` | `Ctrl+=` |

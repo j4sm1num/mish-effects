@@ -236,6 +236,8 @@ struct BlendU {
     seed: u32,
     flags: u32,
     matte_mode: u32,
+    origin: [u32; 2],
+    pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -261,6 +263,9 @@ struct TexKey {
 #[derive(Debug, Default)]
 struct Pool {
     free: HashMap<TexKey, Vec<wgpu::Texture>>,
+    /// Size of the last frame. Another size drops the spare textures: they would hardly
+    /// be used again, and every region drawn in the viewer would leave its own behind.
+    frame: [u32; 2],
 }
 
 const POOL_PER_KEY: usize = 8;
@@ -856,6 +861,10 @@ impl Engine {
                 max,
             });
         }
+        if self.pool.frame != [plan.width, plan.height] {
+            self.pool.frame = [plan.width, plan.height];
+            self.pool.free.clear();
+        }
         let mut run = Run {
             enc: self.gpu.device.create_command_encoder(&Default::default()),
             media,
@@ -1018,6 +1027,8 @@ impl Engine {
                 | u32::from(p.quantize8) << 2
                 | u32::from(p.matte.is_some() && matte.is_some()) << 3,
             matte_mode: p.matte.map_or(0, |m| m as u32),
+            origin: p.origin,
+            pad: [0; 2],
         };
         let d = &self.gpu.device;
         let buf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1591,6 +1602,11 @@ impl Engine {
         let px = self.gpu.read_texture_rgba_f32(out.tex())?;
         self.release(out);
         Ok(px)
+    }
+
+    /// How many textures wait in the pool to be used again.
+    pub fn spare_textures(&self) -> usize {
+        self.pool.free.values().map(Vec::len).sum()
     }
 
     /// Destroy the device, as a driver reset would. For tests of the recovery path.

@@ -10,6 +10,7 @@ use crate::actions::Action;
 use crate::fields::{self, Format};
 use crate::i18n::tr;
 use crate::icons::Icon;
+use crate::region;
 use crate::theme::LEMON;
 use crate::timeline::Edit;
 use crate::viewer::View;
@@ -51,6 +52,7 @@ pub fn toggle(view: &mut View, a: Action) {
             view.rulers = !view.rulers;
             view.guide_drag = None;
         }
+        Action::Region => region::toggle(view),
         Action::Transparency => view.transparent = !view.transparent,
         Action::Compare => {
             view.compare = match view.compare {
@@ -405,7 +407,15 @@ fn rulers(ui: &Ui, g: &Guides<'_>) {
 }
 
 /// The snapshot over the left part of the image, up to a split that can be dragged.
-pub fn compare(ui: &mut Ui, view: &mut View, snapshot: egui::TextureId, img: Rect, area: Rect) {
+/// `place` is where the snapshot belongs: all of `img`, or the region it was taken of.
+pub fn compare(
+    ui: &mut Ui,
+    view: &mut View,
+    snapshot: egui::TextureId,
+    place: Rect,
+    img: Rect,
+    area: Rect,
+) {
     let Some(f) = view.compare else {
         return;
     };
@@ -413,10 +423,15 @@ pub fn compare(ui: &mut Ui, view: &mut View, snapshot: egui::TextureId, img: Rec
     let x = img.left() + img.width() * f;
     let painter = ui.painter().with_clip_rect(area);
     let part = Rect::from_min_max(img.min, pos2(x, img.bottom()));
-    painter.image(
+    let left = painter.with_clip_rect(part.intersect(area));
+    if place != img {
+        // The rest of the snapshot's side is empty, not the current frame.
+        left.rect_filled(part, CornerRadius::ZERO, widgets::palette(ui).base);
+    }
+    left.image(
         snapshot,
-        part,
-        Rect::from_min_max(Pos2::ZERO, pos2(f, 1.0)),
+        place,
+        Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
         Color32::WHITE,
     );
     painter.line_segment(
@@ -541,6 +556,7 @@ pub fn overlay_tools(ui: &mut Ui, view: &mut View, rect: Rect) {
         (Icon::Grid, view.grid, Action::Grid),
         (Icon::Safe, view.safe, Action::SafeZones),
         (Icon::Ruler, view.rulers, Action::Rulers),
+        (Icon::Region, region::active(view), Action::Region),
     ] {
         if widgets::toggle_small(&mut child, icon, on, true, tr(action.label_key())).clicked() {
             toggle(view, action);

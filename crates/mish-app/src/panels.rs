@@ -3,6 +3,7 @@
 
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
+use crate::region;
 use crate::session::Session;
 use crate::text_panel;
 use crate::theme;
@@ -610,8 +611,10 @@ impl Panels<'_> {
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, CornerRadius::ZERO, p.base);
         let transparent = viewport::transparent(view);
+        let wanted = region::within(view.region, size);
         if transparent && view.look.channel != mish_render::Channel::Alpha {
-            viewport::checker(ui, &painter, img);
+            let part = wanted.map_or(img, |r| region::on_screen(r, img, scale));
+            viewport::checker(ui, &painter.with_clip_rect(part.intersect(area)), img);
         }
         let mut busy = false;
         let mut error = None;
@@ -627,6 +630,7 @@ impl Panels<'_> {
                     revision: s.doc.revision(),
                     transparent,
                     look: view.look,
+                    region: wanted,
                 },
             );
             busy = v.busy();
@@ -635,14 +639,26 @@ impl Panels<'_> {
             if let Some((tex, key, _)) = v.shown()
                 && key.comp == id
             {
-                painter.image(
+                let place = region::frame_on_screen(size, key.region, key.downsample, img, scale);
+                let part = key.region.map_or(img, |r| region::on_screen(r, img, scale));
+                painter.with_clip_rect(part.intersect(area)).image(
                     tex,
-                    img,
+                    place,
                     Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     egui::Color32::WHITE,
                 );
             }
-            snapshot = v.snapshot().map(|(tex, _, _)| tex);
+            snapshot = v.snapshot().map(|(tex, key, _)| {
+                // The snapshot may be of another composition, stretched over this one.
+                let of = s
+                    .doc
+                    .project()
+                    .comp(key.comp)
+                    .map_or(size, |c| [c.settings.width, c.settings.height]);
+                let k = img.width() / of[0].max(1) as f32;
+                let place = region::frame_on_screen(of, key.region, key.downsample, img, k);
+                (tex, place)
+            });
             if self.probe.wanted
                 && let Some(at) = self.probe.at
             {
@@ -657,7 +673,7 @@ impl Panels<'_> {
             egui::StrokeKind::Outside,
         );
         match snapshot {
-            Some(tex) => viewport::compare(ui, view, tex, img, area),
+            Some((tex, place)) => viewport::compare(ui, view, tex, place, img, area),
             None => view.compare = None,
         }
         viewport::overlays(&ui.painter().with_clip_rect(img), view, img, size, scale);
@@ -691,6 +707,7 @@ impl Panels<'_> {
                 },
             );
         }
+        region::show(ui, view, id, size, area, img, scale);
         let has_snapshot = snapshot.is_some();
         if let Some(e) = &error {
             painter.text(

@@ -126,6 +126,8 @@ mod ops;
 #[cfg(test)]
 mod panel_tests;
 #[cfg(test)]
+mod region_tests;
+#[cfg(test)]
 mod scenario;
 #[cfg(test)]
 mod text_tests;
@@ -354,6 +356,7 @@ impl MishApp {
             Action::Grid
             | Action::SafeZones
             | Action::Rulers
+            | Action::Region
             | Action::Transparency
             | Action::Compare => {
                 if let Some(id) = self.active_comp {
@@ -731,6 +734,7 @@ impl MishApp {
             | Action::Grid
             | Action::SafeZones
             | Action::Rulers
+            | Action::Region
             | Action::Transparency
             | Action::Play
             | Action::PrevFrame
@@ -983,6 +987,7 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Grid));
                     clicked = clicked.or(self.menu_item(ui, Action::SafeZones));
                     clicked = clicked.or(self.menu_item(ui, Action::Rulers));
+                    clicked = clicked.or(self.menu_item(ui, Action::Region));
                     clicked = clicked.or(self.menu_item(ui, Action::Snapshot));
                     clicked = clicked.or(self.menu_item(ui, Action::Compare));
                     ui.separator();

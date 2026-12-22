@@ -238,6 +238,7 @@ actions! {
     Grid = "view.grid", View, "action-grid";
     SafeZones = "view.safe-zones", View, "action-safe-zones";
     Rulers = "view.rulers", View, "action-rulers";
+    Region = "view.region", View, "action-region";
     Snapshot = "view.snapshot", View, "action-snapshot";
     Compare = "view.compare", View, "action-compare";
     ZoomIn = "view.zoom-in", View, "action-zoom-in";
@@ -319,11 +320,12 @@ impl Action {
             // G for the graph editor in the timeline.
             Action::GraphEditor => keys![Chord::key(G)],
             // Looking at the frame: the primary key with ' for the grid (Alt for safe
-            // zones), R for rulers, Shift+T for transparency, Shift+P to take a snapshot
+            // zones), R for rulers (Shift for a region), Shift+T for transparency, Shift+P to take a snapshot
             // and Alt+P to compare with it.
             Action::Grid => keys![Chord::primary(Quote)],
             Action::SafeZones => keys![Chord::primary(Quote).alt()],
             Action::Rulers => keys![Chord::primary(R)],
+            Action::Region => keys![Chord::primary(R).shift()],
             Action::Transparency => keys![Chord::primary(T).shift()],
             Action::Snapshot => keys![Chord::primary(P).shift()],
             Action::Compare => keys![Chord::primary(P).alt()],

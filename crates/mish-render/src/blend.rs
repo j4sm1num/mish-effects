@@ -43,6 +43,9 @@ pub struct BlendParams {
     /// Round every result to 8-bit code values (8 bit mode).
     pub quantize8: bool,
     pub matte: Option<MatteMode>,
+    /// Where the texture's corner is in the whole frame, in pixels: the dissolve pattern
+    /// stays in place when only a region is rendered.
+    pub origin: [u32; 2],
 }
 
 impl BlendParams {
@@ -54,6 +57,7 @@ impl BlendParams {
             clamp: true,
             quantize8: false,
             matte: None,
+            origin: [0; 2],
         }
     }
 }

@@ -18,7 +18,7 @@ const CHILD: Id = Id(4);
 
 impl Bench {
     /// Bring a panel's tab to the front.
-    fn show(&mut self, p: Panel) {
+    pub(super) fn show(&mut self, p: Panel) {
         let dock = &mut self.h.state_mut().dock;
         let tab = dock.find_tab(&p).expect("the panel is in the window");
         dock.set_active_tab(tab).expect("the tab opens");

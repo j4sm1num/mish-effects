@@ -73,6 +73,7 @@ icons! {
     Play => "play",
     Plus => "plus",
     Redo => "redo",
+    Region => "region",
     Reset => "reset",
     Ruler => "ruler",
     Safe => "safe",
