@@ -313,6 +313,7 @@ pub fn palette(ctx: &egui::Context, st: &mut PaletteState, keymap: &Keymap) -> O
                     st.selected = 0;
                 }
                 r.request_focus();
+                crate::focus::name(&r, tr("palette-hint"));
             });
             ui.add_space(6.0);
             let (line, _) =
@@ -609,11 +610,12 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                 icons::paint(ui, Icon::Search, r.shrink(2.0), p.text_dim);
-                ui.add(
+                let r = ui.add(
                     egui::TextEdit::singleline(&mut st.query)
                         .hint_text(tr("shortcuts-search"))
                         .desired_width(f32::INFINITY),
                 );
+                crate::focus::name(&r, tr("shortcuts-search"));
             });
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
@@ -936,6 +938,7 @@ pub fn workspace(ctx: &egui::Context, name: &mut String, taken: impl Fn(&str) ->
                     .char_limit(60)
                     .desired_width(f32::INFINITY),
             );
+            crate::focus::name(&field, tr("workspace-name"));
             // Ready to type at once.
             let shown = egui::Id::unique("workspace-shown");
             let fresh = ui.data(|d| d.get_temp::<bool>(shown)).is_none();
@@ -1001,7 +1004,8 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm) -> Outcome {
             );
             ui.add_space(6.0);
             section(ui, tr("comp-name"));
-            ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(f32::INFINITY));
+            let r = ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(f32::INFINITY));
+            crate::focus::name(&r, tr("comp-name"));
             section(ui, tr("comp-size"));
             ui.horizontal(|ui| {
                 if let Some(c) = fields::number(

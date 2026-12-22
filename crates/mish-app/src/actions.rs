@@ -114,7 +114,7 @@ impl Chord {
             ]
         };
         let mut s: String = mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
-        s.push_str(self.key.symbol_or_name());
+        s.push_str(key_name(self.key));
         s
     }
 
@@ -128,7 +128,20 @@ impl Chord {
                 self.key,
                 Key::A | Key::C | Key::V | Key::X | Key::Z | Key::Y
             );
+        // Moving through the text and deleting in it, with any modifiers.
+        let moving = matches!(
+            self.key,
+            Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::ArrowUp
+                | Key::ArrowDown
+                | Key::Home
+                | Key::End
+                | Key::Delete
+                | Key::Backspace
+        );
         editing
+            || moving
             || !self.primary && !self.alt && !is_function_key(self.key) && self.key != Key::Escape
     }
 }
@@ -139,6 +152,17 @@ fn is_function_key(k: Key) -> bool {
         k,
         F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 | F11 | F12
     )
+}
+
+/// A key as it is written in menus. The arrows are the ones the fonts have.
+pub fn key_name(k: Key) -> &'static str {
+    match k {
+        Key::ArrowLeft => "←",
+        Key::ArrowRight => "→",
+        Key::ArrowUp => "↑",
+        Key::ArrowDown => "↓",
+        k => k.symbol_or_name(),
+    }
 }
 
 /// The groups in menus, the palette and the shortcut editor.
@@ -220,6 +244,12 @@ actions! {
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
     SplitLayer = "layer.split", Layer, "action-split-layer";
+    LayerAbove = "layer.select-above", Layer, "action-layer-above";
+    LayerBelow = "layer.select-below", Layer, "action-layer-below";
+    StartHere = "layer.start-here", Layer, "action-start-here";
+    EndHere = "layer.end-here", Layer, "action-end-here";
+    TrimStart = "layer.trim-start", Layer, "action-trim-start";
+    TrimEnd = "layer.trim-end", Layer, "action-trim-end";
     KeyEase = "key.ease", Anim, "action-key-ease";
     KeyEaseIn = "key.ease-in", Anim, "action-key-ease-in";
     KeyEaseOut = "key.ease-out", Anim, "action-key-ease-out";
@@ -227,6 +257,10 @@ actions! {
     KeyLinear = "key.linear", Anim, "action-key-linear";
     KeyAuto = "key.auto", Anim, "action-key-auto";
     KeyHold = "key.hold", Anim, "action-key-hold";
+    PrevKey = "key.previous", Anim, "action-prev-key";
+    NextKey = "key.next", Anim, "action-next-key";
+    KeysEarlier = "key.earlier", Anim, "action-keys-earlier";
+    KeysLater = "key.later", Anim, "action-keys-later";
     Undo = "edit.undo", Edit, "action-undo";
     Redo = "edit.redo", Edit, "action-redo";
     Delete = "edit.delete", Edit, "action-delete";
@@ -259,6 +293,8 @@ actions! {
     WorkspaceReview = "workspace.review", Window, "action-workspace-review";
     WorkspaceReset = "workspace.reset", Window, "action-workspace-reset";
     WorkspaceSave = "workspace.save-as", Window, "action-workspace-save";
+    NextPanel = "panel.next", Window, "action-next-panel";
+    PrevPanel = "panel.previous", Window, "action-prev-panel";
     Shortcuts = "app.shortcuts", Help, "action-shortcuts";
     CheckUpdates = "app.check-updates", Help, "action-check-updates";
 }
@@ -305,6 +341,20 @@ impl Action {
             Action::NewSolid => keys![Chord::primary(S).alt()],
             // B for the blade that cuts a layer in two.
             Action::SplitLayer => keys![Chord::primary(B)],
+            // From layer to layer with the primary key and the arrows. The brackets are a
+            // layer's ends: they bring one to the current time, with Alt they cut there.
+            Action::LayerAbove => keys![Chord::primary(ArrowUp)],
+            Action::LayerBelow => keys![Chord::primary(ArrowDown)],
+            Action::StartHere => keys![Chord::key(OpenBracket)],
+            Action::EndHere => keys![Chord::key(CloseBracket)],
+            Action::TrimStart => keys![Chord::key(OpenBracket).alt()],
+            Action::TrimEnd => keys![Chord::key(CloseBracket).alt()],
+            // Arrows step a frame; with the primary key they go to a keyframe, with Alt
+            // they take the selected ones along.
+            Action::PrevKey => keys![Chord::primary(ArrowLeft)],
+            Action::NextKey => keys![Chord::primary(ArrowRight)],
+            Action::KeysEarlier => keys![Chord::key(ArrowLeft).alt()],
+            Action::KeysLater => keys![Chord::key(ArrowRight).alt()],
             // Keyframes: E eases (Shift into the key, Alt out of it, both for a strong
             // ease); L linear, with Alt auto; H hold.
             Action::KeyEase => keys![Chord::key(E)],
@@ -342,6 +392,9 @@ impl Action {
             Action::WorkspaceReview => keys![Chord::primary(Num4).alt()],
             Action::WorkspaceReset => keys![Chord::primary(Num0).alt()],
             Action::WorkspaceSave => keys![],
+            // From panel to panel: F6 as in other programs, and the key above Tab.
+            Action::NextPanel => keys![Chord::key(F6), Chord::key(Backtick)],
+            Action::PrevPanel => keys![Chord::key(F6).shift(), Chord::key(Backtick).shift()],
             // The view: zoom with the primary key and = - 0 1, as in documents.
             Action::ZoomIn => keys![Chord::primary(Equals)],
             Action::ZoomOut => keys![Chord::primary(Minus)],
@@ -370,6 +423,12 @@ impl Action {
                 | Action::NextFrame
                 | Action::Back10
                 | Action::Forward10
+                | Action::LayerAbove
+                | Action::LayerBelow
+                | Action::PrevKey
+                | Action::NextKey
+                | Action::KeysEarlier
+                | Action::KeysLater
         )
     }
 }
@@ -460,8 +519,14 @@ impl Keymap {
     }
 
     /// Actions triggered by this frame's key presses, in order. `typing` is true while a
-    /// text field has focus. Matched presses are removed so widgets do not see them too.
-    pub fn take_triggered(&self, input: &mut egui::InputState, typing: bool) -> Vec<Action> {
+    /// text field has focus, `pressing` while Space is for the focused control. Matched
+    /// presses are removed so widgets do not see them too.
+    pub fn take_triggered(
+        &self,
+        input: &mut egui::InputState,
+        typing: bool,
+        pressing: bool,
+    ) -> Vec<Action> {
         let mut fired = Vec::new();
         input.events.retain(|e| {
             let egui::Event::Key {
@@ -479,7 +544,7 @@ impl Keymap {
             let Some(chord) = Chord::from_event(physical_key.unwrap_or(*key), *modifiers) else {
                 return true;
             };
-            if typing && chord.types_text() {
+            if typing && chord.types_text() || pressing && chord == Chord::key(Key::Space) {
                 return true;
             }
             match self.lookup(chord) {
@@ -531,7 +596,7 @@ fn mac_text(c: Chord) -> String {
             s.push_str(m);
         }
     }
-    format!("`{s}{}`", c.key.symbol_or_name())
+    format!("`{s}{}`", key_name(c.key))
 }
 
 #[cfg(test)]
@@ -542,7 +607,7 @@ fn pc_text(c: Chord) -> String {
             s.push_str(m);
         }
     }
-    format!("`{s}{}`", c.key.symbol_or_name())
+    format!("`{s}{}`", key_name(c.key))
 }
 
 #[cfg(test)]
@@ -562,7 +627,7 @@ mod tests {
     fn fire(events: Vec<egui::Event>, typing: bool) -> (Vec<Action>, usize) {
         let mut input = egui::InputState::default();
         input.events = events;
-        let fired = Keymap::default().take_triggered(&mut input, typing);
+        let fired = Keymap::default().take_triggered(&mut input, typing, false);
         (fired, input.events.len())
     }
 

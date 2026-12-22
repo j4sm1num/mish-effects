@@ -228,6 +228,8 @@ struct State {
     error: bool,
     /// Value at the start of a drag, and the drag's gesture.
     drag: Option<(f64, Gesture)>,
+    /// Changing the value with the arrow keys, one undo step until the field is left.
+    step: Option<Gesture>,
 }
 
 /// A number field of `width` points, named `label` for screen readers. Returns the
@@ -278,6 +280,7 @@ pub fn number(
         if escape {
             st.editing = None;
             st.error = false;
+            resp.request_focus();
         } else if r.lost_focus() || enter {
             match eval_typed(text, value) {
                 Ok(v) => {
@@ -290,6 +293,10 @@ pub fn number(
                     }
                     st.editing = None;
                     st.error = false;
+                    // Back on the field, so that Tab goes on from here.
+                    if enter {
+                        resp.request_focus();
+                    }
                 }
                 Err(_) if enter => {
                     st.error = true;
@@ -340,6 +347,36 @@ pub fn number(
         }
         if resp.drag_stopped() {
             st.drag = None;
+        }
+        // The arrow keys change the value while the keyboard is used.
+        if resp.has_focus() && crate::focus::visible(ui.ctx()) {
+            let filter = egui::EventFilter {
+                vertical_arrows: true,
+                horizontal_arrows: true,
+                ..Default::default()
+            };
+            ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+            let (steps, m) = ui.input(|i| {
+                let n = |k| i.num_presses(k) as f64;
+                (n(egui::Key::ArrowUp) - n(egui::Key::ArrowDown), i.modifiers)
+            });
+            let base = if fmt.speed < 0.25 { 0.1 } else { 1.0 };
+            let k = if m.shift {
+                10.0
+            } else if m.alt {
+                0.1
+            } else {
+                1.0
+            };
+            let v = (value + steps * base * k).clamp(fmt.min, fmt.max);
+            if steps != 0.0 && v != value {
+                out = Some(Change {
+                    value: v,
+                    gesture: Some(*st.step.get_or_insert_with(new_gesture)),
+                });
+            }
+        } else {
+            st.step = None;
         }
         if resp.clicked() {
             st.editing = Some(fmt.text(value).trim_end_matches(fmt.suffix).to_owned());

@@ -210,6 +210,7 @@ pub fn show(ui: &mut Ui, scene: &Scene<'_>, layers: &[(Id, Rect)], edits: &mut V
                     ));
                 }
             });
+            crate::focus::follow(ui);
         });
     ui.data_mut(|d| d.insert_temp(key, to));
     if let Some((label, commands)) = done

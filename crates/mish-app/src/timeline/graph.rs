@@ -524,7 +524,7 @@ pub(super) fn show(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<
     let bg = ui.interact(
         rect,
         egui::Id::unique(("gr-bg", cx.comp_id)),
-        Sense::click_and_drag(),
+        Sense::CLICK | Sense::DRAG,
     );
     let m = ui.input(|i| i.modifiers);
     if bg.clicked() && !(m.shift || m.command) {
@@ -673,7 +673,7 @@ fn selection_box(
             .interact(
                 strip,
                 egui::Id::unique(("gr-box", cx.comp_id, edge as u8)),
-                Sense::drag(),
+                Sense::DRAG,
             )
             .on_hover_cursor(if horizontal {
                 egui::CursorIcon::ResizeHorizontal
@@ -811,7 +811,7 @@ fn keys(
                 let resp = ui.interact(
                     Rect::from_center_size(h, Vec2::splat(2.0 * GRAB)).intersect(rect),
                     egui::Id::unique(("gr-handle", id.clone(), incoming)),
-                    Sense::drag(),
+                    Sense::DRAG,
                 );
                 let a11y = if incoming {
                     "a11y-handle-in"

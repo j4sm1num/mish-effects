@@ -25,7 +25,10 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod graph;
+mod keyboard;
+
 pub use graph::GraphState;
+pub use keyboard::{Retime, key_frame, nudge_keys, retime, step_layer};
 
 /// Height of the ruler with the work area and markers.
 const RULER: f32 = 36.0;
@@ -126,6 +129,10 @@ pub struct TimelineState {
     pub graph: GraphState,
     /// The row a Shift-click extends from.
     anchor: Option<Id>,
+    /// A layer to scroll to on the next draw.
+    reveal: Option<Id>,
+    /// Bring the current time into view on the next draw.
+    pub reveal_time: bool,
     drag: Option<Drag>,
 }
 
@@ -143,6 +150,8 @@ impl Default for TimelineState {
             snap: true,
             graph: GraphState::default(),
             anchor: None,
+            reveal: None,
+            reveal_time: false,
             drag: None,
         }
     }
@@ -387,6 +396,19 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             st.start -= f64::from(scroll.x / st.px_per_frame);
         }
     }
+    if let Some(id) = st.reveal.take()
+        && let Some(i) = rows.iter().position(|r| r.layer == id)
+    {
+        let top = i as f32 * ROW;
+        st.scroll = st.scroll.min(top).max(top + ROW - body.height());
+    }
+    if std::mem::take(&mut st.reveal_time) {
+        let span = f64::from(time.width() / st.px_per_frame);
+        let at = *cx.frame as f64 - st.start;
+        if at < 0.0 || at > span {
+            st.start = *cx.frame as f64 - span * 0.5;
+        }
+    }
     st.scroll = st.scroll.clamp(0.0, max_scroll);
     let geo = Geo {
         time,
@@ -491,7 +513,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             .interact(
                 empty,
                 egui::Id::unique(("tl-empty", cx.comp_id)),
-                Sense::click(),
+                Sense::CLICK,
             )
             .clicked()
     {
@@ -510,11 +532,12 @@ fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, rect: Rect
     );
     let (r, _) = child.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
     icons::paint(&child, Icon::Search, r, p.text_faint);
-    child.add(
+    let search = child.add(
         egui::TextEdit::singleline(&mut st.search)
             .hint_text(tr("timeline-search"))
             .desired_width((rect.width() - 152.0).max(40.0)),
     );
+    crate::focus::name(&search, tr("timeline-search"));
     let t = cx.fr().frame_to_time(*cx.frame);
     let ready = st.selected.iter().any(|id| {
         let l = cx.comp.layers.get(id);
@@ -632,11 +655,7 @@ fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, le
             p.text_dim,
         );
         let resp = ui
-            .interact(
-                h,
-                egui::Id::unique(("tl-wa", cx.comp_id, end)),
-                Sense::drag(),
-            )
+            .interact(h, egui::Id::unique(("tl-wa", cx.comp_id, end)), Sense::DRAG)
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
             .on_hover_text(tr("timeline-work-area"));
         on_handle |= resp.hovered() || resp.dragged();
@@ -651,7 +670,7 @@ fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, le
     let resp = ui.interact(
         ruler,
         egui::Id::unique(("tl-ruler", cx.comp_id)),
-        Sense::click_and_drag(),
+        Sense::CLICK | Sense::DRAG,
     );
     if resp.drag_started() && st.drag.is_none() && !on_handle {
         st.drag = Some(Drag::Scrub);
@@ -692,18 +711,8 @@ fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: 
     if !down {
         // Released: moved keys stay selected at their new times.
         if let Drag::Keys { last, orig, .. } = &drag {
-            let moved: Vec<(Id, &Vec<String>)> = orig.iter().map(|(l, p, _)| (*l, p)).collect();
-            st.keys = st
-                .keys
-                .iter()
-                .map(|r| match cx.comp.layers.get(&r.layer) {
-                    Some(l) if moved.contains(&(r.layer, &r.path)) => KeyRef {
-                        time: shift_key(l, r.time, *last, fr),
-                        ..r.clone()
-                    },
-                    _ => r.clone(),
-                })
-                .collect();
+            let of = |r: &KeyRef| orig.iter().any(|(l, p, _)| *l == r.layer && *p == r.path);
+            st.keys = keyboard::follow_keys(cx.comp, &st.keys, *last, of);
         }
         return;
     }
@@ -760,29 +769,8 @@ fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: 
             }
             if delta != *last {
                 *last = delta;
-                let one = fr.frame_to_time(1);
-                let shift = |t: Time, frames: i64| {
-                    fr.frame_to_time(fr.time_to_frame(t) + frames)
-                        .0
-                        .saturating_add(t.0 - fr.frame_to_time(fr.time_to_frame(t)).0)
-                };
-                let (in_point, out_point, start_time) = match part {
-                    BarPart::Move => (
-                        Time(shift(in0, delta)),
-                        Time(shift(out0, delta)),
-                        Time(shift(start0, delta)),
-                    ),
-                    BarPart::In => (
-                        Time(shift(in0, delta)).min(Time(out0.0 - one.0)),
-                        out0,
-                        start0,
-                    ),
-                    BarPart::Out => (
-                        in0,
-                        Time(shift(out0, delta)).max(Time(in0.0 + one.0)),
-                        start0,
-                    ),
-                };
+                let (in_point, out_point, start_time) =
+                    keyboard::retimed(fr, (in0, out0, start0), *part, delta);
                 if let Some(l) = cx.comp.layers.get(layer) {
                     cx.edits.push((
                         Command::SetTiming {
@@ -806,39 +794,8 @@ fn drags(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<'_>, len: 
             let delta = (frame_now - *from).round() as i64;
             if delta != *last {
                 *last = delta;
-                let mut cmds = Vec::new();
-                for (layer, p, prop) in orig.iter() {
-                    let Some(l) = cx.comp.layers.get(layer) else {
-                        continue;
-                    };
-                    let picked = |t: Time| {
-                        st.keys
-                            .iter()
-                            .any(|r| r.layer == *layer && &r.path == p && r.time == t)
-                    };
-                    let mut next = prop.clone();
-                    mish_core::vector::retain(&mut next.keys, |k| !picked(k.time));
-                    // Moved keys land on top of others at the same time, as in a paste.
-                    for k in prop.keys.iter().filter(|k| picked(k.time)) {
-                        let mut k = k.clone();
-                        k.time = shift_key(l, k.time, delta, fr);
-                        next.set_key(k);
-                    }
-                    cmds.push(Command::SetProperty {
-                        at: cx.at(*layer),
-                        path: p.clone(),
-                        prop: next,
-                    });
-                }
-                if !cmds.is_empty() {
-                    cx.edits.push((
-                        Command::Batch {
-                            label: "cmd-move-keyframes".into(),
-                            commands: cmds,
-                        },
-                        Some(*gesture),
-                    ));
-                }
+                let command = keyboard::moved_keys(cx.comp_id, cx.comp, orig, &st.keys, delta);
+                cx.edits.extend(command.map(|c| (c, Some(*gesture))));
             }
         }
         Drag::Navigator { grab } => {
@@ -1363,7 +1320,7 @@ fn bar_ui(
         let resp = ui.interact(
             area,
             egui::Id::unique(("tl-bar", cx.comp_id, id, part as u8)),
-            Sense::click_and_drag(),
+            Sense::CLICK | Sense::DRAG,
         );
         let resp = if part == BarPart::Move {
             resp
@@ -1505,21 +1462,7 @@ fn keys_ui(
                 }
                 st.keys.insert(r.clone());
             }
-            // Every property with a selected key, as it is now.
-            let mut orig: Vec<(Id, Vec<String>, Property)> = Vec::new();
-            for kr in &st.keys {
-                if orig.iter().any(|(a, b, _)| *a == kr.layer && *b == kr.path) {
-                    continue;
-                }
-                if let Some(pr) = cx
-                    .comp
-                    .layers
-                    .get(&kr.layer)
-                    .and_then(|l| l.props.get(&kr.path))
-                {
-                    orig.push((kr.layer, kr.path.clone(), pr.clone()));
-                }
-            }
+            let orig = keyboard::with_selected_keys(cx.comp, &st.keys);
             st.drag = Some(Drag::Keys {
                 from: geo.frame_at(q.x),
                 last: 0,
@@ -1563,7 +1506,7 @@ fn navigator(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, comp: &Comp, len: i
     let resp = ui.interact(
         nav,
         egui::Id::unique(("tl-nav", comp.settings.width, len)),
-        Sense::click_and_drag(),
+        Sense::CLICK | Sense::DRAG,
     );
     if resp.drag_started()
         && let Some(q) = ui.input(|i| i.pointer.press_origin())

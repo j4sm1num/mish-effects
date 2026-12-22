@@ -52,9 +52,6 @@ pub fn icon_button_with(
             Color32::TRANSPARENT
         };
         ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
-        if resp.has_focus() {
-            focus_ring(ui, rect);
-        }
         let tint = if enabled { p.text } else { p.text_faint };
         icons::paint(
             ui,
@@ -80,9 +77,6 @@ pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
             Color32::TRANSPARENT
         };
         ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
-        if resp.has_focus() {
-            focus_ring(ui, rect);
-        }
         let tint = if resp.hovered() { p.text } else { p.text_dim };
         icons::paint(
             ui,
@@ -110,9 +104,6 @@ pub fn toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> Response {
             Color32::TRANSPARENT
         };
         ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
-        if resp.has_focus() {
-            focus_ring(ui, rect);
-        }
         let tint = if on {
             p.accent
         } else if resp.hovered() {
@@ -151,9 +142,6 @@ pub fn toggle_small(ui: &mut Ui, icon: Icon, on: bool, enabled: bool, tooltip: &
             Color32::TRANSPARENT
         };
         ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
-        if resp.has_focus() {
-            focus_ring(ui, rect);
-        }
         let tint = if !enabled {
             p.text_faint
         } else if on {
@@ -182,9 +170,6 @@ pub fn switch(ui: &mut Ui, on_icon: Icon, off_icon: Icon, on: bool, tooltip: &st
         if resp.hovered() {
             ui.painter()
                 .rect_filled(rect.shrink(2.0), CornerRadius::same(4), p.hover);
-        }
-        if resp.has_focus() {
-            focus_ring(ui, rect.shrink(2.0));
         }
         let (icon, tint) = if on {
             (on_icon, p.text)
@@ -249,9 +234,6 @@ impl Row<'_> {
         if self.selected {
             let bar = Rect::from_min_size(rect.min, Vec2::new(2.0, rect.height()));
             painter.rect_filled(bar, CornerRadius::ZERO, p.accent);
-        }
-        if resp.has_focus() {
-            focus_ring(ui, rect.shrink(1.0));
         }
         let mut x = rect.left() + 8.0 + self.depth as f32 * 16.0;
         let cy = rect.center().y;
@@ -378,7 +360,7 @@ fn key_parts(c: Chord) -> Vec<KeyPart> {
                 v.push(KeyPart::Icon(icon));
             }
         }
-        v.push(KeyPart::Text(c.key.symbol_or_name().to_owned()));
+        v.push(KeyPart::Text(crate::actions::key_name(c.key).to_owned()));
         v
     } else {
         vec![KeyPart::Text(c.text())]
@@ -459,9 +441,6 @@ pub fn menu_item(ui: &mut Ui, text: &str, keys: Option<Chord>, enabled: bool) ->
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(4), p.hover);
         }
-        if resp.has_focus() {
-            focus_ring(ui, rect);
-        }
         let (text_c, keys_c) = if enabled {
             (p.text, p.text_dim)
         } else {
@@ -483,14 +462,4 @@ pub fn menu_item(ui: &mut Ui, text: &str, keys: Option<Chord>, enabled: bool) ->
         }
     }
     resp
-}
-
-/// Keyboard focus: a thin accent outline, the same on every control.
-fn focus_ring(ui: &Ui, rect: Rect) {
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0, palette(ui).accent),
-        egui::StrokeKind::Inside,
-    );
 }

@@ -15,6 +15,11 @@ English keyboard.
 **Typing.** Shortcuts made of a single key or Shift and a key do nothing while a text field
 is being edited; shortcuts with the primary key or Alt always work.
 
+**Without a mouse.** Tab and Shift+Tab go from control to control, F6 from panel to panel.
+Enter or Space presses the control with the outline; ↑ and ↓ change a number (with Shift by
+ten, with Alt by a tenth), Enter opens it for typing. Space plays again after a click or
+Escape.
+
 The scheme grows with the program: an action appears here when it works.
 
 The table below is generated from the code (`crates/mish-app/src/actions.rs`); a test
@@ -57,6 +62,12 @@ fails when it is out of date.
 | New Text Layer | `⌥⌘T` | `Ctrl+Alt+T` |
 | New Solid Layer | `⌥⌘S` | `Ctrl+Alt+S` |
 | Split Layer at Current Frame | `⌘B` | `Ctrl+B` |
+| Select Layer Above | `⌘↑` | `Ctrl+↑` |
+| Select Layer Below | `⌘↓` | `Ctrl+↓` |
+| Move Layer Start to Current Time | `[` | `[` |
+| Move Layer End to Current Time | `]` | `]` |
+| Trim Layer Start to Current Time | `⌥[` | `Alt+[` |
+| Trim Layer End to Current Time | `⌥]` | `Alt+]` |
 
 ### Animation
 
@@ -69,6 +80,10 @@ fails when it is out of date.
 | Linear | `L` | `L` |
 | Auto Bezier | `⌥L` | `Alt+L` |
 | Hold | `H` | `H` |
+| Previous Keyframe | `⌘←` | `Ctrl+←` |
+| Next Keyframe | `⌘→` | `Ctrl+→` |
+| Move Keyframes a Frame Earlier | `⌥←` | `Alt+←` |
+| Move Keyframes a Frame Later | `⌥→` | `Alt+→` |
 
 ### View
 
@@ -93,10 +108,10 @@ fails when it is out of date.
 | Action | macOS | Windows, Linux |
 |---|---|---|
 | Play or Stop | `Space` | `Space` |
-| Previous Frame | `⏴` | `⏴` |
-| Next Frame | `⏵` | `⏵` |
-| Back 10 Frames | `⇧⏴` | `Shift+⏴` |
-| Forward 10 Frames | `⇧⏵` | `Shift+⏵` |
+| Previous Frame | `←` | `←` |
+| Next Frame | `→` | `→` |
+| Back 10 Frames | `⇧←` | `Shift+←` |
+| Forward 10 Frames | `⇧→` | `Shift+→` |
 | First Frame | `Home` | `Home` |
 | Last Frame | `End` | `End` |
 
@@ -110,6 +125,8 @@ fails when it is out of date.
 | Review Workspace | `⌥⌘4` | `Ctrl+Alt+4` |
 | Reset Workspace | `⌥⌘0` | `Ctrl+Alt+0` |
 | Save Workspace As |  |  |
+| Next Panel | `F6`, ``` | `F6`, ``` |
+| Previous Panel | `⇧F6`, `⇧`` | `Shift+F6`, `Shift+`` |
 
 ### Help
 

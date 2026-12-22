@@ -15,6 +15,7 @@ mod audio_panel;
 mod dialogs;
 mod fields;
 mod files;
+mod focus;
 mod handles;
 mod i18n;
 mod icons;

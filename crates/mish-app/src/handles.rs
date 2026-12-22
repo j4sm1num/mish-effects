@@ -545,7 +545,7 @@ fn layer_box(
                 .interact(
                     Rect::from_center_size(s + out, Vec2::splat(TURN)),
                     egui::Id::unique(("viewer_turn", h.comp_id, id, i)),
-                    Sense::drag(),
+                    Sense::DRAG,
                 )
                 .on_hover_cursor(egui::CursorIcon::Alias);
             resp.widget_info(|| {
@@ -592,7 +592,7 @@ fn layer_box(
             .interact(
                 Rect::from_center_size(s, Vec2::splat(2.0 * GRAB)),
                 egui::Id::unique(("viewer_scale", h.comp_id, id, i)),
-                Sense::drag(),
+                Sense::DRAG,
             )
             .on_hover_cursor(cursor);
         resp.widget_info(|| {
@@ -687,7 +687,7 @@ fn motion_path(ui: &mut Ui, h: &mut Handles<'_>, id: Id, l: &Layer, grab: &mut O
             let resp = ui.interact(
                 Rect::from_center_size(hs, Vec2::splat(2.0 * GRAB)),
                 egui::Id::unique(("viewer_tangent", h.comp_id, id, i, out)),
-                Sense::drag(),
+                Sense::DRAG,
             );
             let a11y = if out {
                 "a11y-tangent-out"
@@ -725,7 +725,7 @@ fn motion_path(ui: &mut Ui, h: &mut Handles<'_>, id: Id, l: &Layer, grab: &mut O
         let resp = ui.interact(
             Rect::from_center_size(s, Vec2::splat(2.0 * GRAB)),
             egui::Id::unique(("viewer_path_key", h.comp_id, id, i)),
-            Sense::click_and_drag(),
+            Sense::CLICK | Sense::DRAG,
         );
         resp.widget_info(|| {
             egui::WidgetInfo::selected(

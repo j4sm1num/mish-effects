@@ -295,5 +295,6 @@ pub fn show(ui: &mut Ui, paragraphs: bool, texts: &Texts<'_>, edits: &mut Vec<Ed
                     character(ui, "character", texts, edits);
                 }
             });
+            crate::focus::follow(ui);
         });
 }

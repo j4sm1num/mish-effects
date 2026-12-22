@@ -13,7 +13,7 @@ use crate::queue::Queue;
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{self, LEMON, Theme};
-use crate::timeline::TimelineState;
+use crate::timeline::{KeyRef, TimelineState};
 use crate::updates::{self, Mode, Updates};
 use crate::viewer::{View, Viewer};
 use crate::widgets;
@@ -21,7 +21,7 @@ use crate::workspace::{Preset, Workspace, Workspaces};
 use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Vec2};
 use egui_dock::{DockArea, DockState};
 use mish_core::Id;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -116,6 +116,10 @@ pub struct MishApp {
     probe: crate::info::Probe,
     meter: crate::audio_panel::Meter,
     updates: Updates,
+    /// The tab of each panel.
+    tabs: HashMap<Panel, egui::Id>,
+    /// The keyframes last moved from the keyboard, and the undo step they moved in.
+    nudge: Option<(BTreeSet<KeyRef>, mish_core::Gesture)>,
 }
 
 #[cfg(test)]
@@ -123,7 +127,10 @@ mod align_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
+mod focus_tests;
+#[cfg(test)]
 mod handle_tests;
+mod navigate;
 mod ops;
 #[cfg(test)]
 mod panel_tests;
@@ -286,6 +293,8 @@ impl MishApp {
             probe: Default::default(),
             meter: Default::default(),
             updates: Updates::new(cc.egui_ctx.clone()),
+            tabs: HashMap::new(),
+            nudge: None,
         };
         app.apply_settings(&cc.egui_ctx);
         // Asked for by the user on the first run or in the settings.
@@ -352,6 +361,14 @@ impl MishApp {
                 }
             }
             Action::NewText | Action::NewSolid => self.new_layer(a),
+            Action::LayerAbove | Action::LayerBelow => self.step_layer(a == Action::LayerBelow),
+            Action::StartHere | Action::EndHere | Action::TrimStart | Action::TrimEnd => {
+                self.retime(a);
+            }
+            Action::PrevKey | Action::NextKey => self.go_to_key(a == Action::NextKey),
+            Action::KeysEarlier => self.nudge_keys(-1),
+            Action::KeysLater => self.nudge_keys(1),
+            Action::NextPanel | Action::PrevPanel => self.step_panel(a == Action::NextPanel),
             Action::KeyEase
             | Action::KeyEaseIn
             | Action::KeyEaseOut
@@ -507,6 +524,11 @@ impl MishApp {
                 });
             }
         });
+        for a in [Action::NextPanel, Action::PrevPanel] {
+            if self.menu_item(ui, a).is_some() {
+                self.run(a);
+            }
+        }
         ui.separator();
         let shown = Workspace::of(&self.dock);
         for p in Panel::ALL {
@@ -761,6 +783,11 @@ impl MishApp {
             | Action::WorkspaceSave => true,
             Action::Snapshot => self.viewer.is_some() && self.comp_info().is_some(),
             Action::Compare => self.viewer.as_ref().is_some_and(|v| v.snapshot().is_some()),
+            Action::StartHere | Action::EndHere | Action::TrimStart | Action::TrimEnd => self
+                .active_comp
+                .and_then(|id| self.timelines.get(&id))
+                .is_some_and(|t| !t.selected.is_empty()),
+            Action::NextPanel | Action::PrevPanel => true,
             Action::Delete => self
                 .active_comp
                 .and_then(|id| self.timelines.get(&id))
@@ -772,6 +799,8 @@ impl MishApp {
             | Action::KeyEaseStrong
             | Action::KeyLinear
             | Action::KeyAuto
+            | Action::KeysEarlier
+            | Action::KeysLater
             | Action::KeyHold => self
                 .active_comp
                 .and_then(|id| self.timelines.get(&id))
@@ -780,6 +809,10 @@ impl MishApp {
             | Action::ZoomOut
             | Action::ZoomFit
             | Action::Zoom100
+            | Action::LayerAbove
+            | Action::LayerBelow
+            | Action::PrevKey
+            | Action::NextKey
             | Action::GraphEditor
             | Action::Grid
             | Action::SafeZones
@@ -841,8 +874,12 @@ impl MishApp {
         if self.dialog.captures_keys() {
             return;
         }
-        let typing = ctx.egui_wants_keyboard_input();
-        let fired = ctx.input_mut(|i| self.keymap.take_triggered(i, typing));
+        // Single keys belong to a text being typed, an open menu and a dialog; a control
+        // that was gone to with Tab only takes Space.
+        let typing =
+            ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) || self.dialog.is_open();
+        let pressing = crate::focus::on_control(ctx);
+        let fired = ctx.input_mut(|i| self.keymap.take_triggered(i, typing, pressing));
         for a in fired {
             // In a dialog only the shortcut that opened it works, and closes it again.
             if self.dialog.is_open() {
@@ -1032,6 +1069,13 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::NewSolid));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::SplitLayer));
+                    clicked = clicked.or(self.menu_item(ui, Action::StartHere));
+                    clicked = clicked.or(self.menu_item(ui, Action::EndHere));
+                    clicked = clicked.or(self.menu_item(ui, Action::TrimStart));
+                    clicked = clicked.or(self.menu_item(ui, Action::TrimEnd));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::LayerAbove));
+                    clicked = clicked.or(self.menu_item(ui, Action::LayerBelow));
                 });
                 ui.menu_button(tr("menu-anim"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::KeyEase));
@@ -1042,6 +1086,11 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::KeyLinear));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyAuto));
                     clicked = clicked.or(self.menu_item(ui, Action::KeyHold));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::PrevKey));
+                    clicked = clicked.or(self.menu_item(ui, Action::NextKey));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeysEarlier));
+                    clicked = clicked.or(self.menu_item(ui, Action::KeysLater));
                 });
                 ui.menu_button(tr("menu-view"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Palette));
@@ -1212,6 +1261,8 @@ impl eframe::App for MishApp {
         if self.screenshot.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
         }
+        let free = self.dialog.is_open() || egui::Popup::is_any_open(&ctx);
+        crate::focus::begin(&ctx, !free);
         self.keyboard(&ctx);
         let p = self.theme().palette();
         let bar = |bottom: bool| {
@@ -1263,6 +1314,7 @@ impl eframe::App for MishApp {
             probe: &mut self.probe,
             meter: &self.meter,
             keymap: &self.keymap,
+            tabs: &mut self.tabs,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)
@@ -1308,6 +1360,7 @@ impl eframe::App for MishApp {
             );
         }
         self.dialogs(&ctx);
+        crate::focus::outline(&ctx);
         if self.applied.as_ref() != Some(&self.settings) {
             self.apply_settings(&ctx);
         }

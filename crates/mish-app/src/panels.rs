@@ -111,6 +111,8 @@ pub struct Panels<'a> {
     pub probe: &'a mut crate::info::Probe,
     pub meter: &'a crate::audio_panel::Meter,
     pub keymap: &'a crate::actions::Keymap,
+    /// The tab of each panel, to give it the focus.
+    pub tabs: &'a mut HashMap<Panel, egui::Id>,
 }
 
 /// Work a panel asks the window to do.
@@ -324,6 +326,10 @@ impl TabViewer for Panels<'_> {
         false
     }
 
+    fn on_tab_button(&mut self, tab: &mut Panel, response: &egui::Response) {
+        self.tabs.insert(*tab, response.id);
+    }
+
     fn context_menu(&mut self, ui: &mut egui::Ui, tab: &mut Panel, _path: egui_dock::NodePath) {
         if ui.button(tr("panel-hide")).clicked() {
             self.requests.push(Request::HidePanel(*tab));
@@ -359,6 +365,7 @@ impl TabViewer for Panels<'_> {
                             row: 0,
                         };
                         item_tree(ui, s.doc.project(), None, 0, &mut t);
+                        crate::focus::follow(ui);
                     });
             }
             (Panel::Composition, s) => {
@@ -531,6 +538,7 @@ impl TabViewer for Panels<'_> {
                                     p.settings.working_space.is_none(),
                                     &mut self.pending,
                                 );
+                                crate::focus::follow(ui);
                             });
                     }
                 }
@@ -570,7 +578,7 @@ impl Panels<'_> {
         let bar_h = 24.0;
         let full = ui.available_rect_before_wrap();
         let area = full.with_max_y(full.bottom() - bar_h);
-        let resp = ui.allocate_rect(area, egui::Sense::click_and_drag());
+        let resp = ui.allocate_rect(area, egui::Sense::CLICK | egui::Sense::DRAG);
         let view = self.views.entry(id).or_default();
         view.panel = area.size();
 

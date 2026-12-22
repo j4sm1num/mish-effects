@@ -169,6 +169,7 @@ pub fn panel(
                 .font(FontId::proportional(14.0))
                 .desired_width(ui.available_width()),
         );
+        crate::focus::name(&resp, tr("prop-layer-name"));
         if resp.has_focus() {
             ui.data_mut(|d| d.insert_temp(name_id, name.clone()));
         }
@@ -317,6 +318,7 @@ fn text_section(
             .desired_rows(2)
             .desired_width(f32::INFINITY),
     );
+    crate::focus::name(&r, tr("prop-text"));
     if r.has_focus() {
         ui.data_mut(|d| d.insert_temp(key, draft.clone()));
     }

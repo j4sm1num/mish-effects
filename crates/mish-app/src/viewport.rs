@@ -229,7 +229,7 @@ pub fn guides(ui: &mut Ui, view: &mut View, g: Guides<'_>) {
             .interact(
                 strip.intersect(g.area),
                 egui::Id::unique(("viewer_guide", g.comp_id, i)),
-                Sense::drag(),
+                Sense::DRAG,
             )
             .on_hover_cursor(if guide.vertical {
                 egui::CursorIcon::ResizeHorizontal
@@ -261,7 +261,7 @@ pub fn guides(ui: &mut Ui, view: &mut View, g: Guides<'_>) {
             .interact(
                 band,
                 egui::Id::unique(("viewer_ruler", g.comp_id, vertical)),
-                Sense::drag(),
+                Sense::DRAG,
             )
             .on_hover_text(tr("viewer-ruler-tip"));
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
@@ -444,7 +444,7 @@ pub fn compare(
         .interact(
             knob.expand(4.0),
             egui::Id::unique("viewer_compare_split"),
-            Sense::drag(),
+            Sense::DRAG,
         )
         .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
     resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(f), tr("action-compare")));

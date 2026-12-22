@@ -13,7 +13,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::collections::HashMap;
 
-fn window() -> Harness<'static, MishApp> {
+pub(super) fn window() -> Harness<'static, MishApp> {
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(|cc| {
