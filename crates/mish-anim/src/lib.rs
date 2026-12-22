@@ -7,6 +7,7 @@
 
 pub mod arrange;
 pub mod curve;
+pub mod drawing;
 pub mod eval;
 pub mod nesting;
 pub mod ops;

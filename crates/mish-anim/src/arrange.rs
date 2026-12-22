@@ -160,7 +160,7 @@ fn pointing(prop: &Property, to: impl Fn(Id) -> Option<Id>) -> Property {
 }
 
 /// `name`, or with the next number that nobody has: "Title", "Title 2", "Title 3".
-fn free_name(name: &str, taken: &BTreeSet<String>) -> String {
+pub(crate) fn free_name(name: &str, taken: &BTreeSet<String>) -> String {
     if !taken.contains(name) {
         return name.to_owned();
     }
