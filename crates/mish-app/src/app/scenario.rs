@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(Debug)]
-struct Dropped(PathBuf);
+pub(super) struct Dropped(pub(super) PathBuf);
 
 impl egui::DroppedFile for Dropped {
     fn path(&self) -> &Path {
@@ -34,7 +34,7 @@ impl egui::DroppedFile for Dropped {
     }
 }
 
-fn ready() -> bool {
+pub(super) fn ready() -> bool {
     let ff = std::process::Command::new("ffmpeg")
         .arg("-version")
         .output()
@@ -51,7 +51,7 @@ fn ready() -> bool {
 }
 
 /// Frames until `done` holds, at most `limit`.
-fn wait(h: &mut Harness<'_, MishApp>, limit: Duration, done: impl Fn(&MishApp) -> bool) {
+pub(super) fn wait(h: &mut Harness<'_, MishApp>, limit: Duration, done: impl Fn(&MishApp) -> bool) {
     let start = Instant::now();
     while !done(h.state()) && start.elapsed() < limit {
         std::thread::sleep(Duration::from_millis(15));

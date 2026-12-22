@@ -133,6 +133,8 @@ mod arrange;
 #[cfg(test)]
 mod arrange_tests;
 #[cfg(test)]
+mod film_tests;
+#[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
 mod focus_tests;
@@ -145,6 +147,8 @@ mod nesting_tests;
 mod ops;
 #[cfg(test)]
 mod panel_tests;
+#[cfg(test)]
+mod reach_tests;
 #[cfg(test)]
 mod region_tests;
 mod retime;
