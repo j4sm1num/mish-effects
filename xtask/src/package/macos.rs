@@ -84,10 +84,10 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
     let real: Vec<PathBuf> = libs.into_values().collect();
     licenses(job, &real, &resources.join("licenses"))?;
 
-    // Inside out: a signature covers what it contains. Without an identity it is the
-    // machine's own, which runs but is not known to Gatekeeper.
+    // Without an identity the signature is the machine's own, which runs but is not known
+    // to Gatekeeper.
     let identity = std::env::var("MISH_SIGN_IDENTITY").unwrap_or_else(|_| "-".into());
-    for b in binaries.iter().chain([&app]) {
+    for b in to_sign(&binaries, &app) {
         let mut args: Vec<&dyn AsRef<std::ffi::OsStr>> = vec![&"--force", &"--sign", &identity];
         if identity != "-" {
             args.extend([
@@ -96,7 +96,7 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
                 &"runtime",
             ]);
         }
-        args.push(b);
+        args.push(&b);
         tool("codesign", &args)?;
     }
     tool("codesign", &[&"--verify", &"--deep", &"--strict", &app])?;
@@ -132,6 +132,16 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
         oldest.1
     );
     Ok(vec![dmg])
+}
+
+/// What to sign, in order: inside out, as a signature covers what it contains. Signing the
+/// main program signs the application around it, so it goes last, as the application: before
+/// that the programs next to it have to be signed. (Apple silicon hides a wrong order, as
+/// its linker signs everything it makes.)
+fn to_sign(binaries: &[PathBuf], app: &Path) -> Vec<PathBuf> {
+    let main = app.join("Contents/MacOS").join(PROGRAMS[0]);
+    let inside = binaries.iter().filter(|b| **b != main).cloned();
+    inside.chain([app.to_path_buf()]).collect()
 }
 
 fn file_name(path: &str) -> &str {
@@ -283,6 +293,18 @@ mod tests {
         );
         assert_eq!(b.rpaths, ["@loader_path/"]);
         assert_eq!(b.macos, (12, 3));
+    }
+
+    #[test]
+    fn the_application_is_signed_after_the_programs_in_it() {
+        let app = Path::new("/x/MISH Effects.app");
+        let bin = |n: &str| app.join("Contents/MacOS").join(n);
+        let lib = app.join("Contents/Frameworks/liba.dylib");
+        let all = [vec![lib.clone()], PROGRAMS.map(bin).to_vec()].concat();
+        let order = to_sign(&all, app);
+        let rest = PROGRAMS[1..].iter().map(|p| bin(p));
+        let want: Vec<PathBuf> = [lib].into_iter().chain(rest).chain([app.into()]).collect();
+        assert_eq!(order, want);
     }
 
     #[test]
