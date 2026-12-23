@@ -69,7 +69,7 @@ impl MediaError {
 
 /// `path` with the `bin` of the FFmpeg in `dir` after all else: a build of one's own has no
 /// libraries beside the helper, and Windows looks for them in `PATH`.
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn with_ffmpeg(path: &std::ffi::OsStr, dir: &Path) -> Option<std::ffi::OsString> {
     let all = std::env::split_paths(path).chain([dir.join("bin")]);
     std::env::join_paths(all).ok()
