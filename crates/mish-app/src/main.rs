@@ -304,10 +304,50 @@ fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
             ..Default::default()
         }
     });
+    #[cfg(windows)]
+    {
+        setup.native_adapter_selector = Some(std::sync::Arc::new(|adapters, surface| {
+            adapters
+                .iter()
+                .filter(|a| surface.is_none_or(|s| a.is_surface_supported(s)))
+                .min_by_key(|a| {
+                    let i = a.get_info();
+                    adapter_order(i.device_type, i.backend)
+                })
+                .cloned()
+                .ok_or_else(|| "no graphics adapter can draw in a window".to_owned())
+        }));
+    }
     WgpuConfiguration {
         wgpu_setup: WgpuSetup::CreateNew(setup),
         ..Default::default()
     }
+}
+
+/// Which adapter the window prefers on Windows, the least first: the fastest device, and on
+/// it Direct3D 12.
+///
+/// HACK: wgpu would take Vulkan. With NVIDIA's driver (621.47, RTX 4080, wgpu 30.0.2) a
+/// window that is resized or maximized during playback now and then stops showing new
+/// frames: each one then waits half a second and never reaches the screen. Direct3D 12
+/// does not do it. Try again when wgpu is updated. `WGPU_BACKEND=vulkan` still asks for
+/// Vulkan.
+#[cfg(windows)]
+fn adapter_order(device: eframe::wgpu::DeviceType, backend: eframe::wgpu::Backend) -> (u8, u8) {
+    use eframe::wgpu::{Backend, DeviceType};
+    let device = match device {
+        DeviceType::DiscreteGpu => 0,
+        DeviceType::IntegratedGpu => 1,
+        DeviceType::VirtualGpu => 2,
+        DeviceType::Other => 3,
+        DeviceType::Cpu => 4,
+    };
+    let backend = match backend {
+        Backend::Dx12 => 0,
+        Backend::Vulkan => 1,
+        _ => 2,
+    };
+    (device, backend)
 }
 
 fn icon() -> Result<egui::IconData, String> {
@@ -328,6 +368,34 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Args, String> {
         parse_args(args.iter().map(std::ffi::OsString::from))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_window_prefers_direct3d_on_the_fastest_device() {
+        use eframe::wgpu::{Backend::*, DeviceType::*};
+        let mut all = [
+            (Cpu, Dx12),
+            (IntegratedGpu, Dx12),
+            (DiscreteGpu, Gl),
+            (Other, Gl),
+            (DiscreteGpu, Vulkan),
+            (DiscreteGpu, Dx12),
+            (IntegratedGpu, Vulkan),
+        ];
+        all.sort_by_key(|&(d, b)| adapter_order(d, b));
+        assert_eq!(
+            all,
+            [
+                (DiscreteGpu, Dx12),
+                (DiscreteGpu, Vulkan),
+                (DiscreteGpu, Gl),
+                (IntegratedGpu, Dx12),
+                (IntegratedGpu, Vulkan),
+                (Other, Gl),
+                (Cpu, Dx12),
+            ]
+        );
     }
 
     #[test]
