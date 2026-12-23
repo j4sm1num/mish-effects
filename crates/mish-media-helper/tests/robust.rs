@@ -78,18 +78,36 @@ fn a_file_that_crashes_the_helper_is_set_aside() {
 
 #[test]
 fn hardware_decoding_matches_software() {
+    if have_ffmpeg() {
+        matches_software(client(), "hw");
+    }
+}
+
+/// The second choice after D3D11VA or VAAPI, which hides it wherever that one works.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn cuda_decoding_matches_software() {
     if !have_ffmpeg() {
         return;
     }
+    let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
+    cmd.env
+        .push(("MISH_MEDIA_HELPER_HW_ONLY".into(), "cuda".into()));
+    matches_software(MediaClient::with_command(cmd), "cuda");
+}
+
+/// Compares frames of H.264, HEVC and 10-bit HEVC. `name` keeps the clips of tests that
+/// run at the same time apart.
+fn matches_software(mut c: MediaClient, name: &str) {
     let files = [
         clip(
-            "hw_h264.mp4",
+            &format!("{name}_h264.mp4"),
             &[
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30", "-bf", "2",
             ],
         ),
         clip(
-            "hw_hevc.mp4",
+            &format!("{name}_hevc.mp4"),
             &[
                 "-c:v",
                 "libx265",
@@ -102,7 +120,7 @@ fn hardware_decoding_matches_software() {
             ],
         ),
         clip(
-            "hw_hevc10.mp4",
+            &format!("{name}_hevc10.mp4"),
             &[
                 "-c:v",
                 "libx265",
@@ -115,7 +133,6 @@ fn hardware_decoding_matches_software() {
             ],
         ),
     ];
-    let mut c = client();
     for f in &files {
         let (hw, info) = c
             .open(

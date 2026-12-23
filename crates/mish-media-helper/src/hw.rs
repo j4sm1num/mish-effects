@@ -94,7 +94,15 @@ pub fn attach(ctx: &mut ff::codec::Context) -> Option<(&'static str, ffi::AVPixe
     if codec.is_null() {
         return None;
     }
+    // Test hook: only this kind of device, so that a second choice can be tried on a
+    // machine where the first one works.
+    #[cfg(debug_assertions)]
+    let only = std::env::var("MISH_MEDIA_HELPER_HW_ONLY").ok();
     for &(kind, name) in candidates() {
+        #[cfg(debug_assertions)]
+        if only.as_deref().is_some_and(|o| o != name) {
+            continue;
+        }
         let Some(fmt) = hw_format(codec, kind) else {
             continue;
         };
