@@ -318,3 +318,32 @@ fn a_hardware_failure_mid_file_goes_on_in_software() {
         assert_eq!(hw.restarts(), 0, "no crash, no restart");
     }
 }
+
+/// As in a window started from the desktop: FFmpeg is not in `PATH`, only named by
+/// `FFMPEG_DIR`.
+#[cfg(windows)]
+#[test]
+fn the_libraries_are_found_through_ffmpeg_dir() {
+    if !have_ffmpeg() || std::env::var_os("FFMPEG_DIR").is_none() {
+        return;
+    }
+    let file = clip("dir.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
+    cmd.env
+        .push(("PATH".into(), "C:\\Windows\\System32".into()));
+    let mut c = MediaClient::with_command(cmd);
+    c.open(&file, OpenOptions::default()).expect("open");
+}
+
+/// A helper that ends at once is not the fault of the file, which is not set aside.
+#[test]
+fn a_helper_that_cannot_run_is_not_blamed_on_the_file() {
+    let mut cmd = HelperCommand::new(std::env::current_exe().expect("this test"));
+    cmd.args = vec!["--list".into()];
+    let mut c = MediaClient::with_command(cmd);
+    for _ in 0..3 {
+        let e = c.open(&PathBuf::from("a.mp4"), OpenOptions::default());
+        let e = e.expect_err("no helper");
+        assert!(matches!(e, MediaError::NoStart(_)), "{e}");
+    }
+}

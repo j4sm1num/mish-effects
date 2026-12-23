@@ -73,7 +73,7 @@ cargo xtask ci                              # всё, что проверяет 
 
 - **Linux**: драйвер Vulkan, заголовки X11, Wayland и ALSA и libclang, например `mesa-vulkan-drivers libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libasound2-dev libclang-dev`, и FFmpeg 9.1, папку которого называет `FFMPEG_DIR`.
 - **macOS**: Xcode command line tools и `brew install ffmpeg`.
-- **Windows**: MSVC, LLVM (`LIBCLANG_PATH`) и динамическая сборка FFmpeg 9.1: папка в `FFMPEG_DIR`, её `bin` в `PATH`.
+- **Windows**: MSVC, LLVM (`LIBCLANG_PATH`) и динамическая сборка FFmpeg 9.1: папка в `FFMPEG_DIR`.
 
 ## Что пока не работает
 

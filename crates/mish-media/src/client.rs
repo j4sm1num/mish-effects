@@ -39,6 +39,11 @@ pub enum MediaError {
     HelperMissing(String),
     #[error("media helper could not start: {0}")]
     Spawn(io::Error),
+    /// It ended before it said a word, so no file is to blame.
+    #[error(
+        "the media helper cannot run ({0}); are the libraries of FFmpeg beside it or in the folder FFMPEG_DIR names?"
+    )]
+    NoStart(String),
     #[error("media helper stopped: {0}")]
     HelperDied(String),
     /// The helper did not answer in time. It is stopped, but the file and hardware
@@ -60,6 +65,14 @@ impl MediaError {
     fn is_crash(&self) -> bool {
         matches!(self, MediaError::HelperDied(_) | MediaError::Protocol(_))
     }
+}
+
+/// `path` with the `bin` of the FFmpeg in `dir` after all else: a build of one's own has no
+/// libraries beside the helper, and Windows looks for them in `PATH`.
+#[cfg(any(windows, test))]
+fn with_ffmpeg(path: &std::ffi::OsStr, dir: &Path) -> Option<std::ffi::OsString> {
+    let all = std::env::split_paths(path).chain([dir.join("bin")]);
+    std::env::join_paths(all).ok()
 }
 
 /// How to start the helper.
@@ -252,6 +265,13 @@ impl MediaClient {
             use std::os::windows::process::CommandExt;
             // CREATE_NO_WINDOW: the application has no console, so the helper would open one.
             command.creation_flags(0x0800_0000);
+            let own = self.cmd.env.iter().find(|(k, _)| k == "PATH");
+            let path = own.map(|(_, v)| v.into()).or(std::env::var_os("PATH"));
+            if let Some(dir) = std::env::var_os("FFMPEG_DIR")
+                && let Some(path) = with_ffmpeg(&path.unwrap_or_default(), Path::new(&dir))
+            {
+                command.env("PATH", path);
+            }
         }
         // The packages have a libva of their own, which looks for the graphics drivers where
         // it was built. They are the system's.
@@ -287,7 +307,11 @@ impl MediaClient {
             ffmpeg: String::new(),
         });
         let t = self.timeouts.start;
-        match self.exchange(&Request::Hello { protocol: PROTOCOL }, t)? {
+        let hello = self.exchange(&Request::Hello { protocol: PROTOCOL }, t);
+        match hello.map_err(|e| match e {
+            MediaError::HelperDied(why) | MediaError::Protocol(why) => MediaError::NoStart(why),
+            e => e,
+        })? {
             Response::Hello {
                 protocol: PROTOCOL,
                 ffmpeg,
