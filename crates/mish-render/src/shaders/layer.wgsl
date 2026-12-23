@@ -73,7 +73,13 @@ fn texel(c: vec2<i32>, dims: vec2<i32>, level: i32) -> vec4<f32> {
 
 fn bilinear(q: vec2<f32>, level: i32) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(src, level));
-    let c = q / exp2(f32(level)) - 0.5;
+    // An odd side is not halved exactly, and one of a pixel stays: those go by the real
+    // sizes. The others do not, for a division need not be exact even where it comes out
+    // even (Direct3D), and a picture at its own size has to stay as sharp as it is.
+    let whole = vec2<i32>(textureDimensions(src, 0));
+    let halved = q / exp2(f32(level));
+    let real = q * vec2<f32>(dims) / vec2<f32>(whole);
+    let c = select(real, halved, dims * (1 << u32(level)) == whole) - 0.5;
     let f = floor(c);
     let i = vec2<i32>(f);
     let t = c - f;
