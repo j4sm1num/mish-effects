@@ -409,6 +409,35 @@ impl MishApp {
             Request::CompSettings(id) => self.comp_settings_dialog(id),
             Request::DeleteItems => self.delete_items(),
             Request::HidePanel(p) => self.show_panel(p, false),
+            Request::ShowMissingFonts => self.show_missing_fonts(),
+        }
+    }
+
+    /// Select the texts whose fonts are not on this computer, in the open composition or in
+    /// the first one that has any, with the panel to choose another font for all of them.
+    fn show_missing_fonts(&mut self) {
+        let Some(s) = &self.session else {
+            return;
+        };
+        let p = s.doc.project();
+        let lost = self.gone.fonts();
+        let texts = |c: &mish_core::Comp| -> Vec<Id> {
+            let without =
+                |l: &mish_core::Layer| crate::gone::fonts_of(l).iter().any(|f| lost.contains(*f));
+            let all = c.layers_in_order().filter(|(_, l)| without(l));
+            all.map(|(id, _)| id).collect()
+        };
+        let open = self.active_comp.and_then(|id| Some((id, p.comp(id)?)));
+        let all = p.comps().map(|(id, _, c)| (id, c));
+        let found = open
+            .into_iter()
+            .chain(all)
+            .map(|(id, c)| (id, texts(c)))
+            .find(|(_, texts)| !texts.is_empty());
+        if let Some((comp, texts)) = found {
+            self.active_comp = Some(comp);
+            self.timelines.entry(comp).or_default().choose(texts);
+            self.show_panel(crate::panels::Panel::Character, true);
         }
     }
 

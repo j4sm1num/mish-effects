@@ -1426,7 +1426,9 @@ impl Engine {
         let key = {
             let mut k = crate::plan::Key::new();
             k.str(&t.text);
-            k.f64s(&t.style.numbers());
+            let (font, numbers) = t.style.key();
+            k.str(font);
+            k.f64s(&numbers);
             k.f64s(&[t.scale]);
             k.finish()
         };

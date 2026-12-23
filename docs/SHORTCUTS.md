@@ -71,6 +71,7 @@ fails when it is out of date.
 | Ellipse | `O` | `O` |
 | Polygon | `Y` | `Y` |
 | Star | `S` | `S` |
+| Text | `T` | `T` |
 
 ### Composition
 

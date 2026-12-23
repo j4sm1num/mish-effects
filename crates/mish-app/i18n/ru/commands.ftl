@@ -33,6 +33,7 @@ cmd-guides = Направляющие
 cmd-transform-layer = Трансформация слоя
 cmd-align-layers = Выравнивание слоёв
 cmd-text-style = Стиль текста
+cmd-text-box = Рамка текста
 cmd-distribute-layers = Распределение слоёв
 cmd-new-composition = Новая композиция
 cmd-new-folder = Новая папка

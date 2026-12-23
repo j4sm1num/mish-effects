@@ -22,6 +22,7 @@ mod drawing;
 mod fields;
 mod files;
 mod focus;
+mod font_picker;
 mod footage;
 mod gone;
 mod gradient;

@@ -33,6 +33,7 @@ cmd-guides = Guides
 cmd-transform-layer = Transform Layer
 cmd-align-layers = Align Layers
 cmd-text-style = Text Style
+cmd-text-box = Text Box
 cmd-distribute-layers = Distribute Layers
 cmd-new-composition = New Composition
 cmd-new-folder = New Folder

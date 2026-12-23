@@ -261,6 +261,7 @@ actions! {
     ToolEllipse = "tool.ellipse", Tools, "tool-ellipse";
     ToolPolygon = "tool.polygon", Tools, "tool-polygon";
     ToolStar = "tool.star", Tools, "tool-star";
+    ToolText = "tool.text", Tools, "tool-text";
     NewText = "layer.new-text", Layer, "action-new-text";
     NewSolid = "layer.new-solid", Layer, "action-new-solid";
     NewAdjustment = "layer.new-adjustment", Layer, "action-new-adjustment";
@@ -436,6 +437,7 @@ impl Action {
             Action::ToolEllipse => keys![Chord::key(O)],
             Action::ToolPolygon => keys![Chord::key(Y)],
             Action::ToolStar => keys![Chord::key(S)],
+            Action::ToolText => keys![Chord::key(T)],
             // Layers: the primary key and Alt with the first letter, T for text, S for solid,
             // A for adjustment, E for an empty one, F for a figure, M for a mask.
             Action::NewShape => keys![Chord::primary(F).alt()],

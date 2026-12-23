@@ -45,5 +45,6 @@ tool-rectangle = Прямоугольник
 tool-ellipse = Эллипс
 tool-polygon = Многоугольник
 tool-star = Звезда
+tool-text = Текст
 tool-fill = Заливка новых фигур
 tool-stroke = Обводка новых фигур

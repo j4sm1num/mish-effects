@@ -44,6 +44,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 
 - **Layers:** footage, solids, text, null and adjustment layers, compositions in compositions; 38 blending modes, track mattes, parents, motion blur; copying, reordering, splitting, trimming, snapping, aligning.
 - **Shapes and masks:** rectangles, ellipses, polygons, stars and a pen, with fills, strokes, dashes and gradients; masks in every mode with feather, also vertex by vertex, and expansion; paths change shape over time. Figures become paths, and several vertices are scaled and turned together. Edges are exact at any size.
+- **Text:** the fonts of the system with a search and the shipped IBM Plex; lines of text and paragraphs in a box, aligned or justified, with indents and spacing; from right to left too, and letters a font lacks come from another. A project says which of its fonts are missing.
 - **Operations on paths:** trim paths, repeater, merge, offset, round corners, zig zag, pucker and bloat, twist, and two kinds of wiggle.
 - **Project:** folders, search, whole folders imported at once, image sequences found by themselves.
 - **Time:** stretch, reverse, freeze frame and time remapping with keyframes; markers on compositions and layers.
@@ -54,7 +55,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 - **Export:** H.264, HEVC, ProRes, PNG, EXR and WAV from a render queue or the command line.
 - **Safety:** every edit goes into a journal and is there again after a crash, also in a project that was never saved. Earlier versions are kept while you work and with every save. A project open in another window opens as a copy.
 
-Planned: effects, faster previews from a cache, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
+Planned: effects, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
 
 ## Download
 

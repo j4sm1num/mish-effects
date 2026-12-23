@@ -115,6 +115,40 @@ fn character_and_paragraph_settings_are_drawn() {
     }
 }
 
+/// A box breaks the lines and has a place of its own; both ends of a line meet its sides.
+#[test]
+fn a_text_in_a_box_is_drawn() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let text = "Words that go on for a few lines";
+    let t = add_text(&mut b, comp, text, 34.0, [40.0, 120.0]);
+    let mut style = mish_text::Style {
+        size: 34.0,
+        ..mish_text::Style::default()
+    };
+    let mut set = |b: &mut B, name, value| {
+        let prop = mish_core::Property::new(value);
+        let path = path(&[props::TEXT, name]);
+        let at = t;
+        b.ap(match name {
+            props::JUSTIFY => Command::SetProperty { at, path, prop },
+            _ => Command::InsertProperty { at, path, prop },
+        });
+        let (w, px) = render(&mut e, b.p(), comp, 0);
+        match name {
+            props::BOX_POSITION => {}
+            props::BOX_SIZE => style.frame = Some([-20.0, -90.0, 300.0, 130.0]),
+            _ => style.justify = mish_text::Justify::All,
+        }
+        // The place of a box means nothing before it has a size.
+        assert_mask(&px, w, &mish_text::rasterize(text, &style, 1.0));
+    };
+    set(&mut b, props::BOX_POSITION, Value::Vec2([-20.0, -90.0]));
+    set(&mut b, props::BOX_SIZE, Value::Vec2([300.0, 130.0]));
+    set(&mut b, props::JUSTIFY, Value::Enum(6));
+}
+
 /// Colour, size and scale: a red text at twice the size scaled to 50 % covers the same
 /// pixels as the text at its size, within edge antialiasing.
 #[test]

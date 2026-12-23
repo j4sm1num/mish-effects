@@ -3,7 +3,7 @@
 //!
 //! Needs a GPU, as the viewer does; without one it skips, unless MISH_REQUIRE_GPU=1.
 
-use super::handle_tests::{BOX, Bench, OTHER, the_box};
+use super::handle_tests::{BOX, Bench, COMP, OTHER, the_box};
 use super::viewer_tests::gpu;
 use crate::panels::Panel;
 use egui::accesskit::Role;
@@ -12,7 +12,7 @@ use egui_kittest::kittest::Queryable;
 use mish_core::layer::props;
 use mish_core::property::path;
 use mish_core::time::FLICKS_PER_SECOND;
-use mish_core::{Id, Layer, Time, Value};
+use mish_core::{Id, Layer, LayerKind, Time, Value};
 
 const THIRD: Id = Id(4);
 const LOCKED: Id = Id(5);
@@ -138,4 +138,275 @@ fn paragraphs_are_justified_and_indented() {
         );
         assert_eq!(value(&b, id, props::SPACE_AFTER), Some(Value::Scalar(8.0)));
     }
+}
+
+fn layer(b: &Bench, id: Id) -> Layer {
+    let s = b.h.state().session.as_ref().expect("session");
+    let c = s.doc.project().comp(COMP).expect("comp");
+    c.layers.get(&id).expect("the layer").clone()
+}
+
+fn written(b: &Bench, id: Id) -> String {
+    match layer(b, id).kind {
+        LayerKind::Text { text } => text,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The text layer that is on top.
+fn top(b: &Bench) -> Id {
+    let s = b.h.state().session.as_ref().expect("session");
+    let c = s.doc.project().comp(COMP).expect("comp");
+    c.layers_in_order().next().expect("a layer").0
+}
+
+/// A control of the panels at the left, by its role and name.
+fn control(b: &Bench, role: Role, label: &str) -> egui::Pos2 {
+    b.h.get_all_by_role_and_label(role, label)
+        .map(|n| n.rect().center())
+        .find(|p| p.x < 400.0)
+        .unwrap_or_else(|| panic!("no {label} in the panel"))
+}
+
+fn font_of(b: &Bench, id: Id) -> String {
+    match value(b, id, props::FONT) {
+        Some(Value::Text(f)) => f,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The letters of a text in its composition: which, and where, without a parent.
+fn letters(l: &Layer) -> Vec<(u32, [f64; 2])> {
+    let LayerKind::Text { text } = &l.kind else {
+        panic!("not a text");
+    };
+    let m = mish_anim::transform::transform_at(l, Time::ZERO);
+    let laid = mish_text::layout(text, &mish_render::text_style(l, Time::ZERO));
+    let (a, p) = (m.anchor, m.position);
+    let at = |x: f64, y: f64| [x - a[0] + p[0], y - a[1] + p[1]];
+    laid.glyphs
+        .iter()
+        .map(|g| (g.glyph, at(g.x, g.y)))
+        .collect()
+}
+
+#[track_caller]
+fn assert_same(a: &[(u32, [f64; 2])], b: &[(u32, [f64; 2])]) {
+    assert_eq!(a.len(), b.len());
+    for ((g, p), (h, q)) in a.iter().zip(b) {
+        assert_eq!(g, h);
+        let near = (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-6;
+        assert!(near, "{p:?} {q:?}");
+    }
+}
+
+#[test]
+fn a_font_is_found_by_its_name_and_has_styles() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    let list = control(&b, Role::ComboBox, "Font");
+    b.click(list, Modifiers::NONE);
+    b.h.get_by_label("Find a font");
+    b.h.event(Event::Text("plex mo".into()));
+    b.h.run_steps(3);
+    b.h.key_press(Key::Enter);
+    b.h.run_steps(3);
+    for id in [OTHER, THIRD] {
+        assert_eq!(font_of(&b, id), "IBM Plex Mono");
+    }
+    assert_eq!(font_of(&b, LOCKED), mish_text::DEFAULT_FONT);
+    assert!(b.h.query_by_label("Find a font").is_none(), "it closed");
+    b.undo();
+    assert_eq!(font_of(&b, OTHER), mish_text::DEFAULT_FONT);
+
+    let list = control(&b, Role::ComboBox, "Font style");
+    b.click(list, Modifiers::NONE);
+    b.h.get_by_label("SemiBold").click();
+    b.h.run_steps(3);
+    assert_eq!(font_of(&b, THIRD), "IBM Plex Sans SemiBold");
+}
+
+/// Trying one font after another is a single step to undo.
+#[test]
+fn the_arrows_go_through_the_fonts() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    b.select(&[OTHER]);
+    let list = control(&b, Role::ComboBox, "Font");
+    b.click(list, Modifiers::NONE);
+    b.h.event(Event::Text("ibm plex".into()));
+    b.h.run_steps(3);
+    let found: Vec<&String> = mish_text::families()
+        .iter()
+        .filter(|f| f.to_lowercase().starts_with("ibm plex"))
+        .collect();
+    let at = found.iter().position(|f| *f == mish_text::DEFAULT_FONT);
+    let at = at.expect("the shipped font");
+    for _ in 0..found.len() {
+        b.h.key_press(Key::ArrowUp);
+        b.h.run_steps(2);
+    }
+    assert_eq!(font_of(&b, OTHER), *found[0]);
+    assert!(at > 0, "Mono comes before Sans");
+    b.h.key_press(Key::Enter);
+    b.h.run_steps(3);
+    assert_eq!(font_of(&b, OTHER), *found[0], "Enter keeps it");
+    b.undo();
+    assert_eq!(font_of(&b, OTHER), mish_text::DEFAULT_FONT);
+}
+
+#[test]
+fn a_font_that_is_not_here_is_told_and_found() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut lost = text("Lost", 50.0);
+    let font = path(&[props::TEXT, props::FONT]);
+    lost.props.get_mut(&font).expect("a font").value = Value::Text("No Such Font Bold".into());
+    let mut b = Bench::new(vec![
+        (BOX, the_box()),
+        (OTHER, text("One", 50.0)),
+        (THIRD, lost),
+    ]);
+    let told = "“No Such Font Bold” is not on this computer. IBM Plex Sans is shown instead.";
+    // It is looked for in the background.
+    for _ in 0..200 {
+        if !b.h.state().gone.fonts().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        b.h.run_steps(1);
+    }
+    b.h.run_steps(2);
+    b.h.get_by_label("1 font is missing");
+    b.h.get_by_label("Show").click();
+    b.h.run_steps(4);
+    assert_eq!(b.selected(), [THIRD]);
+    assert!(b.h.query_all_by_label(told).count() > 0);
+    b.select(&[OTHER]);
+    assert_eq!(b.h.query_all_by_label(told).count(), 0);
+}
+
+#[test]
+fn the_text_tool_makes_lines_and_boxes_to_write_in() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(vec![(BOX, the_box())]);
+    b.h.key_press(Key::T);
+    b.h.run_steps(2);
+    let at = b.screen(100.0, 60.0);
+    b.click(at, Modifiers::NONE);
+    b.h.run_steps(3);
+    let line = top(&b);
+    assert_ne!(line, BOX);
+    assert_eq!(b.selected(), [line]);
+    b.assert_value(line, props::POSITION, &[100.0, 60.0, 0.0]);
+    // What is typed takes the place of the text it began with, and is seen at once.
+    b.h.event(Event::Text("Hello".into()));
+    b.h.run_steps(2);
+    assert_eq!(written(&b, line), "Hello");
+    b.h.event(Event::Text(" there".into()));
+    b.h.run_steps(2);
+    assert_eq!(written(&b, line), "Hello there");
+    b.h.state_mut().session.as_mut().expect("session").undo();
+    b.h.run_steps(2);
+    assert_eq!(written(&b, line), "Title", "one step");
+    assert_eq!(value(&b, line, props::BOX_SIZE), None);
+
+    // A drag makes a box, with the layer's origin in its middle.
+    b.drag(
+        b.screen(300.0, 200.0),
+        b.screen(500.0, 300.0),
+        Modifiers::NONE,
+    );
+    b.h.run_steps(3);
+    let framed = top(&b);
+    assert_ne!(framed, line);
+    b.assert_value(framed, props::POSITION, &[400.0, 250.0, 0.0]);
+    let size = |b: &Bench, name| match value(b, framed, name) {
+        Some(Value::Vec2(v)) => v.map(|v| v.round()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(size(&b, props::BOX_SIZE), [200.0, 100.0]);
+    assert_eq!(size(&b, props::BOX_POSITION), [-100.0, -50.0]);
+    let long = "one two three four five six seven eight nine ten eleven twelve";
+    b.h.event(Event::Text(long.into()));
+    b.h.run_steps(2);
+    assert_eq!(written(&b, framed), long);
+
+    // A handle moves its side; the lines go with it.
+    let lines = |b: &Bench| {
+        let l = layer(b, framed);
+        mish_text::layout(long, &mish_render::text_style(&l, Time::ZERO)).lines
+    };
+    let before = lines(&b).len();
+    let right = b.at("Text box of Title (right)");
+    b.drag(
+        right,
+        right - egui::Vec2::X * 100.0 * b.scale.x,
+        Modifiers::NONE,
+    );
+    assert_eq!(size(&b, props::BOX_SIZE), [100.0, 100.0]);
+    assert_eq!(size(&b, props::BOX_POSITION), [-100.0, -50.0]);
+    assert!(lines(&b)[0].text.end < 14, "{before} {:?}", lines(&b));
+    b.undo();
+    assert_eq!(size(&b, props::BOX_SIZE), [200.0, 100.0]);
+
+    // A click on a text is for that text, wherever the letters are in its box.
+    b.click(b.screen(490.0, 290.0), Modifiers::NONE);
+    assert_eq!(top(&b), framed, "nothing new");
+    assert_eq!(b.selected(), [framed]);
+}
+
+#[test]
+fn a_text_goes_into_a_box_and_out_without_moving() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Paragraph);
+    b.select(&[OTHER]);
+    press(&mut b, "Centre");
+    let before = letters(&layer(&b, OTHER));
+    assert!(b.h.query_by_label("Justify all lines").is_none());
+    press(&mut b, "In a box");
+    assert!(value(&b, OTHER, props::BOX_SIZE).is_some());
+    assert_same(&letters(&layer(&b, OTHER)), &before);
+    b.h.get_all_by_label("Justify all lines")
+        .next()
+        .expect("there now");
+
+    // Narrower, it breaks into lines; they stay what they are without the box.
+    let text = "several words that need more than one line";
+    b.undo();
+    let at = mish_core::LayerRef {
+        comp: COMP,
+        layer: OTHER,
+    };
+    let kind = LayerKind::Text { text: text.into() };
+    let s = b.h.state_mut().session.as_mut().expect("session");
+    assert!(s.apply_in(mish_core::Command::SetLayerKind { at, kind }, None));
+    b.h.run_steps(2);
+    press(&mut b, "In a box");
+    enter(&mut b, "Box width", "300");
+    let framed = letters(&layer(&b, OTHER));
+    press(&mut b, "In a box");
+    assert!(written(&b, OTHER).lines().count() > 2);
+    assert_eq!(value(&b, OTHER, props::BOX_SIZE), None);
+    assert_same(&letters(&layer(&b, OTHER)), &framed);
+
+    // A height that is too small is told.
+    b.undo();
+    enter(&mut b, "Box height", "70");
+    let told = |b: &Bench| {
+        b.h.query_all_by_label_contains("not fit into the box")
+            .count()
+    };
+    assert_eq!(told(&b), 1);
+    press(&mut b, "Auto");
+    assert_eq!(told(&b), 0);
 }

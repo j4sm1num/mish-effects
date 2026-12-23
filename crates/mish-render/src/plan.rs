@@ -114,9 +114,14 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         _ => 0,
     };
     let font = match text_prop(layer, props::FONT, tau) {
-        Some(mish_core::value::Value::Text(f)) => mish_text::font_index(&f),
-        _ => 0,
+        Some(mish_core::value::Value::Text(f)) => f,
+        _ => mish_text::DEFAULT_FONT.to_owned(),
     };
+    let pair = |n: &str| match text_prop(layer, n, tau) {
+        Some(mish_core::value::Value::Vec2(v)) => v,
+        _ => [0.0; 2],
+    };
+    let ([x, y], [w, h]) = (pair(props::BOX_POSITION), pair(props::BOX_SIZE));
     mish_text::Style {
         font,
         size: num(props::FONT_SIZE).max(0.0),
@@ -127,6 +132,7 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         stretch: [props::CHAR_WIDTH, props::CHAR_HEIGHT].map(|n| num(n).max(0.0) / 100.0),
         indent: [props::INDENT_LEFT, props::INDENT_RIGHT, props::INDENT_FIRST].map(num),
         space: [props::SPACE_BEFORE, props::SPACE_AFTER].map(num),
+        frame: (w > 0.0).then_some([x, y, w, h.max(0.0)]),
     }
 }
 
@@ -991,7 +997,9 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
         SourcePlan::Text(t) => {
             k.u64(5);
             k.str(&t.text);
-            k.f64s(&t.style.numbers());
+            let (font, numbers) = t.style.key();
+            k.str(font);
+            k.f64s(&numbers);
             k.f64s(&[t.scale]);
             k.f64s(&t.color);
         }

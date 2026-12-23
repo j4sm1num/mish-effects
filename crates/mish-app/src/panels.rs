@@ -127,6 +127,8 @@ pub enum Request {
     /// Delete what is selected in the Project panel.
     DeleteItems,
     HidePanel(Panel),
+    /// Go to the texts whose fonts are not on this computer.
+    ShowMissingFonts,
 }
 
 pub fn kind_key(kind: &mish_core::LayerKind) -> &'static str {

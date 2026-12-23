@@ -551,8 +551,24 @@ fn footage_of(ops: &[LayerPlan], out: &mut Vec<Id>) {
     }
 }
 
-/// A hash of everything a finished frame depends on, the footage files and the program
-/// included, so it is right in a later run too. `None` if a file is missing: the frame
+/// Whether a plan draws a text, compositions inside it included.
+fn draws_text(ops: &[LayerPlan]) -> bool {
+    ops.iter().any(|op| {
+        let own = match &op.source {
+            SourcePlan::Text(_) => true,
+            SourcePlan::Comp(c) => draws_text(&c.ops),
+            SourcePlan::Group(ops) => draws_text(ops),
+            _ => false,
+        };
+        own || op
+            .matte
+            .as_ref()
+            .is_some_and(|m| draws_text(std::slice::from_ref(m)))
+    })
+}
+
+/// A hash of everything a finished frame depends on, the footage files, the fonts and the
+/// program included, so it is right in a later run too. `None` if a file is missing: the frame
 /// is not worth keeping.
 pub fn frame_key(project: &Project, plan: &CompPlan, out: &Output, stamps: &Stamps) -> Option<u64> {
     let mut k = Key::new();
@@ -573,6 +589,9 @@ pub fn frame_key(project: &Project, plan: &CompPlan, out: &Output, stamps: &Stam
             return None;
         };
         k.u64(stamps.footage(f)?);
+    }
+    if draws_text(&plan.ops) {
+        k.u64(mish_text::stamp());
     }
     Some(k.finish())
 }

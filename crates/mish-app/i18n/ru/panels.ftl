@@ -88,6 +88,9 @@ prop-opacity = Непрозрачность
 prop-layer-name = Название слоя
 prop-text = Текст
 prop-font = Шрифт
+prop-font-style = Начертание
+font-search = Найти шрифт
+font-missing = Шрифта «{ $font }» нет на этом компьютере. Вместо него показан { $shown }.
 prop-font-size = Кегль
 prop-tracking = Трекинг
 prop-time-remap = Ремап времени
@@ -103,6 +106,17 @@ prop-indent-right = Отступ справа
 prop-indent-first = Первая строка
 prop-space-before = До абзаца
 prop-space-after = После абзаца
+prop-box-size = Размер рамки
+prop-box-position = Место рамки
+prop-box-width = Ширина рамки
+prop-box-height = Высота рамки
+text-in-box = В рамке
+text-in-box-tip = Строки переносятся у края рамки. Инструментом «Текст» её размер меняют за ручки.
+text-left-out = { $n ->
+        [one] { $n } строка не помещается в рамку
+        [few] { $n } строки не помещаются в рамку
+       *[many] { $n } строк не помещается в рамку
+    }
 prop-fill = Заливка
 prop-justify = Выключка
 prop-solid = Сплошной
@@ -179,6 +193,10 @@ gradient-delete = Удалить цвет
 justify-left = Влево
 justify-center = По центру
 justify-right = Вправо
+justify-last-left = По ширине, последняя строка влево
+justify-last-center = По ширине, последняя строка по центру
+justify-last-right = По ширине, последняя строка вправо
+justify-all = По ширине все строки
 
 text-default = Заголовок
 

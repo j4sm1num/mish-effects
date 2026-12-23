@@ -41,12 +41,14 @@ pub fn format_of(key: &str) -> Format {
         }
         "prop-indent-left" | "prop-indent-right" | "prop-indent-first" | "prop-space-before"
         | "prop-space-after" => Format::plain(0.5).suffix(" px").range(-10_000.0, 10_000.0),
-        "prop-feather" | "prop-size" | "prop-roundness" | "prop-outer-radius"
+        "prop-feather" | "prop-size" | "prop-box-size" | "prop-roundness" | "prop-outer-radius"
         | "prop-inner-radius" | "prop-dash" | "prop-gap" => {
             Format::plain(0.5).suffix(" px").range(0.0, 100_000.0)
         }
         "prop-stroke-width" => Format::plain(0.1).suffix(" px").range(0.0, 10_000.0),
-        "prop-expansion" | "prop-dash-offset" => Format::plain(0.5).suffix(" px"),
+        "prop-expansion" | "prop-dash-offset" | "prop-box-position" => {
+            Format::plain(0.5).suffix(" px")
+        }
         "prop-points" => Format::plain(0.05).range(3.0, 100.0),
         "prop-outer-roundness" | "prop-inner-roundness" => Format::plain(0.5).suffix(" %"),
         "prop-skew" => Format::plain(0.5).suffix("°").range(-85.0, 85.0),
@@ -384,31 +386,32 @@ fn text_section(
     edits: &mut Vec<Edit>,
 ) {
     section(ui, "prop-text");
-    // The text itself; it changes when the field is left.
+    // The text itself. The picture changes with every letter; all that is written until the
+    // field is left is one step to undo.
     let key = egui::Id::unique(("props-text", comp_id, layer));
-    let mut draft: String = ui
-        .data(|d| d.get_temp(key))
-        .unwrap_or_else(|| text.to_owned());
-    let r = ui.add(
-        egui::TextEdit::multiline(&mut draft)
-            .desired_rows(2)
-            .desired_width(f32::INFINITY),
-    );
-    crate::focus::name(&r, tr("prop-text"));
-    if r.has_focus() {
-        ui.data_mut(|d| d.insert_temp(key, draft.clone()));
+    let mut draft = text.to_owned();
+    let mut field = egui::TextEdit::multiline(&mut draft)
+        .desired_rows(2)
+        .desired_width(f32::INFINITY)
+        .show(ui);
+    let r = &field.response;
+    crate::focus::name(r, tr("prop-text"));
+    if text_panel::is_next(ui.ctx(), layer) {
+        r.request_focus();
+        let all = egui::text::CCursorRange::select_all(&field.galley);
+        field.state.cursor.set_char_range(Some(all));
+        field.state.store(ui.ctx(), r.id);
+    }
+    if r.changed() {
+        draft.retain(|c| c != '\0');
+        let gesture = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(key, Gesture::fresh));
+        if draft != text {
+            let kind = mish_core::LayerKind::Text { text: draft };
+            edits.push((Command::SetLayerKind { at, kind }, Some(gesture)));
+        }
     }
     if r.lost_focus() {
-        ui.data_mut(|d| d.remove::<String>(key));
-        if draft != text {
-            edits.push((
-                Command::SetLayerKind {
-                    at,
-                    kind: mish_core::LayerKind::Text { text: draft },
-                },
-                None,
-            ));
-        }
+        ui.data_mut(|d| d.remove::<Gesture>(key));
     }
     let texts = Texts {
         comp_id,
@@ -416,9 +419,15 @@ fn text_section(
         encoded,
     };
     text_panel::character(ui, "properties", &texts, edits);
-    row(ui, "prop-justify", |ui| {
-        text_panel::justify(ui, &texts, edits)
-    });
+    if texts.is_framed() {
+        // There are more ways in a box than fit next to the name.
+        ui.add_space(4.0);
+        ui.horizontal(|ui| text_panel::justify(ui, &texts, edits));
+    } else {
+        row(ui, "prop-justify", |ui| {
+            text_panel::justify(ui, &texts, edits)
+        });
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

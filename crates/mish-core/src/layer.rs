@@ -406,6 +406,11 @@ pub mod props {
     pub const INDENT_FIRST: &str = "indent_first";
     pub const SPACE_BEFORE: &str = "space_before";
     pub const SPACE_AFTER: &str = "space_after";
+    /// Width and height of the box a text wraps in, in pixels. Without a width there is no box;
+    /// without a height it is as high as the text.
+    pub const BOX_SIZE: &str = "box_size";
+    /// The top left corner of that box in the layer.
+    pub const BOX_POSITION: &str = "box_position";
 }
 
 /// The value a text layer has for a character or paragraph property it does not store.
@@ -423,6 +428,7 @@ pub fn text_default(name: &str) -> Option<Value> {
         | props::INDENT_FIRST
         | props::SPACE_BEFORE
         | props::SPACE_AFTER => Value::Scalar(0.0),
+        props::BOX_SIZE | props::BOX_POSITION => Value::Vec2([0.0; 2]),
         _ => return None,
     })
 }

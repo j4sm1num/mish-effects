@@ -1,76 +1,71 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Text layout and rasterisation for text layers.
 //!
-//! Lines are shaped with HarfRust (an implementation of HarfBuzz shaping: kerning,
-//! ligatures, mark positioning), glyph outlines come from Skrifa, and the coverage mask is
-//! filled with tiny-skia. The renderer colours the mask on the GPU.
+//! The fonts are the ones the program ships (IBM Plex) and those of the system. Parley picks
+//! them, shapes the letters (kerning, ligatures, marks, writing from right to left) and finds
+//! where lines may break; glyph outlines come from Skrifa, and the coverage mask is filled
+//! with tiny-skia. The renderer colours the mask on the GPU.
 //!
-//! Layout follows the convention of motion graphics tools: the layer's origin is on the
-//! baseline of the first line, at its left end, centre or right end depending on the
-//! justification; lines below step down by the leading (120 % of the size by default).
-//! Without a box to wrap in every line is a paragraph of its own, so paragraph spacing
-//! goes between all lines, and the first line indent moves each of them.
-//!
-//! The fonts are the ones the program ships (IBM Plex), so a project renders the same on
-//! every system. System fonts, wrapping in a box, text animators and per-character
-//! styles come with the text phase (docs/ROADMAP.md).
+//! Layout follows the convention of motion graphics tools. The origin of a text without a box
+//! is on the baseline of the first line, at its left end, centre or right end depending on
+//! the justification; lines below step down by the leading (120 % of the size by default).
+//! Every line is a paragraph of its own then, so paragraph spacing goes between all lines,
+//! and the first line indent moves each of them. In a box the lines wrap at its width, the
+//! first one hangs from its top, and lines that its height has no room for are left out.
 #![forbid(unsafe_code)]
 
-use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::{DrawSettings, OutlinePen};
-use skrifa::{GlyphId, MetadataProvider};
-use std::sync::{Arc, OnceLock};
+mod fonts;
+mod frame;
+mod layout;
+mod raster;
 
-/// Fonts available to text layers: name and file.
-pub const FONTS: &[(&str, &[u8])] = &[
-    (
-        "IBM Plex Sans",
-        include_bytes!("../../../assets/fonts/IBMPlexSans-Regular.ttf"),
-    ),
-    (
-        "IBM Plex Sans Medium",
-        include_bytes!("../../../assets/fonts/IBMPlexSans-Medium.ttf"),
-    ),
-    (
-        "IBM Plex Sans SemiBold",
-        include_bytes!("../../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
-    ),
-    (
-        "IBM Plex Mono",
-        include_bytes!("../../../assets/fonts/IBMPlexMono-Regular.ttf"),
-    ),
-];
+pub use fonts::{DEFAULT_FONT, families, family_shown, is_available, join, split, stamp, styles};
+pub use frame::{frame_around, unframed};
+pub use layout::{Face, Laid, Line, Placed, layout};
+pub use raster::{MAX_SIDE, Raster, bounds, rasterize};
 
-/// The font used when a project names one that is not available.
-pub const DEFAULT_FONT: &str = "IBM Plex Sans";
-
-/// The index in [`FONTS`] of a font name, the default font if unknown.
-pub fn font_index(name: &str) -> usize {
-    FONTS.iter().position(|(n, _)| *n == name).unwrap_or(0)
-}
-
+/// Where the lines of a paragraph are. The last four stretch the spaces so that both ends of
+/// a line meet the box, and differ in what they do with the last line. Without a box there is
+/// nothing to stretch to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Justify {
     #[default]
     Left,
     Center,
     Right,
+    LastLeft,
+    LastCenter,
+    LastRight,
+    All,
 }
 
 impl Justify {
+    pub const ALL: [Justify; 7] = [
+        Justify::Left,
+        Justify::Center,
+        Justify::Right,
+        Justify::LastLeft,
+        Justify::LastCenter,
+        Justify::LastRight,
+        Justify::All,
+    ];
+
     pub fn from_index(i: u32) -> Justify {
-        match i {
-            1 => Justify::Center,
-            2 => Justify::Right,
-            _ => Justify::Left,
-        }
+        Self::ALL.get(i as usize).copied().unwrap_or_default()
     }
 
     pub fn index(self) -> u32 {
+        self as u32
+    }
+
+    /// Where a line stands on its own, as the last one of a paragraph and all lines without a
+    /// box do.
+    pub fn alone(self) -> Justify {
         match self {
-            Justify::Left => 0,
-            Justify::Center => 1,
-            Justify::Right => 2,
+            Justify::LastLeft | Justify::All => Justify::Left,
+            Justify::LastCenter => Justify::Center,
+            Justify::LastRight => Justify::Right,
+            j => j,
         }
     }
 }
@@ -78,8 +73,8 @@ impl Justify {
 /// How a text is set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
-    /// Index in [`FONTS`].
-    pub font: usize,
+    /// The font by family and style, "IBM Plex Sans Medium".
+    pub font: String,
     /// Size in pixels (the em).
     pub size: f64,
     /// Extra space after each character, in thousandths of an em.
@@ -95,12 +90,15 @@ pub struct Style {
     pub indent: [f64; 3],
     /// Space before and after a paragraph, in pixels; none before the first one.
     pub space: [f64; 2],
+    /// The box the text wraps in: left, top, width and height. As high as it has to be if the
+    /// height is 0.
+    pub frame: Option<[f64; 4]>,
 }
 
 impl Default for Style {
     fn default() -> Style {
         Style {
-            font: 0,
+            font: DEFAULT_FONT.to_owned(),
             size: 96.0,
             tracking: 0.0,
             justify: Justify::Left,
@@ -109,6 +107,7 @@ impl Default for Style {
             stretch: [1.0; 2],
             indent: [0.0; 3],
             space: [0.0; 2],
+            frame: None,
         }
     }
 }
@@ -119,17 +118,16 @@ pub fn auto_leading(size: f64) -> f64 {
 }
 
 impl Style {
-    fn line_step(&self) -> f64 {
-        let leading = if self.leading > 0.0 {
+    fn line_leading(&self) -> f64 {
+        if self.leading > 0.0 {
             self.leading
         } else {
             auto_leading(self.size)
-        };
-        leading + self.space[0] + self.space[1]
+        }
     }
 
-    /// Every number of the style, for telling styles apart in a cache.
-    pub fn numbers(&self) -> [f64; 13] {
+    /// Everything that tells styles apart in a cache: the font and the numbers.
+    pub fn key(&self) -> (&str, [f64; 16]) {
         // Taken apart, so that a new field cannot be left out.
         let Style {
             font,
@@ -141,249 +139,29 @@ impl Style {
             stretch: [w, h],
             indent: [left, right, first],
             space: [before, after],
-        } = *self;
-        [
-            font as f64,
-            size,
-            tracking,
+            frame,
+        } = self;
+        // No box is told from any other by a width that none can have.
+        let [box_x, box_y, box_w, box_h] = frame.unwrap_or([0.0, 0.0, -1.0, 0.0]);
+        let numbers = [
+            *size,
+            *tracking,
             f64::from(justify.index()),
-            leading,
-            baseline_shift,
-            w,
-            h,
-            left,
-            right,
-            first,
-            before,
-            after,
-        ]
-    }
-}
-
-struct Face {
-    shaper: harfrust::Font,
-    data: &'static [u8],
-}
-
-fn faces() -> &'static [Option<Face>] {
-    static FACES: OnceLock<Vec<Option<Face>>> = OnceLock::new();
-    FACES.get_or_init(|| {
-        FONTS
-            .iter()
-            .map(|(_, data)| {
-                let blob = harfrust::font::Blob::from(
-                    Arc::new(data.to_vec()) as Arc<dyn AsRef<[u8]> + Send + Sync>
-                );
-                harfrust::Font::new(blob, 0).map(|shaper| Face { shaper, data })
-            })
-            .collect()
-    })
-}
-
-/// A glyph placed in layer space: id and pen position of its origin (y down).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Placed {
-    pub glyph: u32,
-    pub x: f64,
-    pub y: f64,
-}
-
-/// Shape and place every line. Positions are in pixels, y down, origin as described in
-/// the crate documentation.
-pub fn layout(text: &str, style: &Style) -> Vec<Placed> {
-    let Some(Some(face)) = faces().get(style.font.min(FONTS.len() - 1)) else {
-        return Vec::new();
-    };
-    let Ok(font) = skrifa::FontRef::new(face.data) else {
-        return Vec::new();
-    };
-    let upem = f64::from(
-        font.metrics(Size::unscaled(), LocationRef::default())
-            .units_per_em
-            .max(1),
-    );
-    let kx = style.size / upem * style.stretch[0];
-    let ky = style.size / upem * style.stretch[1];
-    let track = style.tracking / 1000.0 * style.size * style.stretch[0];
-    let [left, right, first] = style.indent;
-    let mut out = Vec::new();
-    for (i, line) in text.split('\n').enumerate() {
-        let line = line.trim_end_matches('\r');
-        let y = i as f64 * style.line_step() - style.baseline_shift;
-        if line.is_empty() {
-            continue;
-        }
-        let mut buffer = harfrust::Buffer::new();
-        buffer.push_str(line);
-        buffer.guess_segment_properties();
-        let shaper = harfrust::ShaperFont::new(&face.shaper);
-        if harfrust::shape(&shaper, &mut buffer, harfrust::ShapeOptions::new()).is_err() {
-            continue;
-        }
-        let mut pen = 0.0;
-        let mut glyphs = Vec::with_capacity(buffer.len());
-        for (info, pos) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
-            glyphs.push(Placed {
-                glyph: info.glyph_id,
-                x: pen + f64::from(pos.x_offset) * kx,
-                y: y - f64::from(pos.y_offset) * ky,
-            });
-            pen += f64::from(pos.x_advance) * kx + track;
-        }
-        // Tracking goes between characters, not after the last one.
-        let width = if glyphs.is_empty() { 0.0 } else { pen - track };
-        let shift = match style.justify {
-            Justify::Left => left + first,
-            Justify::Center => (left + first - right - width) / 2.0,
-            Justify::Right => -right - width,
-        };
-        out.extend(glyphs.into_iter().map(|g| Placed {
-            x: g.x + shift,
-            ..g
-        }));
-    }
-    out
-}
-
-/// A coverage mask of a text: `alpha` is `width × height`, rows top to bottom. Its top
-/// left corner is at `origin` in layer space (pixels at scale 1).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Raster {
-    pub width: u32,
-    pub height: u32,
-    pub alpha: Vec<u8>,
-    pub origin: [f64; 2],
-    /// Mask pixels per layer pixel.
-    pub scale: f64,
-}
-
-/// Largest side of a mask; texts that would be bigger are drawn at a lower scale.
-pub const MAX_SIDE: u32 = 8192;
-
-struct Pen {
-    b: tiny_skia::PathBuilder,
-    x: f32,
-    y: f32,
-    kx: f32,
-    ky: f32,
-}
-
-impl OutlinePen for Pen {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.b.move_to(self.x + x * self.kx, self.y - y * self.ky);
-    }
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.b.line_to(self.x + x * self.kx, self.y - y * self.ky);
-    }
-    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        self.b.quad_to(
-            self.x + cx0 * self.kx,
-            self.y - cy0 * self.ky,
-            self.x + x * self.kx,
-            self.y - y * self.ky,
-        );
-    }
-    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.b.cubic_to(
-            self.x + cx0 * self.kx,
-            self.y - cy0 * self.ky,
-            self.x + cx1 * self.kx,
-            self.y - cy1 * self.ky,
-            self.x + x * self.kx,
-            self.y - y * self.ky,
-        );
-    }
-    fn close(&mut self) {
-        self.b.close();
-    }
-}
-
-/// The text's outlines as one path, at `scale` mask pixels per layer pixel.
-fn outline(text: &str, style: &Style, scale: f64) -> Option<tiny_skia::Path> {
-    let face = faces().get(style.font.min(FONTS.len() - 1))?.as_ref()?;
-    let font = skrifa::FontRef::new(face.data).ok()?;
-    let glyphs = font.outline_glyphs();
-    let px = (style.size * scale) as f32;
-    let mut pen = Pen {
-        b: tiny_skia::PathBuilder::new(),
-        x: 0.0,
-        y: 0.0,
-        kx: style.stretch[0] as f32,
-        ky: style.stretch[1] as f32,
-    };
-    for g in layout(text, style) {
-        let Some(glyph) = glyphs.get(GlyphId::new(g.glyph)) else {
-            continue;
-        };
-        pen.x = (g.x * scale) as f32;
-        pen.y = (g.y * scale) as f32;
-        let settings = DrawSettings::unhinted(Size::new(px), LocationRef::default());
-        let _ = glyph.draw(settings, &mut pen);
-    }
-    pen.b.finish()
-}
-
-/// The outline's bounds in layer pixels: left, top, right, bottom. None for text without
-/// visible glyphs.
-pub fn bounds(text: &str, style: &Style) -> Option<[f64; 4]> {
-    let b = outline(text, style, 1.0)?.bounds();
-    Some([
-        f64::from(b.left()),
-        f64::from(b.top()),
-        f64::from(b.right()),
-        f64::from(b.bottom()),
-    ])
-}
-
-/// The text's coverage at `scale` mask pixels per layer pixel. An empty raster for text
-/// without visible glyphs.
-pub fn rasterize(text: &str, style: &Style, scale: f64) -> Raster {
-    let empty = Raster {
-        width: 0,
-        height: 0,
-        alpha: Vec::new(),
-        origin: [0.0, 0.0],
-        scale,
-    };
-    let mut scale = scale.max(1e-3);
-    let mut path = match outline(text, style, scale) {
-        Some(p) => p,
-        None => return empty,
-    };
-    let b = path.bounds();
-    let longest = f64::from(b.width().max(b.height()));
-    if longest + 4.0 > f64::from(MAX_SIDE) {
-        scale *= (f64::from(MAX_SIDE) - 4.0) / (longest + 4.0);
-        path = match outline(text, style, scale) {
-            Some(p) => p,
-            None => return empty,
-        };
-    }
-    let b = path.bounds();
-    // A pixel of margin on every side, aligned to whole mask pixels.
-    let x0 = (b.left() - 1.0).floor();
-    let y0 = (b.top() - 1.0).floor();
-    let w = ((b.right() + 1.0).ceil() - x0).max(1.0) as u32;
-    let h = ((b.bottom() + 1.0).ceil() - y0).max(1.0) as u32;
-    let Some(mut pixmap) = tiny_skia::Pixmap::new(w, h) else {
-        return empty;
-    };
-    let mut paint = tiny_skia::Paint::default();
-    paint.set_color_rgba8(255, 255, 255, 255);
-    paint.anti_alias = true;
-    pixmap.fill_path(
-        &path,
-        &paint,
-        tiny_skia::FillRule::Winding,
-        tiny_skia::Transform::from_translate(-x0, -y0),
-        None,
-    );
-    Raster {
-        width: w,
-        height: h,
-        alpha: pixmap.data().chunks_exact(4).map(|p| p[3]).collect(),
-        origin: [f64::from(x0) / scale, f64::from(y0) / scale],
-        scale,
+            *leading,
+            *baseline_shift,
+            *w,
+            *h,
+            *left,
+            *right,
+            *first,
+            *before,
+            *after,
+            box_x,
+            box_y,
+            box_w,
+            box_h,
+        ];
+        (font, numbers)
     }
 }
 
@@ -406,7 +184,7 @@ mod tests {
         assert!(r.origin[0] + f64::from(r.width) >= b[2]);
         assert!(r.origin[1] + f64::from(r.height) >= b[3]);
         assert!(bounds("   ", &style).is_none());
-        for j in [Justify::Left, Justify::Center, Justify::Right] {
+        for j in Justify::ALL {
             assert_eq!(Justify::from_index(j.index()), j);
         }
     }
@@ -414,7 +192,7 @@ mod tests {
     #[test]
     fn lines_step_by_the_leading_and_paragraph_space() {
         let ys = |s: &Style| {
-            let mut y: Vec<f64> = layout("a\nb\nc", s).iter().map(|g| g.y).collect();
+            let mut y: Vec<f64> = layout("a\nb\nc", s).glyphs.iter().map(|g| g.y).collect();
             y.dedup();
             y
         };
@@ -438,7 +216,7 @@ mod tests {
             stretch: [2.0, 0.5],
             ..plain.clone()
         };
-        let (a, b) = (layout("Hill", &plain), layout("Hill", &wide));
+        let (a, b) = (layout("Hill", &plain).glyphs, layout("Hill", &wide).glyphs);
         assert!(
             a.iter()
                 .zip(&b)
@@ -461,7 +239,7 @@ mod tests {
                 indent,
                 ..Style::default()
             };
-            layout("Hi", &s)[0].x
+            layout("Hi", &s).glyphs[0].x
         };
         for (j, moved) in [
             (Justify::Left, 30.0 + 5.0),
@@ -474,27 +252,18 @@ mod tests {
     }
 
     #[test]
-    fn every_font_loads() {
-        for (i, (name, _)) in FONTS.iter().enumerate() {
-            assert!(faces()[i].is_some(), "{name}");
-            assert_eq!(font_index(name), i);
-        }
-        assert_eq!(font_index("No Such Font"), 0);
-    }
-
-    #[test]
     fn lines_and_justification() {
         let mut s = Style {
             size: 100.0,
             ..Style::default()
         };
-        let left = layout("AV", &s);
+        let left = layout("AV", &s).glyphs;
         assert_eq!(left.len(), 2);
         assert_eq!(left[0].x, 0.0);
         assert_eq!(left[0].y, 0.0);
         // Kerning pulls V towards A: the pair is narrower than the two letters apart.
-        let a = layout("A", &s);
-        let v_alone_x = layout("AA", &s)[1].x;
+        let a = layout("A", &s).glyphs;
+        let v_alone_x = layout("AA", &s).glyphs[1].x;
         assert!(
             left[1].x < v_alone_x,
             "kerning {} vs {}",
@@ -503,14 +272,14 @@ mod tests {
         );
         assert_eq!(a[0].x, 0.0);
         // Second line one leading down.
-        let two = layout("A\nB", &s);
+        let two = layout("A\nB", &s).glyphs;
         assert_eq!(two[1].y, 120.0);
         // Centred and right: the line ends around the origin.
         s.justify = Justify::Right;
-        let right = layout("AV", &s);
+        let right = layout("AV", &s).glyphs;
         assert!(right[0].x < 0.0);
         s.justify = Justify::Center;
-        let mid = layout("AV", &s);
+        let mid = layout("AV", &s).glyphs;
         assert!((mid[0].x - right[0].x / 2.0).abs() < 1e-9);
         // Tracking adds space between characters.
         let tracked = layout(
@@ -520,7 +289,8 @@ mod tests {
                 size: 100.0,
                 ..Style::default()
             },
-        );
+        )
+        .glyphs;
         assert!((tracked[1].x - v_alone_x - 10.0).abs() < 1e-9);
     }
 
@@ -561,5 +331,204 @@ mod tests {
     fn cyrillic_is_set() {
         let r = rasterize("Привет", &Style::default(), 1.0);
         assert!(r.width > 200, "{}", r.width);
+    }
+
+    /// Letters of the shipped fonts only, so it is the same everywhere.
+    const PROSE: &str = "The quick brown fox jumps over the lazy dog and runs away";
+
+    fn boxed(w: f64, h: f64, justify: Justify) -> Style {
+        Style {
+            size: 40.0,
+            justify,
+            frame: Some([10.0, 20.0, w, h]),
+            ..Style::default()
+        }
+    }
+
+    #[test]
+    fn a_box_wraps_between_words() {
+        let laid = layout(PROSE, &boxed(300.0, 0.0, Justify::Left));
+        assert!(laid.lines.len() > 3, "{:?}", laid.lines);
+        assert_eq!(laid.left_out, 0);
+        let mut read = String::new();
+        for (i, l) in laid.lines.iter().enumerate() {
+            let t = &PROSE[l.text.clone()];
+            read += t;
+            assert!(!t.starts_with(' '), "{t:?}");
+            assert!(t.ends_with(' ') || i + 1 == laid.lines.len(), "{t:?}");
+            assert_eq!(l.left, 10.0);
+            assert!(l.right <= 310.0 + 1e-6, "{l:?}");
+            if i > 0 {
+                assert!((l.baseline - laid.lines[i - 1].baseline - 48.0).abs() < 1e-9);
+            }
+        }
+        assert_eq!(read, PROSE, "nothing is lost");
+        // The first line hangs from the top: its tall letters reach neither over it nor far
+        // below it.
+        let top = bounds("Tdb", &boxed(300.0, 0.0, Justify::Left)).expect("glyphs")[1];
+        assert!((20.0..40.0).contains(&top), "{top}");
+        // A word wider than the box is broken.
+        let laid = layout("Incomprehensibilities", &boxed(120.0, 0.0, Justify::Left));
+        assert!(laid.lines.len() > 2);
+        assert!(laid.lines.iter().all(|l| l.right <= 130.0 + 1e-6));
+    }
+
+    #[test]
+    fn a_line_meets_the_sides_its_justification_names() {
+        use Justify::*;
+        for j in Justify::ALL {
+            let mut s = boxed(300.0, 0.0, j);
+            s.indent = [15.0, 5.0, 0.0];
+            let (from, to) = (25.0, 305.0);
+            let laid = layout(PROSE, &s);
+            let n = laid.lines.len();
+            for (i, l) in laid.lines.iter().enumerate() {
+                let last = i + 1 == n;
+                let left = matches!((j, last), (Left, _) | (LastLeft, _) | (All, _))
+                    || matches!((j, last), (LastCenter | LastRight, false));
+                let right = matches!((j, last), (Right, _) | (LastRight, _) | (All, _))
+                    || matches!((j, last), (LastLeft | LastCenter, false));
+                assert_eq!((l.left - from).abs() < 1e-6, left, "{j:?} {i}: {l:?}");
+                assert_eq!((l.right - to).abs() < 1e-6, right, "{j:?} {i}: {l:?}");
+                if j == Center {
+                    assert!((l.left + l.right - from - to).abs() < 1e-6);
+                }
+            }
+        }
+        // Without a box there is no width to fill: such a text begins at the origin.
+        let mut s = Style::default();
+        let plain = layout("one two", &s);
+        s.justify = All;
+        assert_eq!(layout("one two", &s), plain);
+    }
+
+    #[test]
+    fn indents_tracking_and_stretch_take_part_in_wrapping() {
+        let base = boxed(300.0, 0.0, Justify::Left);
+        let count = |s: &Style| layout(PROSE, s).lines.len();
+        let n = count(&base);
+        let changes: [fn(&mut Style); 4] = [
+            |s| s.indent = [80.0, 40.0, 0.0],
+            |s| s.tracking = 300.0,
+            |s| s.stretch[0] = 1.6,
+            |s| s.size = 70.0,
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            let mut s = base.clone();
+            change(&mut s);
+            assert!(count(&s) > n, "{i}");
+            let to = 310.0 - s.indent[1];
+            for l in layout(PROSE, &s).lines {
+                assert!(l.right <= to + 1e-3, "{i}: {l:?}");
+            }
+        }
+        // Only the first line of a paragraph moves, in and out.
+        for first in [60.0, -8.0] {
+            let mut s = base.clone();
+            s.indent[2] = first;
+            let laid = layout(&format!("{PROSE}\n{PROSE}"), &s);
+            for l in &laid.lines {
+                let starts = l.text.start == 0 || l.text.start == PROSE.len() + 1;
+                assert_eq!(l.left, if starts { 10.0 + first } else { 10.0 }, "{l:?}");
+                assert!(l.right <= 310.0 + 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn lines_without_room_are_left_out() {
+        let all = layout(PROSE, &boxed(300.0, 0.0, Justify::Left));
+        let some = layout(PROSE, &boxed(300.0, 130.0, Justify::Left));
+        assert_eq!(some.lines[..], all.lines[..some.lines.len()]);
+        assert_eq!(some.lines.len() + some.left_out, all.lines.len());
+        assert_eq!(some.lines.len(), 2, "two lines of 48 and a part of a third");
+        let none = layout(PROSE, &boxed(300.0, 10.0, Justify::Left));
+        assert!(none.glyphs.is_empty() && none.left_out == all.lines.len());
+    }
+
+    #[test]
+    fn size_scales_everything_alike() {
+        let at = |size: f64| {
+            let s = Style {
+                size,
+                tracking: 37.0,
+                ..Style::default()
+            };
+            layout("Wave, office", &s).glyphs
+        };
+        for (a, b) in at(20.0).iter().zip(&at(143.7)) {
+            assert!((a.x * 143.7 / 20.0 - b.x).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_letter_the_font_lacks_comes_from_another() {
+        let mono = Style {
+            font: "IBM Plex Mono".into(),
+            ..Style::default()
+        };
+        // Greek is only in the Sans of the shipped fonts.
+        let laid = layout("aλb", &mono);
+        assert_eq!(laid.glyphs.len(), 3);
+        let faces: Vec<usize> = laid.glyphs.iter().map(|g| g.face).collect();
+        assert_eq!(faces[0], faces[2]);
+        assert_ne!(faces[0], faces[1]);
+        assert!(laid.glyphs.iter().all(|g| g.glyph != 0));
+    }
+
+    /// Where a word ends is in a dictionary, and does not depend on there being letters to draw.
+    #[test]
+    fn languages_without_spaces_break_between_words() {
+        let (first, second) = ("สวัสดี", "ครับ");
+        let one = layout(first, &Style::default()).lines[0].clone();
+        let s = Style {
+            frame: Some([0.0, 0.0, one.right - one.left + 1.0, 0.0]),
+            ..Style::default()
+        };
+        let both = format!("{first}{second}");
+        let lines = layout(&both, &s).lines;
+        let read: Vec<&str> = lines.iter().map(|l| &both[l.text.clone()]).collect();
+        assert_eq!(read[0], first);
+        assert_eq!(read[1..].concat(), second);
+        // Chinese breaks between any two characters, but no line begins with a full stop.
+        let text = "中文段落会在边框处自动换行。";
+        for w in 200..700 {
+            let s = Style {
+                size: 50.0,
+                frame: Some([0.0, 0.0, f64::from(w), 0.0]),
+                ..Style::default()
+            };
+            for l in layout(text, &s).lines {
+                assert!(!text[l.text.clone()].starts_with('。'), "{w}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_font_still_draws() {
+        let s = Style {
+            font: "No Such Font".into(),
+            ..Style::default()
+        };
+        assert_eq!(layout("Hi", &s), layout("Hi", &Style::default()));
+    }
+
+    /// The order does not depend on there being letters to draw.
+    #[test]
+    fn text_from_right_to_left_is_put_in_that_order() {
+        let bytes = |t: &str, s: &Style| -> Vec<usize> {
+            layout(t, s).glyphs.iter().map(|g| g.text.start).collect()
+        };
+        let s = Style::default();
+        assert_eq!(bytes("אבג", &s), [4, 2, 0]);
+        // A Latin word in the middle keeps its own order; so do digits.
+        assert_eq!(bytes("א ab ג", &s), [6, 5, 3, 4, 2, 0]);
+        assert_eq!(bytes("ab אב", &s), [0, 1, 2, 5, 3]);
+        // The first line is indented on the right, where it starts, and an unfilled line
+        // of a justified paragraph stays there.
+        let mut s = boxed(300.0, 0.0, Justify::All);
+        s.indent[2] = 50.0;
+        let l = &layout("אבג", &s).lines[0];
+        assert!((l.right - 260.0).abs() < 1e-6, "{l:?}");
     }
 }

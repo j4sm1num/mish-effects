@@ -71,7 +71,7 @@ impl Group {
 }
 
 /// The font and the alignment are chosen in the panels and do not change over time.
-const TEXT: [(&str, &str); 12] = [
+const TEXT: [(&str, &str); 14] = [
     ("prop-font-size", props::FONT_SIZE),
     ("prop-fill", props::FILL_COLOR),
     ("prop-leading", props::LEADING),
@@ -84,6 +84,8 @@ const TEXT: [(&str, &str); 12] = [
     ("prop-indent-first", props::INDENT_FIRST),
     ("prop-space-before", props::SPACE_BEFORE),
     ("prop-space-after", props::SPACE_AFTER),
+    ("prop-box-size", props::BOX_SIZE),
+    ("prop-box-position", props::BOX_POSITION),
 ];
 
 /// The properties of masks and shapes.

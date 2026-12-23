@@ -31,6 +31,7 @@ a11y-keyframe = { $name } keyframe at frame { $frame }
 a11y-handle-in = Incoming handle of { $name } at frame { $frame }
 a11y-handle-out = Outgoing handle of { $name } at frame { $frame }
 a11y-resize = Resize { $name } ({ $where })
+a11y-resize-box = Text box of { $name } ({ $where })
 a11y-rotate = Rotate { $name } ({ $where })
 a11y-path-key = Path keyframe of { $name } at frame { $frame }
 a11y-tangent-in = Incoming tangent of { $name } at frame { $frame }
