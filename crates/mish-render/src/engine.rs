@@ -7,10 +7,14 @@
 //! from a pool; finished composites go into a cache keyed by the plan's hashes, so a later
 //! render that shares a prefix of layers starts from the cached composite.
 
+mod cache;
 mod drawing;
+
+pub use cache::DEFAULT_CACHE_BYTES;
 
 use crate::blend::BlendParams;
 use crate::plan::{CompPlan, Depth, FootagePlan, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
+use cache::Cache;
 use mish_color::{ColorEngine, Conversion, LutFormat};
 use mish_core::Id;
 use mish_core::project::AlphaMode;
@@ -281,66 +285,6 @@ const POOL_PER_KEY: usize = 8;
 /// another size behind with every frame.
 const POOL_KEYS: usize = 48;
 
-/// Finished composites by key, least recently used dropped first.
-#[derive(Debug)]
-struct Cache {
-    map: HashMap<u64, (wgpu::Texture, u64)>,
-    clock: u64,
-    bytes: u64,
-    budget: u64,
-}
-
-fn texture_bytes(t: &wgpu::Texture) -> u64 {
-    let px = u64::from(t.width()) * u64::from(t.height());
-    let bpp = u64::from(t.format().block_copy_size(None).unwrap_or(16));
-    // A full mip chain adds a third.
-    if t.mip_level_count() > 1 {
-        px * bpp * 4 / 3
-    } else {
-        px * bpp
-    }
-}
-
-impl Cache {
-    fn get(&mut self, key: u64) -> Option<wgpu::Texture> {
-        self.clock += 1;
-        let clock = self.clock;
-        self.map.get_mut(&key).map(|(t, used)| {
-            *used = clock;
-            t.clone()
-        })
-    }
-
-    fn insert(&mut self, key: u64, t: wgpu::Texture) {
-        let size = texture_bytes(&t);
-        if size > self.budget {
-            return;
-        }
-        self.clock += 1;
-        if let Some((old, _)) = self.map.insert(key, (t, self.clock)) {
-            self.bytes -= texture_bytes(&old);
-        }
-        self.bytes += size;
-        self.evict();
-    }
-
-    fn evict(&mut self) {
-        while self.bytes > self.budget {
-            let Some((&k, _)) = self.map.iter().min_by_key(|(_, (_, used))| *used) else {
-                break;
-            };
-            if let Some((old, _)) = self.map.remove(&k) {
-                self.bytes -= texture_bytes(&old);
-            }
-        }
-    }
-
-    fn clear(&mut self) {
-        self.map.clear();
-        self.bytes = 0;
-    }
-}
-
 /// A texture this render holds: back to the pool when done, unless the cache owns it.
 #[derive(Debug)]
 enum Held {
@@ -408,9 +352,6 @@ impl std::fmt::Debug for Engine {
             .finish_non_exhaustive()
     }
 }
-
-/// Default cache budget: 1 GiB of GPU memory.
-pub const DEFAULT_CACHE_BYTES: u64 = 1 << 30;
 
 fn tex_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
@@ -620,12 +561,7 @@ impl Engine {
             pipes: HashMap::new(),
             converts: HashMap::new(),
             pool: Pool::default(),
-            cache: Cache {
-                map: HashMap::new(),
-                clock: 0,
-                bytes: 0,
-                budget: DEFAULT_CACHE_BYTES,
-            },
+            cache: Cache::new(DEFAULT_CACHE_BYTES),
             dummy,
             texts: Vec::new(),
             cache_prefixes: true,
@@ -642,8 +578,7 @@ impl Engine {
     }
 
     pub fn set_cache_budget(&mut self, bytes: u64) {
-        self.cache.budget = bytes;
-        self.cache.evict();
+        self.cache.set_budget(bytes);
     }
 
     pub fn clear_cache(&mut self) {
@@ -661,10 +596,10 @@ impl Engine {
         let stats = self.stats;
         let factory = std::mem::replace(&mut self.factory, Box::new(|| Err(GpuError::Lost)));
         let cache_prefixes = self.cache_prefixes;
-        let budget = self.cache.budget;
+        let budget = self.cache.budget();
         *self = Engine::with_gpu(gpu, factory, self.color.clone());
         self.cache_prefixes = cache_prefixes;
-        self.cache.budget = budget;
+        self.cache.set_budget(budget);
         self.stats = stats;
         self.stats.device_recoveries += 1;
         Ok(())
