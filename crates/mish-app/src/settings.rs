@@ -5,6 +5,7 @@
 //! Unknown or broken values fall back to defaults field by field, so a settings file from a
 //! newer or older version never stops the program from starting.
 
+use crate::cache_settings::Limits;
 use crate::i18n::Lang;
 use crate::theme::Theme;
 use crate::updates;
@@ -126,6 +127,8 @@ pub struct Settings {
     pub updates: Option<updates::Mode>,
     /// Keep a version of a changed project this often; one of [`VERSION_MINUTES`].
     pub version_minutes: u32,
+    /// How much finished frames may take.
+    pub cache: Limits,
 }
 
 impl Default for Settings {
@@ -141,6 +144,7 @@ impl Default for Settings {
             columns: Columns::default(),
             updates: None,
             version_minutes: 5,
+            cache: Limits::default(),
         }
     }
 }
@@ -212,6 +216,9 @@ impl Settings {
         {
             s.version_minutes = *m;
         }
+        if let Some(l) = field("cache").and_then(|v| serde_json::from_value::<Limits>(v).ok()) {
+            s.cache = l.checked();
+        }
         s
     }
 
@@ -243,6 +250,7 @@ mod tests {
         s.welcomed = true;
         assert!(!s.answered(), "nobody chose how to look for updates");
         s.version_minutes = 0;
+        s.cache.disk = 0;
         s.updates = Some(updates::Mode::AtStart);
         assert!(s.answered());
         let json = serde_json::to_string(&s).expect("json");
@@ -252,7 +260,7 @@ mod tests {
     #[test]
     fn broken_fields_fall_back_one_by_one() {
         let s = Settings::from_json(
-            r#"{"language":"klingon","theme":"black","scale":9,"shortcuts":5,"welcomed":true,"updates":"hourly","version_minutes":7}"#,
+            r#"{"language":"klingon","theme":"black","scale":9,"shortcuts":5,"welcomed":true,"updates":"hourly","version_minutes":7,"cache":{"video":3,"memory":4096}}"#,
         );
         assert_eq!(s.language, None);
         assert_eq!(s.theme, Theme::Black);
@@ -261,6 +269,11 @@ mod tests {
         assert!(s.welcomed);
         assert_eq!(s.updates, None);
         assert_eq!(s.version_minutes, 5);
+        let cache = Limits {
+            memory: 4096,
+            ..Limits::default()
+        };
+        assert_eq!(s.cache, cache);
         assert_eq!(Settings::from_json("not json"), Settings::default());
         assert_eq!(Settings::from_json("[]"), Settings::default());
     }

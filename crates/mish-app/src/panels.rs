@@ -309,6 +309,7 @@ impl TabViewer for Panels<'_> {
                                 waves: self.waves,
                                 style: self.drawing.style,
                                 run: &mut run,
+                                cached: self.viewer.as_deref().map_or(&[], |v| v.marks(id)),
                             },
                         );
                         self.requests.extend(run.map(Request::Run));

@@ -12,6 +12,8 @@ mod actions;
 mod align;
 mod app;
 mod audio_panel;
+mod cache_bar;
+mod cache_settings;
 mod colour;
 mod dialogs;
 mod drawing;
@@ -26,6 +28,7 @@ mod i18n;
 mod icons;
 mod info;
 mod items;
+mod keeper;
 mod panels;
 #[cfg(test)]
 mod perf;
@@ -168,6 +171,7 @@ fn main() -> ExitCode {
     let store = eframe::storage_dir(APP_ID)
         .filter(|_| args.screenshot.is_none())
         .map(Store::new);
+    let cache = keeper::folder().filter(|_| args.screenshot.is_none());
     let access = Access {
         store: store.clone(),
         held: None,
@@ -234,6 +238,7 @@ fn main() -> ExitCode {
             let launch = Launch {
                 session,
                 store,
+                cache,
                 in_use,
                 adapter,
                 screenshot,
@@ -285,7 +290,7 @@ fn has_stderr() -> bool {
 
 /// The window's GPU device also renders compositions, which go up to 30000 px a side:
 /// ask for the largest textures the adapter has instead of eframe's 8192.
-fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+pub(crate) fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
     use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
     use eframe::wgpu;
     let mut setup = WgpuSetupCreateNew::without_display_handle();

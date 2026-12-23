@@ -121,6 +121,8 @@ pub struct Frame {
     pub height: u32,
     pub depth: Depth,
     pub key: u64,
+    /// False if footage could not be read: the frame may look different later.
+    pub complete: bool,
 }
 
 /// How a frame leaves the working space.
@@ -581,6 +583,11 @@ impl Engine {
         self.cache.set_budget(bytes);
     }
 
+    /// Bytes of GPU memory the cache takes.
+    pub fn cache_bytes(&self) -> u64 {
+        self.cache.bytes()
+    }
+
     pub fn clear_cache(&mut self) {
         self.cache.clear();
     }
@@ -836,19 +843,27 @@ impl Engine {
         // finished before it, and without these commands they would stay blank.
         self.gpu.submit(run.enc.finish());
         let held = held?;
+        let complete = !run.incomplete;
         let texture = held.tex().clone();
         Ok(Frame {
             texture,
             width: plan.width,
             height: plan.height,
             depth: plan.depth,
-            key: *plan.prefix_keys().last().unwrap_or(&plan.key),
+            key: plan.picture_key(),
+            complete,
         })
+    }
+
+    /// The finished picture of a plan is in GPU memory: rendering it draws nothing.
+    pub fn holds(&self, plan: &CompPlan) -> bool {
+        self.cache.contains(plan.picture_key())
     }
 
     fn render_comp(&mut self, plan: &CompPlan, run: &mut Run<'_>) -> Result<Held, RenderError> {
         let format = working_format(plan.depth);
         let keys = plan.prefix_keys();
+        let work = plan.prefix_work();
         let (w, h) = (plan.width, plan.height);
         // Start from the longest prefix already rendered.
         let mut start = 0;
@@ -884,7 +899,7 @@ impl Engine {
                     },
                 );
                 if self.cache_prefixes {
-                    self.cache.insert(keys[0], t.clone());
+                    self.cache.insert(keys[0], t.clone(), work[0]);
                     Held::Shared(t)
                 } else {
                     Held::Pooled(t)
@@ -913,7 +928,7 @@ impl Engine {
                 && let Held::Pooled(t) = &acc
             {
                 let t = t.clone();
-                self.cache.insert(keys[i + 1], t.clone());
+                self.cache.insert(keys[i + 1], t.clone(), work[i + 1]);
                 acc = Held::Shared(t);
             }
         }
@@ -1228,7 +1243,7 @@ impl Engine {
         if run.incomplete {
             return Ok(Held::Pooled(mipped));
         }
-        self.cache.insert(key, mipped.clone());
+        self.cache.insert(key, mipped.clone(), c.work());
         Ok(Held::Shared(mipped))
     }
 

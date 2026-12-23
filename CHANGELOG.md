@@ -28,3 +28,4 @@
 - Shapes are drawn the same on every system: the tips of outlined stars depended on the last bit of a number, by twice what a pixel may be off.
 - Installers carry conda-forge's FFmpeg on every system, and the source of every library in them is known, checked and kept: `cargo xtask sources` puts it into one archive for a release (ADR 013).
 - Windows: the window draws through Direct3D 12 instead of Vulkan. With NVIDIA's driver a window resized or maximized during playback could stop showing new frames. `WGPU_BACKEND=vulkan` still asks for Vulkan.
+- Cache of finished frames: a frame that was drawn once shows at once, also after an edit is undone and after a restart. It is kept in video memory, in memory and on disk, each with a limit in the settings, and what is quickest to draw again goes first. A line along the top of the timeline marks the frames that are ready. Help → Clear the Cache empties it (ADR 015).

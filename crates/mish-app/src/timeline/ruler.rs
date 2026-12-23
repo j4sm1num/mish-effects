@@ -161,6 +161,7 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
         }
         f += step;
     }
+    crate::cache_bar::paint(cx.cached, &painter, ruler, &p, |f| geo.x_of(f));
     // Work area: a band along the bottom of the ruler, with a handle at each end.
     let wa = cx.comp.work_area;
     let band = Rect::from_min_max(

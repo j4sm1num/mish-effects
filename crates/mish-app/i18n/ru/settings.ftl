@@ -20,6 +20,16 @@ settings-versions-every = { $n ->
     }
 settings-versions-hint = Хранятся в папке программы. Файл проекта меняется, только когда вы его сохраняете.
 settings-updates = Проверка обновлений
+settings-cache = Кэш готовых кадров
+
+cache-video = Видеопамять
+cache-memory = Память
+cache-disk = Диск
+cache-off = Выключен
+cache-taken = Занято { $size }
+cache-disk-busy = Занят другим окном
+cache-disk-failed = Не записывается: { $why }
+cache-hint = Однажды нарисованные кадры показываются сразу, а кадры на диске остаются и после перезапуска. Готовые отмечены полосой вверху таймлайна.
 
 theme-graphite = Графит
 theme-black = Чёрная

@@ -91,6 +91,7 @@ fn a_timeline_of_500_layers_stays_within_the_frame_budget() {
         Launch {
             session: Some(session),
             store: None,
+            cache: None,
             in_use: None,
             adapter: "test".into(),
             screenshot: None,

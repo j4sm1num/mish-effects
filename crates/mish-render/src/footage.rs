@@ -46,7 +46,7 @@ impl std::fmt::Debug for FootageMedia {
     }
 }
 
-fn source_path(f: &Footage) -> &str {
+pub(crate) fn source_path(f: &Footage) -> &str {
     match (&f.proxy, f.use_proxy) {
         (Some(p), true) => p,
         _ => &f.path,

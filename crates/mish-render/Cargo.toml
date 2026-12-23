@@ -17,10 +17,12 @@ mish-gpu = { workspace = true }
 mish-media = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
+lz4_flex = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+mish-core = { workspace = true, features = ["testgen"] }
 mish-project = { workspace = true }
 image = { workspace = true }
 

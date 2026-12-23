@@ -35,6 +35,8 @@ pub struct Launch {
     pub session: Option<Session>,
     /// The program's data folder, for earlier versions and projects never saved.
     pub store: Option<Store>,
+    /// The folder for finished frames; none in tests and screenshots.
+    pub cache: Option<PathBuf>,
     /// The project asked for is open in another window.
     pub in_use: Option<PathBuf>,
     /// The GPU line of the status bar.
@@ -153,6 +155,8 @@ mod align_tests;
 mod arrange;
 #[cfg(test)]
 mod arrange_tests;
+#[cfg(test)]
+mod cache_tests;
 mod commands;
 mod drawing;
 #[cfg(test)]
@@ -164,6 +168,7 @@ mod flow_tests;
 #[cfg(test)]
 mod focus_tests;
 mod footage;
+pub(crate) use footage::size;
 #[cfg(test)]
 mod footage_tests;
 #[cfg(test)]
@@ -329,7 +334,8 @@ impl MishApp {
                     None
                 }
             };
-            Viewer::new(cc.egui_ctx.clone(), rs, media)
+            let dir = launch.cache.clone();
+            Viewer::new(cc.egui_ctx.clone(), rs, media, settings.cache, dir)
         });
         let mut app = MishApp {
             dock,
@@ -425,6 +431,11 @@ impl MishApp {
         if old.as_ref().is_some_and(|o| o.shortcuts != s.shortcuts) {
             self.keymap = Keymap::with_overrides(&s.shortcuts);
         }
+        if old.as_ref().is_some_and(|o| o.cache != s.cache)
+            && let Some(v) = &self.viewer
+        {
+            v.set_limits(s.cache);
+        }
         self.applied = Some(self.settings.clone());
     }
 
@@ -453,7 +464,7 @@ impl eframe::App for MishApp {
         let ctx = ui.ctx().clone();
         self.ppp = ctx.pixels_per_point();
         if let Some(v) = &mut self.viewer {
-            v.poll();
+            v.poll(&ctx);
         }
         self.poll_jobs();
         self.poll_save();

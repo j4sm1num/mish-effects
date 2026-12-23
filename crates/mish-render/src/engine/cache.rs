@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Finished pictures in GPU memory, by the hash of what they show.
 
+use crate::budget::Budget;
 use std::collections::HashMap;
 
 /// Default cache budget: 1 GiB of GPU memory.
 pub const DEFAULT_CACHE_BYTES: u64 = 1 << 30;
 
-/// Finished composites by key, least recently used dropped first.
+/// Finished composites by key; see [`Budget`] for which are dropped first.
 #[derive(Debug)]
 pub(super) struct Cache {
-    map: HashMap<u64, (wgpu::Texture, u64)>,
-    clock: u64,
-    bytes: u64,
-    budget: u64,
+    map: HashMap<u64, wgpu::Texture>,
+    budget: Budget,
 }
 
 fn texture_bytes(t: &wgpu::Texture) -> u64 {
@@ -30,57 +29,47 @@ impl Cache {
     pub(super) fn new(budget: u64) -> Cache {
         Cache {
             map: HashMap::new(),
-            clock: 0,
-            bytes: 0,
-            budget,
+            budget: Budget::new(budget),
         }
     }
 
     pub(super) fn budget(&self) -> u64 {
-        self.budget
+        self.budget.limit()
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        self.budget.bytes()
     }
 
     pub(super) fn set_budget(&mut self, bytes: u64) {
-        self.budget = bytes;
-        self.evict();
+        for k in self.budget.set_limit(bytes) {
+            self.map.remove(&k);
+        }
+    }
+
+    pub(super) fn contains(&self, key: u64) -> bool {
+        self.map.contains_key(&key)
     }
 
     pub(super) fn get(&mut self, key: u64) -> Option<wgpu::Texture> {
-        self.clock += 1;
-        let clock = self.clock;
-        self.map.get_mut(&key).map(|(t, used)| {
-            *used = clock;
-            t.clone()
-        })
+        self.budget.touch(key);
+        self.map.get(&key).cloned()
     }
 
-    pub(super) fn insert(&mut self, key: u64, t: wgpu::Texture) {
-        let size = texture_bytes(&t);
-        if size > self.budget {
+    /// `work` is what it takes to draw the picture again.
+    pub(super) fn insert(&mut self, key: u64, t: wgpu::Texture, work: f64) {
+        let Some(gone) = self.budget.insert(key, texture_bytes(&t), work) else {
             return;
+        };
+        for k in gone {
+            self.map.remove(&k);
         }
-        self.clock += 1;
-        if let Some((old, _)) = self.map.insert(key, (t, self.clock)) {
-            self.bytes -= texture_bytes(&old);
-        }
-        self.bytes += size;
-        self.evict();
-    }
-
-    fn evict(&mut self) {
-        while self.bytes > self.budget {
-            let Some((&k, _)) = self.map.iter().min_by_key(|(_, (_, used))| *used) else {
-                break;
-            };
-            if let Some((old, _)) = self.map.remove(&k) {
-                self.bytes -= texture_bytes(&old);
-            }
-        }
+        self.map.insert(key, t);
     }
 
     pub(super) fn clear(&mut self) {
         self.map.clear();
-        self.bytes = 0;
+        self.budget.clear();
     }
 }
 
@@ -125,22 +114,22 @@ mod tests {
             keys
         };
         for key in 1..=3 {
-            c.insert(key, picture(&gpu, 8));
+            c.insert(key, picture(&gpu, 8), 1.0);
         }
-        assert_eq!((has(&c), c.bytes), (vec![1, 2, 3], 3 * SIZE));
+        assert_eq!((has(&c), c.bytes()), (vec![1, 2, 3], 3 * SIZE));
         // Looked at again, the oldest is no longer the first to go.
         assert!(c.get(1).is_some());
-        c.insert(4, picture(&gpu, 8));
-        assert_eq!((has(&c), c.bytes), (vec![1, 3, 4], 3 * SIZE));
+        c.insert(4, picture(&gpu, 8), 1.0);
+        assert_eq!((has(&c), c.bytes()), (vec![1, 3, 4], 3 * SIZE));
         // The same key again takes the place of the old picture.
-        c.insert(4, picture(&gpu, 8));
-        assert_eq!((has(&c), c.bytes), (vec![1, 3, 4], 3 * SIZE));
+        c.insert(4, picture(&gpu, 8), 1.0);
+        assert_eq!((has(&c), c.bytes()), (vec![1, 3, 4], 3 * SIZE));
         // One that can never fit does not push the others out.
-        c.insert(5, picture(&gpu, 16));
-        assert_eq!((has(&c), c.bytes), (vec![1, 3, 4], 3 * SIZE));
+        c.insert(5, picture(&gpu, 16), 1.0);
+        assert_eq!((has(&c), c.bytes()), (vec![1, 3, 4], 3 * SIZE));
         c.set_budget(SIZE);
-        assert_eq!((has(&c), c.bytes), (vec![4], SIZE));
+        assert_eq!((has(&c), c.bytes()), (vec![4], SIZE));
         c.clear();
-        assert_eq!((has(&c), c.bytes), (vec![], 0));
+        assert_eq!((has(&c), c.bytes()), (vec![], 0));
     }
 }

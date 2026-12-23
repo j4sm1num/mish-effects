@@ -250,6 +250,62 @@ impl CompPlan {
         }
         keys
     }
+
+    /// Key of the finished composite.
+    pub fn picture_key(&self) -> u64 {
+        *self.prefix_keys().last().unwrap_or(&self.key)
+    }
+
+    fn pixels(&self) -> f64 {
+        f64::from(self.width) * f64::from(self.height)
+    }
+
+    /// About how much work the composite after each number of ops is, in pixels drawn.
+    /// Only for comparing pictures: what to keep in a cache.
+    pub fn prefix_work(&self) -> Vec<f64> {
+        let px = self.pixels();
+        let mut sum = px;
+        let mut all = vec![sum];
+        for op in &self.ops {
+            sum += op.work(px);
+            all.push(sum);
+        }
+        all
+    }
+
+    /// About how much work the whole composition is.
+    pub fn work(&self) -> f64 {
+        self.prefix_work().last().copied().unwrap_or(0.0)
+    }
+}
+
+/// Decoding a frame and bringing it to the graphics card, in passes over its pixels.
+const DECODING: f64 = 8.0;
+/// Drawing a shape, a mask or a line of text and bringing it to the graphics card.
+const DRAWING: f64 = 3.0;
+
+/// The work of drawing some shapes or masks as one picture.
+pub(crate) fn drawing_work(width: u32, height: u32, shapes: usize) -> f64 {
+    DRAWING * f64::from(width) * f64::from(height) * shapes.max(1) as f64
+}
+
+impl LayerPlan {
+    /// `px`: the pixels of the picture it is drawn into.
+    fn work(&self, px: f64) -> f64 {
+        let source = match &self.source {
+            SourcePlan::Solid { .. } => 0.0,
+            // Its mip levels are a third more.
+            SourcePlan::Comp(c) => c.work() + c.pixels() * 4.0 / 3.0,
+            SourcePlan::Footage(_) => DECODING * px,
+            SourcePlan::Group(ops) => ops.iter().map(|o| o.work(px)).sum(),
+            SourcePlan::Text(_) => DRAWING * px,
+            SourcePlan::Shapes(s) => DRAWING * px * s.items.len() as f64,
+        };
+        let masks = self.masks.as_ref().map_or(0.0, |_| DRAWING * px);
+        let matte = self.matte.as_ref().map_or(0.0, |m| m.work(px));
+        // Every sample of motion blur is drawn, then all are blended.
+        source + masks + matte + px * (self.samples.len() as f64 + 1.0)
+    }
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

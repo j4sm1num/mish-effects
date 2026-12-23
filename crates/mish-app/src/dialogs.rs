@@ -473,61 +473,71 @@ pub fn palette(ctx: &egui::Context, st: &mut PaletteState, keymap: &Keymap) -> O
 }
 
 /// Language, theme, interface scale; changes apply at once.
-pub fn settings(ctx: &egui::Context, s: &mut Settings) -> Outcome {
+/// `clear` is set when the cache is to be emptied.
+pub fn settings(
+    ctx: &egui::Context,
+    s: &mut Settings,
+    now: &crate::cache_settings::Now,
+    clear: &mut bool,
+) -> Outcome {
     let mut out = Outcome::Stay;
     let resp = egui::Modal::new(egui::Id::unique("settings"))
         .frame(frame(ctx))
         .show(ctx, |ui| {
             ui.set_width(440.0);
             title(ui, tr("settings-title"));
-            ui.add_space(4.0);
-            section(ui, tr("settings-language"));
-            language_choice(ui, s, true);
-            section(ui, tr("settings-theme"));
-            theme_choice(ui, s);
-            section(ui, tr("settings-scale"));
-            ui.horizontal(|ui| {
-                let mut pct = (s.scale * 100.0).round();
-                let slider = egui::Slider::new(&mut pct, SCALE_MIN * 100.0..=SCALE_MAX * 100.0)
-                    .step_by(10.0)
-                    .suffix(" %");
-                if ui.add(slider).changed() {
-                    s.scale = pct / 100.0;
-                }
-                if (s.scale - 1.0).abs() > f32::EPSILON
-                    && ui.button(tr("settings-scale-reset")).clicked()
-                {
-                    s.scale = 1.0;
-                }
-            });
-            section(ui, tr("settings-keyboard"));
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                icons::paint(ui, Icon::Keyboard, r, widgets::palette(ui).text_dim);
-                if ui.button(tr("settings-edit-shortcuts")).clicked() {
-                    out = Outcome::Open(Dialog::Shortcuts(ShortcutsState::default()));
-                }
-            });
-            section(ui, tr("settings-versions"));
-            ui.horizontal_wrapped(|ui| {
-                for m in VERSION_MINUTES {
-                    let text = trf("settings-versions-every", &[("n", i64::from(m).into())]);
-                    if ui.radio(s.version_minutes == m, text).clicked() {
-                        s.version_minutes = m;
+            body(ui, |ui| {
+                ui.add_space(4.0);
+                section(ui, tr("settings-language"));
+                language_choice(ui, s, true);
+                section(ui, tr("settings-theme"));
+                theme_choice(ui, s);
+                section(ui, tr("settings-scale"));
+                ui.horizontal(|ui| {
+                    let mut pct = (s.scale * 100.0).round();
+                    let slider = egui::Slider::new(&mut pct, SCALE_MIN * 100.0..=SCALE_MAX * 100.0)
+                        .step_by(10.0)
+                        .suffix(" %");
+                    if ui.add(slider).changed() {
+                        s.scale = pct / 100.0;
                     }
+                    if (s.scale - 1.0).abs() > f32::EPSILON
+                        && ui.button(tr("settings-scale-reset")).clicked()
+                    {
+                        s.scale = 1.0;
+                    }
+                });
+                section(ui, tr("settings-keyboard"));
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    icons::paint(ui, Icon::Keyboard, r, widgets::palette(ui).text_dim);
+                    if ui.button(tr("settings-edit-shortcuts")).clicked() {
+                        out = Outcome::Open(Dialog::Shortcuts(ShortcutsState::default()));
+                    }
+                });
+                section(ui, tr("settings-versions"));
+                ui.horizontal_wrapped(|ui| {
+                    for m in VERSION_MINUTES {
+                        let text = trf("settings-versions-every", &[("n", i64::from(m).into())]);
+                        if ui.radio(s.version_minutes == m, text).clicked() {
+                            s.version_minutes = m;
+                        }
+                    }
+                });
+                ui.label(
+                    egui::RichText::new(tr("settings-versions-hint"))
+                        .size(11.0)
+                        .color(widgets::palette(ui).text_faint),
+                );
+                section(ui, tr("settings-cache"));
+                *clear = crate::cache_settings::show(ui, &mut s.cache, now);
+                section(ui, tr("settings-updates"));
+                update_choice(ui, s);
+                ui.add_space(4.0);
+                if ui.button(tr("update-check-now")).clicked() {
+                    out = Outcome::Run(Action::CheckUpdates);
                 }
             });
-            ui.label(
-                egui::RichText::new(tr("settings-versions-hint"))
-                    .size(11.0)
-                    .color(widgets::palette(ui).text_faint),
-            );
-            section(ui, tr("settings-updates"));
-            update_choice(ui, s);
-            ui.add_space(4.0);
-            if ui.button(tr("update-check-now")).clicked() {
-                out = Outcome::Run(Action::CheckUpdates);
-            }
             ui.add_space(12.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button(tr("button-close")).clicked() {

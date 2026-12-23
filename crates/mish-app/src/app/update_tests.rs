@@ -104,6 +104,9 @@ fn choosing_by_hand_asks_nothing() {
     // The settings have the same choice and a button for now.
     h.state_mut().dialog = Dialog::Settings;
     h.run_steps(3);
+    // The last of the settings: it may be below what fits into the window.
+    h.get_by_label("Check now").scroll_to_me();
+    h.run_steps(30);
     click(&mut h, "Check now");
     assert_eq!(h.state().dialog, Dialog::Update);
     wait(&mut h);

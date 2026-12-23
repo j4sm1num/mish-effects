@@ -20,6 +20,16 @@ settings-versions-every = { $n ->
     }
 settings-versions-hint = Kept in the program's own folder. Your project file changes only when you save it.
 settings-updates = Check for updates
+settings-cache = Cache of finished frames
+
+cache-video = Video memory
+cache-memory = Memory
+cache-disk = Disk
+cache-off = Off
+cache-taken = { $size } used
+cache-disk-busy = Used by another window
+cache-disk-failed = Cannot be written: { $why }
+cache-hint = Frames that were drawn once play at once. Those on disk are still there after a restart. Marked along the top of the timeline.
 
 theme-graphite = Graphite
 theme-black = Black

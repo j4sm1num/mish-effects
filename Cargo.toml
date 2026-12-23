@@ -62,6 +62,8 @@ skrifa = "0.50"
 tiny-skia = "0.12"
 kurbo = "0.13"
 i_overlay = "9.4"
+# Finished frames in memory and on disk.
+lz4_flex = { version = "0.14", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

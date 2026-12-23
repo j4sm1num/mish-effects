@@ -1,16 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The composition viewer: frames are rendered on a worker thread with the window's own
-//! GPU device and shown as a texture. No frame is read back to the CPU (the Info panel
-//! fetches the one pixel under the pointer, without waiting), and the interface thread
-//! never waits for a render: it asks for the frame it wants and shows the newest
+//! GPU device and shown as a texture. Nothing waits for a frame to be read back to the
+//! CPU (the Info panel fetches the one pixel under the pointer, and [`crate::keeper`] takes
+//! finished frames, both when the GPU is done with them), and the interface thread never
+//! waits for a render: it asks for the frame it wants and shows the newest
 //! one that is ready.
 
+use crate::cache_bar::{CacheBar, Mark};
+use crate::cache_settings::{Limits, Now};
+use crate::keeper::{Copy, Keeper};
 use crate::region::{Region, RegionDrag};
 use crate::worker::Worker;
 use eframe::egui_wgpu;
 use eframe::wgpu;
+use mish_color::ColorEngine;
 use mish_core::{Id, Project};
-use mish_render::{CancelToken, Engine, FootageMedia, Look, NoMedia, Output, RenderSettings};
+use mish_render::{
+    CancelToken, CompPlan, Engine, FootageMedia, Look, NoMedia, Output, Picture, Place,
+    RenderSettings, frame_key,
+};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -36,6 +45,14 @@ struct Job {
     key: FrameKey,
     project: Project,
     cancel: CancelToken,
+}
+
+/// To the render thread.
+enum Ask {
+    Frame(Job),
+    /// Bytes of GPU memory for finished pictures.
+    Limit(u64),
+    Clear,
 }
 
 /// How long the picture may stand still while newer frames are asked for, before the one
@@ -85,6 +102,8 @@ struct Done {
 enum News {
     /// To submit here: see [`mish_gpu::Gpu::submit_through`].
     Commands(wgpu::CommandBuffer),
+    /// A finished frame to keep.
+    Keep(Copy),
     Done(Done),
 }
 
@@ -109,7 +128,7 @@ struct Fetch {
 
 pub struct Viewer {
     /// None once the viewer is closing.
-    jobs: Option<Sender<Job>>,
+    jobs: Option<Sender<Ask>>,
     /// The render thread, waited for on closing.
     thread: Option<Worker>,
     news: Receiver<News>,
@@ -124,6 +143,9 @@ pub struct Viewer {
     /// The last pixel fetched, and where it is from.
     pixel: Option<(Texel, [u8; 4])>,
     pub error: Option<String>,
+    bar: CacheBar,
+    /// After the render thread, which gives it frames.
+    keeper: Arc<Keeper>,
 }
 
 impl Viewer {
@@ -133,8 +155,14 @@ impl Viewer {
         ctx: egui::Context,
         render_state: egui_wgpu::RenderState,
         media: Option<FootageMedia>,
+        limits: Limits,
+        cache: Option<PathBuf>,
     ) -> Viewer {
-        let (jobs, rx) = mpsc::channel::<Job>();
+        let disk = cache.map(|d| (d, limits.disk_bytes()));
+        let keeper = Arc::new(Keeper::new(ctx.clone(), limits.memory_bytes(), disk));
+        let bar = CacheBar::new(ctx.clone(), keeper.frames.clone(), keeper.stamps.clone());
+        let keep = keeper.clone();
+        let (jobs, rx) = mpsc::channel::<Ask>();
         let (tx, news) = mpsc::channel::<News>();
         let info = render_state.adapter.get_info();
         let software = info.device_type == wgpu::DeviceType::Cpu;
@@ -156,19 +184,34 @@ impl Viewer {
                 Box::new(|| Err(mish_gpu::GpuError::Lost)),
                 Arc::new(mish_color::Ocio::new()),
             );
-            while let Ok(mut job) = rx.recv() {
+            engine.set_cache_budget(limits.video_bytes());
+            while let Ok(first) = rx.recv() {
                 // Only the newest request matters.
-                while let Ok(newer) = rx.try_recv() {
-                    job.cancel.cancel();
-                    job = newer;
+                let mut job: Option<Job> = None;
+                for ask in std::iter::once(first).chain(rx.try_iter()) {
+                    match ask {
+                        Ask::Frame(newer) => {
+                            if let Some(old) = job.replace(newer) {
+                                old.cancel.cancel();
+                            }
+                        }
+                        Ask::Limit(bytes) => engine.set_cache_budget(bytes),
+                        Ask::Clear => engine.clear_cache(),
+                    }
                 }
+                let Some(job) = job.filter(|j| !j.cancel.is_cancelled()) else {
+                    continue;
+                };
+                let result = render(&mut engine, &job, media.as_ref(), &keep);
                 if job.cancel.is_cancelled() {
                     continue;
                 }
-                let result = render(&mut engine, &job, media.as_ref());
-                if job.cancel.is_cancelled() {
-                    continue;
-                }
+                let result = result.map(|(texture, w, h, copy)| {
+                    if let Some(c) = copy {
+                        let _ = tx.send(News::Keep(c));
+                    }
+                    (texture, w, h)
+                });
                 job.cancel.cancel();
                 if tx
                     .send(News::Done(Done {
@@ -198,7 +241,38 @@ impl Viewer {
             fetch: None,
             pixel: None,
             error,
+            bar,
+            keeper,
         }
+    }
+
+    /// Change how much finished frames may take.
+    pub fn set_limits(&self, l: Limits) {
+        self.keeper.set_limits(l.memory_bytes(), l.disk_bytes());
+        if let Some(j) = &self.jobs {
+            let _ = j.send(Ask::Limit(l.video_bytes()));
+        }
+    }
+
+    /// Forget every finished frame, on disk too.
+    pub fn clear_cache(&self) {
+        self.keeper.clear();
+        if let Some(j) = &self.jobs {
+            let _ = j.send(Ask::Clear);
+        }
+    }
+
+    /// What finished frames take now.
+    pub fn cache(&self) -> Now {
+        Now {
+            usage: self.keeper.frames.usage(),
+            disk: self.keeper.disk(),
+        }
+    }
+
+    /// Which frames of a composition need not be drawn again.
+    pub fn marks(&self, comp: Id) -> &[Mark] {
+        self.bar.marks(comp)
     }
 
     /// Ask for a frame. Does nothing if it is the one already shown or asked for.
@@ -207,13 +281,19 @@ impl Viewer {
             return;
         }
         self.asked = Some(key);
+        self.keeper.show((key.generation, key.revision));
+        self.bar.ask(project, key);
         let cancel = self.pending.ask(Instant::now());
         let job = Job {
             key,
             project: project.clone(),
             cancel,
         };
-        if self.jobs.as_ref().is_some_and(|j| j.send(job).is_err()) {
+        if self
+            .jobs
+            .as_ref()
+            .is_some_and(|j| j.send(Ask::Frame(job)).is_err())
+        {
             // The thread is gone, so nothing more will come: do not look busy for ever.
             self.jobs = None;
             self.error = Some(crate::i18n::tr("viewer-stopped").to_owned());
@@ -221,8 +301,14 @@ impl Viewer {
     }
 
     /// Take finished frames; the newest replaces what is shown.
-    pub fn poll(&mut self) {
+    pub fn poll(&mut self, ctx: &egui::Context) {
         self.poll_fetch();
+        if self.keeper.is_busy() {
+            // Buffers are handed over only when the device is asked.
+            let _ = self.render_state.device.poll(wgpu::PollType::Poll);
+            ctx.request_repaint_after(Duration::from_millis(10));
+        }
+        self.bar.poll();
         let mut newest = None;
         for news in self.news.try_iter() {
             match news {
@@ -230,6 +316,7 @@ impl Viewer {
                 News::Commands(c) => {
                     self.render_state.queue.submit([c]);
                 }
+                News::Keep(c) => c.submit(&self.render_state.queue),
                 News::Done(d) => newest = Some(d),
             }
         }
@@ -276,6 +363,21 @@ impl Viewer {
     /// The frame on screen: texture, its key and size in pixels.
     pub fn shown(&self) -> Option<(egui::TextureId, FrameKey, [u32; 2])> {
         self.shown.as_ref().map(|s| (s.id, s.key, s.size))
+    }
+
+    #[cfg(test)]
+    pub fn adapter(&self) -> String {
+        self.render_state.adapter.get_info().name
+    }
+
+    /// The pixels of the frame on screen.
+    #[cfg(test)]
+    pub fn shown_pixels(&self) -> Vec<u8> {
+        let rs = &self.render_state;
+        let (device, queue) = (rs.device.clone(), rs.queue.clone());
+        let gpu = mish_gpu::Gpu::from_parts(device, queue, rs.adapter.get_info(), false);
+        let s = self.shown.as_ref().expect("a frame");
+        gpu.read_texture_rgba8(&s.texture).expect("read")
     }
 
     /// The premultiplied colour of the frame on screen at a composition pixel. It takes a
@@ -440,36 +542,106 @@ impl Drop for Viewer {
     }
 }
 
+/// What a frame of the viewer draws.
+pub fn plan_of(p: &Project, key: &FrameKey) -> Result<CompPlan, String> {
+    let c = p.comp(key.comp).ok_or("no such composition")?;
+    let t = c.settings.frame_rate.frame_to_time(key.frame);
+    let settings = RenderSettings {
+        downsample: key.downsample.max(1),
+        motion_blur: true,
+        guides: true,
+        transparent: key.transparent,
+        region: key.region,
+    };
+    mish_render::plan(p, key.comp, t, &settings).map_err(|e| e.to_string())
+}
+
+/// How the viewer shows finished frames.
+pub fn output_of(p: &Project, key: &FrameKey, color: &dyn ColorEngine) -> Result<Output, String> {
+    let mut out = Output::for_project(p, color, wgpu::TextureFormat::Rgba8Unorm)
+        .map_err(|e| e.to_string())?;
+    // Premultiplied, as egui blends.
+    out.straight_alpha = false;
+    out.look = key.look;
+    Ok(out)
+}
+
+/// A frame, its size, and its copy to keep.
+type Rendered = (wgpu::Texture, u32, u32, Option<Copy>);
+
 fn render(
     engine: &mut Engine,
     job: &Job,
     media: Option<&FootageMedia>,
-) -> Result<(wgpu::Texture, u32, u32), String> {
+    keeper: &Keeper,
+) -> Result<Rendered, String> {
     let p = &job.project;
-    let c = p.comp(job.key.comp).ok_or("no such composition")?;
-    let t = c.settings.frame_rate.frame_to_time(job.key.frame);
-    let settings = RenderSettings {
-        downsample: job.key.downsample.max(1),
-        motion_blur: true,
-        guides: true,
-        transparent: job.key.transparent,
-        region: job.key.region,
-    };
+    let plan = plan_of(p, &job.key)?;
+    let out = output_of(p, &job.key, engine.color())?;
+    let key = frame_key(p, &plan, &out, &keeper.stamps);
+    let edition = (job.key.generation, job.key.revision);
+    // Quicker from the graphics card's own memory, if it is there.
+    if !engine.holds(&plan)
+        && let Some(k) = key
+        && let Some(kept) = keeper.frames.get(k)
+    {
+        keeper.used(k, edition);
+        return Ok((upload(engine.gpu(), &kept), kept.width, kept.height, None));
+    }
     let frame = match media {
         Some(m) => {
             m.sync(p);
-            engine.render(p, job.key.comp, t, &settings, m, &job.cancel)
+            engine.render_plan(&plan, m, &job.cancel)
         }
-        None => engine.render(p, job.key.comp, t, &settings, &NoMedia, &job.cancel),
+        None => engine.render_plan(&plan, &NoMedia, &job.cancel),
     }
     .map_err(|e| e.to_string())?;
-    let mut out = Output::for_project(p, engine.color(), wgpu::TextureFormat::Rgba8Unorm)
-        .map_err(|e| e.to_string())?;
-    // Premultiplied, as egui blends.
-    out.straight_alpha = false;
-    out.look = job.key.look;
     let tex = engine.output(&frame, &out).map_err(|e| e.to_string())?;
-    Ok((tex, frame.width, frame.height))
+    let copy = match key.filter(|_| frame.complete) {
+        Some(k) if keeper.frames.places(&[key]) == [Some(Place::Memory)] => {
+            keeper.used(k, edition);
+            None
+        }
+        Some(k) => keeper.copy(&engine.gpu().device, &tex, k, plan.work(), edition),
+        None => None,
+    };
+    Ok((tex, frame.width, frame.height, copy))
+}
+
+/// A kept frame back on the graphics card.
+fn upload(gpu: &mish_gpu::Gpu, p: &Picture) -> wgpu::Texture {
+    let size = wgpu::Extent3d {
+        width: p.width,
+        height: p.height,
+        depth_or_array_layers: 1,
+    };
+    let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("kept frame"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue.write_texture(
+        t.as_image_copy(),
+        &p.pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(p.width * 4),
+            rows_per_image: Some(p.height),
+        },
+        size,
+    );
+    // The pixels wait for the next commands, and are not freed before. The window may not
+    // draw for long, minimized for one, so do not leave it to that.
+    let none = gpu.device.create_command_encoder(&Default::default());
+    gpu.submit(none.finish());
+    t
 }
 
 /// Zoom and pan of the viewer, in screen points per composition pixel.

@@ -192,7 +192,8 @@ impl Engine {
             clear_only(&mut run.enc, &full_view(&t), wgpu::Color::TRANSPARENT);
             t
         });
-        self.cache.insert(key, t.clone());
+        let work = crate::plan::drawing_work(t.width(), t.height(), plan.items.len());
+        self.cache.insert(key, t.clone(), work);
         Held::Shared(t)
     }
 
@@ -286,7 +287,8 @@ impl Engine {
         }
         // There is at least one, or there would be no plan.
         let t = done.unwrap_or_else(|| self.dummy.clone());
-        self.cache.insert(plan.key, t.clone());
+        let work = crate::plan::drawing_work(t.width(), t.height(), 1);
+        self.cache.insert(plan.key, t.clone(), work);
         Held::Shared(t)
     }
 }

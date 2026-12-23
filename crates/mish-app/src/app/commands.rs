@@ -143,6 +143,11 @@ impl MishApp {
             Action::Settings => self.dialog = Dialog::Settings,
             Action::Palette => self.dialog = Dialog::Palette(Default::default()),
             Action::Shortcuts => self.dialog = Dialog::Shortcuts(Default::default()),
+            Action::ClearCache => {
+                if let Some(v) = &self.viewer {
+                    v.clear_cache();
+                }
+            }
             Action::CheckUpdates => {
                 self.updates.check();
                 self.dialog = Dialog::Update;
@@ -276,6 +281,7 @@ impl MishApp {
             | Action::Palette
             | Action::Shortcuts
             | Action::CheckUpdates
+            | Action::ClearCache
             | Action::WorkspaceStandard
             | Action::WorkspaceAnimation
             | Action::WorkspaceText
@@ -370,6 +376,7 @@ impl MishApp {
             | Action::Palette
             | Action::Shortcuts
             | Action::CheckUpdates
+            | Action::ClearCache
             | Action::OpenProject
             | Action::SaveAs
             | Action::Versions

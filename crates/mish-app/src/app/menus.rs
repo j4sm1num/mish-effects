@@ -200,6 +200,7 @@ impl MishApp {
                 ui.menu_button(tr("menu-help"), |ui| {
                     clicked = clicked.or(self.menu_item(ui, Action::Shortcuts));
                     ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::ClearCache));
                     clicked = clicked.or(self.menu_item(ui, Action::CheckUpdates));
                 });
                 if let Some(s) = &self.session {

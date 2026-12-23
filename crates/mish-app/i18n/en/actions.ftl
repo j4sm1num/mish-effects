@@ -108,6 +108,7 @@ action-snapshot = Take Snapshot
 action-compare = Compare with Snapshot
 action-shortcuts = Keyboard Shortcuts
 action-check-updates = Check for Updates
+action-clear-cache = Clear the Cache
 action-zoom-in = Zoom In
 action-zoom-out = Zoom Out
 action-zoom-fit = Fit in View

@@ -108,6 +108,7 @@ action-snapshot = Сделать снимок
 action-compare = Сравнить со снимком
 action-shortcuts = Горячие клавиши
 action-check-updates = Проверить обновления
+action-clear-cache = Очистить кэш
 action-zoom-in = Увеличить
 action-zoom-out = Уменьшить
 action-zoom-fit = Вписать в окно

@@ -362,6 +362,7 @@ actions! {
     NextPanel = "panel.next", Window, "action-next-panel";
     PrevPanel = "panel.previous", Window, "action-prev-panel";
     Shortcuts = "app.shortcuts", Help, "action-shortcuts";
+    ClearCache = "app.clear-cache", Help, "action-clear-cache";
     CheckUpdates = "app.check-updates", Help, "action-check-updates";
 }
 
@@ -528,7 +529,7 @@ impl Action {
             Action::Snapshot => keys![Chord::primary(P).shift()],
             Action::Compare => keys![Chord::primary(P).alt()],
             Action::Shortcuts => keys![Chord::primary(Slash)],
-            Action::CheckUpdates | Action::Versions => keys![],
+            Action::CheckUpdates | Action::ClearCache | Action::Versions => keys![],
             // Workspaces: the primary key and Alt with 1 to 4, and 0 for the way it was.
             Action::WorkspaceStandard => keys![Chord::primary(Num1).alt()],
             Action::WorkspaceAnimation => keys![Chord::primary(Num2).alt()],

@@ -16,7 +16,7 @@ use mish_project::relink;
 use std::path::PathBuf;
 
 /// A size in the unit that fits it.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     let mb = bytes as f64 / 1e6;
     let (key, n) = if mb < 1000.0 {
         ("size-mb", mb)

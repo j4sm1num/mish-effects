@@ -97,6 +97,7 @@ fn harness(w: World) -> Harness<'static, World> {
                         waves: &mut w.waves,
                         style: Default::default(),
                         run: &mut w.run,
+                        cached: &[],
                     },
                 );
                 for (cmd, gesture) in edits {

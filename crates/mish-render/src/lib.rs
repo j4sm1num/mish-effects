@@ -9,8 +9,10 @@
 #![forbid(unsafe_code)]
 
 pub mod blend;
+pub mod budget;
 pub mod engine;
 pub mod footage;
+pub mod frames;
 pub mod plan;
 pub mod vector;
 
@@ -19,4 +21,5 @@ pub use engine::{
     Stats, working_format,
 };
 pub use footage::FootageMedia;
+pub use frames::{Frames, Picture, Place, Stamps, frame_key};
 pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan, region_pixels, text_style};

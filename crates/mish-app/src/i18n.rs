@@ -313,6 +313,7 @@ pub(crate) mod tests {
         "unsaved",
         "app",
         "button",
+        "cache",
         "cmd",
         "empty",
         "err",
