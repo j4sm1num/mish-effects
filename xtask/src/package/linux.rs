@@ -144,7 +144,7 @@ pub fn package(job: &Job) -> Result<Vec<PathBuf>> {
     let base = format!("mish-effects-{}-linux-{arch}", job.version);
     let mut made = vec![
         deb(job, &stage, &base, &depends(&system, glibc)?)?,
-        rpm(job, &stage, &base)?,
+        rpm(job, &stage, &base, &rpm_requires(&system, glibc))?,
         archive(job, &stage, &base)?,
     ];
     made.extend(sources::recipes(job, &real)?);
@@ -236,14 +236,24 @@ fn deb(job: &Job, stage: &Path, base: &str, depends: &[String]) -> Result<PathBu
     Ok(out)
 }
 
-fn rpm(job: &Job, stage: &Path, base: &str) -> Result<PathBuf> {
+/// What the system has to have, by library, as package names differ between systems: what
+/// the programs and the libraries inside are linked with and is not inside, and what is
+/// loaded while running.
+fn rpm_requires(system: &BTreeSet<String>, glibc: (u32, u32)) -> Vec<String> {
+    let linked = system.iter().filter(|n| !n.starts_with("ld-linux"));
+    let loaded = LOADED.iter().map(|(_, lib)| *lib);
+    let all: BTreeSet<&str> = linked.map(String::as_str).chain(loaded).collect();
+    let mut out = vec![format!("libc.so.6(GLIBC_{}.{})(64bit)", glibc.0, glibc.1)];
+    out.extend(all.into_iter().map(|lib| format!("{lib}()(64bit)")));
+    out
+}
+
+fn rpm(job: &Job, stage: &Path, base: &str, requires: &[String]) -> Result<PathBuf> {
     let top = job.out.join("rpm");
     let arch = std::env::consts::ARCH;
-    // rpm finds what the programs are linked with by itself. What they load while running
-    // is asked for in the same way, by library, as package names differ between systems.
-    let requires: String = LOADED
+    let requires: String = requires
         .iter()
-        .map(|(_, lib)| format!("Requires: {lib}()(64bit)\n"))
+        .map(|r| format!("Requires: {r}\n"))
         .collect();
     let spec = format!(
         "Name: mish-effects\n\
@@ -257,7 +267,8 @@ fn rpm(job: &Job, stage: &Path, base: &str) -> Result<PathBuf> {
          Recommends: xdg-desktop-portal\n\
          # The libraries inside are for this program only, and are not looked for outside.\n\
          %global __provides_exclude_from ^/{HOME}/lib/.*$\n\
-         %global __requires_exclude ^lib(av|sw|postproc).*$\n\
+         # What they need is said above: rpm would look for those inside in the system.\n\
+         %global __requires_exclude_from ^/{HOME}/(lib/.*|mish-media-helper)$\n\
          %global debug_package %{{nil}}\n\
          %global __os_install_post %{{nil}}\n\
          %description\n{ABOUT}\n\
@@ -309,6 +320,17 @@ fn archive(job: &Job, stage: &Path, base: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_rpm_asks_for_what_is_not_inside() {
+        let system = ["libc.so.6", "libasound.so.2", "ld-linux-x86-64.so.2"];
+        let r = rpm_requires(&system.map(str::to_owned).into(), (2, 35));
+        assert_eq!(r[0], "libc.so.6(GLIBC_2.35)(64bit)");
+        for lib in ["libasound.so.2", "libvulkan.so.1", "libc.so.6"] {
+            assert!(r.contains(&format!("{lib}()(64bit)")), "{lib}: {r:?}");
+        }
+        assert!(!r.iter().any(|r| r.contains("ld-linux")));
+    }
 
     #[test]
     fn linked_libraries_are_read() {
