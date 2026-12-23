@@ -15,11 +15,17 @@ use mish_core::layer::{LayerKind, MatteMode, props};
 use mish_core::project::{AlphaMode, BitDepth, ItemKind};
 use mish_core::{Comp, Id, Layer, Project, Time};
 use mish_vector::kurbo::{Affine as Map, Rect};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Largest number of motion blur samples (the shader's array size).
 pub const MAX_SAMPLES: usize = 64;
 /// Nesting deeper than this is refused (validation forbids cycles; this bounds the work).
 pub const MAX_DEPTH: usize = 64;
+/// A frame of more layers than this is refused. Collapsed compositions in each other can
+/// multiply to more than any machine would ever draw.
+pub const MAX_LAYERS: usize = 100_000;
 
 /// How the working space treats color.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -173,8 +179,9 @@ pub enum SourcePlan {
         width: f64,
         height: f64,
     },
-    /// A nested composition rendered into its own texture.
-    Comp(Box<CompPlan>),
+    /// A nested composition rendered into its own texture. Shared by all the layers that
+    /// show it at the same time.
+    Comp(Arc<CompPlan>),
     /// A footage frame supplied by the caller's media source.
     Footage(FootagePlan),
     /// A collapsed composition whose layers are drawn in this composition's space.
@@ -241,9 +248,34 @@ pub struct CompPlan {
     /// Bottom layer first.
     pub ops: Vec<LayerPlan>,
     pub depth: Depth,
+    /// See [`CompPlan::work`]. Kept: worked out again by every layer that shows the
+    /// composition, it would take for ever where they are nested.
+    work: f64,
 }
 
 impl CompPlan {
+    pub(crate) fn new(
+        key: u64,
+        comp: Id,
+        [width, height]: [u32; 2],
+        background: [f64; 4],
+        ops: Vec<LayerPlan>,
+        depth: Depth,
+    ) -> CompPlan {
+        let mut p = CompPlan {
+            key,
+            comp,
+            width,
+            height,
+            background,
+            ops,
+            depth,
+            work: 0.0,
+        };
+        p.work = p.prefix_work().last().copied().unwrap_or(0.0);
+        p
+    }
+
     /// Key of the composite after the first `n` ops, for the prefix cache.
     pub fn prefix_keys(&self) -> Vec<u64> {
         let mut h = Key::new();
@@ -284,7 +316,7 @@ impl CompPlan {
 
     /// About how much work the whole composition is.
     pub fn work(&self) -> f64 {
-        self.prefix_work().last().copied().unwrap_or(0.0)
+        self.work
     }
 }
 
@@ -323,6 +355,8 @@ pub enum PlanError {
     NoComp(Id),
     #[error("compositions are nested deeper than {MAX_DEPTH}")]
     TooDeep,
+    #[error("the frame has more than {MAX_LAYERS} layers with those in its compositions")]
+    TooManyLayers,
     #[error("downsample must be at least 1")]
     BadDownsample,
 }
@@ -422,16 +456,22 @@ struct Outer {
     view: [u32; 2],
 }
 
+/// The plan of a nested composition, and how many levels are in it.
+type Planned = (Arc<CompPlan>, usize);
+
 struct Ctx<'a> {
     project: &'a Project,
     settings: &'a RenderSettings,
     color: WorkingColor,
     depth: Depth,
+    /// Nested compositions planned so far by their time.
+    planned: RefCell<HashMap<(Id, Time), Planned>>,
+    /// The deepest level reached since `nested_comp` last looked.
+    deepest: Cell<usize>,
+    layers: Cell<usize>,
 }
 
 /// Build the plan of `comp` at composition time `t`.
-// FIXME: a composition used twice is planned twice, so thirty levels that each use the next
-// one twice never finish. Keep the plan of a composition and time, and limit the layers in all.
 pub fn plan(
     project: &Project,
     comp: Id,
@@ -446,6 +486,9 @@ pub fn plan(
         settings,
         color: WorkingColor::of(project),
         depth: project.settings.bit_depth.into(),
+        planned: RefCell::default(),
+        deepest: Cell::new(0),
+        layers: Cell::new(0),
     };
     plan_comp(&ctx, comp, t, true, 0)
 }
@@ -462,6 +505,34 @@ fn working_color(ctx: &Ctx<'_>, rgb: [f64; 3]) -> [f64; 3] {
     }
 }
 
+impl Ctx<'_> {
+    /// Refuses what is nested too deep.
+    fn enter(&self, depth: usize) -> Result<(), PlanError> {
+        if depth > MAX_DEPTH {
+            return Err(PlanError::TooDeep);
+        }
+        self.deepest.set(self.deepest.get().max(depth));
+        Ok(())
+    }
+}
+
+/// The plan of a composition in a layer, made once for each time it is shown at.
+fn nested_comp(ctx: &Ctx<'_>, id: Id, t: Time, depth: usize) -> Result<Arc<CompPlan>, PlanError> {
+    let known = ctx.planned.borrow().get(&(id, t)).cloned();
+    if let Some((plan, levels)) = known {
+        // Here it may lie deeper than where it was planned.
+        ctx.enter(depth + levels)?;
+        return Ok(plan);
+    }
+    let outside = ctx.deepest.replace(depth);
+    let plan = Arc::new(plan_comp(ctx, id, t, false, depth)?);
+    let levels = ctx.deepest.get() - depth;
+    ctx.deepest.set(outside.max(depth + levels));
+    let entry = (plan.clone(), levels);
+    ctx.planned.borrow_mut().insert((id, t), entry);
+    Ok(plan)
+}
+
 fn plan_comp(
     ctx: &Ctx<'_>,
     id: Id,
@@ -469,9 +540,7 @@ fn plan_comp(
     root: bool,
     depth: usize,
 ) -> Result<CompPlan, PlanError> {
-    if depth > MAX_DEPTH {
-        return Err(PlanError::TooDeep);
-    }
+    ctx.enter(depth)?;
     let comp = ctx.project.comp(id).ok_or(PlanError::NoComp(id))?;
     let f = f64::from(ctx.settings.downsample);
     // Nested compositions are rendered whole: the layer may show any part of them.
@@ -515,15 +584,9 @@ fn plan_comp(
     for op in &ops {
         k.u64(op.key);
     }
-    Ok(CompPlan {
-        key: k.finish(),
-        comp: id,
-        width,
-        height,
-        background,
-        ops,
-        depth: ctx.depth,
-    })
+    let size = [width, height];
+    let key = k.finish();
+    Ok(CompPlan::new(key, id, size, background, ops, ctx.depth))
 }
 
 /// Sample times of the shutter around `t`; just `t` without motion blur.
@@ -587,8 +650,10 @@ fn plan_layer(
     depth: usize,
 ) -> Result<Vec<LayerPlan>, PlanError> {
     // Collapsed compositions and chains of mattes come here without a `plan_comp`.
-    if depth > MAX_DEPTH {
-        return Err(PlanError::TooDeep);
+    ctx.enter(depth)?;
+    ctx.layers.set(ctx.layers.get() + 1);
+    if ctx.layers.get() > MAX_LAYERS {
+        return Err(PlanError::TooManyLayers);
     }
     let f = f64::from(ctx.settings.downsample);
     // Inherit the enclosing samples, or pick this layer's own.
@@ -748,12 +813,12 @@ fn plan_layer_body(
                 (SourcePlan::Group(children), 0.0)
             } else {
                 let t = time_from_seconds(source_seconds(layer, center));
-                let p = plan_comp(ctx, *item, t, false, depth + 1)?;
+                let p = nested_comp(ctx, *item, t, depth + 1)?;
                 let s = &nested.settings;
                 aspect = stretch;
                 let wide = f64::from(s.width) * aspect;
                 area = Some(Rect::new(0.0, 0.0, wide, f64::from(s.height)));
-                (SourcePlan::Comp(Box::new(p)), f)
+                (SourcePlan::Comp(p), f)
             }
         }
         LayerKind::Footage { item } => {

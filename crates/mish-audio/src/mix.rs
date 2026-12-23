@@ -17,11 +17,35 @@ use mish_core::property::path;
 use mish_core::time::{FLICKS_PER_SECOND, Time};
 use mish_core::value::Value;
 use mish_core::{Id, Project};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Samples per gain step.
 const BLOCK: usize = 256;
 /// Nested compositions deeper than this are silent (cycles are refused by the model).
 const MAX_DEPTH: u32 = 32;
+
+/// What nested compositions sounded like, at most this many values at a time.
+const KEEP: usize = 1 << 24;
+
+/// The sound of nested compositions mixed so far, by the composition, its first sample, how
+/// many there are and how deep it lies. Without it one that several layers play is mixed for
+/// each of them, which takes for ever where such compositions are nested.
+// TODO(TopNots): thirty levels that each play the next one twice, a little apart, are still
+// 2^30 different sounds. Pictures of such a project are refused (`MAX_LAYERS`), sound is not.
+#[derive(Default)]
+struct Mixed {
+    sounds: HashMap<(Id, i64, usize, u32), Arc<[f32]>>,
+    values: usize,
+}
+
+/// What one mix reads from.
+struct Sources<'a> {
+    project: &'a Project,
+    pcm: &'a dyn Pcm,
+    mixed: RefCell<Mixed>,
+}
 
 /// Where footage sound comes from.
 pub trait Pcm {
@@ -105,19 +129,16 @@ impl Mixer {
     /// Mixes composition `comp` from sample `start` into `out` (interleaved stereo).
     pub fn render(&self, project: &Project, comp: Id, start: i64, out: &mut [f32], pcm: &dyn Pcm) {
         out.fill(0.0);
-        self.comp_into(project, comp, start, out, pcm, 0);
+        let all = Sources {
+            project,
+            pcm,
+            mixed: RefCell::default(),
+        };
+        self.comp_into(&all, comp, start, out, 0);
     }
 
-    fn comp_into(
-        &self,
-        project: &Project,
-        comp: Id,
-        start: i64,
-        out: &mut [f32],
-        pcm: &dyn Pcm,
-        depth: u32,
-    ) {
-        let Some(c) = project.comp(comp) else {
+    fn comp_into(&self, src: &Sources<'_>, comp: Id, start: i64, out: &mut [f32], depth: u32) {
+        let Some(c) = src.project.comp(comp) else {
             return;
         };
         if depth > MAX_DEPTH {
@@ -139,14 +160,7 @@ impl Mixer {
             while done < n {
                 let len = BLOCK.min(n - done);
                 let s0 = start + done as i64;
-                self.layer_block(
-                    project,
-                    layer,
-                    s0,
-                    &mut out[2 * done..2 * (done + len)],
-                    pcm,
-                    depth,
-                );
+                self.layer_block(src, layer, s0, &mut out[2 * done..2 * (done + len)], depth);
                 done += len;
             }
         }
@@ -156,33 +170,36 @@ impl Mixer {
     /// positions given by `pos` (fractional when stretched or remapped).
     fn source(
         &self,
-        project: &Project,
+        src: &Sources<'_>,
         layer: &Layer,
         from: i64,
         buf: &mut [f32],
-        pcm: &dyn Pcm,
         depth: u32,
     ) -> bool {
         match layer.kind {
-            LayerKind::Footage { item } => pcm.read(item, from, buf),
+            LayerKind::Footage { item } => src.pcm.read(item, from, buf),
             LayerKind::Comp { item } => {
+                let key = (item, from, buf.len(), depth);
+                let known = src.mixed.borrow().sounds.get(&key).cloned();
+                if let Some(sound) = known {
+                    buf.copy_from_slice(&sound);
+                    return true;
+                }
                 buf.fill(0.0);
-                self.comp_into(project, item, from, buf, pcm, depth + 1);
+                self.comp_into(src, item, from, buf, depth + 1);
+                let mut mixed = src.mixed.borrow_mut();
+                if mixed.values + buf.len() > KEEP {
+                    *mixed = Mixed::default();
+                }
+                mixed.values += buf.len();
+                mixed.sounds.insert(key, Arc::from(&*buf));
                 true
             }
             _ => false,
         }
     }
 
-    fn layer_block(
-        &self,
-        project: &Project,
-        layer: &Layer,
-        s0: i64,
-        out: &mut [f32],
-        pcm: &dyn Pcm,
-        depth: u32,
-    ) {
+    fn layer_block(&self, all: &Sources<'_>, layer: &Layer, s0: i64, out: &mut [f32], depth: u32) {
         let n = out.len() / 2;
         let t0 = self.time_of(s0);
         let t1 = self.time_of(s0 + n as i64);
@@ -198,7 +215,7 @@ impl Mixer {
         if linear {
             // Source sample = composition sample minus the layer's start, exactly.
             let from = (t0.0 - layer.start_time.0).div_euclid(self.flicks);
-            if !self.source(project, layer, from, &mut src, pcm, depth) {
+            if !self.source(all, layer, from, &mut src, depth) {
                 return;
             }
         } else {
@@ -212,7 +229,7 @@ impl Mixer {
             let hi = pos.iter().copied().fold(f64::NEG_INFINITY, f64::max).ceil() as i64 + 1;
             let span = (hi - lo + 1).clamp(1, 1 << 22) as usize;
             let mut raw = vec![0.0f32; 2 * span];
-            if !self.source(project, layer, lo, &mut raw, pcm, depth) {
+            if !self.source(all, layer, lo, &mut raw, depth) {
                 return;
             }
             for (i, p) in pos.iter().enumerate() {
@@ -312,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_plays_its_source_from_its_start_exactly() {
+    fn a_layer_plays_its_source_allits_start_exactly() {
         let m = Mixer::new(48_000).unwrap();
         let (mut d, foot, comp) = project();
         // Starts at 0.5 s, in point 1 s, out point 2 s.
@@ -495,6 +512,38 @@ mod tests {
             &Ramp { len: 1 << 30 },
         );
         assert_eq!(out[0], 1007.0);
+    }
+
+    /// Thirty levels, each playing the next one twice: 2^30 times the sound at the bottom,
+    /// and no more work than thirty levels.
+    #[test]
+    fn a_composition_played_twice_is_mixed_once() {
+        let m = Mixer::new(48_000).unwrap();
+        let (mut d, foot, bottom) = project();
+        let long = |kind| Layer::new("l", kind, Time::ZERO, Time(5 * S));
+        let film = long(LayerKind::Footage { item: foot });
+        add_layer(&mut d, bottom, Id(3), film);
+        let settings = d.project().comp(bottom).unwrap().settings.clone();
+        let mut inner = bottom;
+        for i in 0..30 {
+            let id = Id(100 + 10 * i);
+            d.apply(Command::AddComp {
+                id,
+                name: "Level".into(),
+                parent: None,
+                settings: settings.clone(),
+            })
+            .unwrap();
+            for k in 1..3 {
+                let twice = long(LayerKind::Comp { item: inner });
+                add_layer(&mut d, id, Id(id.0 + k), twice);
+            }
+            inner = id;
+        }
+        let mut out = vec![0.0; 1000];
+        m.render(d.project(), inner, 7, &mut out, &Ramp { len: 1 << 30 });
+        assert_eq!(out[0], 1007.0 * (1u32 << 30) as f32);
+        assert_eq!(out[999], -1506.0 * (1u32 << 30) as f32);
     }
 
     #[test]
