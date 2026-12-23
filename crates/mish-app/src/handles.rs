@@ -92,7 +92,8 @@ impl Affine2 {
 
 /// The layer's source rectangle in layer pixels: left, top, right, bottom. None for
 /// layers that draw nothing (cameras, lights) or whose size is not known yet.
-pub fn source_rect(project: &Project, l: &Layer, tau: Time) -> Option<[f64; 4]> {
+pub fn source_rect(project: &Project, comp: &Comp, l: &Layer, tau: Time) -> Option<[f64; 4]> {
+    let wide = |w: u32| f64::from(w) * mish_anim::nesting::stretch_in(project, l, &comp.settings);
     match &l.kind {
         LayerKind::Solid { width, height, .. } => {
             Some([0.0, 0.0, f64::from(*width), f64::from(*height)])
@@ -102,14 +103,14 @@ pub fn source_rect(project: &Project, l: &Layer, tau: Time) -> Option<[f64; 4]> 
                 .meta
                 .as_ref()
                 .filter(|m| m.width > 0 && m.height > 0)
-                .map(|m| [0.0, 0.0, f64::from(m.width), f64::from(m.height)]),
+                .map(|m| [0.0, 0.0, wide(m.width), f64::from(m.height)]),
             _ => None,
         },
         LayerKind::Comp { item } => project.comp(*item).map(|c| {
             [
                 0.0,
                 0.0,
-                f64::from(c.settings.width),
+                wide(c.settings.width),
                 f64::from(c.settings.height),
             ]
         }),
@@ -129,7 +130,7 @@ fn corners(m: &Affine2, r: [f64; 4]) -> [[f64; 2]; 4] {
 
 /// The box around a layer in composition pixels: left, top, right, bottom.
 pub fn bounds(project: &Project, comp: &Comp, t: Time, id: Id, l: &Layer) -> Option<[f64; 4]> {
-    let r = source_rect(project, l, layer_time(l, t))?;
+    let r = source_rect(project, comp, l, layer_time(l, t))?;
     let q = corners(&Affine2::of(&world_matrix(comp, id, t)), r);
     Some(q.iter().fold(
         [
@@ -321,7 +322,7 @@ pub struct Handles<'a> {
     pub t: Time,
     /// Where the image is, and points per composition pixel.
     pub img: Rect,
-    pub scale: f32,
+    pub scale: Vec2,
     pub st: &'a mut TimelineState,
     /// The tool in use.
     pub drawing: &'a mut Drawing,
@@ -362,7 +363,7 @@ impl Handles<'_> {
 
     /// The layer's box in composition pixels.
     fn quad(&self, id: Id, l: &Layer) -> Option<[[f64; 2]; 4]> {
-        let r = source_rect(self.project, l, layer_time(l, self.t))?;
+        let r = source_rect(self.project, self.comp, l, layer_time(l, self.t))?;
         Some(corners(&self.world(id), r))
     }
 
@@ -507,7 +508,7 @@ fn layer_box(
 ) {
     let p = ON_IMAGE;
     let tau = layer_time(l, h.t);
-    let Some(r) = source_rect(h.project, l, tau) else {
+    let Some(r) = source_rect(h.project, h.comp, l, tau) else {
         return;
     };
     let world = h.world(id);

@@ -58,7 +58,26 @@ impl MotionBlur {
     }
 }
 
+/// How wide a pixel is for its height.
+fn pixel_ratio([w, h]: [u32; 2]) -> f64 {
+    if w == 0 || h == 0 {
+        1.0
+    } else {
+        f64::from(w) / f64::from(h)
+    }
+}
+
 impl CompSettings {
+    /// How wide a pixel is for its height: 1 for square ones.
+    pub fn pixel_ratio(&self) -> f64 {
+        pixel_ratio(self.pixel_aspect)
+    }
+
+    /// The number of the first frame, as the start timecode says.
+    pub fn first_frame(&self) -> i64 {
+        self.frame_rate.time_to_frame(self.start_time)
+    }
+
     pub fn is_valid(&self) -> bool {
         (1..=MAX_COMP_SIDE).contains(&self.width)
             && (1..=MAX_COMP_SIDE).contains(&self.height)
@@ -189,6 +208,11 @@ pub struct FootageMeta {
 }
 
 impl Footage {
+    /// How wide a pixel is for its height: 1 for square ones.
+    pub fn pixel_ratio(&self) -> f64 {
+        pixel_ratio(self.pixel_aspect)
+    }
+
     /// How long it plays, at the rate and as many times as is set. None for stills, and if
     /// it is not known.
     pub fn length(&self) -> Option<Time> {

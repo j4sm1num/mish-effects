@@ -146,7 +146,9 @@ pub fn footage_for(
     if let Some(v) = &info.video {
         footage.pixel_aspect = pixel_aspect(v);
         if managed {
-            footage.color_space = suggest_color_space(v).map(str::to_owned);
+            footage.color_space = suggest_color_space(v)
+                .or(Some(usual_color_space(file)))
+                .map(str::to_owned);
         }
         if v.alpha {
             footage.alpha = AlphaMode::Straight;
@@ -161,10 +163,12 @@ pub fn footage_layer(name: &str, item: Id, f: &Footage, comp: &CompSettings) -> 
     let len = f.length().map_or(comp.duration, |l| l.min(comp.duration));
     let m = f.meta.as_ref();
     let (w, h) = m.map_or((0, 0), |m| (m.width, m.height));
+    // In pixels of the composition, which can be of another shape.
+    let wide = f64::from(w) * f.pixel_ratio() / comp.pixel_ratio();
     let mut layer = Layer::new(name, LayerKind::Footage { item }, Time::ZERO, len);
     let t = |n: &str| path(&[props::TRANSFORM, n]);
     if let Some(p) = layer.props.get_mut(&t(props::ANCHOR)) {
-        p.value = Value::Vec3([f64::from(w) / 2.0, f64::from(h) / 2.0, 0.0]);
+        p.value = Value::Vec3([wide / 2.0, f64::from(h) / 2.0, 0.0]);
     }
     if let Some(p) = layer.props.get_mut(&t(props::POSITION)) {
         p.value = Value::Vec3([
@@ -210,8 +214,8 @@ pub fn meta(info: &MediaInfo) -> FootageMeta {
 }
 
 /// The colour space of the built-in ACES studio configs that matches a file's colour
-/// tags, when the tags say enough (H.273 code points). Untagged files get `None`: the
-/// project's default applies.
+/// tags, when the tags say enough (H.273 code points). For untagged files see
+/// [`usual_color_space`].
 pub fn suggest_color_space(v: &VideoInfo) -> Option<&'static str> {
     const BT709: u8 = 1;
     const BT2020: u8 = 9;
@@ -231,6 +235,20 @@ pub fn suggest_color_space(v: &VideoInfo) -> Option<&'static str> {
         }
         _ => return None,
     })
+}
+
+/// The colour space files of this kind have when they do not say: linear light in EXR and
+/// HDR pictures, sRGB in others, and video meant for a BT.1886 display.
+pub fn usual_color_space(file: &str) -> &'static str {
+    let path = Path::new(file);
+    let ext = path.extension().unwrap_or_default();
+    if ["exr", "hdr"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "Linear Rec.709 (sRGB)"
+    } else if mish_core::frames::is_picture(path) {
+        "sRGB Encoded Rec.709 (sRGB)"
+    } else {
+        "Rec.1886 Rec.709 - Display"
+    }
 }
 
 /// Pixel aspect ratio of a file in lowest terms; 1/1 when unknown.
@@ -321,6 +339,52 @@ mod tests {
             rotation: 0,
             hardware: None,
         }
+    }
+
+    #[test]
+    fn a_layer_is_centred_whatever_the_shape_of_its_pixels() {
+        let mut f = Footage::file("dv.mov");
+        f.pixel_aspect = [16, 11];
+        f.meta = Some(meta(&MediaInfo {
+            video: Some(video(25, [25, 1], None)),
+            ..Default::default()
+        }));
+        let mut comp = CompSettings {
+            width: 100,
+            height: 100,
+            pixel_aspect: [1, 1],
+            frame_rate: FrameRate::FPS_25,
+            duration: Time(FLICKS_PER_SECOND),
+            start_time: Time::ZERO,
+            background: [0.0; 3],
+            motion_blur: Default::default(),
+        };
+        let anchor = |c: &CompSettings| {
+            let l = footage_layer("l", Id(1), &f, c);
+            let p = l.props.get(&path(&[props::TRANSFORM, props::ANCHOR]));
+            p.expect("an anchor").value.components()[0]
+        };
+        assert!((anchor(&comp) - 32.0 * 16.0 / 11.0).abs() < 1e-9);
+        comp.pixel_aspect = [16, 11];
+        assert!((anchor(&comp) - 32.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn files_that_do_not_say_get_the_usual_colour_space() {
+        let v = VideoInfo {
+            color: ColorDesc::default(),
+            ..video(1, [0, 0], None)
+        };
+        let info = MediaInfo {
+            video: Some(v),
+            ..Default::default()
+        };
+        let space = |file: &str, managed| footage_for(file, None, &info, managed).color_space;
+        assert_eq!(space("a.PNG", false), None);
+        let of = |file: &str| space(file, true).expect("a space");
+        assert_eq!(of("a.PNG"), "sRGB Encoded Rec.709 (sRGB)");
+        assert_eq!(of("a.Exr"), "Linear Rec.709 (sRGB)");
+        assert_eq!(of("a.mov"), "Rec.1886 Rec.709 - Display");
     }
 
     fn at(v: &VideoInfo, f: &Footage, s: f64) -> u64 {

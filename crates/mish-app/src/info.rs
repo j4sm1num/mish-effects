@@ -3,7 +3,7 @@
 //! layer.
 
 use crate::i18n::tr;
-use crate::panels::timecode;
+use crate::panels::signed_timecode;
 use crate::properties::{row, section};
 use crate::widgets;
 use egui::{Color32, CornerRadius, FontId, Sense, Ui, Vec2};
@@ -85,23 +85,15 @@ pub fn panel(ui: &mut Ui, probe: &mut Probe, comp: &Comp, layer: Option<&Layer>)
     let fr = comp.settings.frame_rate;
     let (a, b) = (fr.time_to_frame(l.in_point), fr.time_to_frame(l.out_point));
     let rate = fr.as_f64();
+    let first = comp.settings.first_frame();
     row(ui, "timeline-layer-name", |ui| value(ui, l.name.clone()));
     // The last frame the layer shows, as the timeline's bar ends after it.
     for (key, frames) in [
-        ("info-in", a),
-        ("info-out", (b - 1).max(a)),
+        ("info-in", first + a),
+        ("info-out", first + (b - 1).max(a)),
         ("info-duration", b - a),
     ] {
         row(ui, key, |ui| value(ui, signed_timecode(frames, rate)));
-    }
-}
-
-/// Layers can start before the composition does.
-fn signed_timecode(frames: i64, rate: f64) -> String {
-    if frames < 0 {
-        format!("-{}", timecode(-frames, rate))
-    } else {
-        timecode(frames, rate)
     }
 }
 

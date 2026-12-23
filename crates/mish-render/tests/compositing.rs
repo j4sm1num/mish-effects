@@ -910,3 +910,46 @@ fn submitting_from_two_threads_keeps_the_device_busy() {
     eprintln!("busy after {n} of 300 waits");
     assert!(n > 0);
 }
+
+/// A composition of pixels twice as wide, shown in one of square pixels, is twice as wide
+/// there, drawn on its own or with its layers one by one.
+#[test]
+fn a_nested_composition_keeps_the_shape_of_its_pixels() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    for collapse in [false, true] {
+        let mut b = B::new();
+        let n = b.comp(8, 4, [0.0; 3]);
+        let mut s = b.p().comp(n).unwrap().settings.clone();
+        s.pixel_aspect = [2, 1];
+        b.ap(Command::SetCompSettings {
+            comp: n,
+            settings: s,
+        });
+        b.solid(n, [1.0; 4], 4, 4, [0.0, 0.0]);
+        let main = b.comp(20, 4, [0.0; 3]);
+        let l = b.layer(main, LayerKind::Comp { item: n }, [2.0, 0.0]);
+        b.ap(Command::SetSwitch {
+            at: l,
+            switch: Switch::Collapse,
+            on: collapse,
+        });
+        let (w, px) = render(&mut e, b.p(), main, 0);
+        for x in 0..20 {
+            // Four pixels, each two wide, from the second column on.
+            // A picture that is stretched is smoothed over a pixel of its own at the edges.
+            let white = match x {
+                1 | 10 => 0.25,
+                2 | 9 => 0.75,
+                3..9 => 1.0,
+                _ => 0.0,
+            };
+            let v = at(&px, w, x, 1);
+            assert!(
+                close(v, [white, white, white, 1.0], TOL),
+                "collapse {collapse}, column {x}: {v:?}"
+            );
+        }
+    }
+}

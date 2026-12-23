@@ -447,3 +447,45 @@ fn export_stops_when_footage_is_missing() {
         ),
     }
 }
+
+/// Players have to know the shape of the pixels, or the picture comes out squeezed.
+#[test]
+fn exported_video_says_the_shape_of_its_pixels() {
+    if !have_tools() {
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli-export-pixels");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut doc = mish_core::Doc::new(Project::new());
+    doc.apply(Command::AddComp {
+        id: mish_core::Id(1),
+        name: "Main".into(),
+        parent: None,
+        settings: CompSettings {
+            width: 720,
+            height: 576,
+            pixel_aspect: [16, 11],
+            frame_rate: FrameRate::FPS_25,
+            duration: Time(FLICKS_PER_SECOND / 5),
+            start_time: Time::ZERO,
+            background: [0.2, 0.4, 0.6],
+            motion_blur: MotionBlur::default(),
+        },
+    })
+    .unwrap();
+    let proj = dir.join("p.mish");
+    mish_project::save(doc.project(), &proj).unwrap();
+    for (file, codec) in [("a.mp4", "h264"), ("b.mov", "prores422")] {
+        let out = dir.join(file);
+        let (proj, out) = (proj.to_str().unwrap(), out.to_str().unwrap());
+        let args = ["export", "--project", proj, "--comp", "Main", "--out", out];
+        cli(&[&args[..], &["--codec", codec]].concat()).expect(codec);
+        let o = Proc::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-of", "csv=p=0"])
+            .args(["-show_entries", "stream=sample_aspect_ratio", out])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&o.stdout);
+        assert_eq!(said.trim(), "16:11", "{file}");
+    }
+}

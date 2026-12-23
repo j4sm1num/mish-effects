@@ -279,6 +279,7 @@ pub fn export(
                     width: c.settings.width,
                     height: c.settings.height,
                     rate: [fr.num(), fr.den()],
+                    pixel_aspect: c.settings.pixel_aspect,
                     bit_rate: None,
                     hardware: x.hardware,
                 }),

@@ -62,6 +62,23 @@ pub fn has_source(p: &Project, l: &Layer) -> bool {
     frame_of(p, l).is_some()
 }
 
+/// How much wider a source is drawn in a composition than its own pixels say: they can be
+/// of another shape. 1 for what has no pixels of its own.
+pub fn stretch_in(p: &Project, l: &Layer, into: &CompSettings) -> f64 {
+    let own = match &l.kind {
+        LayerKind::Footage { item } => match p.items.get(item).map(|i| &i.kind) {
+            Some(ItemKind::Footage(f)) => f.pixel_ratio(),
+            _ => return 1.0,
+        },
+        LayerKind::Comp { item } => match p.comp(*item) {
+            Some(c) => c.settings.pixel_ratio(),
+            None => return 1.0,
+        },
+        _ => return 1.0,
+    };
+    own / into.pixel_ratio()
+}
+
 /// The frame of a layer's source.
 struct Frame {
     size: [u32; 2],
@@ -273,7 +290,8 @@ fn move_source(
     let item = l.kind.source_item().and_then(|id| p.items.get(&id));
     let inside = item.map_or(l.name.as_str(), |i| i.name.as_str());
     let mut inner = Layer::new(inside, l.kind.clone(), Time::ZERO, duration);
-    centre(&mut inner, size, size);
+    let frame = size.map(f64::from);
+    centre(&mut inner, frame, frame);
     if l.props.0.contains_key(props::AUDIO) {
         inner = inner.with_audio();
     }
@@ -332,8 +350,8 @@ fn start_at_in_point(l: &Layer, at: LayerRef) -> Vec<Command> {
 }
 
 /// Put the middle of something `size` large on the middle of a frame `into` large.
-fn centre(l: &mut Layer, size: [u32; 2], into: [u32; 2]) {
-    let middle = |s: [u32; 2]| Value::Vec3([f64::from(s[0]) / 2.0, f64::from(s[1]) / 2.0, 0.0]);
+fn centre(l: &mut Layer, size: [f64; 2], into: [f64; 2]) {
+    let middle = |s: [f64; 2]| Value::Vec3([s[0] / 2.0, s[1] / 2.0, 0.0]);
     for (name, v) in [
         (props::ANCHOR, middle(size)),
         (props::POSITION, middle(into)),
@@ -348,10 +366,12 @@ fn centre(l: &mut Layer, size: [u32; 2], into: [u32; 2]) {
 pub fn comp_layer(name: &str, item: Id, settings: &CompSettings, into: &CompSettings) -> Layer {
     let long = settings.duration.min(into.duration);
     let mut l = Layer::new(name, LayerKind::Comp { item }, Time::ZERO, long).with_audio();
+    // Its pixels can be of another shape than those it is shown in.
+    let wide = f64::from(settings.width) * settings.pixel_ratio() / into.pixel_ratio();
     centre(
         &mut l,
-        [settings.width, settings.height],
-        [into.width, into.height],
+        [wide, f64::from(settings.height)],
+        [into.width, into.height].map(f64::from),
     );
     l
 }

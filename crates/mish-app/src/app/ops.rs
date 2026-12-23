@@ -240,11 +240,11 @@ impl MishApp {
             return;
         };
         if let (Some(item), Some(c)) = (p.items.get(&id), p.comp(id)) {
-            self.dialog = Dialog::Comp(CompForm::from_settings(
+            self.dialog = Dialog::Comp(Box::new(CompForm::from_settings(
                 Some(id),
                 item.name.clone(),
                 &c.settings,
-            ));
+            )));
         }
     }
 
@@ -445,6 +445,7 @@ impl MishApp {
         let settings = CompSettings {
             width: if m.width > 0 { m.width } else { base.width },
             height: if m.height > 0 { m.height } else { base.height },
+            pixel_aspect: f.pixel_aspect,
             frame_rate: rate,
             duration,
             ..base

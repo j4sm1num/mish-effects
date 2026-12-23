@@ -78,11 +78,11 @@ pub fn ruler_step(scale: f32, min: f32) -> f64 {
 }
 
 /// Where a composition pixel is on screen, for an image drawn in `img`.
-fn to_screen(img: Rect, scale: f32, x: f64, y: f64) -> Pos2 {
+fn to_screen(img: Rect, scale: Vec2, x: f64, y: f64) -> Pos2 {
     img.min + Vec2::new(x as f32, y as f32) * scale
 }
 
-fn to_comp(img: Rect, scale: f32, q: Pos2) -> (f64, f64) {
+fn to_comp(img: Rect, scale: Vec2, q: Pos2) -> (f64, f64) {
     let d = (q - img.min) / scale;
     (f64::from(d.x), f64::from(d.y))
 }
@@ -111,11 +111,11 @@ pub fn checker(ui: &Ui, painter: &egui::Painter, img: Rect) {
 
 /// The grid every 100 composition pixels, with lines every 25 when they are far enough
 /// apart, and the safe zones: 90 % for action, 80 % for titles, and the centre.
-pub fn overlays(painter: &egui::Painter, view: &View, img: Rect, size: [u32; 2], scale: f32) {
+pub fn overlays(painter: &egui::Painter, view: &View, img: Rect, size: [u32; 2], scale: Vec2) {
     let (w, h) = (f64::from(size[0]), f64::from(size[1]));
     if view.grid {
         for (step, alpha) in [(25.0, 0.10), (100.0, 0.24)] {
-            if step as f32 * scale < 8.0 {
+            if step as f32 * scale.min_elem() < 8.0 {
                 continue;
             }
             let c = Color32::WHITE.gamma_multiply(alpha);
@@ -165,7 +165,7 @@ pub struct Guides<'a> {
     pub area: Rect,
     pub img: Rect,
     /// Points per composition pixel.
-    pub scale: f32,
+    pub scale: Vec2,
     pub edits: &'a mut Vec<Edit>,
 }
 
@@ -338,15 +338,14 @@ fn rulers(ui: &Ui, g: &Guides<'_>) {
         [left.right_top(), left.right_bottom()],
         Stroke::new(1.0, p.line),
     );
-    let step = ruler_step(g.scale, 56.0);
-    let minor = step
-        / if step as f32 * g.scale / 10.0 >= 5.0 {
-            10.0
-        } else {
-            5.0
-        };
+    let steps = |scale: f32| {
+        let step = ruler_step(scale, 56.0);
+        let fine = step as f32 * scale / 10.0 >= 5.0;
+        (step, step / if fine { 10.0 } else { 5.0 })
+    };
     let font = FontId::monospace(9.0);
     // Along the top.
+    let (step, minor) = steps(g.scale.x);
     let (x0, _) = to_comp(g.img, g.scale, pos2(top.left() + RULER, 0.0));
     let (x1, _) = to_comp(g.img, g.scale, pos2(top.right(), 0.0));
     let mut v = (x0 / minor).floor() * minor;
@@ -375,6 +374,7 @@ fn rulers(ui: &Ui, g: &Guides<'_>) {
         v += minor;
     }
     // Down the left: labels are left out, the rows are too short for them.
+    let (step, minor) = steps(g.scale.y);
     let (_, y0) = to_comp(g.img, g.scale, pos2(0.0, left.top() + RULER));
     let (_, y1) = to_comp(g.img, g.scale, pos2(0.0, left.bottom()));
     let mut v = (y0 / minor).floor() * minor;

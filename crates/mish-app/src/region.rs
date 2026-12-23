@@ -45,9 +45,9 @@ pub fn within(region: Option<Region>, size: [u32; 2]) -> Option<Region> {
 }
 
 /// The rectangle of a region on screen, for a composition drawn in `img`.
-pub fn on_screen(r: Region, img: Rect, scale: f32) -> Rect {
-    let [x, y, w, h] = r.map(|v| v as f32 * scale);
-    Rect::from_min_size(img.min + Vec2::new(x, y), Vec2::new(w, h))
+pub fn on_screen(r: Region, img: Rect, scale: Vec2) -> Rect {
+    let [x, y, w, h] = r.map(|v| v as f32);
+    Rect::from_min_size(img.min + Vec2::new(x, y) * scale, Vec2::new(w, h) * scale)
 }
 
 /// Where a frame rendered with `region` at 1/`downsample` belongs on screen. It covers
@@ -57,7 +57,7 @@ pub fn frame_on_screen(
     region: Option<Region>,
     downsample: u32,
     img: Rect,
-    scale: f32,
+    scale: Vec2,
 ) -> Rect {
     if region.is_none() {
         return img;
@@ -88,7 +88,7 @@ pub fn show(
     size: [u32; 2],
     area: Rect,
     img: Rect,
-    scale: f32,
+    scale: Vec2,
 ) {
     let to_comp = |q: Pos2| {
         let d = (q - img.min) / scale;
@@ -199,7 +199,7 @@ pub fn show(
 }
 
 /// Eight handles on the region's edge. They start a drag that [`show`] carries on.
-fn handles(ui: &mut Ui, view: &mut View, comp: Id, r: Region, area: Rect, img: Rect, scale: f32) {
+fn handles(ui: &mut Ui, view: &mut View, comp: Id, r: Region, area: Rect, img: Rect, scale: Vec2) {
     let rect = on_screen(r, img, scale);
     let [x, y, w, h] = r.map(f64::from);
     use CursorIcon::*;
@@ -284,11 +284,11 @@ mod tests {
     #[test]
     fn a_frame_lies_on_the_grid_of_the_whole_one() {
         let img = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(100.0, 50.0));
-        let r = frame_on_screen(SIZE, Some([41, 23, 10, 10]), 4, img, 0.5);
+        let r = frame_on_screen(SIZE, Some([41, 23, 10, 10]), 4, img, Vec2::splat(0.5));
         // Render pixels 10..13 and 5..9 of four composition pixels each.
         assert_eq!(r.min, Pos2::new(10.0 + 20.0, 20.0 + 10.0));
         assert_eq!(r.size(), Vec2::new(6.0, 8.0));
-        assert_eq!(frame_on_screen(SIZE, None, 4, img, 0.5), img);
+        assert_eq!(frame_on_screen(SIZE, None, 4, img, Vec2::splat(0.5)), img);
     }
 
     #[test]

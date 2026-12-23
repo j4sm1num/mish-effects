@@ -38,6 +38,7 @@ fails when it is out of date.
 | Import | `⌘I` | `Ctrl+I` |
 | Import Folder | `⇧⌘I` | `Ctrl+Shift+I` |
 | New Folder | `⇧⌘N` | `Ctrl+Shift+N` |
+| Project Settings | `⌥⌘J` | `Ctrl+Alt+J` |
 | Footage Settings | `⌘J` | `Ctrl+J` |
 | Replace File |  |  |
 | Use Proxy |  |  |

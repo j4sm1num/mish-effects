@@ -5,6 +5,7 @@
 use crate::actions::{Action, Chord, Group, Keymap};
 use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, Icon};
+use crate::panels::{parse_timecode, signed_timecode};
 use crate::session::Session;
 use crate::settings::{SCALE_MAX, SCALE_MIN, Settings, VERSION_MINUTES};
 use crate::theme::{LEMON, MEDIUM, SEMIBOLD, Theme};
@@ -13,7 +14,7 @@ use crate::widgets::{self, ROW};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Sense, Stroke, Ui, Vec2,
 };
-use mish_core::project::CompSettings;
+use mish_core::project::{CompSettings, MotionBlur};
 use mish_core::time::FrameRate;
 use mish_project::store::Version;
 use std::path::{Path, PathBuf};
@@ -33,7 +34,8 @@ pub enum Dialog {
     InUse(PathBuf),
     /// Earlier versions, and projects that were never saved.
     Versions(VersionsState),
-    Comp(CompForm),
+    Comp(Box<CompForm>),
+    Project(crate::project_settings::Form),
     /// What the check for updates found.
     Update,
     /// A name for the workspace being saved.
@@ -122,6 +124,11 @@ pub struct CompForm {
     pub height: f64,
     pub rate: FrameRate,
     pub seconds: f64,
+    /// Width and height of a pixel.
+    pub pixels: [u32; 2],
+    /// The timecode of the first frame, as typed.
+    pub start: String,
+    pub blur: MotionBlur,
     pub background: [f64; 3],
     /// Keep other settings of an existing composition.
     pub base: CompSettings,
@@ -144,6 +151,9 @@ impl CompForm {
             height: f64::from(c.height),
             rate: c.frame_rate,
             seconds: c.duration.as_seconds_f64(),
+            pixels: c.pixel_aspect,
+            start: signed_timecode(c.first_frame(), c.frame_rate.as_f64()),
+            blur: c.motion_blur,
             background: c.background,
             base: c.clone(),
         }
@@ -161,6 +171,18 @@ impl CompForm {
         all
     }
 
+    /// The number of the first frame, if what is typed is a timecode.
+    fn start_frame(&self) -> Option<i64> {
+        let now = self.base.first_frame();
+        // What the project had stays, also a time before zero.
+        if self.start == signed_timecode(now, self.base.frame_rate.as_f64())
+            && self.rate == self.base.frame_rate
+        {
+            return Some(now);
+        }
+        parse_timecode(&self.start, self.rate.as_f64())
+    }
+
     /// The settings the form describes.
     pub fn settings(&self) -> CompSettings {
         let fr = self.rate;
@@ -172,7 +194,16 @@ impl CompForm {
             frame_rate: fr,
             duration: fr.frame_to_time(frames),
             background: self.background,
-            ..self.base.clone()
+            pixel_aspect: self.pixels,
+            start_time: match self.start_frame() {
+                // Not moved to a whole frame if it was not touched.
+                Some(n) if n == self.base.first_frame() && fr == self.base.frame_rate => {
+                    self.base.start_time
+                }
+                Some(n) => fr.frame_to_time(n),
+                None => self.base.start_time,
+            },
+            motion_blur: self.blur,
         }
     }
 }
@@ -1336,6 +1367,77 @@ pub fn workspace(ctx: &egui::Context, name: &mut String, taken: impl Fn(&str) ->
     out
 }
 
+/// The fields of a window: they scroll if the program is too low for all of them.
+pub(crate) fn body(ui: &mut Ui, fields: impl FnOnce(&mut Ui)) {
+    let room = ui.ctx().content_rect().height() - 160.0;
+    egui::ScrollArea::vertical()
+        .max_height(room.max(120.0))
+        .auto_shrink([false, true])
+        .show(ui, fields);
+}
+
+/// OK and Cancel at the bottom of a window.
+pub(crate) fn buttons(ui: &mut Ui, valid: bool, out: &mut Outcome) {
+    ui.add_space(16.0);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let text = egui::RichText::new(tr("button-ok")).color(Color32::BLACK);
+        let ok = egui::Button::new(text)
+            .fill(LEMON)
+            .min_size(Vec2::new(80.0, 26.0));
+        if ui.add_enabled(valid, ok).clicked() {
+            *out = Outcome::Accept;
+        }
+        if ui.button(tr("button-cancel")).clicked() {
+            *out = Outcome::Close;
+        }
+    });
+}
+
+/// How long the shutter of a composition is open, and when.
+fn motion_blur(ui: &mut Ui, b: &mut MotionBlur) {
+    use crate::fields::{self, Format};
+    ui.checkbox(&mut b.enabled, tr("comp-blur-on"));
+    let samples = f64::from(b.samples);
+    let turn = Format::plain(1.0).suffix("°");
+    ui.horizontal(|ui| {
+        for (id, key, value, format) in [
+            (
+                "comp_angle",
+                "comp-blur-angle",
+                b.shutter_angle,
+                turn.range(0.0, 720.0),
+            ),
+            (
+                "comp_phase",
+                "comp-blur-phase",
+                b.shutter_phase,
+                turn.range(-360.0, 360.0),
+            ),
+            (
+                "comp_samples",
+                "comp-blur-samples",
+                samples,
+                Format::plain(0.2).range(2.0, 64.0),
+            ),
+        ] {
+            ui.vertical(|ui| {
+                let dim = widgets::palette(ui).text_dim;
+                ui.label(egui::RichText::new(tr(key)).size(11.0).color(dim));
+                let id = egui::Id::unique(id);
+                let Some(c) = fields::number(ui, id, value, format, 90.0, false, tr(key)) else {
+                    return;
+                };
+                match key {
+                    "comp-blur-angle" => b.shutter_angle = c.value.clamp(0.0, 720.0),
+                    "comp-blur-phase" => b.shutter_phase = c.value.clamp(-360.0, 360.0),
+                    _ => b.samples = c.value.round().clamp(2.0, 64.0) as u32,
+                }
+            });
+            ui.add_space(12.0);
+        }
+    });
+}
+
 /// New composition or composition settings.
 /// `encoded` says how the project keeps colours, see [`crate::colour`].
 pub fn comp(ctx: &egui::Context, f: &mut CompForm, encoded: bool) -> Outcome {
@@ -1354,103 +1456,111 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm, encoded: bool) -> Outcome {
                 }),
             );
             ui.add_space(6.0);
-            section(ui, tr("comp-name"));
-            let r = ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(f32::INFINITY));
-            crate::focus::name(&r, tr("comp-name"));
-            section(ui, tr("comp-size"));
-            ui.horizontal(|ui| {
-                if let Some(c) = fields::number(
-                    ui,
-                    egui::Id::unique("comp_w"),
-                    f.width,
-                    Format::plain(4.0).range(1.0, 30_000.0),
-                    90.0,
-                    false,
-                    tr("comp-width"),
-                ) {
-                    f.width = c.value.round();
-                }
-                ui.label("×");
-                if let Some(c) = fields::number(
-                    ui,
-                    egui::Id::unique("comp_h"),
-                    f.height,
-                    Format::plain(4.0).range(1.0, 30_000.0),
-                    90.0,
-                    false,
-                    tr("comp-height"),
-                ) {
-                    f.height = c.value.round();
-                }
-                let current = SIZES
-                    .iter()
-                    .find(|(_, w, h)| f64::from(*w) == f.width && f64::from(*h) == f.height)
-                    .map_or(tr("size-custom"), |(k, _, _)| tr(k));
-                egui::ComboBox::from_id_salt("comp_size_presets")
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        for (k, w, h) in SIZES {
-                            let text = format!("{}  {w}×{h}", tr(k));
-                            if ui
-                                .selectable_label(
-                                    f.width == f64::from(w) && f.height == f64::from(h),
-                                    text,
-                                )
-                                .clicked()
-                            {
-                                f.width = f64::from(w);
-                                f.height = f64::from(h);
-                            }
-                        }
-                    });
-            });
-            section(ui, tr("comp-rate"));
-            ui.horizontal_wrapped(|ui| {
-                for (rate, label) in f.rates() {
-                    if ui.selectable_label(f.rate == rate, label).clicked() {
-                        f.rate = rate;
+            body(ui, |ui| {
+                section(ui, tr("comp-name"));
+                let r =
+                    ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(f32::INFINITY));
+                crate::focus::name(&r, tr("comp-name"));
+                section(ui, tr("comp-size"));
+                ui.horizontal(|ui| {
+                    if let Some(c) = fields::number(
+                        ui,
+                        egui::Id::unique("comp_w"),
+                        f.width,
+                        Format::plain(4.0).range(1.0, 30_000.0),
+                        90.0,
+                        false,
+                        tr("comp-width"),
+                    ) {
+                        f.width = c.value.round();
                     }
+                    ui.label("×");
+                    if let Some(c) = fields::number(
+                        ui,
+                        egui::Id::unique("comp_h"),
+                        f.height,
+                        Format::plain(4.0).range(1.0, 30_000.0),
+                        90.0,
+                        false,
+                        tr("comp-height"),
+                    ) {
+                        f.height = c.value.round();
+                    }
+                    let current = SIZES
+                        .iter()
+                        .find(|(_, w, h)| f64::from(*w) == f.width && f64::from(*h) == f.height)
+                        .map_or(tr("size-custom"), |(k, _, _)| tr(k));
+                    egui::ComboBox::from_id_salt("comp_size_presets")
+                        .selected_text(current)
+                        .show_ui(ui, |ui| {
+                            for (k, w, h) in SIZES {
+                                let text = format!("{}  {w}×{h}", tr(k));
+                                if ui
+                                    .selectable_label(
+                                        f.width == f64::from(w) && f.height == f64::from(h),
+                                        text,
+                                    )
+                                    .clicked()
+                                {
+                                    f.width = f64::from(w);
+                                    f.height = f64::from(h);
+                                }
+                            }
+                        });
+                });
+                section(ui, tr("footage-pixels"));
+                crate::footage::pixels(ui, "comp_pixels", &mut f.pixels);
+                section(ui, tr("comp-rate"));
+                ui.horizontal_wrapped(|ui| {
+                    for (rate, label) in f.rates() {
+                        if ui.selectable_label(f.rate == rate, label).clicked() {
+                            f.rate = rate;
+                        }
+                    }
+                });
+                section(ui, tr("comp-duration"));
+                ui.horizontal(|ui| {
+                    if let Some(c) = fields::number(
+                        ui,
+                        egui::Id::unique("comp_d"),
+                        f.seconds,
+                        Format::plain(0.1)
+                            .suffix(tr("unit-seconds"))
+                            .range(0.04, 86_400.0),
+                        110.0,
+                        false,
+                        tr("comp-duration"),
+                    ) {
+                        f.seconds = c.value;
+                    }
+                    let frames = (f.seconds * f.rate.as_f64()).round().max(1.0) as i64;
+                    ui.label(
+                        egui::RichText::new(trf("comp-frames", &[("n", frames.into())]))
+                            .color(widgets::palette(ui).text_dim),
+                    );
+                });
+                section(ui, tr("comp-start"));
+                ui.horizontal(|ui| {
+                    let p = widgets::palette(ui);
+                    let good = f.start_frame().is_some();
+                    let edit = egui::TextEdit::singleline(&mut f.start)
+                        .desired_width(110.0)
+                        .font(FontId::monospace(12.0))
+                        .text_color(if good { p.text } else { p.error });
+                    let r = ui.add(edit);
+                    crate::focus::name(&r, tr("comp-start"));
+                    ui.label(egui::RichText::new(tr("comp-start-hint")).color(p.text_dim));
+                });
+                section(ui, tr("comp-background"));
+                let [r, g, b] = f.background;
+                if let Some(c) = crate::colour::button_with(ui, [r, g, b, 1.0], encoded, false) {
+                    f.background = [c[0], c[1], c[2]];
                 }
+                section(ui, tr("comp-blur"));
+                motion_blur(ui, &mut f.blur);
             });
-            section(ui, tr("comp-duration"));
-            ui.horizontal(|ui| {
-                if let Some(c) = fields::number(
-                    ui,
-                    egui::Id::unique("comp_d"),
-                    f.seconds,
-                    Format::plain(0.1)
-                        .suffix(tr("unit-seconds"))
-                        .range(0.04, 86_400.0),
-                    110.0,
-                    false,
-                    tr("comp-duration"),
-                ) {
-                    f.seconds = c.value;
-                }
-                let frames = (f.seconds * f.rate.as_f64()).round().max(1.0) as i64;
-                ui.label(
-                    egui::RichText::new(trf("comp-frames", &[("n", frames.into())]))
-                        .color(widgets::palette(ui).text_dim),
-                );
-            });
-            section(ui, tr("comp-background"));
-            let [r, g, b] = f.background;
-            if let Some(c) = crate::colour::button_with(ui, [r, g, b, 1.0], encoded, false) {
-                f.background = [c[0], c[1], c[2]];
-            }
-            ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let ok =
-                    egui::Button::new(egui::RichText::new(tr("button-ok")).color(Color32::BLACK))
-                        .fill(LEMON)
-                        .min_size(Vec2::new(80.0, 26.0));
-                if ui.add_enabled(!f.name.trim().is_empty(), ok).clicked() {
-                    out = Outcome::Accept;
-                }
-                if ui.button(tr("button-cancel")).clicked() {
-                    out = Outcome::Close;
-                }
-            });
+            let valid = !f.name.trim().is_empty() && f.start_frame().is_some();
+            buttons(ui, valid, &mut out);
         });
     if out == Outcome::Stay && resp.should_close() {
         out = Outcome::Close;
@@ -1482,6 +1592,32 @@ mod tests {
         let usual = CompForm::new("c".into());
         assert_eq!(usual.rates().len(), RATES.len());
         assert_eq!(usual.settings(), default_comp());
+    }
+
+    #[test]
+    fn a_composition_starts_at_the_timecode_typed() {
+        let mut form = CompForm::new("c".into());
+        assert_eq!(form.start, "0:00:00:00");
+        form.start = "1:00:00:00".into();
+        form.rate = FrameRate::FPS_25;
+        let s = form.settings();
+        assert_eq!(s.first_frame(), 90_000);
+        // At another rate it is still an hour.
+        let mut form = CompForm::from_settings(None, "c".into(), &s);
+        assert_eq!(form.start, "1:00:00:00");
+        form.rate = FrameRate::FPS_30;
+        assert_eq!(form.settings().first_frame(), 108_000);
+        form.start = "an hour".into();
+        assert_eq!(form.start_frame(), None);
+        // What a file has stays as it is, also between frames and before zero.
+        let odd = CompSettings {
+            start_time: mish_core::Time(-12_345),
+            pixel_aspect: [7, 3],
+            ..default_comp()
+        };
+        let form = CompForm::from_settings(None, "c".into(), &odd);
+        assert_eq!(form.settings(), odd);
+        assert!(form.start_frame().is_some());
     }
 
     #[test]

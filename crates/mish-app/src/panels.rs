@@ -184,6 +184,29 @@ pub fn timecode(frames: i64, rate: f64) -> String {
     format!("{}:{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60, ff)
 }
 
+/// The same for a time that can be before zero, as a layer can start before its composition.
+pub fn signed_timecode(frames: i64, rate: f64) -> String {
+    let sign = if frames < 0 { "-" } else { "" };
+    format!("{sign}{}", timecode(frames.saturating_abs(), rate))
+}
+
+/// What was typed as a timecode, in frames: up to four numbers, the last one frames.
+pub fn parse_timecode(text: &str, rate: f64) -> Option<i64> {
+    let base = rate.round().max(1.0) as i64;
+    let parts: Vec<&str> = text.trim().split([':', ';', '.', ',']).collect();
+    if parts.len() > 4 {
+        return None;
+    }
+    let mut frames = 0i64;
+    for (part, unit) in parts.iter().rev().zip([1, base, base * 60, base * 3600]) {
+        let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        let n = part.parse::<i64>().ok().filter(|_| digits)?;
+        frames = frames.checked_add(n.checked_mul(unit)?)?;
+    }
+    // A day and more is a slip of the finger.
+    (frames < base * 3600 * 100).then_some(frames)
+}
+
 impl TabViewer for Panels<'_> {
     type Tab = Panel;
 
@@ -455,6 +478,7 @@ impl Panels<'_> {
         let resp = ui.allocate_rect(area, egui::Sense::CLICK | egui::Sense::DRAG);
         let view = self.views.entry(id).or_default();
         view.panel = area.size();
+        let pixel = cs.pixel_ratio() as f32;
 
         // Zoom: pinch, or the wheel with the primary key, keeps the point under the
         // pointer still. Pan: two-finger scroll or the wheel, middle-button drag.
@@ -462,7 +486,7 @@ impl Panels<'_> {
             let (zoom_delta, scroll, pointer) =
                 ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.pointer.hover_pos()));
             if (zoom_delta - 1.0).abs() > 1e-4 {
-                let from = view.zoom_of(size, area.size(), ppp);
+                let from = view.zoom_of(size, pixel, area.size(), ppp);
                 let to = (from * zoom_delta).clamp(viewer::ZOOM_STEPS[0], 16.0);
                 let anchor = pointer.map_or(Vec2::ZERO, |q| q - area.center());
                 view.zoom_at(from, to, anchor, ppp);
@@ -478,14 +502,17 @@ impl Panels<'_> {
         if resp.double_clicked() && selecting {
             view.fit();
         }
-        let scale = view.scale(size, area.size(), ppp);
+        let scale = view.scale(size, pixel, area.size(), ppp);
+        // The picture has to be fine enough both ways.
+        let fine = scale * ppp * pixel.max(1.0);
         let zoom = scale * ppp;
+        let scale = Vec2::new(scale * pixel, scale);
         let img = Rect::from_center_size(
             area.center() + view.pan,
             Vec2::new(size[0] as f32, size[1] as f32) * scale,
         );
         let downsample = match self.preview.downsample {
-            0 => viewer::auto_downsample(zoom),
+            0 => viewer::auto_downsample(fine),
             d => d,
         };
         // The pixel under the pointer, for the Info panel.
@@ -546,6 +573,7 @@ impl Panels<'_> {
                     .comp(key.comp)
                     .map_or(size, |c| [c.settings.width, c.settings.height]);
                 let k = img.width() / of[0].max(1) as f32;
+                let k = Vec2::new(k, k / pixel);
                 let place = region::frame_on_screen(of, key.region, key.downsample, img, k);
                 (tex, place)
             });
@@ -623,7 +651,7 @@ impl Panels<'_> {
         painter.text(
             egui::pos2(bar.left() + 8.0, cy),
             Align2::LEFT_CENTER,
-            timecode(frame, rate),
+            signed_timecode(frame + cs.first_frame(), rate),
             FontId::monospace(12.0),
             p.text,
         );
@@ -694,6 +722,13 @@ mod tests {
         assert_eq!(timecode(240, 24.0), "0:00:10:00");
         assert_eq!(timecode(86_413, 24.0), "1:00:00:13");
         assert_eq!(timecode(300, 30000.0 / 1001.0), "0:00:10:00");
+        assert_eq!(signed_timecode(-30, 25.0), "-0:00:01:05");
+        assert_eq!(parse_timecode("1:00:00:13", 24.0), Some(86_413));
+        assert_eq!(parse_timecode(" 01;02 ", 30000.0 / 1001.0), Some(32));
+        assert_eq!(parse_timecode("40", 25.0), Some(40));
+        for wrong in ["", ":", "1::2", "-5", "+5", "a", "1:2:3:4:5", "999:0:0:0"] {
+            assert_eq!(parse_timecode(wrong, 25.0), None, "{wrong}");
+        }
         let f = |rate: f64, lang| {
             let n = if (rate - rate.round()).abs() < 1e-6 {
                 format!("{rate:.0}")

@@ -131,6 +131,7 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
     let minor = [step / 10, step / 5, step / 2]
         .into_iter()
         .find(|m| *m > 0 && *m as f32 * geo.ppf >= 6.0);
+    let start = cx.comp.settings.first_frame();
     let first = (geo.frame_at(ruler.left()) / step as f64).floor() as i64 * step;
     let last = (geo.frame_at(ruler.right()).ceil() as i64).min(len);
     let mut f = first.max(0);
@@ -143,7 +144,7 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
         painter.text(
             pos2(x + 3.0, ruler.top() + 16.0),
             Align2::LEFT_TOP,
-            short_time(f, fr),
+            short_time(f + start, fr),
             FontId::monospace(10.0),
             p.text_dim,
         );

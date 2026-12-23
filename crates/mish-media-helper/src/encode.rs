@@ -264,6 +264,11 @@ fn open_video(
     }
     let rate = ff::Rational(num as i32, den as i32);
     let tb = rate.invert();
+    let [w, h] = s.pixel_aspect.map(|v| i32::try_from(v).unwrap_or(0));
+    if w == 0 || h == 0 {
+        return Err(Fail::new("pixel aspect out of range"));
+    }
+    let pixel = ff::Rational(w, h).reduce();
     let pixels = u64::from(s.width) * u64::from(s.height);
     let fps = f64::from(num) / f64::from(den);
     let mut errors = Vec::new();
@@ -280,6 +285,7 @@ fn open_video(
         enc.set_format(pix);
         enc.set_time_base(tb);
         enc.set_frame_rate(Some(rate));
+        enc.set_aspect_ratio(pixel);
         let mut opts = Vec::new();
         match s.codec {
             VideoCodec::H264 | VideoCodec::Hevc => {

@@ -245,6 +245,7 @@ actions! {
     Import = "file.import", File, "action-import";
     ImportFolder = "file.import-folder", File, "action-import-folder";
     NewFolder = "file.new-folder", File, "action-new-folder";
+    ProjectSettings = "project.settings", File, "action-project-settings";
     FootageSettings = "footage.settings", File, "action-footage-settings";
     ReplaceFootage = "footage.replace", File, "action-replace-footage";
     UseProxy = "footage.use-proxy", File, "action-use-proxy";
@@ -417,6 +418,7 @@ impl Action {
             Action::ImportFolder => keys![Chord::primary(I).shift()],
             Action::NewFolder => keys![Chord::primary(N).shift()],
             // J for how the footage is judged: rate, transparency, colour.
+            Action::ProjectSettings => keys![Chord::primary(J).alt()],
             Action::FootageSettings => keys![Chord::primary(J)],
             Action::ReplaceFootage | Action::UseProxy | Action::FindMissing | Action::Collect => {
                 keys![]

@@ -29,6 +29,12 @@ impl MishApp {
             Action::Import => self.import_dialog(),
             Action::ImportFolder => self.import(files::pick_folders()),
             Action::NewFolder => self.new_folder(),
+            Action::ProjectSettings => {
+                if let Some(s) = &self.session {
+                    let form = crate::project_settings::Form::new(&s.doc.project().settings);
+                    self.dialog = Dialog::Project(form);
+                }
+            }
             Action::FootageSettings => self.footage_dialog(),
             Action::ReplaceFootage => self.replace_dialog(),
             Action::UseProxy => self.toggle_proxy(),
@@ -36,7 +42,7 @@ impl MishApp {
             Action::Collect => self.collect_dialog(),
             Action::Export => self.export_dialog(),
             Action::NewComp => {
-                self.dialog = Dialog::Comp(dialogs::CompForm::new(self.new_comp_name()));
+                self.dialog = Dialog::Comp(Box::new(dialogs::CompForm::new(self.new_comp_name())));
             }
             Action::CompSettings => {
                 if let Some(id) = self.active_comp {
@@ -225,6 +231,7 @@ impl MishApp {
             | Action::Import
             | Action::ImportFolder
             | Action::NewFolder
+            | Action::ProjectSettings
             | Action::NewComp => s.is_some(),
             Action::FootageSettings
             | Action::ReplaceFootage
@@ -368,6 +375,7 @@ impl MishApp {
             | Action::Versions
             | Action::Import
             | Action::ImportFolder
+            | Action::ProjectSettings
             | Action::FootageSettings
             | Action::ReplaceFootage
             | Action::FindMissing
@@ -424,8 +432,10 @@ impl MishApp {
             return;
         };
         let ppp = self.ppp;
+        let comp = self.session.as_ref().and_then(|s| s.doc.project().comp(id));
+        let pixel = comp.map_or(1.0, |c| c.settings.pixel_ratio()) as f32;
         let v = self.views.entry(id).or_default();
-        let current = v.zoom_of(size, v.panel, ppp);
+        let current = v.zoom_of(size, pixel, v.panel, ppp);
         match a {
             Action::ZoomFit => v.fit(),
             Action::Zoom100 => v.zoom_at(current, 1.0, egui::Vec2::ZERO, ppp),

@@ -142,7 +142,8 @@ impl Handles<'_> {
     /// From composition pixels to the screen.
     fn to_screen(&self) -> Affine {
         let at = self.img.min;
-        Affine::translate((f64::from(at.x), f64::from(at.y))) * Affine::scale(self.scale.into())
+        Affine::translate((f64::from(at.x), f64::from(at.y)))
+            * Affine::scale_non_uniform(self.scale.x.into(), self.scale.y.into())
     }
 
     /// Where the pointer is in the composition.

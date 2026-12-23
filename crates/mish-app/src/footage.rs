@@ -13,7 +13,7 @@ use mish_core::{Command, FrameRate, Id, Project};
 use std::path::Path;
 
 /// Pixel shapes offered: name key, width to height.
-const SHAPES: [(&str, [u32; 2]); 8] = [
+pub const SHAPES: [(&str, [u32; 2]); 8] = [
     ("footage-pixels-square", [1, 1]),
     ("footage-pixels-ntsc", [10, 11]),
     ("footage-pixels-ntsc-wide", [40, 33]),
@@ -281,17 +281,23 @@ fn picture(ui: &mut egui::Ui, f: &mut Footage, still: bool) {
         });
     }
     section(ui, tr("footage-pixels"));
+    pixels(ui, "footage_pixels", &mut f.pixel_aspect);
+}
+
+/// Choosing the shape of a pixel.
+pub fn pixels(ui: &mut egui::Ui, id: &str, now: &mut [u32; 2]) {
     let named = |key: &str, [w, h]: [u32; 2]| format!("{}  {w}:{h}", tr(key));
-    let now = f.pixel_aspect;
-    let known = SHAPES.iter().find(|(_, a)| *a == now);
-    egui::ComboBox::from_id_salt("footage_pixels")
+    let known = SHAPES.iter().find(|(_, a)| a == now);
+    let combo = egui::ComboBox::from_id_salt(id)
         .width(260.0)
-        .selected_text(named(known.map_or("size-custom", |(k, _)| k), now))
+        .height(280.0)
+        .selected_text(named(known.map_or("size-custom", |(k, _)| k), *now))
         .show_ui(ui, |ui| {
             for (key, a) in SHAPES {
-                ui.selectable_value(&mut f.pixel_aspect, a, named(key, a));
+                ui.selectable_value(now, a, named(key, a));
             }
         });
+    crate::focus::name(&combo.response, tr("footage-pixels"));
 }
 
 fn colour(ui: &mut egui::Ui, f: &mut Form) {

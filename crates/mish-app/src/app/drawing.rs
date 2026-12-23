@@ -198,7 +198,7 @@ impl MishApp {
         chosen.find_map(|(id, l)| {
             let fits =
                 st.selected.contains(&id) && !l.switches.lock && crate::timeline::has_picture(p, l);
-            let around = || crate::handles::source_rect(p, l, layer_time(l, t));
+            let around = || crate::handles::source_rect(p, c, l, layer_time(l, t));
             let r = fits.then(around)??;
             Some((comp, id, r))
         })

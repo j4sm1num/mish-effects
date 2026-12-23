@@ -125,7 +125,7 @@ pub enum ErrorKind {
 }
 
 /// What the helper learned about a file when opening it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MediaInfo {
     /// Demuxer name, e.g. `mov,mp4,m4a,3gp,3g2,mj2`.
     pub container: String,
@@ -209,6 +209,8 @@ pub struct VideoEncode {
     pub width: u32,
     pub height: u32,
     pub rate: [u32; 2],
+    /// Width and height of a pixel; players stretch the picture by it.
+    pub pixel_aspect: [u32; 2],
     /// Target bit rate in bits per second for H.264/HEVC; `None` picks one from the size.
     pub bit_rate: Option<u64>,
     /// Try hardware encoders first.

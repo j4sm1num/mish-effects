@@ -38,6 +38,32 @@ comp-frames = { $n ->
        *[many] { $n } кадров
     }
 comp-background = Фон
+comp-start = Первый кадр
+comp-start-hint = часы:минуты:секунды:кадры
+comp-blur = Размытие движения
+comp-blur-on = Размывать слои, у которых оно включено
+comp-blur-angle = Угол затвора
+comp-blur-phase = Фаза затвора
+comp-blur-samples = Сэмплы
+
+project-settings-title = Настройки проекта
+project-depth = Глубина цвета
+project-depth-8 = 8 бит
+project-depth-16 = 16 бит
+project-depth-32 = 32 бита
+project-depth-8-note = Быстро, и для большей части работы хватает.
+project-depth-8-managed = Для линейного света грубо: на тёмных градиентах будут ступени. Лучше 16 бит.
+project-depth-16-note = Плавные градиенты и свечения. Памяти нужно вдвое больше.
+project-depth-32-note = Сохраняет то, что ярче белого. Памяти нужно вчетверо больше.
+project-colour = Управление цветом
+project-colour-manage = Управлять цветом (ACES 2.0)
+project-colour-space = Рабочее пространство
+project-colour-on-note = Каждый файл переводится из своего пространства в это, а в конце в пространство экрана. При включении и выключении цвета слоёв пересчитываются.
+project-colour-off-note = Цвета показываются такими, какие они в файлах.
+project-mixing = Смешивание
+project-mixing-linear = Смешивать цвета в линейном свете
+project-mixing-note = Прозрачность, свечения и размытие складываются как свет. Готовые композиции станут выглядеть иначе.
+project-mixing-managed = При управлении цветом это всегда так.
 comp-default-name = Композиция { $n }
 
 project-open-comp = Открыть

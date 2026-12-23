@@ -49,6 +49,8 @@ impl MishApp {
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::FindMissing));
                     clicked = clicked.or(self.menu_item(ui, Action::Collect));
+                    ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::ProjectSettings));
                 });
                 ui.menu_button(tr("menu-edit"), |ui| {
                     widgets::menu_frame(ui, 240.0);

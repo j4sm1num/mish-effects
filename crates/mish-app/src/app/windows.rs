@@ -6,8 +6,19 @@ use crate::dialogs::{self, After, Dialog, Outcome};
 use crate::session::Session;
 use crate::updates::{self, Mode};
 use crate::workspace::Workspace;
+use mish_core::command::Command;
+use mish_core::project::ProjectSettings;
 
 impl MishApp {
+    fn accept_project(&mut self, next: &ProjectSettings) {
+        let Some(s) = &mut self.session else { return };
+        let commands = crate::project_settings::commands(s.doc.project(), next);
+        if !commands.is_empty() {
+            let label = "cmd-project-settings".into();
+            s.apply_in(Command::Batch { label, commands }, None);
+        }
+    }
+
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
         let outcome = match &mut self.dialog {
             Dialog::None => return,
@@ -71,6 +82,16 @@ impl MishApp {
                     let form = form.clone();
                     self.dialog = Dialog::None;
                     self.accept_comp(&form);
+                    return;
+                }
+                o
+            }
+            Dialog::Project(form) => {
+                let o = crate::project_settings::dialog(ctx, form);
+                if o == Outcome::Accept {
+                    let next = form.now.clone();
+                    self.dialog = Dialog::None;
+                    self.accept_project(&next);
                     return;
                 }
                 o

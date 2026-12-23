@@ -72,7 +72,7 @@ pub(super) struct Bench {
     pub(super) h: Harness<'static, MishApp>,
     /// Where the composition's corner is on screen, and points per composition pixel.
     origin: Pos2,
-    pub(super) scale: f32,
+    pub(super) scale: Vec2,
 }
 
 impl Bench {
@@ -129,15 +129,15 @@ impl Bench {
         let mut b = Bench {
             h,
             origin: Pos2::ZERO,
-            scale: 1.0,
+            scale: Vec2::splat(1.0),
         };
         b.go_to(20);
         b.select(&[BOX]);
         let left = b.at("Resize Box (left)");
         let right = b.at("Resize Box (right)");
-        b.scale = (right.x - left.x) / 200.0;
+        b.scale = Vec2::splat((right.x - left.x) / 200.0);
         b.origin = left - Vec2::new(220.0, 180.0) * b.scale;
-        assert!(b.scale > 0.2, "the view is too small: {}", b.scale);
+        assert!(b.scale.x > 0.2, "the view is too small: {}", b.scale);
         b.select(&[]);
         b.go_to(0);
         b

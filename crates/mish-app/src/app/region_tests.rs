@@ -87,7 +87,7 @@ fn a_region_is_drawn_resized_and_taken_away() {
 
     // The right handle moves the right side alone.
     let from = b.at("Region of interest: right");
-    let to = from + egui::vec2(60.0 * b.scale, 25.0);
+    let to = from + egui::vec2(60.0 * b.scale.x, 25.0);
     b.drag(from, to, Modifiers::NONE);
     let wider = b.region();
     assert!(near(wider, [200, 100, 260, 120]), "{wider:?}");

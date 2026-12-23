@@ -128,6 +128,7 @@ action-forward-10 = Forward 10 Frames
 action-first-frame = First Frame
 action-last-frame = Last Frame
 
+action-project-settings = Project Settings
 action-footage-settings = Footage Settings
 action-replace-footage = Replace File
 action-use-proxy = Use Proxy

@@ -77,6 +77,7 @@ pub const SHOWABLE: &[&str] = &[
     "audio",
     "preview",
     "footage",
+    "project_settings",
 ];
 
 pub struct MishApp {
@@ -178,6 +179,8 @@ mod nesting_tests;
 mod ops;
 #[cfg(test)]
 mod panel_tests;
+#[cfg(test)]
+mod project_tests;
 #[cfg(test)]
 mod reach_tests;
 #[cfg(test)]
@@ -294,10 +297,14 @@ impl MishApp {
             Some("settings") => Dialog::Settings,
             Some("shortcuts") => Dialog::Shortcuts(Default::default()),
             Some("welcome") => Dialog::Welcome,
-            Some("comp") => Dialog::Comp(dialogs::CompForm::new(i18n::trf(
+            Some("project_settings") => launch.session.as_ref().map_or(Dialog::None, |s| {
+                let now = &s.doc.project().settings;
+                Dialog::Project(crate::project_settings::Form::new(now))
+            }),
+            Some("comp") => Dialog::Comp(Box::new(dialogs::CompForm::new(i18n::trf(
                 "comp-default-name",
                 &[("n", 1i64.into())],
-            ))),
+            )))),
             Some("unsaved") => Dialog::Unsaved(After::Quit),
             Some("graph" | "speed") => Dialog::None,
             Some("footage") => launch.session.as_ref().map_or(Dialog::None, |s| {

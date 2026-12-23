@@ -128,6 +128,7 @@ action-forward-10 = На 10 кадров вперёд
 action-first-frame = Первый кадр
 action-last-frame = Последний кадр
 
+action-project-settings = Настройки проекта
 action-footage-settings = Настройки футажа
 action-replace-footage = Заменить файл
 action-use-proxy = Показывать прокси

@@ -579,7 +579,7 @@ fn plan_layer(
                     matte: None,
                     ..blend
                 };
-                let par = par_of(comp);
+                let par = comp.settings.pixel_ratio();
                 plan_layer_body(
                     ctx,
                     id,
@@ -596,7 +596,7 @@ fn plan_layer(
             _ => Ok(Vec::new()),
         };
     }
-    let par = par_of(comp);
+    let par = comp.settings.pixel_ratio();
     plan_layer_body(
         ctx,
         id,
@@ -609,16 +609,6 @@ fn plan_layer(
         par,
         outer[0].view,
     )
-}
-
-/// Pixel aspect ratio of a composition.
-fn par_of(comp: &Comp) -> f64 {
-    let [n, d] = comp.settings.pixel_aspect;
-    if n == 0 || d == 0 {
-        1.0
-    } else {
-        f64::from(n) / f64::from(d)
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -669,18 +659,19 @@ fn plan_layer_body(
                 && !blend.preserve_transparency
                 && !layer.switches.adjustment
                 && layer.masks.is_empty();
+            let nested = ctx.project.comp(*item).ok_or(PlanError::NoComp(*item))?;
+            let stretch = nested.settings.pixel_ratio() / comp_par;
             if layer.switches.collapse {
                 let inner: Vec<Outer> = per
                     .iter()
                     .map(|(m, o, t)| Outer {
-                        to_render: *m,
+                        to_render: compose(m, &scale_affine_xy(stretch, 1.0)),
                         opacity: *o,
                         t: time_from_seconds(source_seconds(layer, *t)),
                         origin: blend.origin,
                         view,
                     })
                     .collect();
-                let nested = ctx.project.comp(*item).ok_or(PlanError::NoComp(*item))?;
                 let children = plan_layers(ctx, nested, &inner, depth + 1)?;
                 if simple {
                     // Children blend straight into this composition.
@@ -690,10 +681,10 @@ fn plan_layer_body(
             } else {
                 let t = time_from_seconds(source_seconds(layer, center));
                 let p = plan_comp(ctx, *item, t, false, depth + 1)?;
-                if let Some(c) = ctx.project.comp(*item) {
-                    let s = &c.settings;
-                    area = Some(Rect::new(0.0, 0.0, f64::from(s.width), f64::from(s.height)));
-                }
+                let s = &nested.settings;
+                aspect = stretch;
+                let wide = f64::from(s.width) * aspect;
+                area = Some(Rect::new(0.0, 0.0, wide, f64::from(s.height)));
                 (SourcePlan::Comp(Box::new(p)), f)
             }
         }
@@ -701,10 +692,7 @@ fn plan_layer_body(
             let Some(ItemKind::Footage(fp)) = ctx.project.items.get(item).map(|i| &i.kind) else {
                 return Ok(Vec::new());
             };
-            let [pn, pd] = fp.pixel_aspect;
-            if pn > 0 && pd > 0 && comp_par > 0.0 {
-                aspect = f64::from(pn) / f64::from(pd) / comp_par;
-            }
+            aspect = fp.pixel_ratio() / comp_par;
             area = fp.meta.as_ref().map(|m| {
                 let wide = f64::from(m.width) * aspect;
                 Rect::new(0.0, 0.0, wide, f64::from(m.height))

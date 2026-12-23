@@ -533,13 +533,14 @@ impl View {
 
     /// Points per composition pixel for a panel of `avail` points, where `ppp` is the
     /// screen's pixels per point. A zoom of 1.0 shows one composition pixel per screen
-    /// pixel.
-    pub fn scale(&self, comp: [u32; 2], avail: egui::Vec2, ppp: f32) -> f32 {
+    /// pixel. Down the screen, that is: across it is `pixel` times as much, the width of a
+    /// pixel for its height.
+    pub fn scale(&self, comp: [u32; 2], pixel: f32, avail: egui::Vec2, ppp: f32) -> f32 {
         match self.zoom {
             Some(z) => z / ppp,
             None => {
                 let margin = 24.0;
-                let sx = (avail.x - margin).max(16.0) / comp[0].max(1) as f32;
+                let sx = (avail.x - margin).max(16.0) / (comp[0].max(1) as f32 * pixel);
                 let sy = (avail.y - margin).max(16.0) / comp[1].max(1) as f32;
                 sx.min(sy)
             }
@@ -547,8 +548,8 @@ impl View {
     }
 
     /// The zoom on screen, as a fraction of 100 %.
-    pub fn zoom_of(&self, comp: [u32; 2], avail: egui::Vec2, ppp: f32) -> f32 {
-        self.scale(comp, avail, ppp) * ppp
+    pub fn zoom_of(&self, comp: [u32; 2], pixel: f32, avail: egui::Vec2, ppp: f32) -> f32 {
+        self.scale(comp, pixel, avail, ppp) * ppp
     }
 
     /// Next zoom step in or out from the current zoom.
@@ -649,7 +650,7 @@ mod tests {
     #[test]
     fn fit_fills_the_panel() {
         let v = View::default();
-        let s = v.scale([1920, 1080], egui::vec2(984.0, 600.0), 2.0);
+        let s = v.scale([1920, 1080], 1.0, egui::vec2(984.0, 600.0), 2.0);
         assert!((s - 0.5).abs() < 1e-3, "{s}");
     }
 }
