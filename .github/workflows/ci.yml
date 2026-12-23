@@ -50,12 +50,14 @@ jobs:
     if: needs.start.outputs.new == 'true'
     timeout-minutes: 60
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    # GitHub may find no machine of one kind for a quarter of an hour and give the job up;
+    # started again (retry.yml), it asks for the other kind, if there is one.
+    runs-on: ${{ matrix.other && contains('24', github.run_attempt) && matrix.other || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS ARM, os: macos-15, wgpu_backend: metal }
+          - { name: macOS ARM, os: macos-26, other: macos-15, wgpu_backend: metal }
           - { name: macOS Intel, os: macos-15-intel, wgpu_backend: metal }
           - { name: Windows x64, os: windows-2025, wgpu_backend: dx12 }
           - { name: Linux x64, os: ubuntu-24.04, wgpu_backend: vulkan }
