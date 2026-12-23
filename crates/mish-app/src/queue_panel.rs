@@ -8,26 +8,27 @@ use crate::theme::LEMON;
 use crate::widgets::{self, ROW};
 use egui::{Align2, CornerRadius, FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_core::Project;
+use mish_export::Unfit;
 
 pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
     let p = widgets::palette(ui);
     ui.horizontal(|ui| {
-        let queued = q.items.iter().any(|i| i.state == State::Queued);
+        let ready = project.filter(|p| q.can_start(p));
         if q.rendering() {
             if ui.button(tr("rq-stop")).clicked() {
                 q.stop();
             }
         } else {
-            let render = egui::Button::new(egui::RichText::new(tr("rq-render")).color(if queued {
-                egui::Color32::BLACK
-            } else {
-                p.text_faint
-            }))
-            .fill(if queued { LEMON } else { p.raised });
-            if ui
-                .add_enabled(queued && project.is_some(), render)
-                .clicked()
-                && let Some(project) = project
+            let render = egui::Button::new(egui::RichText::new(tr("rq-render")).color(
+                if ready.is_some() {
+                    egui::Color32::BLACK
+                } else {
+                    p.text_faint
+                },
+            ))
+            .fill(if ready.is_some() { LEMON } else { p.raised });
+            if ui.add_enabled(ready.is_some(), render).clicked()
+                && let Some(project) = ready
             {
                 q.start(project);
             }
@@ -161,7 +162,12 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                         );
                     }
                     state => {
+                        let unfit = project.and_then(|p| item.unfit(p));
                         let (text, color) = match state {
+                            State::Queued if let Some(Unfit::OddSides(w, h)) = unfit => {
+                                let sides = [("w", w.into()), ("h", h.into())];
+                                (trf("rq-odd-sides", &sides), p.error)
+                            }
                             State::Queued => (tr("rq-queued").to_owned(), p.text_dim),
                             State::Rendering { .. } => (tr("rq-starting").to_owned(), p.text_dim),
                             State::Done(what) => {

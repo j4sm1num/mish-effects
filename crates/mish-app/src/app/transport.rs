@@ -4,7 +4,7 @@
 use super::MishApp;
 use crate::actions::Action;
 use crate::i18n::trf;
-use crate::playback::Playback;
+use crate::playback::{Options, Playback};
 
 impl MishApp {
     pub(super) fn toggle_play(&mut self) {
@@ -21,18 +21,30 @@ impl MishApp {
         let fr = c.settings.frame_rate;
         let from = fr.frame_to_time(self.times.get(&id).copied().unwrap_or(0));
         let opts = self.settings.preview;
-        let range = opts.range.of(c.work_area, c.settings.duration, from);
-        let pb = Playback::start(p, id, from, range, opts.sound);
-        if let Some(why) = &pb.silent_because {
-            self.notice = Some(trf("status-no-sound", &[("why", why.clone().into())]));
-        }
+        let o = Options {
+            range: opts.range.of(c.work_area, c.settings.duration, from),
+            repeat: opts.repeat,
+            sound: opts.sound,
+        };
+        self.playback = Some(Playback::start(p, id, from, o));
         self.played_revision = s.doc.revision();
-        self.playback = Some(pb);
+        self.say_no_sound();
     }
 
-    /// Move the playhead with the sound; start over at the end of the work area.
+    /// Say why playback is silent, if it is not meant to be.
+    fn say_no_sound(&mut self) {
+        let why = self
+            .playback
+            .as_ref()
+            .and_then(|p| p.silent_because.clone());
+        if let Some(why) = why {
+            self.notice = Some(trf("status-no-sound", &[("why", why.into())]));
+        }
+    }
+
+    /// Move the playhead with the sound, until the end if it is not to start over.
     pub(super) fn follow_playback(&mut self, ctx: &egui::Context) {
-        let Some(pb) = &self.playback else {
+        let Some(pb) = &mut self.playback else {
             return;
         };
         let (Some(s), Some(id)) = (&self.session, self.active_comp) else {
@@ -49,33 +61,31 @@ impl MishApp {
             self.played_revision = s.doc.revision();
         }
         let opts = self.settings.preview;
-        let range = pb.range();
-        match pb.now() {
-            Some(Some(t)) => {
-                self.times.insert(id, fr.time_to_frame(t));
-                // Sound switched on or off: carry on from here.
-                if pb.sound != opts.sound {
-                    self.playback =
-                        Some(Playback::start(s.doc.project(), id, t, range, opts.sound));
-                }
-            }
-            Some(None) if opts.repeat => {
-                self.playback = Some(Playback::start(
-                    s.doc.project(),
-                    id,
-                    range[0],
-                    range,
-                    opts.sound,
-                ));
-            }
+        pb.set_repeat(opts.repeat);
+        let now = pb.now();
+        if now == Some(None) {
             // Played once: stay on the last frame.
-            Some(None) => {
-                let first = fr.time_to_frame(range[0]);
-                let last = (fr.time_to_frame(range[1]) - 1).max(first);
-                self.times.insert(id, last);
-                self.playback = None;
-            }
-            None => {}
+            let [first, end] = pb.options().range.map(|t| fr.time_to_frame(t));
+            self.times.insert(id, (end - 1).max(first));
+            self.playback = None;
+            ctx.request_repaint();
+            return;
+        }
+        if let Some(t) = now.flatten() {
+            self.times.insert(id, fr.time_to_frame(t));
+        }
+        let frame = self.times.get(&id).copied().unwrap_or(0);
+        let t = now.flatten().unwrap_or_else(|| fr.frame_to_time(frame));
+        if pb.sound != opts.sound {
+            // Sound switched on or off: carry on from here.
+            let o = Options {
+                sound: opts.sound,
+                ..pb.options()
+            };
+            *pb = Playback::start(s.doc.project(), id, t, o);
+            self.say_no_sound();
+        } else if pb.recover(t) {
+            self.say_no_sound();
         }
         ctx.request_repaint();
     }

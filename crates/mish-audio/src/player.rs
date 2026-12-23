@@ -10,17 +10,22 @@
 use crate::clock::{Clock, SystemTime};
 use crate::levels::Meters;
 use crate::mix::{Mixer, Pcm};
+use crate::track::{Track, Turn};
+use cpal::ErrorKind;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use mish_core::{Id, Project};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Samples mixed per step of the mixing thread.
 const BLOCK: usize = 1024;
 /// Ring size in stereo samples: about 170 ms at 48 kHz.
 const RING: usize = 8192;
+/// A device that asks for nothing for this long is gone, whether it says so or not.
+const SILENT: Duration = Duration::from_secs(1);
+/// The same for its very first request: some take their time to wake up.
+const WAKING: Duration = Duration::from_secs(4);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PlayError {
@@ -81,6 +86,20 @@ impl Device {
 pub struct Program {
     pub project: Arc<Project>,
     pub comp: Id,
+    /// Go round in these samples of the composition.
+    pub turn: Option<Turn>,
+}
+
+/// The device will not play any more. Other errors are passing: a buffer came late, or
+/// the system moved the stream to another output by itself.
+fn is_fatal(kind: ErrorKind) -> bool {
+    !matches!(
+        kind,
+        ErrorKind::Xrun
+            | ErrorKind::DeviceChanged
+            | ErrorKind::RealtimeDenied
+            | ErrorKind::DeviceBusy
+    )
 }
 
 pub struct Player {
@@ -88,9 +107,11 @@ pub struct Player {
     clock: Arc<Clock>,
     meters: Arc<Meters>,
     program: Arc<Mutex<Program>>,
-    stop: Arc<AtomicBool>,
+    _stop: Stopper,
     underruns: Arc<AtomicU64>,
-    mixer: Option<JoinHandle<()>>,
+    track: Arc<Track>,
+    lost: Arc<AtomicBool>,
+    started: Instant,
 }
 
 impl std::fmt::Debug for Player {
@@ -119,14 +140,21 @@ impl Player {
         let program = Arc::new(Mutex::new(program));
         let stop = Arc::new(AtomicBool::new(false));
         let underruns = Arc::new(AtomicU64::new(0));
+        // What is asked about is in the ring or in the device's own buffers.
+        let track = Arc::new(Track::new(from, i64::from(rate) * 4));
+        let lost = Arc::new(AtomicBool::new(false));
 
-        let thread = {
+        // Nobody waits for this thread: it may be reading a slow file when it is told to
+        // stop, and it owns all it uses.
+        {
             let program = program.clone();
             let stop = stop.clone();
+            let track = track.clone();
             std::thread::Builder::new()
                 .name("mish-audio-mix".into())
                 .spawn(move || {
-                    let mut pos = from;
+                    let mut played = 0;
+                    let mut known: Option<Arc<Project>> = None;
                     let mut block = vec![0.0f32; 2 * BLOCK];
                     while !stop.load(Ordering::Acquire) {
                         if tx.slots() < block.len() {
@@ -137,7 +165,13 @@ impl Player {
                             Ok(p) => p.clone(),
                             Err(_) => break,
                         };
-                        mixer.render(&p.project, p.comp, pos, &mut block, pcm.as_ref());
+                        if known.as_ref().is_none_or(|k| !Arc::ptr_eq(k, &p.project)) {
+                            pcm.follow(&p.project);
+                            known = Some(p.project.clone());
+                        }
+                        track.fill(played, p.turn, &mut block, |pos, part| {
+                            mixer.render(&p.project, p.comp, pos, part, pcm.as_ref());
+                        });
                         if let Ok(mut chunk) = tx.write_chunk(block.len()) {
                             let (a, b) = chunk.as_mut_slices();
                             let split = a.len();
@@ -145,17 +179,19 @@ impl Player {
                             b.copy_from_slice(&block[split..]);
                             chunk.commit_all();
                         }
-                        pos += BLOCK as i64;
+                        played += BLOCK as i64;
                     }
                 })
-                .map_err(|e| PlayError::Device(e.to_string()))?
-        };
+                .map_err(|e| PlayError::Device(e.to_string()))?;
+        }
+        // From here on, whatever goes wrong stops the thread.
+        let stopper = Stopper(stop);
 
         let cb_clock = clock.clone();
         let cb_meters = meters.clone();
         let cb_under = underruns.clone();
         let mut popped = 0i64;
-        let err_stop = stop.clone();
+        let err_lost = lost.clone();
         let config: cpal::StreamConfig = device.config.config();
         let stream = device
             .device
@@ -165,7 +201,7 @@ impl Player {
                     let ts = info.timestamp();
                     let latency = ts.playback.duration_since(ts.callback);
                     let frames = data.len() / channels;
-                    let first = from + popped;
+                    let first = popped;
                     let mut got = 0u64;
                     let (mut peak, mut sum) = ([0.0f32; 2], [0.0f32; 2]);
                     for f in data.chunks_exact_mut(channels) {
@@ -194,7 +230,11 @@ impl Player {
                     cb_clock.buffer(first, got, latency);
                     popped += got as i64;
                 },
-                move |_err| err_stop.store(true, Ordering::Release),
+                move |e| {
+                    if is_fatal(e.kind()) {
+                        err_lost.store(true, Ordering::Release);
+                    }
+                },
                 None,
             )
             .map_err(|e| PlayError::Device(e.to_string()))?;
@@ -206,13 +246,28 @@ impl Player {
             clock,
             meters,
             program,
-            stop,
+            _stop: stopper,
             underruns,
-            mixer: Some(thread),
+            track,
+            lost,
+            started: Instant::now(),
         })
     }
 
-    /// The master clock: which mix sample is being heard.
+    /// The composition sample being heard now, in fractions of one. `None` until the
+    /// device has started.
+    pub fn heard(&self) -> Option<f64> {
+        Some(self.track.comp_at(self.clock.heard()?))
+    }
+
+    /// The device is gone or has stopped asking for sound; the clock stands still.
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
+            || self.clock.silent_for() > SILENT
+            || !self.clock.is_running() && self.started.elapsed() > WAKING
+    }
+
+    /// The master clock: which sample since the start of playback is being heard.
     pub fn clock(&self) -> &Arc<Clock> {
         &self.clock
     }
@@ -234,12 +289,76 @@ impl Player {
     }
 }
 
-impl Drop for Player {
+/// Tells the mixing thread to end when playback does, or could not begin.
+struct Stopper(Arc<AtomicBool>);
+
+impl Drop for Stopper {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        self.clock.stop();
-        if let Some(t) = self.mixer.take() {
-            let _ = t.join();
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Counts the projects it is told about.
+    #[derive(Default)]
+    struct Told(AtomicU64);
+
+    impl Pcm for Told {
+        fn read(&self, _: Id, _: i64, out: &mut [f32]) -> bool {
+            out.fill(0.0);
+            false
+        }
+
+        fn follow(&self, _: &Project) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// With the sound card of this computer, if it has one. Nothing is heard.
+    #[test]
+    fn footage_is_told_of_every_new_project_once() {
+        let Ok(device) = Device::default_output() else {
+            eprintln!("skipping: no sound device");
+            return;
+        };
+        let program = || Program {
+            project: Arc::new(Project::new()),
+            comp: Id(1),
+            turn: None,
+        };
+        let told = Arc::new(Told::default());
+        let p = match Player::start(&device, program(), 0, told.clone()) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("skipping: {e}");
+                return;
+            }
+        };
+        let wait = |n: u64| {
+            let start = Instant::now();
+            while told.0.load(Ordering::SeqCst) < n && start.elapsed().as_secs() < 5 {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            // More blocks of the same project are mixed meanwhile.
+            std::thread::sleep(Duration::from_millis(60));
+            assert_eq!(told.0.load(Ordering::SeqCst), n);
+        };
+        wait(1);
+        p.set_program(program());
+        wait(2);
+        assert!(!p.is_lost());
+    }
+
+    #[test]
+    fn a_late_buffer_does_not_end_the_sound() {
+        for passing in [ErrorKind::Xrun, ErrorKind::DeviceChanged] {
+            assert!(!is_fatal(passing));
+        }
+        for end in [ErrorKind::DeviceNotAvailable, ErrorKind::StreamInvalidated] {
+            assert!(is_fatal(end));
         }
     }
 }

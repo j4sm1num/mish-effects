@@ -102,6 +102,16 @@ impl Clock {
         self.running.load(Ordering::Acquire)
     }
 
+    /// How long ago the device should have asked for more: it plays what it has and then
+    /// asks again. Zero while it keeps up, and before the first callback.
+    pub fn silent_for(&self) -> Duration {
+        let Some(a) = self.anchor.lock().ok().and_then(|a| *a) else {
+            return Duration::ZERO;
+        };
+        let played = Duration::from_secs_f64(a.len as f64 / f64::from(self.rate.max(1)));
+        self.time.now().saturating_sub(a.heard_at + played)
+    }
+
     /// The mix sample being heard now, in fractions of a sample. `None` before the first
     /// callback.
     pub fn heard(&self) -> Option<f64> {
@@ -208,5 +218,9 @@ mod tests {
         c.buffer(48_000, 480, Duration::from_millis(10));
         t.set(5.0);
         assert_eq!(c.heard(), Some(48_480.0));
+        // Ten milliseconds until it is heard, and ten of sound.
+        assert_eq!(c.silent_for(), Duration::from_millis(3980));
+        c.buffer(48_480, 480, Duration::from_millis(10));
+        assert_eq!(c.silent_for(), Duration::ZERO);
     }
 }

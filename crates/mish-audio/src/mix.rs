@@ -29,6 +29,10 @@ pub trait Pcm {
     /// source sample `start` (sample 0 is source time 0). Silence where there is no sound.
     /// Returns `false` when the item has no sound at all.
     fn read(&self, item: Id, start: i64, out: &mut [f32]) -> bool;
+
+    /// The project has changed: footage may be new, another file, or gone. Called on the
+    /// thread that reads.
+    fn follow(&self, _project: &Project) {}
 }
 
 /// No footage sound (tests, silent previews).

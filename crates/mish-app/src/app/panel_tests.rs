@@ -7,9 +7,12 @@
 use super::handle_tests::{BOX, Bench, COMP, OTHER, solid, the_box};
 use super::viewer_tests::{gpu, shown_key, wait};
 use crate::panels::Panel;
+use crate::queue::Preset;
 use egui::{Key, Modifiers, Vec2};
 use egui_kittest::kittest::Queryable as _;
+use mish_core::command::Command;
 use mish_core::layer::{Layer, props};
+use mish_core::project::CompSettings;
 use mish_core::property::path;
 use mish_core::{Id, Value};
 use std::time::Duration;
@@ -22,6 +25,19 @@ impl Bench {
         let dock = &mut self.h.state_mut().dock;
         let tab = dock.find_tab(&p).expect("the panel is in the window");
         dock.set_active_tab(tab).expect("the tab opens");
+        self.h.run_steps(2);
+    }
+
+    /// Change the settings of the composition.
+    fn edit_comp(&mut self, change: impl FnOnce(&mut CompSettings)) {
+        let s = self.h.state_mut().session.as_mut().expect("open");
+        let mut settings = s.doc.project().comp(COMP).expect("there").settings.clone();
+        change(&mut settings);
+        let c = Command::SetCompSettings {
+            comp: COMP,
+            settings,
+        };
+        s.apply_in(c, None);
         self.h.run_steps(2);
     }
 
@@ -148,4 +164,34 @@ fn preview_sets_the_resolution_and_plays_once() {
     let stopped = wait(&mut b.h, limit, |a| a.playback.is_none());
     assert!(stopped, "stops at the end of the work area");
     assert_eq!(b.h.state().times.get(&COMP), Some(&49), "on the last frame");
+}
+
+#[test]
+fn a_film_of_odd_sides_is_not_offered_for_rendering() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(vec![(BOX, the_box())]);
+    b.edit_comp(|s| s.width = 641);
+    b.show(Panel::RenderQueue);
+    let add = |b: &mut Bench, file: &str| {
+        let q = &mut b.h.state_mut().queue;
+        q.add(COMP, file.into(), file.into(), [0, 10]);
+        b.h.run_steps(2);
+    };
+    let can = |b: &Bench| {
+        let a = b.h.state();
+        let p = a.session.as_ref().expect("open").doc.project();
+        a.queue.can_start(p)
+    };
+    add(&mut b, "a.mp4");
+    assert!(!can(&b), "H.264 needs even sides");
+    b.press("Render");
+    assert!(!b.h.state().queue.rendering());
+    // Another format will do, and so will another size.
+    b.h.state_mut().queue.items[0].preset = Preset::ProRes422Hq;
+    assert!(can(&b));
+    b.h.state_mut().queue.items[0].preset = Preset::H264;
+    b.edit_comp(|s| s.width = 640);
+    assert!(can(&b));
 }

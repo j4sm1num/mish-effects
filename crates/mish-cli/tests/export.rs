@@ -489,3 +489,93 @@ fn exported_video_says_the_shape_of_its_pixels() {
         assert_eq!(said.trim(), "16:11", "{file}");
     }
 }
+
+/// A film that is there is replaced only by a whole one, and a film that cannot be written
+/// is refused before anything is touched.
+#[test]
+fn an_export_that_does_not_finish_leaves_the_old_file_alone() {
+    use mish_export::{Export, Kind, STOPPED};
+    use mish_media::proto::VideoCodec;
+    if !have_tools() {
+        return;
+    }
+    let engine = mish_render::Engine::new(
+        mish_gpu::AdapterChoice::Auto,
+        std::sync::Arc::new(mish_color::Ocio::new()),
+    );
+    let mut engine = match engine {
+        Ok(e) => e,
+        Err(e) => {
+            let required = std::env::var("MISH_REQUIRE_GPU").as_deref() == Ok("1");
+            assert!(!required, "MISH_REQUIRE_GPU=1 but {e}");
+            eprintln!("skipping: {e}");
+            return;
+        }
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli-export-part");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut doc = mish_core::Doc::new(Project::new());
+    for (id, width) in [(1, 320), (2, 321)] {
+        doc.apply(Command::AddComp {
+            id: mish_core::Id(id),
+            name: format!("{width}"),
+            parent: None,
+            settings: CompSettings {
+                width,
+                height: 240,
+                pixel_aspect: [1, 1],
+                frame_rate: FrameRate::FPS_25,
+                duration: Time(FLICKS_PER_SECOND),
+                start_time: Time::ZERO,
+                background: [0.2, 0.4, 0.6],
+                motion_blur: MotionBlur::default(),
+            },
+        })
+        .unwrap();
+    }
+    let mut export = |comp: u64, kind: Kind, out: &Path, stop_at: i64| {
+        let x = Export {
+            kind,
+            from: 0,
+            to: 25,
+            hardware: false,
+            audio: None,
+            allow_missing: false,
+        };
+        let mut go = |done: i64, _| done < stop_at;
+        let comp = mish_core::Id(comp);
+        mish_export::export(&mut engine, doc.project(), comp, out, &x, &mut go)
+    };
+    let h264 = Kind::Movie(VideoCodec::H264);
+    let film = dir.join("film.mp4");
+    let old = b"the old film";
+    std::fs::write(&film, old).unwrap();
+
+    let e = export(2, h264, &film, 100).unwrap_err();
+    assert!(e.contains("321") && e.contains("even"), "{e}");
+    assert_eq!(export(1, h264, &film, 10).unwrap_err(), STOPPED);
+    // There is no such folder: the encoder fails.
+    assert!(export(1, h264, &dir.join("none").join("film.mp4"), 100).is_err());
+    assert_eq!(std::fs::read(&film).unwrap(), old);
+    let names = || std::fs::read_dir(&dir).unwrap().count();
+    assert_eq!(names(), 1, "nothing is left beside it");
+
+    export(1, h264, &film, 100).expect("whole");
+    assert_eq!(decoded_frames(&film), 25);
+
+    // With no film there, the beginning of one is kept, and nothing at all is not.
+    let short = dir.join("short.mp4");
+    assert_eq!(export(1, h264, &short, 0).unwrap_err(), STOPPED);
+    assert!(!short.exists());
+    assert_eq!(export(1, h264, &short, 10).unwrap_err(), STOPPED);
+    assert_eq!(decoded_frames(&short), 10);
+    // Other kinds have no trouble with odd sides.
+    let mov = dir.join("odd.mov");
+    export(2, Kind::Movie(VideoCodec::ProRes422), &mov, 100).expect("odd sides");
+    assert_eq!(decoded_frames(&mov), 25);
+    let wav = dir.join("sound.wav");
+    assert_eq!(export(1, Kind::Wav, &wav, 0).unwrap_err(), STOPPED);
+    export(1, Kind::Wav, &wav, 100).expect("sound");
+    assert_eq!(names(), 4);
+}

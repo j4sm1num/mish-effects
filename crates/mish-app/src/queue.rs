@@ -3,9 +3,10 @@
 //! another on a background thread with a GPU device of its own, so the window stays
 //! responsive. Progress comes back frame by frame; a render can be stopped.
 
+use crate::i18n::tr;
 use crate::worker::Worker;
 use mish_core::{Id, Project};
-use mish_export::{Export, Kind};
+use mish_export::{Export, Kind, Unfit};
 use mish_media::proto::VideoCodec;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -106,11 +107,31 @@ pub struct Item {
     pub state: State,
 }
 
+impl Item {
+    /// Why it cannot be rendered as it is set, if so.
+    pub fn unfit(&self, project: &Project) -> Option<Unfit> {
+        self.preset.kind().unfit(project.comp(self.comp)?)
+    }
+}
+
 enum Msg {
     Started(u64),
     Progress(u64, i64, i64),
     Finished(u64, Result<String, String>),
     Idle,
+}
+
+/// Says that the render thread is done, also when it panics.
+struct Leaving {
+    tx: Sender<Msg>,
+    ctx: egui::Context,
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Msg::Idle);
+        self.ctx.request_repaint();
+    }
 }
 
 struct Running {
@@ -161,24 +182,29 @@ impl Queue {
         self.worker.is_some()
     }
 
-    /// Render every queued item of `project`, in order.
+    /// Items that would be rendered now: queued, and able to be written as they are set.
+    fn ready(&self, project: &Project) -> impl Iterator<Item = &Item> {
+        self.items
+            .iter()
+            .filter(|i| i.state == State::Queued && i.unfit(project).is_none())
+    }
+
+    pub fn can_start(&self, project: &Project) -> bool {
+        self.ready(project).next().is_some()
+    }
+
+    /// Render every item of `project` that is ready, in order.
     pub fn start(&mut self, project: &Project) {
         if self.worker.is_some() {
             return;
         }
-        let jobs: Vec<Item> = self
-            .items
-            .iter()
-            .filter(|i| i.state == State::Queued)
-            .cloned()
-            .collect();
+        let jobs: Vec<Item> = self.ready(project).cloned().collect();
         if jobs.is_empty() {
             return;
         }
-        let stop = Arc::new(AtomicBool::new(false));
-        let (tx, ctx, flag) = (self.tx.clone(), self.ctx.clone(), stop.clone());
         let project = project.clone();
-        let spawned = Worker::spawn("mish-render-queue", move || {
+        let ids: Vec<u64> = jobs.iter().map(|j| j.id).collect();
+        let started = self.launch(move |tx, ctx, flag| {
             let engine = mish_render::Engine::new(
                 mish_gpu::AdapterChoice::Auto,
                 Arc::new(mish_color::Ocio::new()),
@@ -225,17 +251,35 @@ impl Queue {
                 let _ = tx.send(Msg::Finished(job.id, r));
                 ctx.request_repaint();
             }
-            // The device goes before the news: whoever hears it may exit.
-            drop(engine);
-            let _ = tx.send(Msg::Idle);
-            ctx.request_repaint();
         });
-        if let Ok(thread) = spawned {
-            self.worker = Some(Running {
-                stop,
-                _thread: thread,
-            });
+        if let Err(e) = started {
+            for id in ids {
+                self.set(id, State::Failed(e.to_string()));
+            }
         }
+    }
+
+    fn launch(
+        &mut self,
+        work: impl FnOnce(&Sender<Msg>, &egui::Context, &AtomicBool) + Send + 'static,
+    ) -> std::io::Result<()> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let leaving = Leaving {
+            tx: self.tx.clone(),
+            ctx: self.ctx.clone(),
+        };
+        let thread = Worker::spawn("mish-render-queue", move || {
+            // Dropped after everything the work owns, its device too: whoever hears the
+            // news may exit.
+            let leaving = leaving;
+            work(&leaving.tx, &leaving.ctx, &flag);
+        })?;
+        self.worker = Some(Running {
+            stop,
+            _thread: thread,
+        });
+        Ok(())
     }
 
     pub fn stop(&self) {
@@ -245,7 +289,6 @@ impl Queue {
     }
 
     /// Take the worker's news.
-    // FIXME: a render thread that panics sends no `Idle`, and the queue looks busy for ever.
     pub fn poll(&mut self) {
         for m in self.rx.try_iter().collect::<Vec<_>>() {
             match m {
@@ -256,7 +299,15 @@ impl Queue {
                     self.set(id, State::Stopped)
                 }
                 Msg::Finished(id, Err(e)) => self.set(id, State::Failed(e)),
-                Msg::Idle => self.worker = None,
+                Msg::Idle => {
+                    self.worker = None;
+                    // Begun and never finished: the thread panicked.
+                    for i in &mut self.items {
+                        if matches!(i.state, State::Rendering { .. }) {
+                            i.state = State::Failed(tr("rq-crashed").to_owned());
+                        }
+                    }
+                }
             }
         }
     }
@@ -298,6 +349,31 @@ fn numbered(out: &std::path::Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wait(q: &mut Queue) {
+        let start = std::time::Instant::now();
+        while q.rendering() && start.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            q.poll();
+        }
+        assert!(!q.rendering(), "the queue is free again");
+    }
+
+    #[test]
+    fn a_render_that_panics_fails_and_frees_the_queue() {
+        let mut q = Queue::new(egui::Context::default());
+        let a = q.add(Id(1), "a".into(), "a.mp4".into(), [0, 10]);
+        q.add(Id(1), "b".into(), "b.mp4".into(), [0, 10]);
+        q.launch(move |tx, _, _| {
+            let _ = tx.send(Msg::Started(a));
+            let _ = tx.send(Msg::Progress(a, 3, 10));
+            panic!("a test of a render that panics");
+        })
+        .expect("thread");
+        wait(&mut q);
+        assert!(matches!(&q.items[0].state, State::Failed(why) if !why.is_empty()));
+        assert_eq!(q.items[1].state, State::Queued, "can be rendered next");
+    }
 
     #[test]
     fn presets_follow_file_names() {

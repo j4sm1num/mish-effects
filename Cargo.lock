@@ -2642,6 +2642,7 @@ dependencies = [
  "mish-core",
  "mish-media",
  "mish-render",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

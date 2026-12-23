@@ -176,6 +176,10 @@ impl FootageAudio {
 }
 
 impl Pcm for FootageAudio {
+    fn follow(&self, project: &Project) {
+        self.sync(project);
+    }
+
     fn read(&self, item: Id, start: i64, out: &mut [f32]) -> bool {
         out.fill(0.0);
         let Ok(mut g) = self.inner.lock() else {
