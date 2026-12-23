@@ -29,6 +29,10 @@ const CACHE_BYTES: usize = 1 << 30;
 /// Decode forward instead of seeking when the target is at most this many frames ahead
 /// and no keyframe lies in between.
 const MAX_FORWARD: u64 = 600;
+/// This close, decode forward over keyframes too. A seek empties the decoder, and a
+/// hardware one takes longer to start again than to decode these: film that plays would
+/// stop for a moment at every keyframe.
+const NEAR: u64 = 8;
 
 #[derive(Debug)]
 pub struct Fail {
@@ -568,12 +572,15 @@ impl Movie {
         let target = self.index.pts[n as usize];
         self.clock += 1;
         // A decoder that reaches the target by decoding forward, without a keyframe in
-        // between, saves a seek.
+        // between or from close by, saves a seek.
         let reach = self.decs.iter().position(|d| {
             d.last.is_some_and(|l| {
-                l < target
-                    && !self.index.key_between(l, target)
-                    && self.index.frame_of(l).is_some_and(|i| n - i <= MAX_FORWARD)
+                let far = if self.index.key_between(l, target) {
+                    NEAR
+                } else {
+                    MAX_FORWARD
+                };
+                l < target && self.index.frame_of(l).is_some_and(|i| n - i <= far)
             })
         });
         let (di, seek) = match reach {
@@ -1022,6 +1029,44 @@ mod tests {
         let pts = [0, 512, 1024, 2048, 2560];
         let (_, times) = timing(&pts, ff::Rational(1, 12800), ff::Rational(25, 1));
         assert_eq!(times.unwrap()[3], 0.16);
+    }
+
+    /// Film that plays is read by one decoder from end to end, keyframes or not, and shows
+    /// what a decoder that seeks for every frame shows.
+    #[test]
+    fn playing_over_keyframes_does_not_seek() {
+        let clip = std::env::current_exe()
+            .unwrap()
+            .with_file_name("keyframes.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+            .arg("testsrc2=s=160x120:r=25:d=2")
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "10"])
+            .arg(&clip)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            assert!(
+                std::env::var("MISH_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+                "ffmpeg is missing"
+            );
+            return;
+        }
+        let open = || Movie::open(&clip, false).unwrap().expect("a movie");
+        let (mut plays, mut jumps) = (open(), open());
+        assert!(plays.index.keys.len() >= 5, "{:?}", plays.index.keys);
+        let played: Vec<Frame> = (0..50).map(|n| plays.frame(n).unwrap()).collect();
+        assert_eq!(plays.decs.len(), 1, "a second decoder was started");
+        for n in (0..50).rev() {
+            let f = jumps.frame(n).unwrap();
+            assert_eq!(f.desc.index, n);
+            assert!(f.data == played[n as usize].data, "frame {n}");
+        }
+        // Skipping frames, as a viewer that is late does, is still playing.
+        let mut skips = open();
+        for n in (0..50).step_by(NEAR as usize) {
+            assert!(skips.frame(n).unwrap().data == played[n as usize].data);
+        }
+        assert_eq!(skips.decs.len(), 1, "a second decoder was started");
     }
 
     fn rate(r: [u32; 2]) -> f64 {
