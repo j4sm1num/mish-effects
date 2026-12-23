@@ -209,6 +209,9 @@ pub struct FootagePlan {
 pub struct LayerPlan {
     pub key: u64,
     pub layer: Id,
+    /// The layer of the composition this plan is in. It differs for the layers of a
+    /// collapsed composition: there it is the layer that holds them.
+    pub row: Id,
     pub source: SourcePlan,
     pub samples: Vec<Sample>,
     /// What the layer's masks leave of it.
@@ -559,7 +562,10 @@ fn plan_layers(
         {
             continue;
         }
-        ops.extend(plan_layer(ctx, comp, id, layer, outer, depth)?);
+        for mut op in plan_layer(ctx, comp, id, layer, outer, depth)? {
+            op.row = id;
+            ops.push(op);
+        }
     }
     Ok(ops)
 }
@@ -881,6 +887,7 @@ fn plan_layer_body(
     let mut p = LayerPlan {
         key: 0,
         layer: id,
+        row: id,
         source,
         samples,
         masks,
@@ -898,6 +905,7 @@ impl LayerPlan {
         let mut p = LayerPlan {
             key: 0,
             layer,
+            row: layer,
             source: SourcePlan::Group(plans),
             samples: vec![Sample {
                 inv: AFFINE_ID,

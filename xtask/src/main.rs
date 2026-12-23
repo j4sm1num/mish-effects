@@ -2,6 +2,7 @@
 //! `cargo xtask <task>`: repository automation. Run `cargo xtask help`.
 #![forbid(unsafe_code)]
 
+mod bench;
 mod icons;
 mod layers;
 mod package;
@@ -20,6 +21,8 @@ cargo xtask <task>
   parity    count docs/PARITY.md statuses and update its summary block
   fidelity  render tools/ae-reference/scenes.json in MISH and compare with After Effects
             renders: cargo xtask fidelity [<folder with EXR renders>] (docs/FIDELITY.md)
+  bench     time the scenes of benches/scenes and write docs/BENCH.md; with --check, compare
+            with what was written for this machine and fail if it is 10 % slower
   package   installers for this system in out/package (docs/PACKAGING.md)
   sources   the source of the libraries in installers, for a release:
             cargo xtask sources <...-library-recipes.tar.gz>... (docs/PACKAGING.md)
@@ -38,6 +41,7 @@ fn main() -> ExitCode {
         "package" => package::run(&root()),
         "sources" => package::sources::fetch(&root(), &args[1..]),
         "fidelity" => fidelity(&args[1..]),
+        "bench" => bench::run(&root(), &args[1..]),
         "help" | "-h" | "--help" => {
             println!("{HELP}");
             Ok(())

@@ -14,6 +14,7 @@ pub mod engine;
 pub mod footage;
 pub mod frames;
 pub mod plan;
+pub mod profile;
 pub mod vector;
 
 pub use engine::{
@@ -23,3 +24,4 @@ pub use engine::{
 pub use footage::FootageMedia;
 pub use frames::{Frames, Picture, Place, Stamps, frame_key};
 pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan, region_pixels, text_style};
+pub use profile::{LayerTime, Profile};

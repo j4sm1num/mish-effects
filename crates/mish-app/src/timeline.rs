@@ -190,6 +190,8 @@ pub struct Ctx<'a> {
     pub run: &'a mut Option<Action>,
     /// The frames that need not be drawn again.
     pub cached: &'a [crate::cache_bar::Mark],
+    /// How long the layers take.
+    pub times: crate::profiler::Times<'a>,
 }
 
 impl Ctx<'_> {

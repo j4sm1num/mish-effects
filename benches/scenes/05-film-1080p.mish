@@ -1,0 +1,1416 @@
+{
+  "schema": 7,
+  "project": {
+    "next_id": 8,
+    "settings": {
+      "bit_depth": "eight",
+      "working_space": null,
+      "linear_blending": false
+    },
+    "items": {
+      "1": {
+        "name": "Main",
+        "parent": null,
+        "kind": {
+          "type": "comp",
+          "settings": {
+            "width": 1920,
+            "height": 1080,
+            "pixel_aspect": [
+              1,
+              1
+            ],
+            "frame_rate": [
+              30,
+              1
+            ],
+            "duration": 2822400000,
+            "start_time": 0,
+            "background": [
+              0.05,
+              0.07,
+              0.09
+            ],
+            "motion_blur": {
+              "enabled": false,
+              "shutter_angle": 180.0,
+              "shutter_phase": -90.0,
+              "samples": 16
+            }
+          },
+          "layers": {
+            "3": {
+              "name": "Film",
+              "kind": {
+                "type": "footage",
+                "item": 2
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 2822400000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "props": {
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 100.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "4": {
+              "name": "Grade",
+              "kind": {
+                "type": "solid",
+                "color": [
+                  0.98,
+                  0.72,
+                  0.46,
+                  1.0
+                ],
+                "width": 1920,
+                "height": 1080
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 2822400000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "soft_light",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "props": {
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            960.0,
+                            540.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 45.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            960.0,
+                            540.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "5": {
+              "name": "Vignette",
+              "kind": {
+                "type": "solid",
+                "color": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "width": 1920,
+                "height": 1080
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 2822400000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "masks": [
+                {
+                  "id": 6,
+                  "name": "Mask",
+                  "mode": "add",
+                  "inverted": true,
+                  "locked": false,
+                  "label": 0
+                }
+              ],
+              "props": {
+                "masks": {
+                  "group": {
+                    "6": {
+                      "group": {
+                        "expansion": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 0.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "feather": {
+                          "prop": {
+                            "kind": "vec2",
+                            "spatial": false,
+                            "value": {
+                              "type": "vec2",
+                              "v": [
+                                260.0,
+                                260.0
+                              ]
+                            },
+                            "keys": []
+                          }
+                        },
+                        "opacity": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 100.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "path": {
+                          "prop": {
+                            "kind": "path",
+                            "spatial": false,
+                            "value": {
+                              "type": "path",
+                              "v": {
+                                "vertices": [
+                                  [
+                                    1860.0,
+                                    540.0
+                                  ],
+                                  [
+                                    1817.37,
+                                    1035.0
+                                  ],
+                                  [
+                                    1410.0,
+                                    1319.42
+                                  ],
+                                  [
+                                    960.0,
+                                    1530.0
+                                  ],
+                                  [
+                                    510.0,
+                                    1319.42
+                                  ],
+                                  [
+                                    102.63,
+                                    1035.0
+                                  ],
+                                  [
+                                    60.0,
+                                    540.0
+                                  ],
+                                  [
+                                    102.63,
+                                    45.0
+                                  ],
+                                  [
+                                    510.0,
+                                    -239.42
+                                  ],
+                                  [
+                                    960.0,
+                                    -450.0
+                                  ],
+                                  [
+                                    1410.0,
+                                    -239.42
+                                  ],
+                                  [
+                                    1817.37,
+                                    45.0
+                                  ]
+                                ],
+                                "in_tangents": [
+                                  [
+                                    0.0,
+                                    -153.0
+                                  ],
+                                  [
+                                    76.5,
+                                    -132.5
+                                  ],
+                                  [
+                                    132.5,
+                                    -76.5
+                                  ],
+                                  [
+                                    153.0,
+                                    -0.0
+                                  ],
+                                  [
+                                    132.5,
+                                    76.5
+                                  ],
+                                  [
+                                    76.5,
+                                    132.5
+                                  ],
+                                  [
+                                    0.0,
+                                    153.0
+                                  ],
+                                  [
+                                    -76.5,
+                                    132.5
+                                  ],
+                                  [
+                                    -132.5,
+                                    76.5
+                                  ],
+                                  [
+                                    -153.0,
+                                    0.0
+                                  ],
+                                  [
+                                    -132.5,
+                                    -76.5
+                                  ],
+                                  [
+                                    -76.5,
+                                    -132.5
+                                  ]
+                                ],
+                                "out_tangents": [
+                                  [
+                                    -0.0,
+                                    153.0
+                                  ],
+                                  [
+                                    -76.5,
+                                    132.5
+                                  ],
+                                  [
+                                    -132.5,
+                                    76.5
+                                  ],
+                                  [
+                                    -153.0,
+                                    0.0
+                                  ],
+                                  [
+                                    -132.5,
+                                    -76.5
+                                  ],
+                                  [
+                                    -76.5,
+                                    -132.5
+                                  ],
+                                  [
+                                    -0.0,
+                                    -153.0
+                                  ],
+                                  [
+                                    76.5,
+                                    -132.5
+                                  ],
+                                  [
+                                    132.5,
+                                    -76.5
+                                  ],
+                                  [
+                                    153.0,
+                                    -0.0
+                                  ],
+                                  [
+                                    132.5,
+                                    76.5
+                                  ],
+                                  [
+                                    76.5,
+                                    132.5
+                                  ]
+                                ],
+                                "closed": true
+                              }
+                            },
+                            "keys": [
+                              {
+                                "time": 0,
+                                "value": {
+                                  "type": "path",
+                                  "v": {
+                                    "vertices": [
+                                      [
+                                        1860.0,
+                                        540.0
+                                      ],
+                                      [
+                                        1817.37,
+                                        1035.0
+                                      ],
+                                      [
+                                        1410.0,
+                                        1319.42
+                                      ],
+                                      [
+                                        960.0,
+                                        1530.0
+                                      ],
+                                      [
+                                        510.0,
+                                        1319.42
+                                      ],
+                                      [
+                                        102.63,
+                                        1035.0
+                                      ],
+                                      [
+                                        60.0,
+                                        540.0
+                                      ],
+                                      [
+                                        102.63,
+                                        45.0
+                                      ],
+                                      [
+                                        510.0,
+                                        -239.42
+                                      ],
+                                      [
+                                        960.0,
+                                        -450.0
+                                      ],
+                                      [
+                                        1410.0,
+                                        -239.42
+                                      ],
+                                      [
+                                        1817.37,
+                                        45.0
+                                      ]
+                                    ],
+                                    "in_tangents": [
+                                      [
+                                        0.0,
+                                        -153.0
+                                      ],
+                                      [
+                                        76.5,
+                                        -132.5
+                                      ],
+                                      [
+                                        132.5,
+                                        -76.5
+                                      ],
+                                      [
+                                        153.0,
+                                        -0.0
+                                      ],
+                                      [
+                                        132.5,
+                                        76.5
+                                      ],
+                                      [
+                                        76.5,
+                                        132.5
+                                      ],
+                                      [
+                                        0.0,
+                                        153.0
+                                      ],
+                                      [
+                                        -76.5,
+                                        132.5
+                                      ],
+                                      [
+                                        -132.5,
+                                        76.5
+                                      ],
+                                      [
+                                        -153.0,
+                                        0.0
+                                      ],
+                                      [
+                                        -132.5,
+                                        -76.5
+                                      ],
+                                      [
+                                        -76.5,
+                                        -132.5
+                                      ]
+                                    ],
+                                    "out_tangents": [
+                                      [
+                                        -0.0,
+                                        153.0
+                                      ],
+                                      [
+                                        -76.5,
+                                        132.5
+                                      ],
+                                      [
+                                        -132.5,
+                                        76.5
+                                      ],
+                                      [
+                                        -153.0,
+                                        0.0
+                                      ],
+                                      [
+                                        -132.5,
+                                        -76.5
+                                      ],
+                                      [
+                                        -76.5,
+                                        -132.5
+                                      ],
+                                      [
+                                        -0.0,
+                                        -153.0
+                                      ],
+                                      [
+                                        76.5,
+                                        -132.5
+                                      ],
+                                      [
+                                        132.5,
+                                        -76.5
+                                      ],
+                                      [
+                                        153.0,
+                                        -0.0
+                                      ],
+                                      [
+                                        132.5,
+                                        76.5
+                                      ],
+                                      [
+                                        76.5,
+                                        132.5
+                                      ]
+                                    ],
+                                    "closed": true
+                                  }
+                                },
+                                "in_interp": "linear",
+                                "out_interp": "linear",
+                                "in_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "out_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "auto_bezier": false,
+                                "continuous": false,
+                                "roving": false,
+                                "spatial_in": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_out": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_auto": false
+                              },
+                              {
+                                "time": 2822400000,
+                                "value": {
+                                  "type": "path",
+                                  "v": {
+                                    "vertices": [
+                                      [
+                                        1720.0,
+                                        540.0
+                                      ],
+                                      [
+                                        1782.72,
+                                        1015.0
+                                      ],
+                                      [
+                                        1340.0,
+                                        1198.18
+                                      ],
+                                      [
+                                        960.0,
+                                        1490.0
+                                      ],
+                                      [
+                                        580.0,
+                                        1198.18
+                                      ],
+                                      [
+                                        137.28,
+                                        1015.0
+                                      ],
+                                      [
+                                        200.0,
+                                        540.0
+                                      ],
+                                      [
+                                        137.28,
+                                        65.0
+                                      ],
+                                      [
+                                        580.0,
+                                        -118.18
+                                      ],
+                                      [
+                                        960.0,
+                                        -410.0
+                                      ],
+                                      [
+                                        1340.0,
+                                        -118.18
+                                      ],
+                                      [
+                                        1782.72,
+                                        65.0
+                                      ]
+                                    ],
+                                    "in_tangents": [
+                                      [
+                                        0.0,
+                                        -129.2
+                                      ],
+                                      [
+                                        64.6,
+                                        -111.89
+                                      ],
+                                      [
+                                        111.89,
+                                        -64.6
+                                      ],
+                                      [
+                                        129.2,
+                                        -0.0
+                                      ],
+                                      [
+                                        111.89,
+                                        64.6
+                                      ],
+                                      [
+                                        64.6,
+                                        111.89
+                                      ],
+                                      [
+                                        0.0,
+                                        129.2
+                                      ],
+                                      [
+                                        -64.6,
+                                        111.89
+                                      ],
+                                      [
+                                        -111.89,
+                                        64.6
+                                      ],
+                                      [
+                                        -129.2,
+                                        0.0
+                                      ],
+                                      [
+                                        -111.89,
+                                        -64.6
+                                      ],
+                                      [
+                                        -64.6,
+                                        -111.89
+                                      ]
+                                    ],
+                                    "out_tangents": [
+                                      [
+                                        -0.0,
+                                        129.2
+                                      ],
+                                      [
+                                        -64.6,
+                                        111.89
+                                      ],
+                                      [
+                                        -111.89,
+                                        64.6
+                                      ],
+                                      [
+                                        -129.2,
+                                        0.0
+                                      ],
+                                      [
+                                        -111.89,
+                                        -64.6
+                                      ],
+                                      [
+                                        -64.6,
+                                        -111.89
+                                      ],
+                                      [
+                                        -0.0,
+                                        -129.2
+                                      ],
+                                      [
+                                        64.6,
+                                        -111.89
+                                      ],
+                                      [
+                                        111.89,
+                                        -64.6
+                                      ],
+                                      [
+                                        129.2,
+                                        -0.0
+                                      ],
+                                      [
+                                        111.89,
+                                        64.6
+                                      ],
+                                      [
+                                        64.6,
+                                        111.89
+                                      ]
+                                    ],
+                                    "closed": true
+                                  }
+                                },
+                                "in_interp": "linear",
+                                "out_interp": "linear",
+                                "in_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "out_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "auto_bezier": false,
+                                "continuous": false,
+                                "roving": false,
+                                "spatial_in": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_out": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_auto": false
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            960.0,
+                            540.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 100.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            960.0,
+                            540.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "7": {
+              "name": "Title",
+              "kind": {
+                "type": "text",
+                "text": "Somewhere in the north"
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 2822400000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "props": {
+                "text": {
+                  "group": {
+                    "fill_color": {
+                      "prop": {
+                        "kind": "color",
+                        "spatial": false,
+                        "value": {
+                          "type": "color",
+                          "v": [
+                            1.0,
+                            1.0,
+                            1.0,
+                            1.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "font": {
+                      "prop": {
+                        "kind": "text",
+                        "spatial": false,
+                        "value": {
+                          "type": "text",
+                          "v": "IBM Plex Sans SemiBold"
+                        },
+                        "keys": []
+                      }
+                    },
+                    "font_size": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 96.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "justify": {
+                      "prop": {
+                        "kind": "enum",
+                        "spatial": false,
+                        "value": {
+                          "type": "enum",
+                          "v": 0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "tracking": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                },
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 100.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": [
+                          {
+                            "time": 0,
+                            "value": {
+                              "type": "vec3",
+                              "v": [
+                                140.0,
+                                900.0,
+                                0.0
+                              ]
+                            },
+                            "in_interp": "linear",
+                            "out_interp": "linear",
+                            "in_ease": [
+                              {
+                                "speed": 0.0,
+                                "influence": 0.16666666666666666
+                              }
+                            ],
+                            "out_ease": [
+                              {
+                                "speed": 0.0,
+                                "influence": 0.16666666666666666
+                              }
+                            ],
+                            "auto_bezier": false,
+                            "continuous": false,
+                            "roving": false,
+                            "spatial_in": [
+                              0.0,
+                              0.0,
+                              0.0
+                            ],
+                            "spatial_out": [
+                              0.0,
+                              0.0,
+                              0.0
+                            ],
+                            "spatial_auto": false
+                          },
+                          {
+                            "time": 2822400000,
+                            "value": {
+                              "type": "vec3",
+                              "v": [
+                                220.0,
+                                900.0,
+                                0.0
+                              ]
+                            },
+                            "in_interp": "linear",
+                            "out_interp": "linear",
+                            "in_ease": [
+                              {
+                                "speed": 0.0,
+                                "influence": 0.16666666666666666
+                              }
+                            ],
+                            "out_ease": [
+                              {
+                                "speed": 0.0,
+                                "influence": 0.16666666666666666
+                              }
+                            ],
+                            "auto_bezier": false,
+                            "continuous": false,
+                            "roving": false,
+                            "spatial_in": [
+                              0.0,
+                              0.0,
+                              0.0
+                            ],
+                            "spatial_out": [
+                              0.0,
+                              0.0,
+                              0.0
+                            ],
+                            "spatial_auto": false
+                          }
+                        ]
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "order": [
+            7,
+            5,
+            4,
+            3
+          ],
+          "markers": [],
+          "work_area": [
+            0,
+            2822400000
+          ]
+        }
+      },
+      "2": {
+        "name": "film-1080p.mp4",
+        "parent": null,
+        "kind": {
+          "type": "footage",
+          "path": "media/film-1080p.mp4",
+          "sequence": null,
+          "frame_rate": null,
+          "alpha": "straight",
+          "pixel_aspect": [
+            1,
+            1
+          ],
+          "color_space": null,
+          "loops": 1,
+          "proxy": null,
+          "use_proxy": false,
+          "fields": "off",
+          "meta": {
+            "width": 1920,
+            "height": 1080,
+            "frames": 120,
+            "frame_rate": [
+              30,
+              1
+            ],
+            "duration": 2822400000,
+            "has_video": true,
+            "has_audio": false,
+            "still": false
+          }
+        }
+      }
+    }
+  }
+}

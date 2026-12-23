@@ -310,6 +310,10 @@ impl TabViewer for Panels<'_> {
                                 style: self.drawing.style,
                                 run: &mut run,
                                 cached: self.viewer.as_deref().map_or(&[], |v| v.marks(id)),
+                                times: self
+                                    .viewer
+                                    .as_deref()
+                                    .map_or_else(Default::default, |v| v.profiler.times(id)),
                             },
                         );
                         self.requests.extend(run.map(Request::Run));
@@ -558,6 +562,8 @@ impl Panels<'_> {
             v.base = base;
             v.request(s.doc.project(), key);
             let ahead = self.preview.ahead && !self.queue.rendering() && !v.adaptive.is_dragging();
+            let calm = !self.playing && !self.queue.rendering() && !v.adaptive.is_dragging();
+            v.measure(ui.ctx(), s.doc.project(), key, self.columns.times, calm);
             v.look_ahead(
                 s.doc.project(),
                 key,

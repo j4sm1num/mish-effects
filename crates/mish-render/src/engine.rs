@@ -14,6 +14,7 @@ pub use cache::DEFAULT_CACHE_BYTES;
 
 use crate::blend::BlendParams;
 use crate::plan::{CompPlan, Depth, FootagePlan, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
+use crate::profile::{Clock, Profile};
 use cache::Cache;
 use mish_color::{ColorEngine, Conversion, LutFormat};
 use mish_core::Id;
@@ -523,6 +524,8 @@ struct Run<'a> {
     /// Some footage could not be read. What is drawn from then on may lack it and is not
     /// kept: the plan's keys do not know, and the footage may be there next time.
     incomplete: bool,
+    /// Times the layers of the composition rendered, but not those inside them.
+    clock: Option<Clock>,
 }
 
 impl Engine {
@@ -819,6 +822,46 @@ impl Engine {
         media: &dyn Media,
         cancel: &CancelToken,
     ) -> Result<Frame, RenderError> {
+        self.render_timed(plan, media, cancel, None).map(|(f, _)| f)
+    }
+
+    /// Render a plan from nothing, layer by layer, and say how long each one took. Waits
+    /// for the graphics card, so this engine must not draw for a window.
+    pub fn profile(
+        &mut self,
+        plan: &CompPlan,
+        media: &dyn Media,
+        cancel: &CancelToken,
+    ) -> Result<Profile, RenderError> {
+        self.ensure_device()?;
+        self.cache.clear();
+        let idle = (0..3).map(|_| {
+            let start = std::time::Instant::now();
+            let enc = self.gpu.device.create_command_encoder(&Default::default());
+            self.finish(enc);
+            start.elapsed()
+        });
+        let clock = Clock::new(idle.min().unwrap_or_default());
+        let (frame, clock) = self.render_timed(plan, media, cancel, Some(clock))?;
+        let mut profile = clock.map(|c| c.profile).unwrap_or_default();
+        profile.complete = frame.complete;
+        Ok(profile)
+    }
+
+    /// Hand commands over and wait until they are done.
+    fn finish(&self, enc: wgpu::CommandEncoder) {
+        self.gpu.submit(enc.finish());
+        // A lost device is noticed with the next frame.
+        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
+    fn render_timed(
+        &mut self,
+        plan: &CompPlan,
+        media: &dyn Media,
+        cancel: &CancelToken,
+        clock: Option<Clock>,
+    ) -> Result<(Frame, Option<Clock>), RenderError> {
         self.ensure_device()?;
         let max = self.gpu.max_texture_side();
         if plan.width > max || plan.height > max {
@@ -837,6 +880,7 @@ impl Engine {
             media,
             cancel,
             incomplete: false,
+            clock,
         };
         let held = self.render_comp(plan, &mut run);
         // Also after a cancellation or an error: the cache already has the composites
@@ -845,14 +889,15 @@ impl Engine {
         let held = held?;
         let complete = !run.incomplete;
         let texture = held.tex().clone();
-        Ok(Frame {
+        let frame = Frame {
             texture,
             width: plan.width,
             height: plan.height,
             depth: plan.depth,
             key: plan.picture_key(),
             complete,
-        })
+        };
+        Ok((frame, run.clock))
     }
 
     /// The finished picture of a plan is in GPU memory: rendering it draws nothing.
@@ -909,6 +954,12 @@ impl Engine {
         if start < plan.ops.len() {
             self.stats.comps_rendered += 1;
         }
+        // Compositions in the layers do not see it.
+        let mut clock = run.clock.take();
+        if let Some(c) = &mut clock {
+            self.flush(run);
+            c.restart();
+        }
         for (i, op) in plan.ops.iter().enumerate().skip(start) {
             if run.cancel.is_cancelled() {
                 self.release(acc);
@@ -931,8 +982,18 @@ impl Engine {
                 self.cache.insert(keys[i + 1], t.clone(), work[i + 1]);
                 acc = Held::Shared(t);
             }
+            if let Some(c) = &mut clock {
+                c.lap(op.row, || self.flush(run));
+            }
         }
+        run.clock = clock;
         Ok(acc)
+    }
+
+    /// Have what is recorded so far done.
+    fn flush(&self, run: &mut Run<'_>) {
+        let next = self.gpu.device.create_command_encoder(&Default::default());
+        self.finish(std::mem::replace(&mut run.enc, next));
     }
 
     /// The layer drawn and matted on its own, in composition space.
@@ -1517,6 +1578,7 @@ impl Engine {
             media: &media,
             cancel: &cancel,
             incomplete: false,
+            clock: None,
         };
         self.convert_into(
             &frame.texture,
@@ -1620,6 +1682,7 @@ impl Engine {
             media: &media,
             cancel: &cancel,
             incomplete: false,
+            clock: None,
         };
         let out = self.blend_pass(p, &b, &l, m.as_ref(), working_format(depth), &mut run);
         self.gpu.submit(run.enc.finish());

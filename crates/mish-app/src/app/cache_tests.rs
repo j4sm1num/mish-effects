@@ -482,6 +482,73 @@ fn time_of_rendering_ahead() {
     }
 }
 
+/// Plays two seconds of 4K for a minute from the cache and prints how many frames were not
+/// shown in their time: `--ignored --nocapture`, in a release build.
+#[test]
+#[ignore = "takes a minute and prints numbers"]
+fn a_minute_of_4k_from_the_cache() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let dir = Dir::new("minute");
+    let setup = crate::wgpu_options().wgpu_setup;
+    let builder = Harness::builder().wgpu_setup(setup);
+    let mut s = session(3840, 2160);
+    let c = s.doc.project().comp(COMP).expect("comp");
+    let mut settings = c.settings.clone();
+    settings.frame_rate = FrameRate::FPS_30;
+    let comp = COMP;
+    s.apply_in(Command::SetCompSettings { comp, settings }, None);
+    let mut h = open(builder, s, &dir.0, true);
+    go(&mut h, 0);
+    let all = mark(0..60, Place::Memory);
+    assert!(wait(&mut h, LIMIT, |a| marks(a) == all));
+    h.key_press(egui::Key::Space);
+    h.step();
+    assert!(h.state().playback.is_some());
+    let start = Instant::now();
+    let (mut asked, mut missed, mut skipped) = (0, 0, 0);
+    let mut now: Option<(i64, bool)> = None;
+    let mut late = Vec::new();
+    let mut since = Instant::now();
+    while start.elapsed() < Duration::from_secs(60) {
+        h.step();
+        let a = h.state();
+        let wanted = a.times[&COMP];
+        let there = shown_key(a).is_some_and(|k| k.frame == wanted && k.downsample == 1);
+        match &mut now {
+            Some((f, seen)) if *f == wanted => {
+                if there && !*seen {
+                    *seen = true;
+                    late.push(since.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            _ => {
+                if let Some((f, seen)) = now {
+                    asked += 1;
+                    missed += i32::from(!seen);
+                    skipped += (wanted - f).rem_euclid(60) - 1;
+                }
+                since = Instant::now();
+                now = Some((wanted, there));
+                late.extend(there.then_some(0.0));
+            }
+        }
+        // As often as a screen of 120 Hz.
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    late.sort_by(f64::total_cmp);
+    let at = |q: f64| late[((late.len() - 1) as f64 * q) as usize];
+    let v = h.state().viewer.as_ref().expect("viewer");
+    println!("{}, {:?}", v.adapter(), v.cache().usage);
+    println!(
+        "{asked} frames asked for, {missed} not shown in time, {skipped} skipped; shown after median {:.1} ms, 99% {:.1} ms, longest {:.1} ms",
+        at(0.5),
+        at(0.99),
+        at(1.0)
+    );
+}
+
 /// Prints how long 4K frames take from being asked for to being shown: `--ignored
 /// --nocapture`, in a release build.
 #[test]

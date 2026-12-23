@@ -2,6 +2,7 @@
 //! `mish-cli`: render and control MISH Effects without a window.
 #![forbid(unsafe_code)]
 
+mod bench;
 mod fidelity;
 mod media;
 
@@ -21,6 +22,7 @@ usage:
                   [--allow-missing]
   mish-cli gpu-info [--software]
   mish-cli fidelity --scenes <scenes.json> [--renders <dir>] --out <dir> [--software]
+  mish-cli bench --scenes <folder> --out <report.json> [--software]
 
 resave reads a project of any supported schema and writes it in the current one.
 export codecs: h264, hevc (hardware encoder when available), prores422, prores422hq,
@@ -29,6 +31,7 @@ frame range defaults to the work area; --to is exclusive. Export stops if footag
 composition uses cannot be read, unless --allow-missing.
 fidelity renders the test scenes and compares them with After Effects renders (EXR) in
 --renders, if given; the report is <out>/report.html. See docs/FIDELITY.md.
+bench times the frames of every project in a folder. See benches/README.md.
 
 Exit codes: 0 ok, 1 error, 2 bad arguments.";
 
@@ -198,6 +201,22 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 .map_err(|e| err(format!("{}: {e}", out.display())))?;
             eprintln!("wrote {} ({w}x{h}, frame {frame})", out.display());
             Ok(())
+        }
+        "bench" => {
+            let o = parse(rest)?;
+            let need = |name: &str| Failure::Usage(format!("bench needs --{name}"));
+            let scenes = o.scenes.ok_or_else(|| need("scenes"))?;
+            let out = o.out.ok_or_else(|| need("out"))?;
+            let mut engine = mish_render::Engine::with_gpu(
+                gpu(o.software)?,
+                Box::new(|| Err(mish_gpu::GpuError::Lost)),
+                std::sync::Arc::new(mish_color::Ocio::new()),
+            );
+            let media =
+                mish_render::FootageMedia::new(mish_media::MediaClient::new().map_err(err)?);
+            let report = bench::run(&mut engine, &media, &scenes).map_err(err)?;
+            let text = serde_json::to_string_pretty(&report).map_err(err)?;
+            std::fs::write(&out, text + "\n").map_err(|e| err(format!("{}: {e}", out.display())))
         }
         "fidelity" => {
             let o = parse(rest)?;

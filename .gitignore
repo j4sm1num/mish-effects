@@ -13,3 +13,6 @@
 
 # After Effects renders for the fidelity report (made locally, not committed)
 /tools/ae-reference/renders/
+
+# Films of the benchmark scenes, made by `cargo xtask bench`.
+/benches/scenes/media/

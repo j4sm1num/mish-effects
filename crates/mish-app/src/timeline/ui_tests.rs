@@ -98,6 +98,7 @@ fn harness(w: World) -> Harness<'static, World> {
                         style: Default::default(),
                         run: &mut w.run,
                         cached: &[],
+                        times: Default::default(),
                     },
                 );
                 for (cmd, gesture) in edits {

@@ -306,6 +306,7 @@ pub(crate) mod tests {
         "dialog",
         "drop",
         "project",
+        "profile",
         "size",
         "solid",
         "unit",

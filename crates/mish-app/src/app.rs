@@ -75,6 +75,7 @@ pub const SHOWABLE: &[&str] = &[
     "unsaved",
     "graph",
     "speed",
+    "times",
     "character",
     "paragraph",
     "info",
@@ -170,6 +171,8 @@ mod flow_tests;
 #[cfg(test)]
 mod focus_tests;
 mod footage;
+#[cfg(test)]
+mod profiler_tests;
 pub(crate) use footage::size;
 #[cfg(test)]
 mod footage_tests;
@@ -225,7 +228,7 @@ impl MishApp {
             cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
         }
         // Screenshots are reproducible: no stored settings are read or written.
-        let settings = match cc.storage.filter(|_| launch.screenshot.is_none()) {
+        let mut settings = match cc.storage.filter(|_| launch.screenshot.is_none()) {
             Some(s) => Settings::load(s),
             None => Settings {
                 welcomed: true,
@@ -265,6 +268,8 @@ impl MishApp {
             st.graph.on = true;
             st.graph.speed = show == "speed";
         }
+        // `--show times`: how long the layers take.
+        let show_times = launch.show.as_deref() == Some("times");
         let mut times = HashMap::new();
         if let (Some(id), Some(f)) = (active_comp, launch.frame) {
             times.insert(id, f);
@@ -313,7 +318,7 @@ impl MishApp {
                 &[("n", 1i64.into())],
             )))),
             Some("unsaved") => Dialog::Unsaved(After::Quit),
-            Some("graph" | "speed") => Dialog::None,
+            Some("graph" | "speed" | "times") => Dialog::None,
             Some("footage") => launch.session.as_ref().map_or(Dialog::None, |s| {
                 let p = s.doc.project();
                 let first = p
@@ -345,6 +350,7 @@ impl MishApp {
             let dir = launch.cache.clone();
             Viewer::new(cc.egui_ctx.clone(), rs, media, settings.cache, dir, ahead)
         });
+        settings.columns.times |= show_times;
         let mut app = MishApp {
             dock,
             session: Some(

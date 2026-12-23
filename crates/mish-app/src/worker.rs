@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 const LIMIT: Duration = Duration::from_secs(5);
 
 /// A thread that is waited for when this is dropped. Tell it to stop first.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Worker(Option<JoinHandle<()>>);
 
 impl Worker {

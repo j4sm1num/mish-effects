@@ -16,7 +16,7 @@ pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>,
     let search = child.add(
         egui::TextEdit::singleline(&mut st.search)
             .hint_text(tr("timeline-search"))
-            .desired_width((rect.width() - 248.0).max(40.0)),
+            .desired_width((rect.width() - 274.0).max(40.0)),
     );
     child.spacing_mut().item_spacing.x = 2.0;
     crate::focus::name(&search, tr("timeline-search"));
@@ -81,6 +81,11 @@ pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>,
             "timeline-show-switches",
         ),
         (Icon::Blend, &mut cx.columns.modes, "timeline-show-modes"),
+        (
+            Icon::Stopwatch,
+            &mut cx.columns.times,
+            "timeline-show-times",
+        ),
     ] {
         if widgets::toggle(&mut child, icon, *on, tr(key)).clicked() {
             *on = !*on;

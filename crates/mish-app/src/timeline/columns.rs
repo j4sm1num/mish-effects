@@ -57,6 +57,8 @@ const NAME: f32 = 148.0;
 /// Width of the blending mode, the matte and the parent, each.
 const PICK: f32 = 84.0;
 const GAP: f32 = 4.0;
+/// Width of the time a layer takes.
+const TIME: f32 = 52.0;
 /// The name keeps this much when there is little room; columns give way.
 const NAME_MIN: f32 = 60.0;
 
@@ -67,17 +69,21 @@ pub(super) struct Layout {
     pub name: [f32; 2],
     switches: Option<f32>,
     modes: Option<f32>,
+    times: Option<f32>,
 }
 
 pub(super) fn layout(full: f32, c: &Columns) -> Layout {
     let switches = GAP + CELL * SECOND.len() as f32;
     let modes = GAP + PICK * 3.0;
     let mut wanted = NAME + c.names.max(NAME_MIN) + GAP;
-    for (on, w) in [(c.switches, switches), (c.modes, modes)] {
+    for (on, w) in [(c.switches, switches), (c.modes, modes), (c.times, TIME)] {
         wanted += if on { w } else { 0.0 };
     }
     let width = wanted.max(LIST).min(full * 0.6);
-    let mut end = width - GAP;
+    // The times are last and give way last: they are shown for a while, to look at them.
+    let timed = c.times && width - GAP - TIME - NAME >= NAME_MIN;
+    let right = if timed { width - TIME } else { width };
+    let mut end = right - GAP;
     let mut place = |on: bool, w: f32| {
         let fits = on && end - w - NAME >= NAME_MIN;
         fits.then(|| {
@@ -95,7 +101,8 @@ pub(super) fn layout(full: f32, c: &Columns) -> Layout {
         width,
         name: [NAME, name_end],
         switches: switches_at,
-        modes: modes_at.map(|_| width - GAP - PICK * 3.0),
+        modes: modes_at.map(|_| right - GAP - PICK * 3.0),
+        times: timed.then_some(right),
     }
 }
 
@@ -223,6 +230,10 @@ pub(super) fn cells(
             let r = cell(x + i as f32 * PICK, PICK - GAP);
             pick_ui(ui, st, cx, id, l, what, r);
         }
+    }
+    if let Some(x) = lay.times {
+        let key = egui::Id::unique(("tl-time", cx.comp_id, id));
+        crate::profiler::cell(ui, key, &l.name, id, &cx.times, cell(x, TIME - GAP));
     }
 }
 
@@ -425,19 +436,21 @@ mod tests {
         let all = Columns {
             switches: true,
             modes: true,
+            times: true,
             names: 134.0,
         };
         let l = layout(1400.0, &all);
         assert!(l.width > LIST && l.modes.is_some());
         assert_eq!(l.name[1] - l.name[0], 134.0);
         let (s, m) = (l.switches.expect("switches"), l.modes.expect("modes"));
-        assert!(l.name[1] < s && s < m && m < l.width);
+        let t = l.times.expect("times");
+        assert!(l.name[1] < s && s < m && m < t && t < l.width);
         // The usual list has the switches only.
         assert_eq!(layout(1400.0, &Columns::default()).width, LIST);
         // In a narrow panel the modes go first, then the switches.
         let l = layout(700.0, &all);
         assert!(l.switches.is_some() && l.modes.is_none());
-        let l = layout(400.0, &all);
+        let l = layout(420.0, &all);
         assert!(l.switches.is_none() && l.modes.is_none());
         assert!(l.name[1] - l.name[0] >= NAME_MIN);
     }

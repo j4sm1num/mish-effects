@@ -153,6 +153,7 @@ pub struct Viewer {
     pub error: Option<String>,
     bar: CacheBar,
     pub adaptive: Adaptive,
+    pub profiler: crate::profiler::Profiler,
     /// The resolution without dragging.
     pub base: u32,
     /// Frames whose drawing is being timed: milliseconds and their resolution.
@@ -303,6 +304,7 @@ impl Viewer {
             error,
             bar,
             adaptive: Adaptive::default(),
+            profiler: Default::default(),
             base: 1,
             times: mpsc::channel(),
             timing: 0,
@@ -393,7 +395,7 @@ impl Viewer {
         let c = project.comp(key.comp);
         // First the frame on screen. Without memory there is nowhere to put the others.
         let room = self.keeper.frames.memory_limit() > 0;
-        let on = on && room && (playing || !self.busy());
+        let on = on && room && (playing || !self.busy()) && !self.profiler.is_busy();
         a.aim(
             project,
             c.filter(|_| on).map(|c| {
@@ -407,6 +409,32 @@ impl Viewer {
                 }
             }),
         );
+    }
+
+    /// Measure the layers of the frame on screen, if they are to be shown.
+    pub fn measure(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        key: FrameKey,
+        shown: bool,
+        calm: bool,
+    ) {
+        if !shown {
+            self.profiler.stop();
+            return;
+        }
+        // A frame in a drag may be a coarse one.
+        let key = FrameKey {
+            downsample: self.base,
+            ..key
+        };
+        self.profiler.ask(ctx, project, calm.then_some(key));
+    }
+
+    /// A frame is being drawn or its layers are being measured.
+    pub fn working(&self) -> bool {
+        self.busy() || self.profiler.is_busy()
     }
 
     /// Time a frame until the graphics card is done with it.
@@ -432,6 +460,7 @@ impl Viewer {
             self.adaptive.drawn(ms, downsample, self.base);
         }
         self.bar.poll();
+        self.profiler.poll();
         let mut newest = None;
         for news in self.news.try_iter() {
             match news {
@@ -662,6 +691,7 @@ impl Drop for Viewer {
         self.pending.cancel();
         self.jobs = None;
         self.ahead = None;
+        self.profiler.stop();
         self.thread = None;
         for s in [self.shown.take(), self.snapshot.take()]
             .into_iter()

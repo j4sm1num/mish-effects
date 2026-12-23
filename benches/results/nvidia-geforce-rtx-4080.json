@@ -1,0 +1,230 @@
+{
+  "adapter": "NVIDIA GeForce RTX 4080",
+  "backend": "Vulkan",
+  "driver": "NVIDIA 621.47",
+  "scenes": [
+    {
+      "name": "01-opener",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 8,
+      "frame": {
+        "median": 1.6,
+        "worst": 7.89
+      },
+      "edit_top": {
+        "median": 0.47,
+        "worst": 6.75
+      },
+      "edit_bottom": {
+        "median": 1.71,
+        "worst": 8.09
+      },
+      "slowest": "Title",
+      "slowest_ms": 0.83
+    },
+    {
+      "name": "02-titles",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 3,
+      "frame": {
+        "median": 8.95,
+        "worst": 15.56
+      },
+      "edit_top": {
+        "median": 0.5,
+        "worst": 6.3
+      },
+      "edit_bottom": {
+        "median": 9.08,
+        "worst": 14.74
+      },
+      "slowest": "Credits",
+      "slowest_ms": 8.14
+    },
+    {
+      "name": "03-ten-layers",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 10,
+      "frame": {
+        "median": 0.93,
+        "worst": 6.81
+      },
+      "edit_top": {
+        "median": 0.32,
+        "worst": 6.19
+      },
+      "edit_bottom": {
+        "median": 1.04,
+        "worst": 6.79
+      },
+      "slowest": "Layer 3",
+      "slowest_ms": 0.16
+    },
+    {
+      "name": "04-twenty-layers",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 20,
+      "frame": {
+        "median": 1.85,
+        "worst": 7.35
+      },
+      "edit_top": {
+        "median": 0.43,
+        "worst": 6.47
+      },
+      "edit_bottom": {
+        "median": 1.87,
+        "worst": 12.53
+      },
+      "slowest": "Layer 13",
+      "slowest_ms": 0.17
+    },
+    {
+      "name": "05-film-1080p",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 4,
+      "frame": {
+        "median": 10.73,
+        "worst": 95.22
+      },
+      "edit_top": {
+        "median": 0.74,
+        "worst": 8.27
+      },
+      "edit_bottom": {
+        "median": 3.44,
+        "worst": 10.43
+      },
+      "slowest": "Film",
+      "slowest_ms": 9.09
+    },
+    {
+      "name": "06-film-4k",
+      "size": [
+        3840,
+        2160
+      ],
+      "layers": 4,
+      "frame": {
+        "median": 81.34,
+        "worst": 302.41
+      },
+      "edit_top": {
+        "median": 2.9,
+        "worst": 11.04
+      },
+      "edit_bottom": {
+        "median": 42.16,
+        "worst": 45.8
+      },
+      "slowest": "Film",
+      "slowest_ms": 34.82
+    },
+    {
+      "name": "07-nested",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 3,
+      "frame": {
+        "median": 6.46,
+        "worst": 14.89
+      },
+      "edit_top": {
+        "median": 1.17,
+        "worst": 9.18
+      },
+      "edit_bottom": {
+        "median": 1.84,
+        "worst": 10.12
+      },
+      "slowest": "Wall 1",
+      "slowest_ms": 4.16
+    },
+    {
+      "name": "08-motion-blur",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 11,
+      "frame": {
+        "median": 5.96,
+        "worst": 15.39
+      },
+      "edit_top": {
+        "median": 1.23,
+        "worst": 9.2
+      },
+      "edit_bottom": {
+        "median": 4.86,
+        "worst": 12.54
+      },
+      "slowest": "Layer 7",
+      "slowest_ms": 0.45
+    },
+    {
+      "name": "09-shapes",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 6,
+      "frame": {
+        "median": 11.03,
+        "worst": 17.23
+      },
+      "edit_top": {
+        "median": 0.59,
+        "worst": 0.73
+      },
+      "edit_bottom": {
+        "median": 6.49,
+        "worst": 27.25
+      },
+      "slowest": "Wheel",
+      "slowest_ms": 8.71
+    },
+    {
+      "name": "10-mattes-aces",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 10,
+      "frame": {
+        "median": 10.94,
+        "worst": 26.35
+      },
+      "edit_top": {
+        "median": 1.11,
+        "worst": 10.1
+      },
+      "edit_bottom": {
+        "median": 6.94,
+        "worst": 15.39
+      },
+      "slowest": "Shine",
+      "slowest_ms": 3.65
+    }
+  ],
+  "date": "23.12.2026",
+  "cpu": "AMD Ryzen 7 7700 8-Core Processor",
+  "system": "Windows 10.0.26300.10251"
+}

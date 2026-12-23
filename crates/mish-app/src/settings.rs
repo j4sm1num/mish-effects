@@ -99,6 +99,8 @@ pub struct Columns {
     pub switches: bool,
     /// Blending mode, matte and parent.
     pub modes: bool,
+    /// The time each layer takes to draw.
+    pub times: bool,
     /// Width of the names, in points.
     pub names: f32,
 }
@@ -108,6 +110,7 @@ impl Default for Columns {
         Columns {
             switches: true,
             modes: false,
+            times: false,
             names: 164.0,
         }
     }
