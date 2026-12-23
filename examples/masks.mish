@@ -1,0 +1,1462 @@
+{
+  "schema": 7,
+  "project": {
+    "next_id": 10,
+    "settings": {
+      "bit_depth": "eight",
+      "working_space": null,
+      "linear_blending": false
+    },
+    "items": {
+      "1": {
+        "name": "Masks",
+        "parent": null,
+        "kind": {
+          "type": "comp",
+          "settings": {
+            "width": 1920,
+            "height": 1080,
+            "pixel_aspect": [
+              1,
+              1
+            ],
+            "frame_rate": [
+              30,
+              1
+            ],
+            "duration": 1411200000,
+            "start_time": 0,
+            "background": [
+              0.055,
+              0.09,
+              0.11
+            ],
+            "motion_blur": {
+              "enabled": false,
+              "shutter_angle": 180.0,
+              "shutter_phase": -90.0,
+              "samples": 16
+            }
+          },
+          "layers": {
+            "2": {
+              "name": "Comet",
+              "kind": {
+                "type": "solid",
+                "color": [
+                  0.94,
+                  0.43,
+                  0.37,
+                  1.0
+                ],
+                "width": 960,
+                "height": 540
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 1411200000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "masks": [
+                {
+                  "id": 3,
+                  "name": "Mask 1",
+                  "mode": "add",
+                  "inverted": false,
+                  "locked": false,
+                  "label": 0
+                }
+              ],
+              "props": {
+                "masks": {
+                  "group": {
+                    "3": {
+                      "group": {
+                        "expansion": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 0.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "feather": {
+                          "prop": {
+                            "kind": "vec2",
+                            "spatial": false,
+                            "value": {
+                              "type": "vec2",
+                              "v": [
+                                0.0,
+                                0.0
+                              ]
+                            },
+                            "keys": []
+                          }
+                        },
+                        "opacity": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 100.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "path": {
+                          "prop": {
+                            "kind": "path",
+                            "spatial": false,
+                            "value": {
+                              "type": "path",
+                              "v": {
+                                "vertices": [
+                                  [
+                                    640.0,
+                                    180.0
+                                  ],
+                                  [
+                                    730.0,
+                                    270.0
+                                  ],
+                                  [
+                                    640.0,
+                                    360.0
+                                  ],
+                                  [
+                                    550.0,
+                                    270.0
+                                  ]
+                                ],
+                                "in_tangents": [
+                                  [
+                                    -49.705622999999996,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    -49.705622999999996
+                                  ],
+                                  [
+                                    49.705622999999996,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    49.705622999999996
+                                  ]
+                                ],
+                                "out_tangents": [
+                                  [
+                                    49.705622999999996,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    49.705622999999996
+                                  ],
+                                  [
+                                    -49.705622999999996,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    -49.705622999999996
+                                  ]
+                                ],
+                                "closed": true,
+                                "feather": [
+                                  20.0,
+                                  0.0,
+                                  20.0,
+                                  420.0
+                                ]
+                              }
+                            },
+                            "keys": []
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 100.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "4": {
+              "name": "Petal",
+              "kind": {
+                "type": "solid",
+                "color": [
+                  0.875,
+                  1.0,
+                  0.31,
+                  1.0
+                ],
+                "width": 960,
+                "height": 540
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 1411200000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "masks": [
+                {
+                  "id": 5,
+                  "name": "Mask 1",
+                  "mode": "add",
+                  "inverted": false,
+                  "locked": false,
+                  "label": 0
+                }
+              ],
+              "props": {
+                "masks": {
+                  "group": {
+                    "5": {
+                      "group": {
+                        "expansion": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 0.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "feather": {
+                          "prop": {
+                            "kind": "vec2",
+                            "spatial": false,
+                            "value": {
+                              "type": "vec2",
+                              "v": [
+                                0.0,
+                                0.0
+                              ]
+                            },
+                            "keys": []
+                          }
+                        },
+                        "opacity": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 100.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "path": {
+                          "prop": {
+                            "kind": "path",
+                            "spatial": false,
+                            "value": {
+                              "type": "path",
+                              "v": {
+                                "vertices": [
+                                  [
+                                    480.0,
+                                    90.0
+                                  ],
+                                  [
+                                    620.0,
+                                    270.0
+                                  ],
+                                  [
+                                    480.0,
+                                    450.0
+                                  ],
+                                  [
+                                    340.0,
+                                    270.0
+                                  ]
+                                ],
+                                "in_tangents": [
+                                  [
+                                    -20.0,
+                                    40.0
+                                  ],
+                                  [
+                                    0.0,
+                                    -90.0
+                                  ],
+                                  [
+                                    20.0,
+                                    -40.0
+                                  ],
+                                  [
+                                    0.0,
+                                    90.0
+                                  ]
+                                ],
+                                "out_tangents": [
+                                  [
+                                    20.0,
+                                    40.0
+                                  ],
+                                  [
+                                    0.0,
+                                    90.0
+                                  ],
+                                  [
+                                    -20.0,
+                                    -40.0
+                                  ],
+                                  [
+                                    0.0,
+                                    -90.0
+                                  ]
+                                ],
+                                "closed": true,
+                                "feather": [
+                                  0.0,
+                                  160.0,
+                                  0.0,
+                                  160.0
+                                ]
+                              }
+                            },
+                            "keys": []
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 100.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            960.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "6": {
+              "name": "Hollow",
+              "kind": {
+                "type": "solid",
+                "color": [
+                  0.243,
+                  0.553,
+                  0.71,
+                  1.0
+                ],
+                "width": 960,
+                "height": 540
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 1411200000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "masks": [
+                {
+                  "id": 7,
+                  "name": "Mask 1",
+                  "mode": "add",
+                  "inverted": false,
+                  "locked": false,
+                  "label": 0
+                }
+              ],
+              "props": {
+                "masks": {
+                  "group": {
+                    "7": {
+                      "group": {
+                        "expansion": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 0.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "feather": {
+                          "prop": {
+                            "kind": "vec2",
+                            "spatial": false,
+                            "value": {
+                              "type": "vec2",
+                              "v": [
+                                0.0,
+                                0.0
+                              ]
+                            },
+                            "keys": []
+                          }
+                        },
+                        "opacity": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 100.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "path": {
+                          "prop": {
+                            "kind": "path",
+                            "spatial": false,
+                            "value": {
+                              "type": "path",
+                              "v": {
+                                "vertices": [
+                                  [
+                                    480.0,
+                                    80.0
+                                  ],
+                                  [
+                                    670.0,
+                                    270.0
+                                  ],
+                                  [
+                                    480.0,
+                                    460.0
+                                  ],
+                                  [
+                                    290.0,
+                                    270.0
+                                  ]
+                                ],
+                                "in_tangents": [
+                                  [
+                                    -104.93409299999999,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    -104.93409299999999
+                                  ],
+                                  [
+                                    104.93409299999999,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    104.93409299999999
+                                  ]
+                                ],
+                                "out_tangents": [
+                                  [
+                                    104.93409299999999,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    104.93409299999999
+                                  ],
+                                  [
+                                    -104.93409299999999,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    -104.93409299999999
+                                  ]
+                                ],
+                                "closed": true,
+                                "feather": [
+                                  -150.0,
+                                  -40.0,
+                                  -150.0,
+                                  -190.0
+                                ]
+                              }
+                            },
+                            "keys": []
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 100.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            540.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "8": {
+              "name": "Turning",
+              "kind": {
+                "type": "solid",
+                "color": [
+                  1.0,
+                  0.957,
+                  0.894,
+                  1.0
+                ],
+                "width": 960,
+                "height": 540
+              },
+              "parent": null,
+              "in_point": 0,
+              "out_point": 1411200000,
+              "start_time": 0,
+              "stretch": {
+                "num": 1,
+                "den": 1
+              },
+              "switches": {
+                "visible": true,
+                "audio": true,
+                "solo": false,
+                "shy": false,
+                "lock": false,
+                "adjustment": false,
+                "three_d": false,
+                "collapse": false,
+                "motion_blur": false,
+                "guide": false
+              },
+              "label": 0,
+              "markers": [],
+              "position_separated": false,
+              "auto_orient": "off",
+              "blend_mode": "normal",
+              "track_matte": null,
+              "preserve_transparency": false,
+              "masks": [
+                {
+                  "id": 9,
+                  "name": "Mask 1",
+                  "mode": "add",
+                  "inverted": false,
+                  "locked": false,
+                  "label": 0
+                }
+              ],
+              "props": {
+                "masks": {
+                  "group": {
+                    "9": {
+                      "group": {
+                        "expansion": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 0.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "feather": {
+                          "prop": {
+                            "kind": "vec2",
+                            "spatial": false,
+                            "value": {
+                              "type": "vec2",
+                              "v": [
+                                0.0,
+                                0.0
+                              ]
+                            },
+                            "keys": []
+                          }
+                        },
+                        "opacity": {
+                          "prop": {
+                            "kind": "scalar",
+                            "spatial": false,
+                            "value": {
+                              "type": "scalar",
+                              "v": 100.0
+                            },
+                            "keys": []
+                          }
+                        },
+                        "path": {
+                          "prop": {
+                            "kind": "path",
+                            "spatial": false,
+                            "value": {
+                              "type": "path",
+                              "v": {
+                                "vertices": [
+                                  [
+                                    300.0,
+                                    130.0
+                                  ],
+                                  [
+                                    660.0,
+                                    130.0
+                                  ],
+                                  [
+                                    660.0,
+                                    410.0
+                                  ],
+                                  [
+                                    300.0,
+                                    410.0
+                                  ]
+                                ],
+                                "in_tangents": [
+                                  [
+                                    0.0,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    0.0
+                                  ]
+                                ],
+                                "out_tangents": [
+                                  [
+                                    0.0,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    0.0
+                                  ],
+                                  [
+                                    0.0,
+                                    0.0
+                                  ]
+                                ],
+                                "closed": true,
+                                "feather": [
+                                  100.0,
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ]
+                              }
+                            },
+                            "keys": [
+                              {
+                                "time": 0,
+                                "value": {
+                                  "type": "path",
+                                  "v": {
+                                    "vertices": [
+                                      [
+                                        300.0,
+                                        130.0
+                                      ],
+                                      [
+                                        660.0,
+                                        130.0
+                                      ],
+                                      [
+                                        660.0,
+                                        410.0
+                                      ],
+                                      [
+                                        300.0,
+                                        410.0
+                                      ]
+                                    ],
+                                    "in_tangents": [
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ]
+                                    ],
+                                    "out_tangents": [
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ]
+                                    ],
+                                    "closed": true,
+                                    "feather": [
+                                      100.0,
+                                      0.0,
+                                      0.0,
+                                      0.0
+                                    ]
+                                  }
+                                },
+                                "in_interp": "linear",
+                                "out_interp": "linear",
+                                "in_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "out_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "auto_bezier": false,
+                                "continuous": false,
+                                "roving": false,
+                                "spatial_in": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_out": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_auto": false
+                              },
+                              {
+                                "time": 705600000,
+                                "value": {
+                                  "type": "path",
+                                  "v": {
+                                    "vertices": [
+                                      [
+                                        300.0,
+                                        130.0
+                                      ],
+                                      [
+                                        660.0,
+                                        130.0
+                                      ],
+                                      [
+                                        660.0,
+                                        410.0
+                                      ],
+                                      [
+                                        300.0,
+                                        410.0
+                                      ]
+                                    ],
+                                    "in_tangents": [
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ]
+                                    ],
+                                    "out_tangents": [
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ]
+                                    ],
+                                    "closed": true,
+                                    "feather": [
+                                      0.0,
+                                      0.0,
+                                      100.0,
+                                      0.0
+                                    ]
+                                  }
+                                },
+                                "in_interp": "linear",
+                                "out_interp": "linear",
+                                "in_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "out_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "auto_bezier": false,
+                                "continuous": false,
+                                "roving": false,
+                                "spatial_in": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_out": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_auto": false
+                              },
+                              {
+                                "time": 1411200000,
+                                "value": {
+                                  "type": "path",
+                                  "v": {
+                                    "vertices": [
+                                      [
+                                        300.0,
+                                        130.0
+                                      ],
+                                      [
+                                        660.0,
+                                        130.0
+                                      ],
+                                      [
+                                        660.0,
+                                        410.0
+                                      ],
+                                      [
+                                        300.0,
+                                        410.0
+                                      ]
+                                    ],
+                                    "in_tangents": [
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ]
+                                    ],
+                                    "out_tangents": [
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ],
+                                      [
+                                        0.0,
+                                        0.0
+                                      ]
+                                    ],
+                                    "closed": true,
+                                    "feather": [
+                                      100.0,
+                                      0.0,
+                                      0.0,
+                                      0.0
+                                    ]
+                                  }
+                                },
+                                "in_interp": "linear",
+                                "out_interp": "linear",
+                                "in_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "out_ease": [
+                                  {
+                                    "speed": 0.0,
+                                    "influence": 0.16666666666666666
+                                  }
+                                ],
+                                "auto_bezier": false,
+                                "continuous": false,
+                                "roving": false,
+                                "spatial_in": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_out": [
+                                  0.0,
+                                  0.0,
+                                  0.0
+                                ],
+                                "spatial_auto": false
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "transform": {
+                  "group": {
+                    "anchor_point": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "opacity": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 100.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "orientation": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "position": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": true,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            960.0,
+                            540.0,
+                            0.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_x": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "rotation_y": {
+                      "prop": {
+                        "kind": "scalar",
+                        "spatial": false,
+                        "value": {
+                          "type": "scalar",
+                          "v": 0.0
+                        },
+                        "keys": []
+                      }
+                    },
+                    "scale": {
+                      "prop": {
+                        "kind": "vec3",
+                        "spatial": false,
+                        "value": {
+                          "type": "vec3",
+                          "v": [
+                            100.0,
+                            100.0,
+                            100.0
+                          ]
+                        },
+                        "keys": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "order": [
+            8,
+            6,
+            4,
+            2
+          ],
+          "markers": [],
+          "work_area": [
+            0,
+            1411200000
+          ]
+        }
+      }
+    }
+  }
+}

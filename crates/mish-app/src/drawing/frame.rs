@@ -58,6 +58,13 @@ pub fn picked(id: Id, l: &Layer, tau: Time, vertices: &BTreeSet<(Id, Item, usize
 /// The box around them under `map`, which takes the layer somewhere. None for fewer than
 /// two vertices: one has no size and no angle.
 pub fn bounds<'a>(all: impl IntoIterator<Item = (&'a Picked, Affine)>) -> Option<Box2> {
+    let all: Vec<_> = all.into_iter().collect();
+    let count: usize = all.iter().map(|(p, _)| p.which.len()).sum();
+    if count > 1 { around(all) } else { None }
+}
+
+/// The same also for a single one, where it is a point.
+pub fn around<'a>(all: impl IntoIterator<Item = (&'a Picked, Affine)>) -> Option<Box2> {
     let points = all.into_iter().flat_map(|(p, map)| {
         let to = map * p.space;
         p.which.iter().map(move |i| to * point(p.path.vertices[*i]))
@@ -67,7 +74,7 @@ pub fn bounds<'a>(all: impl IntoIterator<Item = (&'a Picked, Affine)>) -> Option
     let whole = rest
         .iter()
         .fold(Box2::from_points(*first, *first), |b, p| b.union_pt(*p));
-    (!rest.is_empty()).then_some(whole)
+    Some(whole)
 }
 
 /// Commands that move them by a map of the layer, and their tangents along.

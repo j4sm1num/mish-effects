@@ -305,7 +305,7 @@ pub(super) fn pull(h: &mut Handles<'_>, g: &mut Tangent, q: Pos2) {
 }
 
 /// The lines of a path for the painter.
-fn lines(path: &BezPath) -> Vec<Vec<Pos2>> {
+pub(super) fn lines(path: &BezPath) -> Vec<Vec<Pos2>> {
     let mut out: Vec<Vec<Pos2>> = Vec::new();
     path.iter().flatten_into(&mut out);
     out
@@ -367,6 +367,9 @@ pub(super) fn show(ui: &mut Ui, h: &mut Handles<'_>) {
     for s in &all {
         for l in lines(&s.outline) {
             line(&painter, l, s.color);
+        }
+        if let Some(path) = &s.path {
+            soft::line(&painter, h, (s.layer, s.item), path, s.space, s.color);
         }
     }
     for s in &all {
@@ -433,6 +436,9 @@ fn vertices(ui: &mut Ui, h: &mut Handles<'_>, painter: &egui::Painter, s: &Shown
                     }));
                 }
             }
+        }
+        if on {
+            soft::handle(ui, h, painter, one, (path, s.space), (&name, s.color));
         }
         square(painter, at, s.color, on);
         let r = Rect::from_center_size(at, Vec2::splat(2.0 * NEAR));

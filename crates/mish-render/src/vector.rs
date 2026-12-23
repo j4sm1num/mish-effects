@@ -610,6 +610,8 @@ pub struct MaskItem {
     pub opacity: f64,
     /// Units of the layer.
     pub expansion: f64,
+    /// The path once more if its edge is soft by its vertices.
+    pub edge: Option<BezierPath>,
     /// A soft edge: a grid of its own, and the width of the edge there.
     pub soft: Option<(Grid, [f64; 2])>,
 }
@@ -624,7 +626,7 @@ pub(crate) fn plan_masks(
     area: Option<Rect>,
     source: Option<Affine>,
 ) -> Option<MaskPlan> {
-    let used: Vec<(&Mask, Values<'_>, BezPath)> = layer
+    let used: Vec<(&Mask, Values<'_>, BezierPath)> = layer
         .masks
         .iter()
         .filter(|m| m.mode != MaskMode::None)
@@ -638,7 +640,7 @@ pub(crate) fn plan_masks(
             };
             let path = v.path();
             // An open path encloses nothing yet.
-            (path.closed && !path.vertices.is_empty()).then(|| (m, v, geometry::bezier(&path)))
+            (path.closed && !path.vertices.is_empty()).then_some((m, v, path))
         })
         .collect();
     let first = used.first()?.0;
@@ -662,13 +664,16 @@ pub(crate) fn plan_masks(
             Lookup::Source(grid.to_px * m.inverse())
         }
     };
-    let items = used.into_iter().map(|(m, v, path)| {
+    let items = used.into_iter().map(|(m, v, own)| {
+        let path = geometry::bezier(&own);
+        let by_vertex = own.feather.iter().fold(0.0, |a: f64, v| a.max(*v));
         let expansion = v.number(props::EXPANSION);
         let feather = v.numbers(props::FEATHER).map(|f| f.max(0.0));
         let soft = (feather != [0.0; 2]).then(|| {
             let px = [0, 1].map(|i| scale[i] * (SOFTEST / (feather[i] * scale[i])).min(1.0));
             // All of the edge that is on screen, and a pixel where there is nothing.
-            let grow = |i: usize| feather[i] / 2.0 + expansion.max(0.0) + 2.0 / px[i];
+            let out = expansion.max(0.0) + by_vertex;
+            let grow = |i: usize| feather[i] / 2.0 + out + 2.0 / px[i];
             let all = path.bounding_box().inflate(grow(0), grow(1));
             let near = area.inflate(feather[0] + 2.0 / px[0], feather[1] + 2.0 / px[1]);
             let grid = Grid::over(all.intersect(near), px)?;
@@ -686,6 +691,7 @@ pub(crate) fn plan_masks(
             inverted: m.inverted,
             opacity: (v.number(props::OPACITY) / 100.0).clamp(0.0, 1.0),
             expansion,
+            edge: (!own.feather.is_empty()).then_some(own),
             soft: soft.flatten(),
         }
     });
@@ -698,6 +704,10 @@ pub(crate) fn plan_masks(
         path_key(&i.path, &mut k);
         k.u64(i.mode as u64 | u64::from(i.inverted) << 8);
         k.f64s(&[i.opacity, i.expansion]);
+        if let Some(e) = &i.edge {
+            k.str("edge");
+            k.f64s(&e.feather);
+        }
         if let Some((g, w)) = &i.soft {
             g.key(&mut k);
             k.f64s(w);

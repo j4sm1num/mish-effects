@@ -28,6 +28,7 @@ viewer-ruler-top = Линейка сверху
 viewer-ruler-left = Линейка слева
 viewer-region-draw = Обведите прямоугольник, чтобы рендерить только эту часть
 viewer-region-handle = Область интереса: { $where }
+vertex-soft-tip = Потяните, чтобы край здесь стал мягким: наружу или внутрь
 vertices-selected = выбранные вершины
 viewer-handle-tl = слева сверху
 viewer-handle-t = сверху

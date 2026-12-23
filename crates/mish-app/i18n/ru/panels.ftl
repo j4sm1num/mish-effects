@@ -144,6 +144,7 @@ vertices-x = Вершины, X
 vertices-y = Вершины, Y
 vertices-width = Вершины, ширина
 vertices-height = Вершины, высота
+vertices-feather = Вершины, растушёвка
 vertices-turn = Повернуть вершины на
 prop-trim-start = Начало
 prop-trim-end = Конец

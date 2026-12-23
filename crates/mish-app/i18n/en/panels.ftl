@@ -143,6 +143,7 @@ vertices-x = Vertices, X
 vertices-y = Vertices, Y
 vertices-width = Vertices, width
 vertices-height = Vertices, height
+vertices-feather = Vertices, feather
 vertices-turn = Turn vertices by
 prop-trim-start = Start
 prop-trim-end = End

@@ -38,6 +38,7 @@ a11y-tangent-in = Входящая касательная слоя { $name } в 
 a11y-tangent-out = Исходящая касательная слоя { $name } в кадре { $frame }
 a11y-vertex = Вершина { $n }: { $name }
 a11y-vertex-in = Входящая касательная вершины { $n }: { $name }
+a11y-vertex-soft = Растушёвка у вершины { $n }, { $name }
 a11y-vertex-out = Исходящая касательная вершины { $n }: { $name }
 
 tip-unsaved = Есть несохранённые изменения

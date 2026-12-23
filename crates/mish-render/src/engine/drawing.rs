@@ -7,6 +7,7 @@ use crate::plan::Key;
 use crate::vector::{Fill, Filled, MaskItem, MaskPlan, ShapePlan, feather_weights};
 use mish_core::drawing::{FillRule, LineCap, LineJoin};
 use mish_core::value::Gradient;
+use mish_vector::feather::soften;
 use mish_vector::geometry::{Line, largest_scale, outline};
 use mish_vector::kurbo::Affine;
 use mish_vector::{Coverage, Part, coverage};
@@ -329,8 +330,19 @@ fn format_salt(format: wgpu::TextureFormat) -> u64 {
     k.finish()
 }
 
-/// What a mask covers, grown or shrunk by its expansion.
+/// What a mask covers, soft where its vertices say so.
 fn mask_coverage(item: &MaskItem, to_px: Affine, size: [u32; 2]) -> Option<Coverage> {
+    let hard = hard_coverage(item, to_px, size);
+    let clip = [0, 0, size[0] as i32, size[1] as i32];
+    match &item.edge {
+        // Out of sight there is no path left.
+        Some(edge) if !item.path.is_empty() => soften(edge, item.expansion, hard, to_px, clip),
+        _ => hard,
+    }
+}
+
+/// What a mask covers with a hard edge, grown or shrunk by its expansion.
+fn hard_coverage(item: &MaskItem, to_px: Affine, size: [u32; 2]) -> Option<Coverage> {
     let clip = [0, 0, size[0] as i32, size[1] as i32];
     let of = |path| Part {
         path,

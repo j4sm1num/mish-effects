@@ -23,6 +23,7 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> BezierPath {
         in_tangents: vec![[0.0; 2]; 4],
         out_tangents: vec![[0.0; 2]; 4],
         closed: true,
+        feather: Vec::new(),
     }
 }
 
@@ -733,12 +734,14 @@ fn degenerate_shapes_and_masks_draw_nothing_and_break_nothing() {
         in_tangents: vec![[0.0; 2]; 2],
         out_tangents: vec![[0.0; 2]; 2],
         closed: true,
+        feather: Vec::new(),
     };
     let dot = BezierPath {
         vertices: vec![[5.0, 5.0]],
         in_tangents: vec![[0.0; 2]],
         out_tangents: vec![[0.0; 2]],
         closed: true,
+        feather: Vec::new(),
     };
     let huge = rect(-1e12, -1e12, 1e12, 1e12);
     for (path, left) in [
@@ -778,6 +781,51 @@ fn degenerate_shapes_and_masks_draw_nothing_and_break_nothing() {
     assert!(px.chunks(4).all(|p| p[0] == 0.0));
 }
 
+/// The edge of a mask fades out as far as its vertices say, on the screen too: also of a
+/// layer that is scaled, and together with a feather of the whole mask.
+#[test]
+fn a_mask_is_soft_by_its_vertices() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let left = |far: f64| 1.0 - (3.0 * far * far - 2.0 * far.powi(3));
+    let mut soft = rect(20.0, 20.0, 44.0, 44.0);
+    (0..4).for_each(|i| soft.set_feather(i, 8.0));
+    let mut b = B::new();
+    let c = b.comp(64, 64, [0.0; 3]);
+    let l = b.solid(c, [1.0; 4], 64, 64, [0.0, 0.0]);
+    let m = mask(&mut b, l, MaskMode::Add, soft.clone(), &[]);
+    let (w, px) = render(&mut e, b.p(), c, 0);
+    let red = |px: &[f32], x: usize, y: usize| f64::from(px[(y * w as usize + x) * 4]);
+    for d in 0..10 {
+        let want = left(((d as f64 + 0.5) / 8.0).min(1.0));
+        for got in [red(&px, 32, 19 - d), red(&px, 44 + d, 32)] {
+            assert!((got - want).abs() < 0.01, "{d}: {got}, not {want}");
+        }
+    }
+    assert_eq!(red(&px, 32, 32), 1.0);
+    // Half as large, half as far.
+    b.set(l, props::SCALE, Value::Vec3([50.0, 50.0, 100.0]));
+    let (_, px) = render(&mut e, b.p(), c, 0);
+    let got = red(&px, 16, 8);
+    assert!((got - left(1.5 / 4.0)).abs() < 0.01, "{got}");
+    b.set(l, props::SCALE, Value::Vec3([100.0; 3]));
+    // Inverted it is what was missing before.
+    let whole = |b: &mut B, on: f64| {
+        b.ap(Command::SetValue {
+            at: l,
+            path: Mask::prop(m, props::FEATHER),
+            value: Value::Vec2([on; 2]),
+        });
+    };
+    let before = render(&mut e, b.p(), c, 0).1;
+    whole(&mut b, 6.0);
+    let (_, both) = render(&mut e, b.p(), c, 0);
+    // Softer still: the middle of the fading stays, its ends go further.
+    assert!(red(&both, 32, 11) > red(&before, 32, 11));
+    assert!((red(&both, 32, 16) - red(&before, 32, 16)).abs() < 0.05);
+}
+
 /// A mask whose path changes with every frame, in 4K, is ready within a frame of 30 a
 /// second. Measured in release builds, where it says something:
 ///
@@ -805,14 +853,23 @@ fn an_animated_mask_in_4k_keeps_up() {
             in_tangents: vec![[20.0, -20.0]; 40],
             out_tangents: vec![[-20.0, 20.0]; 40],
             closed: true,
+            feather: Vec::new(),
         }
     };
-    for (what, feather, blur) in [
-        ("sharp", 0.0, false),
-        ("feather of 40 px", 40.0, false),
-        ("feather of 400 px", 400.0, false),
-        ("sharp, 16 samples of motion blur", 0.0, true),
+    for (what, feather, blur, by_vertex) in [
+        ("sharp", 0.0, false, 0.0),
+        ("feather of 40 px", 40.0, false, 0.0),
+        ("feather of 400 px", 400.0, false, 0.0),
+        ("sharp, 16 samples of motion blur", 0.0, true, 0.0),
+        ("soft by vertex, up to 200 px", 0.0, false, 200.0),
     ] {
+        let gear = |deep: f64| {
+            let mut p = gear(deep);
+            for i in 0..40 {
+                p.set_feather(i, by_vertex * (i % 5) as f64 / 4.0);
+            }
+            p
+        };
         let mut b = B::new();
         let c = b.comp(3840, 2160, [0.0; 3]);
         b.motion_blur(

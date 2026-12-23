@@ -3,6 +3,7 @@
 //! of each pixel they cover. Nothing here knows about layers, time or the GPU.
 #![forbid(unsafe_code)]
 
+pub mod feather;
 pub mod geometry;
 pub mod ops;
 pub mod raster;
