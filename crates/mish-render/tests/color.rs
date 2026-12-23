@@ -77,11 +77,7 @@ fn footage_frame(
     });
     let c = b.comp(SIDE, SIDE, [0.0; 3]);
     b.layer(c, LayerKind::Footage { item }, [0.0, 0.0]);
-    let media = OneImage(Arc::new(Image {
-        width: SIDE,
-        height: SIDE,
-        pixels: pixels.to_vec(),
-    }));
+    let media = OneImage(Arc::new(Image::new(SIDE, SIDE, pixels.to_vec())));
     e.render(
         b.p(),
         c,

@@ -3,12 +3,12 @@
 //!
 //! [`FootageMedia`] implements [`Media`] for the engine: it follows the project's footage
 //! items, opens files through `mish_media::MediaClient`, applies the footage timing rules
-//! (`mish_media::source`) and turns decoded frames into straight RGBA. Fields are
-//! separated, rotated phone video is turned upright, and a proxy is scaled up to the size
+//! (`mish_media::source`) and hands the decoded frames to the engine as they are. Fields are
+//! separated and rotated phone video is turned upright on the graphics card. A proxy is scaled up to the size
 //! of the file it stands in for, so layers keep their geometry. A file that cannot be
 //! read leaves the layer empty and reports why through [`FootageMedia::error`].
 
-use crate::engine::{Image, Media};
+use crate::engine::{Image, Media, Pixels, Planes};
 use mish_core::project::{Footage, ItemKind};
 use mish_core::{Id, Project};
 use mish_media::client::{Handle, MediaClient, OpenOptions};
@@ -18,7 +18,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-/// Converted frames kept for reuse (a few, since each is width × height × 16 bytes).
+/// Decoded frames kept for reuse (a few: a proxy scaled up takes 16 bytes a pixel).
 const KEEP: usize = 6;
 
 struct Entry {
@@ -136,7 +136,7 @@ impl FootageMedia {
         }
     }
 
-    /// Forget converted frames (memory pressure, tests).
+    /// Forget decoded frames (memory pressure, tests).
     pub fn clear_cache(&self) {
         if let Ok(mut g) = self.inner.lock() {
             g.frames.clear();
@@ -222,6 +222,21 @@ fn resize(px: &[f32], w: u32, h: u32, nw: u32, nh: u32) -> Vec<f32> {
     out
 }
 
+/// A proxy as large as the file it stands in for.
+fn fitted(img: Image, target: Option<(u32, u32)>) -> Option<Image> {
+    let Some((w, h)) = target.filter(|t| *t != (img.width, img.height)) else {
+        return Some(img);
+    };
+    let img = match img.pixels() {
+        Pixels::Planes(p) => p.to_rgba()?,
+        Pixels::Rgba(_) => img,
+    };
+    let Pixels::Rgba(px) = img.pixels() else {
+        return None;
+    };
+    Some(Image::new(w, h, resize(px, img.width, img.height, w, h)))
+}
+
 impl Media for FootageMedia {
     fn frame(&self, item: Id, seconds: f64) -> Option<Arc<Image>> {
         let mut g = self.inner.lock().ok()?;
@@ -243,13 +258,11 @@ impl Media for FootageMedia {
             .filter(|m| e.footage.use_proxy && m.width > 0 && m.height > 0)
             .map(|m| (m.width, m.height));
         let decoded = inner.client.video(h, pick.frame, |desc, payload| {
-            let mut px = vec![0.0f32; desc.width as usize * desc.height as usize * 4];
-            mish_media::to_rgba(desc, payload, &mut px)
-                .ok()
-                .map(|()| (px, desc.width, desc.height))
+            let planes = Planes::new(desc, payload, rotation, pick.field)?;
+            Image::from_planes(planes).and_then(|i| fitted(i, target))
         });
-        let (mut px, mut w, mut hgt) = match decoded {
-            Ok(Some(v)) => v,
+        let img = match decoded {
+            Ok(Some(v)) => Arc::new(v),
             Ok(None) => {
                 if let Some(e) = inner.items.get_mut(&item) {
                     e.error = Some("frame layout not understood".into());
@@ -263,30 +276,9 @@ impl Media for FootageMedia {
                 return None;
             }
         };
-        if let Some(field) = pick.field {
-            source::separate_field(&mut px, w, hgt, field);
-        }
-        if rotation != 0 {
-            let (r, nw, nh) = source::rotate(&px, w, hgt, rotation);
-            px = r;
-            w = nw;
-            hgt = nh;
-        }
-        if let Some((tw, th)) = target
-            && (tw, th) != (w, hgt)
-        {
-            px = resize(&px, w, hgt, tw, th);
-            w = tw;
-            hgt = th;
-        }
         if let Some(e) = inner.items.get_mut(&item) {
             e.error = None;
         }
-        let img = Arc::new(Image {
-            width: w,
-            height: hgt,
-            pixels: px,
-        });
         inner.frames.push_back(((item, pick), img.clone()));
         while inner.frames.len() > KEEP {
             inner.frames.pop_front();

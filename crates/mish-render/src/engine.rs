@@ -9,16 +9,17 @@
 
 mod cache;
 mod drawing;
+mod picture;
 
 pub use cache::DEFAULT_CACHE_BYTES;
+pub use picture::{Image, Pixels, Planes};
 
 use crate::blend::BlendParams;
-use crate::plan::{CompPlan, Depth, FootagePlan, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
+use crate::plan::{CompPlan, Depth, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
 use crate::profile::{Clock, Profile};
 use cache::Cache;
 use mish_color::{ColorEngine, Conversion, LutFormat};
 use mish_core::Id;
-use mish_core::project::AlphaMode;
 use mish_gpu::{Gpu, GpuError};
 use mish_vector::kurbo::Affine;
 use std::collections::HashMap;
@@ -31,6 +32,12 @@ const LAYER: &str = include_str!("shaders/layer.wgsl");
 const BLEND: &str = include_str!("shaders/blend.wgsl");
 const MIP: &str = include_str!("shaders/mip.wgsl");
 const CONVERT: &str = include_str!("shaders/convert.wgsl");
+/// Where the convert pass takes its pixels: from a picture, or from the planes of a frame.
+const PICTURE: &str = "
+@group(0) @binding(0) var input: texture_2d<f32>;
+fn source_pixel(p: vec2<i32>) -> vec4<f32> { return textureLoad(input, p, 0); }
+";
+const PLANES: &str = include_str!("shaders/planes.wgsl");
 
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -46,16 +53,7 @@ pub enum RenderError {
     TooLarge { width: u32, height: u32, max: u32 },
 }
 
-/// A decoded footage frame: straight or premultiplied RGBA as the footage says.
-#[derive(Clone, Debug)]
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    /// `width × height × 4` values, rows top to bottom.
-    pub pixels: Vec<f32>,
-}
-
-/// Where footage frames come from. Decoding arrives in phase 3; tests supply images.
+/// Where footage frames come from: [`crate::FootageMedia`] decodes them, tests supply them.
 pub trait Media {
     fn frame(&self, item: Id, seconds: f64) -> Option<Arc<Image>>;
 }
@@ -109,6 +107,8 @@ pub struct Stats {
     pub comps_rendered: u32,
     pub cache_hits: u32,
     pub textures_created: u32,
+    /// Footage frames brought to the graphics card.
+    pub uploads: u32,
     pub missing_media: u32,
     /// Times the engine rebuilt itself after the GPU device was lost.
     pub device_recoveries: u32,
@@ -323,6 +323,7 @@ struct Layouts {
     blend: wgpu::BindGroupLayout,
     mip: wgpu::BindGroupLayout,
     convert: wgpu::BindGroupLayout,
+    planes: wgpu::BindGroupLayout,
 }
 
 type GpuFactory = Box<dyn Fn() -> Result<Gpu, GpuError> + Send>;
@@ -335,7 +336,7 @@ pub struct Engine {
     color: Arc<dyn ColorEngine>,
     layouts: Layouts,
     pipes: HashMap<wgpu::TextureFormat, FormatPipes>,
-    converts: HashMap<(Option<Conversion>, wgpu::TextureFormat), Arc<ConvertPipe>>,
+    converts: HashMap<(Option<Conversion>, wgpu::TextureFormat, bool), Arc<ConvertPipe>>,
     pool: Pool,
     cache: Cache,
     dummy: wgpu::Texture,
@@ -406,6 +407,7 @@ fn layouts(d: &wgpu::Device) -> Layouts {
         ),
         mip: make("mip", &[tex_entry(0)]),
         convert: make("convert", &[tex_entry(0), uniform_entry(1)]),
+        planes: make("planes", &picture::layout()),
     }
 }
 
@@ -629,15 +631,17 @@ impl Engine {
         &mut self,
         conv: &Option<Conversion>,
         format: wgpu::TextureFormat,
+        planes: bool,
     ) -> Result<Arc<ConvertPipe>, RenderError> {
-        if let Some(p) = self.converts.get(&(conv.clone(), format)) {
+        if let Some(p) = self.converts.get(&(conv.clone(), format, planes)) {
             return Ok(p.clone());
         }
+        let input = if planes { PLANES } else { PICTURE };
         let d = &self.gpu.device;
         let (source, resources_layout, resources) = match conv {
             None => (
                 format!(
-                    "{CONVERT}\nfn mish_convert(px: vec4<f32>) -> vec4<f32> {{ return px; }}\n"
+                    "{input}\n{CONVERT}\nfn mish_convert(px: vec4<f32>) -> vec4<f32> {{ return px; }}\n"
                 ),
                 None,
                 None,
@@ -729,13 +733,17 @@ impl Engine {
                     })
                 });
                 let src = format!(
-                    "{}\n{CONVERT}\nfn mish_convert(px: vec4<f32>) -> vec4<f32> {{ return mish_ocio(px); }}\n",
+                    "{}\n{input}\n{CONVERT}\nfn mish_convert(px: vec4<f32>) -> vec4<f32> {{ return mish_ocio(px); }}\n",
                     sh.wgsl
                 );
                 (src, group.as_ref().map(|_| layout), group)
             }
         };
-        let mut groups = vec![&self.layouts.convert];
+        let mut groups = vec![if planes {
+            &self.layouts.planes
+        } else {
+            &self.layouts.convert
+        }];
         if let Some(l) = &resources_layout {
             groups.push(l);
         }
@@ -743,7 +751,8 @@ impl Engine {
             pipeline: pipeline(d, &source, "fs_convert", &groups, format),
             resources,
         });
-        self.converts.insert((conv.clone(), format), p.clone());
+        self.converts
+            .insert((conv.clone(), format, planes), p.clone());
         Ok(p)
     }
 
@@ -1356,64 +1365,6 @@ impl Engine {
         }
     }
 
-    /// Upload a footage frame, convert it into the working space, build mips.
-    fn footage_source(
-        &mut self,
-        f: &FootagePlan,
-        format: wgpu::TextureFormat,
-        run: &mut Run<'_>,
-    ) -> Result<Option<Held>, RenderError> {
-        let Some(img) = run.media.frame(f.item, f.seconds) else {
-            return Ok(None);
-        };
-        if img.width == 0
-            || img.height == 0
-            || img.pixels.len() != img.width as usize * img.height as usize * 4
-        {
-            return Ok(None);
-        }
-        let d = &self.gpu.device;
-        // A fresh texture: queue writes run before this frame's commands, so a pooled one
-        // could still be in use by them.
-        let raw = d.create_texture_with_data(
-            &self.gpu.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("footage"),
-                size: wgpu::Extent3d {
-                    width: img.width,
-                    height: img.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&img.pixels),
-        );
-        let flags = match f.alpha {
-            AlphaMode::Straight => 1,
-            AlphaMode::Premultiplied => 0,
-            AlphaMode::Ignore => 2,
-        } | if f.linearize { 4 } else { 0 };
-        let levels = mip_levels(img.width, img.height);
-        let t = self.acquire(img.width, img.height, format, levels);
-        let look = Look::default();
-        self.convert_into(
-            &raw,
-            &level_view(&t, 0),
-            &f.conversion,
-            (flags, look),
-            format,
-            run,
-        )?;
-        self.gen_mips(&t, format, run);
-        Ok(Some(Held::Pooled(t)))
-    }
-
     /// A text layer's mask, coloured, in the working format with mip levels. `None` for
     /// text without visible glyphs.
     fn text_source(
@@ -1484,6 +1435,7 @@ impl Engine {
         let tex = self.acquire(raster.width, raster.height, format, levels);
         // Already premultiplied and in working space.
         let look = Look::default();
+        let raw = picture::Source::Picture(raw);
         self.convert_into(&raw, &level_view(&tex, 0), &None, (0, look), format, run)?;
         self.gen_mips(&tex, format, run);
         Ok(Some((Held::Pooled(tex), raster)))
@@ -1491,14 +1443,14 @@ impl Engine {
 
     fn convert_into(
         &mut self,
-        src: &wgpu::Texture,
+        src: &picture::Source,
         target: &wgpu::TextureView,
         conv: &Option<Conversion>,
         (flags, look): (u32, Look),
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Result<(), RenderError> {
-        let pipe = self.convert_pipe(conv, format)?;
+        let pipe = self.convert_pipe(conv, format, matches!(src, picture::Source::Planes(..)))?;
         let channel = match look.channel {
             Channel::Rgb => 0,
             Channel::Red => 1,
@@ -1517,21 +1469,7 @@ impl Engine {
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let view = full_view(src);
-        let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("convert"),
-            layout: &self.layouts.convert,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: buf.as_entire_binding(),
-                },
-            ],
-        });
+        let group = src.bind(d, &self.layouts, &buf);
         let mut groups = vec![&group];
         if let Some(r) = &pipe.resources {
             groups.push(r);
@@ -1583,7 +1521,7 @@ impl Engine {
             clock: None,
         };
         self.convert_into(
-            &frame.texture,
+            &picture::Source::Picture(frame.texture.clone()),
             &full_view(&t),
             &out.conversion,
             (flags, out.look),

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Color conversion pass: footage into the working space, the working space to output.
 // The engine appends `fn mish_convert(px: vec4<f32>) -> vec4<f32>` (an OCIO function or
-// the identity) after this text.
+// the identity) after this text, and before it `fn source_pixel(p: vec2<i32>) -> vec4<f32>`:
+// the pixel of a picture, or one put together from the planes of a decoded frame.
 
 struct ConvU {
     // bit 0 input is straight alpha, bit 1 ignore input alpha, bit 2 decode sRGB,
@@ -15,7 +16,6 @@ struct ConvU {
     pad0: u32,
 };
 
-@group(0) @binding(0) var input: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> cu: ConvU;
 
 fn srgb_to_linear(v: vec3<f32>) -> vec3<f32> {
@@ -34,7 +34,7 @@ fn linear_to_srgb(v: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let c = textureLoad(input, vec2<i32>(pos.xy), 0);
+    let c = source_pixel(vec2<i32>(pos.xy));
     var a = c.a;
     var s: vec3<f32>;
     if ((cu.flags & 2u) != 0u) {
