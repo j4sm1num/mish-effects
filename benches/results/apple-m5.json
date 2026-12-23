@@ -1,0 +1,230 @@
+{
+  "adapter": "Apple M5",
+  "backend": "Metal",
+  "driver": "",
+  "scenes": [
+    {
+      "name": "01-opener",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 8,
+      "frame": {
+        "median": 6.22,
+        "worst": 9.7
+      },
+      "edit_top": {
+        "median": 1.33,
+        "worst": 1.48
+      },
+      "edit_bottom": {
+        "median": 7.57,
+        "worst": 8.63
+      },
+      "slowest": "Background",
+      "slowest_ms": 1.72
+    },
+    {
+      "name": "02-titles",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 3,
+      "frame": {
+        "median": 11.6,
+        "worst": 15.44
+      },
+      "edit_top": {
+        "median": 2.02,
+        "worst": 3.15
+      },
+      "edit_bottom": {
+        "median": 16.56,
+        "worst": 19.75
+      },
+      "slowest": "Credits",
+      "slowest_ms": 11.48
+    },
+    {
+      "name": "03-ten-layers",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 10,
+      "frame": {
+        "median": 12.63,
+        "worst": 17.24
+      },
+      "edit_top": {
+        "median": 1.32,
+        "worst": 1.41
+      },
+      "edit_bottom": {
+        "median": 9.83,
+        "worst": 11.17
+      },
+      "slowest": "Background",
+      "slowest_ms": 2.11
+    },
+    {
+      "name": "04-twenty-layers",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 20,
+      "frame": {
+        "median": 19.86,
+        "worst": 21.88
+      },
+      "edit_top": {
+        "median": 1.82,
+        "worst": 2.01
+      },
+      "edit_bottom": {
+        "median": 20.98,
+        "worst": 22.72
+      },
+      "slowest": "Background",
+      "slowest_ms": 4.19
+    },
+    {
+      "name": "05-film-1080p",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 4,
+      "frame": {
+        "median": 25.56,
+        "worst": 134.13
+      },
+      "edit_top": {
+        "median": 2.55,
+        "worst": 2.74
+      },
+      "edit_bottom": {
+        "median": 8.76,
+        "worst": 10.4
+      },
+      "slowest": "Film",
+      "slowest_ms": 16.48
+    },
+    {
+      "name": "06-film-4k",
+      "size": [
+        3840,
+        2160
+      ],
+      "layers": 4,
+      "frame": {
+        "median": 80.52,
+        "worst": 501.4
+      },
+      "edit_top": {
+        "median": 8.32,
+        "worst": 9.67
+      },
+      "edit_bottom": {
+        "median": 35.2,
+        "worst": 50.93
+      },
+      "slowest": "Film",
+      "slowest_ms": 62.45
+    },
+    {
+      "name": "07-nested",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 3,
+      "frame": {
+        "median": 21.71,
+        "worst": 25.25
+      },
+      "edit_top": {
+        "median": 3.07,
+        "worst": 3.29
+      },
+      "edit_bottom": {
+        "median": 5.79,
+        "worst": 7.03
+      },
+      "slowest": "Wall 1",
+      "slowest_ms": 17.18
+    },
+    {
+      "name": "08-motion-blur",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 11,
+      "frame": {
+        "median": 27.37,
+        "worst": 43.5
+      },
+      "edit_top": {
+        "median": 4.05,
+        "worst": 5.07
+      },
+      "edit_bottom": {
+        "median": 28.47,
+        "worst": 30.9
+      },
+      "slowest": "Background",
+      "slowest_ms": 3.86
+    },
+    {
+      "name": "09-shapes",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 6,
+      "frame": {
+        "median": 18.01,
+        "worst": 77.16
+      },
+      "edit_top": {
+        "median": 2.02,
+        "worst": 2.92
+      },
+      "edit_bottom": {
+        "median": 12.86,
+        "worst": 24.68
+      },
+      "slowest": "Wheel",
+      "slowest_ms": 5.92
+    },
+    {
+      "name": "10-mattes-aces",
+      "size": [
+        1920,
+        1080
+      ],
+      "layers": 10,
+      "frame": {
+        "median": 20.43,
+        "worst": 29.6
+      },
+      "edit_top": {
+        "median": 12.85,
+        "worst": 15.59
+      },
+      "edit_bottom": {
+        "median": 41.16,
+        "worst": 60.75
+      },
+      "slowest": "Shine",
+      "slowest_ms": 5.69
+    }
+  ],
+  "date": "23.12.2026",
+  "cpu": "Apple M5",
+  "system": "macOS 27.3.1"
+}
