@@ -516,6 +516,13 @@ impl Panels<'_> {
             0 => viewer::auto_downsample(fine),
             d => d,
         };
+        let base = downsample;
+        let now = (id, s.doc.revision(), if self.playing { 0 } else { frame });
+        let down = self.preview.adaptive && ui.input(|i| i.pointer.any_down());
+        let downsample = match self.viewer.as_deref_mut() {
+            Some(v) => v.adaptive.resolution(down, now, base),
+            None => base,
+        };
         // The pixel under the pointer, for the Info panel.
         self.probe.at = ui
             .input(|i| i.pointer.hover_pos())
@@ -538,18 +545,25 @@ impl Panels<'_> {
         let mut error = None;
         let mut snapshot = None;
         if let Some(v) = self.viewer.as_deref_mut() {
-            v.request(
+            let key = FrameKey {
+                generation: self.generation,
+                comp: id,
+                frame,
+                downsample,
+                revision: s.doc.revision(),
+                transparent,
+                look: view.look,
+                region: wanted,
+            };
+            v.base = base;
+            v.request(s.doc.project(), key);
+            let ahead = self.preview.ahead && !self.queue.rendering() && !v.adaptive.is_dragging();
+            v.look_ahead(
                 s.doc.project(),
-                FrameKey {
-                    generation: self.generation,
-                    comp: id,
-                    frame,
-                    downsample,
-                    revision: s.doc.revision(),
-                    transparent,
-                    look: view.look,
-                    region: wanted,
-                },
+                key,
+                ahead,
+                self.preview.range,
+                self.playing,
             );
             busy = v.busy();
             error = v.error.clone();

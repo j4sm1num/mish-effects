@@ -6,6 +6,8 @@
 //! waits for a render: it asks for the frame it wants and shows the newest
 //! one that is ready.
 
+use crate::adaptive::Adaptive;
+use crate::ahead::{self, Ahead, Aim};
 use crate::cache_bar::{CacheBar, Mark};
 use crate::cache_settings::{Limits, Now};
 use crate::keeper::{Copy, Keeper};
@@ -43,6 +45,8 @@ pub struct FrameKey {
 
 struct Job {
     key: FrameKey,
+    /// Shown instead if it is kept: the resolution without dragging.
+    fine: u32,
     project: Project,
     cancel: CancelToken,
 }
@@ -95,6 +99,10 @@ impl Pending {
 
 struct Done {
     key: FrameKey,
+    /// Of the picture; not always the one asked for.
+    downsample: u32,
+    /// When drawing began; none for a frame that was kept.
+    drawn: Option<Instant>,
     result: Result<(wgpu::Texture, u32, u32), String>,
 }
 
@@ -144,6 +152,13 @@ pub struct Viewer {
     pixel: Option<(Texel, [u8; 4])>,
     pub error: Option<String>,
     bar: CacheBar,
+    pub adaptive: Adaptive,
+    /// The resolution without dragging.
+    pub base: u32,
+    /// Frames whose drawing is being timed: milliseconds and their resolution.
+    times: (Sender<Took>, Receiver<Took>),
+    timing: usize,
+    ahead: Option<Ahead>,
     /// After the render thread, which gives it frames.
     keeper: Arc<Keeper>,
 }
@@ -157,6 +172,7 @@ impl Viewer {
         media: Option<FootageMedia>,
         limits: Limits,
         cache: Option<PathBuf>,
+        ahead_media: Option<Option<FootageMedia>>,
     ) -> Viewer {
         let disk = cache.map(|d| (d, limits.disk_bytes()));
         let keeper = Arc::new(Keeper::new(ctx.clone(), limits.memory_bytes(), disk));
@@ -166,25 +182,50 @@ impl Viewer {
         let (tx, news) = mpsc::channel::<News>();
         let info = render_state.adapter.get_info();
         let software = info.device_type == wgpu::DeviceType::Cpu;
-        let gpu = mish_gpu::Gpu::from_parts(
-            render_state.device.clone(),
-            render_state.queue.clone(),
-            info,
-            software,
-        );
-        let commands = tx.clone();
-        let gpu = gpu.submit_through(move |c| {
-            let _ = commands.send(News::Commands(c));
-        });
-        let spawned = Worker::spawn("mish-viewer-render", move || {
-            // The window's device cannot be recreated from here: if it is lost, the
-            // window is gone too, and the engine reports it.
-            let mut engine = Engine::with_gpu(
+        // The window's device cannot be recreated from here: if it is lost, the window is
+        // gone too, and the engine reports it.
+        let engine = |bytes: u64| {
+            let gpu = mish_gpu::Gpu::from_parts(
+                render_state.device.clone(),
+                render_state.queue.clone(),
+                info.clone(),
+                software,
+            );
+            let commands = tx.clone();
+            let gpu = gpu.submit_through(move |c| {
+                let _ = commands.send(News::Commands(c));
+            });
+            let mut e = Engine::with_gpu(
                 gpu,
                 Box::new(|| Err(mish_gpu::GpuError::Lost)),
                 Arc::new(mish_color::Ocio::new()),
             );
-            engine.set_cache_budget(limits.video_bytes());
+            e.set_cache_budget(bytes);
+            e
+        };
+        let helpers = if ahead_media.is_some() && (!software || cfg!(test)) {
+            ahead::threads()
+        } else {
+            0
+        };
+        let (main, each) = share(limits.video_bytes(), helpers);
+        let mut engine_of_window = engine(main);
+        let media_ahead = ahead_media.flatten().map(Arc::new);
+        let tools = (0..helpers).map(|_| {
+            let (news, ctx) = (tx.clone(), ctx.clone());
+            ahead::Tools {
+                engine: engine(each),
+                keeper: keeper.clone(),
+                media: media_ahead.clone(),
+                send: Box::new(move |c| {
+                    let _ = news.send(News::Keep(c));
+                    ctx.request_repaint();
+                }),
+            }
+        });
+        let ahead = (helpers > 0).then(|| Ahead::new(tools.collect(), each));
+        let spawned = Worker::spawn("mish-viewer-render", move || {
+            let engine = &mut engine_of_window;
             while let Ok(first) = rx.recv() {
                 // Only the newest request matters.
                 let mut job: Option<Job> = None;
@@ -195,19 +236,36 @@ impl Viewer {
                                 old.cancel.cancel();
                             }
                         }
-                        Ask::Limit(bytes) => engine.set_cache_budget(bytes),
+                        Ask::Limit(bytes) => engine.set_cache_budget(share(bytes, helpers).0),
                         Ask::Clear => engine.clear_cache(),
                     }
                 }
                 let Some(job) = job.filter(|j| !j.cancel.is_cancelled()) else {
                     continue;
                 };
-                let result = render(&mut engine, &job, media.as_ref(), &keep);
+                let start = Instant::now();
+                let fine = FrameKey {
+                    downsample: job.fine,
+                    ..job.key
+                };
+                let mut downsample = job.key.downsample;
+                let kept = (fine != job.key)
+                    .then(|| kept(engine, &job.project, &fine, &keep))
+                    .flatten();
+                let result = match kept {
+                    Some(r) => {
+                        downsample = job.fine;
+                        Ok(r)
+                    }
+                    None => render(engine, &job, media.as_ref(), &keep),
+                };
                 if job.cancel.is_cancelled() {
                     continue;
                 }
-                let result = result.map(|(texture, w, h, copy)| {
-                    if let Some(c) = copy {
+                let mut drawn = None;
+                let result = result.map(|(texture, w, h, made)| {
+                    drawn = matches!(made, Made::Drawn(_)).then_some(start);
+                    if let Made::Drawn(Some(c)) = made {
                         let _ = tx.send(News::Keep(c));
                     }
                     (texture, w, h)
@@ -216,6 +274,8 @@ impl Viewer {
                 if tx
                     .send(News::Done(Done {
                         key: job.key,
+                        downsample,
+                        drawn,
                         result,
                     }))
                     .is_err()
@@ -242,6 +302,11 @@ impl Viewer {
             pixel: None,
             error,
             bar,
+            adaptive: Adaptive::default(),
+            base: 1,
+            times: mpsc::channel(),
+            timing: 0,
+            ahead,
             keeper,
         }
     }
@@ -252,6 +317,9 @@ impl Viewer {
         if let Some(j) = &self.jobs {
             let _ = j.send(Ask::Limit(l.video_bytes()));
         }
+        if let Some(a) = &self.ahead {
+            a.set_budget(share(l.video_bytes(), 0).1);
+        }
     }
 
     /// Forget every finished frame, on disk too.
@@ -259,6 +327,9 @@ impl Viewer {
         self.keeper.clear();
         if let Some(j) = &self.jobs {
             let _ = j.send(Ask::Clear);
+        }
+        if let Some(a) = &self.ahead {
+            a.rest();
         }
     }
 
@@ -282,10 +353,19 @@ impl Viewer {
         }
         self.asked = Some(key);
         self.keeper.show((key.generation, key.revision));
-        self.bar.ask(project, key);
+        // The marks are of what is there when nothing is dragged.
+        let fine = self.base.min(key.downsample);
+        self.bar.ask(
+            project,
+            FrameKey {
+                downsample: fine,
+                ..key
+            },
+        );
         let cancel = self.pending.ask(Instant::now());
         let job = Job {
             key,
+            fine,
             project: project.clone(),
             cancel,
         };
@@ -300,13 +380,56 @@ impl Viewer {
         }
     }
 
+    /// Have the frames around this one ready, unless there is something else to do.
+    pub fn look_ahead(
+        &self,
+        project: &Project,
+        key: FrameKey,
+        on: bool,
+        range: crate::settings::PlayRange,
+        playing: bool,
+    ) {
+        let Some(a) = &self.ahead else { return };
+        let c = project.comp(key.comp);
+        // First the frame on screen. Without memory there is nowhere to put the others.
+        let room = self.keeper.frames.memory_limit() > 0;
+        let on = on && room && (playing || !self.busy());
+        a.aim(
+            project,
+            c.filter(|_| on).map(|c| {
+                let rate = c.settings.frame_rate;
+                let now = rate.frame_to_time(key.frame);
+                let times = range.of(c.work_area, c.settings.duration, now);
+                Aim {
+                    key,
+                    range: ahead::frames_of(times, rate),
+                    playing,
+                }
+            }),
+        );
+    }
+
+    /// Time a frame until the graphics card is done with it.
+    fn time(&mut self, start: Instant, downsample: u32) {
+        let tx = self.times.0.clone();
+        self.timing += 1;
+        self.render_state.queue.on_submitted_work_done(move || {
+            let _ = tx.send((start.elapsed().as_secs_f64() * 1000.0, downsample));
+        });
+    }
+
     /// Take finished frames; the newest replaces what is shown.
     pub fn poll(&mut self, ctx: &egui::Context) {
         self.poll_fetch();
-        if self.keeper.is_busy() {
+        if self.keeper.is_busy() || self.timing > 0 {
             // Buffers are handed over only when the device is asked.
             let _ = self.render_state.device.poll(wgpu::PollType::Poll);
-            ctx.request_repaint_after(Duration::from_millis(10));
+            let often = if self.timing > 0 { 4 } else { 10 };
+            ctx.request_repaint_after(Duration::from_millis(often));
+        }
+        while let Ok((ms, downsample)) = self.times.1.try_recv() {
+            self.timing -= 1;
+            self.adaptive.drawn(ms, downsample, self.base);
         }
         self.bar.poll();
         let mut newest = None;
@@ -323,6 +446,9 @@ impl Viewer {
         let Some(d) = newest else {
             return;
         };
+        if let Some(start) = d.drawn {
+            self.time(start, d.downsample);
+        }
         self.pending
             .shown(Instant::now(), self.asked == Some(d.key));
         match d.result {
@@ -349,7 +475,10 @@ impl Viewer {
                 };
                 drop(renderer);
                 self.shown = Some(Shown {
-                    key: d.key,
+                    key: FrameKey {
+                        downsample: d.downsample,
+                        ..d.key
+                    },
                     id,
                     texture,
                     size: [w, h],
@@ -532,6 +661,7 @@ impl Drop for Viewer {
         // Cancel the frame in progress and let the thread run out of work, then wait.
         self.pending.cancel();
         self.jobs = None;
+        self.ahead = None;
         self.thread = None;
         for s in [self.shown.take(), self.snapshot.take()]
             .into_iter()
@@ -566,8 +696,35 @@ pub fn output_of(p: &Project, key: &FrameKey, color: &dyn ColorEngine) -> Result
     Ok(out)
 }
 
-/// A frame, its size, and its copy to keep.
-type Rendered = (wgpu::Texture, u32, u32, Option<Copy>);
+/// Video memory for the window's engine, and for each of those that render ahead.
+fn share(bytes: u64, helpers: usize) -> (u64, u64) {
+    let each = bytes / 4;
+    (bytes - each * helpers as u64, each)
+}
+
+/// Milliseconds a frame took, and its resolution.
+type Took = (f64, u32);
+
+/// How a frame came about.
+enum Made {
+    /// It was kept.
+    Found,
+    /// Drawn now, with a copy to keep.
+    Drawn(Option<Copy>),
+}
+
+/// A frame and its size.
+type Rendered = (wgpu::Texture, u32, u32, Made);
+
+/// A finished frame out of memory or from the disk, if there is one.
+fn kept(engine: &Engine, p: &Project, key: &FrameKey, keeper: &Keeper) -> Option<Rendered> {
+    let plan = plan_of(p, key).ok()?;
+    let out = output_of(p, key, engine.color()).ok()?;
+    let id = frame_key(p, &plan, &out, &keeper.stamps)?;
+    let f = keeper.frames.get(id)?;
+    keeper.used(id, (key.generation, key.revision));
+    Some((upload(engine.gpu(), &f), f.width, f.height, Made::Found))
+}
 
 fn render(
     engine: &mut Engine,
@@ -586,8 +743,15 @@ fn render(
         && let Some(kept) = keeper.frames.get(k)
     {
         keeper.used(k, edition);
-        return Ok((upload(engine.gpu(), &kept), kept.width, kept.height, None));
+        return Ok((
+            upload(engine.gpu(), &kept),
+            kept.width,
+            kept.height,
+            Made::Found,
+        ));
     }
+    // Out of the graphics card's memory it takes no time, which says nothing.
+    let held = engine.holds(&plan);
     let frame = match media {
         Some(m) => {
             m.sync(p);
@@ -605,7 +769,12 @@ fn render(
         Some(k) => keeper.copy(&engine.gpu().device, &tex, k, plan.work(), edition),
         None => None,
     };
-    Ok((tex, frame.width, frame.height, copy))
+    let made = if held && copy.is_none() {
+        Made::Found
+    } else {
+        Made::Drawn(copy)
+    };
+    Ok((tex, frame.width, frame.height, made))
 }
 
 /// A kept frame back on the graphics card.

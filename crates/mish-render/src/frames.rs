@@ -317,6 +317,23 @@ impl Frames {
         keys.iter().map(|k| k.and_then(of)).collect()
     }
 
+    /// Count a frame as used now, without unpacking it.
+    pub fn touch(&self, key: u64) {
+        lock(&self.memory).budget.touch(key);
+    }
+
+    /// Bytes a frame takes in memory, if it is there.
+    pub fn size(&self, key: u64) -> Option<u64> {
+        lock(&self.memory)
+            .map
+            .get(&key)
+            .map(|p| p.data.len() as u64)
+    }
+
+    pub fn memory_limit(&self) -> u64 {
+        lock(&self.memory).budget.limit()
+    }
+
     pub fn usage(&self) -> Usage {
         Usage {
             memory: lock(&self.memory).budget.bytes(),

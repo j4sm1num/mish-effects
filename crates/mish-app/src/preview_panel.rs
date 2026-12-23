@@ -74,5 +74,9 @@ pub fn panel(ui: &mut Ui, opts: &mut Preview, playing: bool) -> Option<Action> {
             .response
             .on_hover_text(tr("preview-resolution-tip"));
     });
+    ui.checkbox(&mut opts.adaptive, tr("preview-adaptive"))
+        .on_hover_text(tr("preview-adaptive-tip"));
+    ui.checkbox(&mut opts.ahead, tr("preview-ahead"))
+        .on_hover_text(tr("preview-ahead-tip"));
     out
 }

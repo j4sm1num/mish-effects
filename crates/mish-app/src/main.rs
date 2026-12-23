@@ -9,6 +9,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actions;
+mod adaptive;
+mod ahead;
 mod align;
 mod app;
 mod audio_panel;
@@ -239,6 +241,7 @@ fn main() -> ExitCode {
                 session,
                 store,
                 cache,
+                ahead: screenshot.is_none(),
                 in_use,
                 adapter,
                 screenshot,

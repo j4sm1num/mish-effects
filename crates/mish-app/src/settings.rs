@@ -68,6 +68,10 @@ pub struct Preview {
     pub sound: bool,
     /// Render at 1/n of the size; 0 follows the zoom.
     pub downsample: u32,
+    /// Coarser while something is dragged, if frames take long.
+    pub adaptive: bool,
+    /// Render frames ahead while nothing is done.
+    pub ahead: bool,
 }
 
 impl Preview {
@@ -81,6 +85,8 @@ impl Default for Preview {
             repeat: true,
             sound: true,
             downsample: 0,
+            adaptive: true,
+            ahead: true,
         }
     }
 }

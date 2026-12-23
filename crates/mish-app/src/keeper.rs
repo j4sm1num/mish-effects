@@ -69,10 +69,19 @@ struct Rows {
     key: u64,
     work: f64,
     edition: Edition,
+    /// Of a frame drawn ahead: dropped with the rest once it is packed.
+    packed: Option<Sender<()>>,
     _slot: Slot,
 }
 
 impl Copy {
+    /// For a frame drawn ahead: disconnected when it is in memory, or given up.
+    pub fn watch(&mut self) -> Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        self.rows.packed = Some(tx);
+        rx
+    }
+
     /// Submit the commands and have the buffer read when they are done.
     pub fn submit(self, queue: &wgpu::Queue) {
         queue.submit([self.commands]);
@@ -240,6 +249,7 @@ impl Keeper {
                 key,
                 work,
                 edition,
+                packed: None,
                 _slot: slot,
             },
             packers: self.packers.clone(),
@@ -269,7 +279,11 @@ fn pack(
         let Ok(Some(rows)) = next else { return };
         if let Some(p) = rows.picture() {
             frames.keep(rows.key, &p, rows.work);
-            let _ = works.send(Work::Used(rows.key, rows.edition));
+            // Frames drawn ahead go to the disk once they are looked at: a pause after every
+            // edit would write the whole composition again.
+            if rows.packed.is_none() {
+                let _ = works.send(Work::Used(rows.key, rows.edition));
+            }
         }
         drop(rows);
         ctx.request_repaint();

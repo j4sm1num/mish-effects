@@ -1628,6 +1628,11 @@ impl Engine {
         Ok(px)
     }
 
+    /// Give back the memory of textures that wait to be used again.
+    pub fn drop_spares(&mut self) {
+        self.pool.free.clear();
+    }
+
     /// How many textures wait in the pool to be used again.
     pub fn spare_textures(&self) -> usize {
         self.pool.free.values().map(Vec::len).sum()

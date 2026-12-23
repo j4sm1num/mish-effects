@@ -67,6 +67,10 @@ preview-picture = Picture
 preview-resolution = Resolution
 preview-resolution-tip = Lower resolutions render faster. Exports always use the full size
 preview-res-auto = Automatic
+preview-adaptive = Lower resolution while dragging
+preview-adaptive-tip = Only if frames take too long to follow the pointer. Full again when you let go
+preview-ahead = Render ahead when idle
+preview-ahead-tip = Frames around the current one, then the whole range, until the memory for frames is nearly full
 
 empty-no-text-layer = No text layer selected
 

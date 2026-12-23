@@ -37,6 +37,8 @@ pub struct Launch {
     pub store: Option<Store>,
     /// The folder for finished frames; none in tests and screenshots.
     pub cache: Option<PathBuf>,
+    /// Frames may be rendered ahead; not in tests and screenshots.
+    pub ahead: bool,
     /// The project asked for is open in another window.
     pub in_use: Option<PathBuf>,
     /// The GPU line of the status bar.
@@ -334,8 +336,14 @@ impl MishApp {
                     None
                 }
             };
+            // A helper of their own for frames rendered ahead.
+            let second = |c| Some(mish_render::FootageMedia::new(c));
+            let ahead = launch.ahead.then(|| {
+                let client = mish_media::client::MediaClient::new().ok();
+                client.and_then(second)
+            });
             let dir = launch.cache.clone();
-            Viewer::new(cc.egui_ctx.clone(), rs, media, settings.cache, dir)
+            Viewer::new(cc.egui_ctx.clone(), rs, media, settings.cache, dir, ahead)
         });
         let mut app = MishApp {
             dock,
