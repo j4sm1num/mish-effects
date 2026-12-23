@@ -16,7 +16,7 @@ use crate::engine::Output;
 use crate::plan::{CompPlan, Key, LayerPlan, SourcePlan};
 use mish_core::project::{Footage, ItemKind};
 use mish_core::{Id, Project};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -536,17 +536,18 @@ impl Stamps {
     }
 }
 
-/// The footage a plan draws, compositions inside it included.
-fn footage_of(ops: &[LayerPlan], out: &mut Vec<Id>) {
+/// The footage a plan draws, compositions inside it included. `seen`: the keys of those
+/// that were looked into.
+fn footage_of(ops: &[LayerPlan], out: &mut Vec<Id>, seen: &mut HashSet<u64>) {
     for op in ops {
         match &op.source {
             SourcePlan::Footage(f) if !out.contains(&f.item) => out.push(f.item),
-            SourcePlan::Comp(c) => footage_of(&c.ops, out),
-            SourcePlan::Group(ops) => footage_of(ops, out),
+            SourcePlan::Comp(c) if seen.insert(c.key) => footage_of(&c.ops, out, seen),
+            SourcePlan::Group(ops) => footage_of(ops, out, seen),
             _ => {}
         }
         if let Some(m) = &op.matte {
-            footage_of(std::slice::from_ref(m), out);
+            footage_of(std::slice::from_ref(m), out, seen);
         }
     }
 }
@@ -567,7 +568,7 @@ pub fn frame_key(project: &Project, plan: &CompPlan, out: &Output, stamps: &Stam
         k.u64(stamps.of(Path::new(&config), None)?);
     }
     let mut footage = Vec::new();
-    footage_of(&plan.ops, &mut footage);
+    footage_of(&plan.ops, &mut footage, &mut HashSet::new());
     for id in footage {
         let ItemKind::Footage(f) = &project.items.get(&id)?.kind else {
             return None;

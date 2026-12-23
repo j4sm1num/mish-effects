@@ -528,6 +528,10 @@ struct Run<'a> {
     incomplete: bool,
     /// Times the layers of the composition rendered, but not those inside them.
     clock: Option<Clock>,
+    /// Pictures of compositions that several layers show, until the render ends. The cache
+    /// may have no room for them, and does not take incomplete ones; drawing them again for
+    /// every layer would take for ever where they are nested.
+    comps: HashMap<u64, wgpu::Texture>,
 }
 
 impl Engine {
@@ -890,6 +894,7 @@ impl Engine {
             cancel,
             incomplete: false,
             clock,
+            comps: HashMap::new(),
         };
         let held = self.render_comp(plan, &mut run);
         // Also after a cancellation or an error: the cache already has the composites
@@ -1174,15 +1179,9 @@ impl Engine {
                 (1, Some(t), [0.0; 4], [0.0; 4])
             }
             SourcePlan::Group(ops) => {
-                let group = CompPlan {
-                    key: op.key,
-                    comp: op.layer,
-                    width: w,
-                    height: h,
-                    background: [0.0; 4],
-                    ops: ops.clone(),
-                    depth: depth_of(format, op.blend),
-                };
+                let depth = depth_of(format, op.blend);
+                let ops = ops.clone();
+                let group = CompPlan::new(op.key, op.layer, [w, h], [0.0; 4], ops, depth);
                 (2, Some(self.render_comp(&group, run)?), [0.0; 4], [0.0; 4])
             }
         };
@@ -1300,8 +1299,11 @@ impl Engine {
     }
 
     /// A nested composition with mip levels, from the cache if it is there.
-    fn comp_source(&mut self, c: &CompPlan, run: &mut Run<'_>) -> Result<Held, RenderError> {
+    fn comp_source(&mut self, c: &Arc<CompPlan>, run: &mut Run<'_>) -> Result<Held, RenderError> {
         let key = c.key ^ 0x4d49_5053;
+        if let Some(t) = run.comps.get(&key) {
+            return Ok(Held::Shared(t.clone()));
+        }
         if let Some(t) = self.cache.get(key) {
             self.stats.cache_hits += 1;
             return Ok(Held::Shared(t));
@@ -1310,8 +1312,16 @@ impl Engine {
         let format = working_format(c.depth);
         let mipped = self.with_mips(flat.tex(), format, run);
         self.release(flat);
+        let shared = Arc::strong_count(c) > 1;
+        if shared {
+            run.comps.insert(key, mipped.clone());
+        }
         if run.incomplete {
-            return Ok(Held::Pooled(mipped));
+            return Ok(if shared {
+                Held::Shared(mipped)
+            } else {
+                Held::Pooled(mipped)
+            });
         }
         self.cache.insert(key, mipped.clone(), c.work());
         Ok(Held::Shared(mipped))
@@ -1517,6 +1527,7 @@ impl Engine {
             cancel: &cancel,
             incomplete: false,
             clock: None,
+            comps: HashMap::new(),
         };
         self.convert_into(
             &picture::Source::Picture(frame.texture.clone()),
@@ -1621,6 +1632,7 @@ impl Engine {
             cancel: &cancel,
             incomplete: false,
             clock: None,
+            comps: HashMap::new(),
         };
         let out = self.blend_pass(p, &b, &l, m.as_ref(), working_format(depth), &mut run);
         self.gpu.submit(run.enc.finish());

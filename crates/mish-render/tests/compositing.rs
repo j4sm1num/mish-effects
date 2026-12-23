@@ -953,3 +953,110 @@ fn a_nested_composition_keeps_the_shape_of_its_pixels() {
         }
     }
 }
+
+/// Levels of compositions of 8×8, each showing the one below twice. At the bottom: a white
+/// solid, or footage.
+fn doubled(levels: usize, collapse: bool, footage: bool) -> (B, Id) {
+    let mut b = B::new();
+    let mut inner = b.comp(8, 8, [0.0; 3]);
+    if footage {
+        let item = b.p().peek_id();
+        b.ap(Command::AddFootage {
+            id: item,
+            name: "f".into(),
+            parent: None,
+            footage: mish_core::project::Footage::file("/f.mov"),
+        });
+        b.layer(inner, LayerKind::Footage { item }, [0.0, 0.0]);
+    }
+    b.solid(inner, [1.0; 4], 4, 8, [0.0, 0.0]);
+    for _ in 0..levels {
+        let c = b.comp(8, 8, [0.0; 3]);
+        for _ in 0..2 {
+            let at = b.layer(c, LayerKind::Comp { item: inner }, [0.0, 0.0]);
+            let switch = Switch::Collapse;
+            b.ap(Command::SetSwitch {
+                at,
+                switch,
+                on: collapse,
+            });
+        }
+        inner = c;
+    }
+    (b, inner)
+}
+
+/// 2^40 times the bottom, if each layer planned and drew its composition for itself. Neither
+/// a cache without room nor footage that is missing brings that back.
+#[test]
+fn a_composition_shown_twice_is_planned_and_drawn_once() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    for (footage, budget) in [(false, 1 << 30), (false, 1), (true, 1 << 30)] {
+        let (b, top) = doubled(40, false, footage);
+        e.clear_cache();
+        e.set_cache_budget(budget);
+        let before = e.stats.comps_rendered;
+        let (w, px) = render(&mut e, b.p(), top, 0);
+        assert!(close(at(&px, w, 1, 4), [1.0; 4], TOL));
+        assert!(close(at(&px, w, 6, 4), [0.0, 0.0, 0.0, 1.0], TOL));
+        assert_eq!(e.stats.comps_rendered - before, 41, "budget {budget}");
+    }
+    // The key of a kept frame walks the plan as well.
+    let (b, top) = doubled(40, false, false);
+    let plan = mish_render::plan(b.p(), top, Time::ZERO, &RenderSettings::default()).unwrap();
+    let out = mish_render::Output::png(b.p(), e.color()).unwrap();
+    let stamps = mish_render::Stamps::new();
+    assert!(mish_render::frame_key(b.p(), &plan, &out, &stamps).is_some());
+}
+
+/// Collapsed, every one of the layers is really drawn: that many are refused, not begun.
+#[test]
+fn more_layers_than_can_be_drawn_are_refused() {
+    let s = RenderSettings::default();
+    let (b, top) = doubled(40, true, false);
+    let r = mish_render::plan(b.p(), top, Time::ZERO, &s);
+    assert_eq!(r.err(), Some(mish_render::plan::PlanError::TooManyLayers));
+    let (b, top) = doubled(10, true, false);
+    let plan = mish_render::plan(b.p(), top, Time::ZERO, &s).unwrap();
+    assert_eq!(plan.ops.len(), 1 << 10);
+}
+
+/// A plan that is used again counts the levels in it where it is used: the limit does not
+/// depend on which layer is planned first.
+#[test]
+fn the_limit_of_levels_holds_for_a_plan_used_again() {
+    let s = RenderSettings::default();
+    for deep_first in [false, true] {
+        let mut b = B::new();
+        let mut levels = vec![b.comp(4, 4, [0.0; 3])];
+        b.solid(levels[0], [1.0; 4], 4, 4, [0.0, 0.0]);
+        for _ in 0..40 {
+            let c = b.comp(4, 4, [0.0; 3]);
+            let item = *levels.last().unwrap();
+            b.layer(c, LayerKind::Comp { item }, [0.0, 0.0]);
+            levels.push(c);
+        }
+        // Another thirty above, which end in the same forty.
+        let mut long = levels[40];
+        for _ in 0..30 {
+            let c = b.comp(4, 4, [0.0; 3]);
+            b.layer(c, LayerKind::Comp { item: long }, [0.0, 0.0]);
+            long = c;
+        }
+        let top = b.comp(4, 4, [0.0; 3]);
+        let mut both = [levels[40], long];
+        if deep_first {
+            both.reverse();
+        }
+        b.layer(top, LayerKind::Comp { item: both[0] }, [0.0, 0.0]);
+        assert_eq!(
+            mish_render::plan(b.p(), top, Time::ZERO, &s).is_ok(),
+            !deep_first
+        );
+        b.layer(top, LayerKind::Comp { item: both[1] }, [0.0, 0.0]);
+        let r = mish_render::plan(b.p(), top, Time::ZERO, &s);
+        assert_eq!(r.err(), Some(mish_render::plan::PlanError::TooDeep));
+    }
+}
