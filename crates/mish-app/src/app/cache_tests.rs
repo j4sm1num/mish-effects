@@ -158,13 +158,15 @@ fn frames_are_marked_kept_through_a_restart_and_cleared() {
     };
     let dir = Dir::new("restart");
     let mut h = window(session(640, 360), &dir.0);
+    // The window opens with it, and it may or may not be drawn before the next is asked for.
+    go(&mut h, 0);
     let mut drawn = Vec::new();
     for f in 5..8 {
         go(&mut h, f);
         drawn.push(h.state().viewer.as_ref().expect("viewer").shown_pixels());
     }
     assert_ne!(drawn[0], drawn[1]);
-    let memory = mark(5..8, Place::Memory);
+    let memory = [mark(0..1, Place::Memory), mark(5..8, Place::Memory)].concat();
     assert!(
         wait(&mut h, LIMIT, |a| marks(a) == memory),
         "{:?}",
@@ -375,9 +377,10 @@ fn a_slow_picture_is_coarser_in_a_drag_unless_the_fine_one_is_kept() {
     };
     let dir = Dir::new("coarse");
     let mut h = window(session(640, 360), &dir.0);
-    go(&mut h, 5);
-    go(&mut h, 6);
-    let two = mark(5..7, Place::Memory);
+    for f in [0, 5, 6] {
+        go(&mut h, f);
+    }
+    let two = [mark(0..1, Place::Memory), mark(5..7, Place::Memory)].concat();
     assert!(wait(&mut h, LIMIT, |a| marks(a) == two));
     let coarse = |a: &MishApp| shown_key(a).is_some_and(|k| k.downsample == 2);
     // As if frames took 120 ms, whatever this machine needs.
