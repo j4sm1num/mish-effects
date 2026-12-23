@@ -33,6 +33,7 @@ serde_json = { workspace = true }
 fluent-bundle = { workspace = true }
 fluent-syntax = { workspace = true }
 sys-locale = { workspace = true }
+unicode-bidi = { workspace = true }
 rfd = { workspace = true }
 ureq = { workspace = true }
 rustls = { workspace = true }

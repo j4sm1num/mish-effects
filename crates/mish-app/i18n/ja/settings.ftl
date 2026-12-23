@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Settings, themes, shortcuts, the command palette, the first run, updates.
+
+palette-hint = コマンドを入力
+palette-nothing = 一致するコマンドがありません
+
+settings-title = 設定
+settings-language = 言語
+settings-language-system = システム（{ $name }）
+settings-theme = テーマ
+settings-scale = インターフェイスの倍率
+settings-scale-reset = リセット
+settings-keyboard = キーボード
+settings-edit-shortcuts = ショートカットを編集…
+settings-versions = プロジェクトの以前のバージョン
+settings-versions-every = { $n ->
+        [0] 保存時のみ
+        [1] 毎分
+       *[other] { $n } 分ごと
+    }
+settings-versions-hint = プログラムのフォルダーに保管されます。プロジェクトファイルは、保存したときだけ変わります。
+settings-updates = アップデートを確認
+settings-cache = 完成フレームのキャッシュ
+
+cache-video = ビデオメモリ
+cache-memory = メモリ
+cache-disk = ディスク
+cache-off = オフ
+cache-taken = { $size } 使用中
+cache-disk-busy = 別のウィンドウが使用中
+cache-disk-failed = 書き込めません：{ $why }
+cache-hint = 一度描画したフレームはすぐに再生されます。ディスク上のものは再起動後も残ります。タイムラインの上端に印が付きます。
+
+theme-graphite = グラファイト
+theme-black = ブラック
+theme-light = ライト
+
+shortcuts-title = キーボードショートカット
+shortcuts-reset-all = すべてリセット
+shortcuts-physical-note = ショートカットはキーの位置に従うので、どのキーボード配列でも同じです。
+shortcuts-search = 名前またはキーで検索
+shortcuts-conflict = ほかの使用先：{ $actions }
+shortcuts-remove = このショートカットを削除
+shortcuts-press = キーを押してください… Esc でキャンセル
+shortcuts-add = ショートカットを追加
+shortcuts-reset = 初期設定に戻す
+
+welcome-title = MISH Effects へようこそ
+welcome-subtitle = 始める前に 3 つの質問があります。
+welcome-later = どれも後から設定で変更できます。
+welcome-start = 開始
+welcome-choose = アップデートを確認するタイミングを選んでください
+
+update-found = バージョン { $version } を利用できます
+update-at-start = プログラムの起動時
+update-manual = 自分で指示したときだけ
+update-privacy = バージョンの一覧を GitHub に問い合わせます。あなたやプロジェクトの情報は送信されません。
+update-check-now = 今すぐ確認
+update-have = お使いのバージョンは { $version } です
+update-checking = アップデートを確認中…
+update-newest = 最新バージョンです
+update-failed = アップデートを確認できませんでした
+update-no-connection = GitHub に接続できません。
+update-too-many = GitHub から待つように求められました。1 時間後にもう一度お試しください。
+update-bad-answer = GitHub から予期しない応答がありました。
+update-again = もう一度試す
+update-open-page = ダウンロードページを開く
+update-no-notes = 説明はありません

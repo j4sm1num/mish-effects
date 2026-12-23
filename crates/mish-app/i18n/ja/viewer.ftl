@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = レンダリングできません：{ $why }
+viewer-frame = フレーム { $n }
+viewer-res-full = フル
+viewer-res-part = 1/{ $d }
+viewer-rendering = レンダリング中…
+viewer-stopped = 画像をこれ以上レンダリングできません。プロジェクトを保存して、プログラムを起動し直してください。
+viewer-no-frame = スナップショットを撮るフレームがまだ画面にありません
+viewer-channel = チャンネル
+viewer-channel-is = チャンネル：{ $channel }
+viewer-ch-rgb = カラー (RGB)
+viewer-ch-red = レッド
+viewer-ch-green = グリーン
+viewer-ch-blue = ブルー
+viewer-ch-alpha = アルファ
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = 露出（段数）
+viewer-exposure-reset = 露出をリセット
+viewer-no-snapshot = スナップショットと比較：先にスナップショットを撮ってください
+viewer-ruler-tip = 画像の上へドラッグするとガイドができ、画像の外へドラッグすると消えます
+viewer-ruler-top = 上の定規
+viewer-ruler-left = 左の定規
+viewer-region-draw = 長方形をドラッグすると、その部分だけをレンダリングします
+viewer-region-handle = 目標範囲：{ $where }
+vertex-soft-tip = 引っ張ると、ここの縁が外側または内側へ柔らかくなります
+vertices-selected = 選択した頂点
+viewer-handle-tl = 左上
+viewer-handle-t = 上
+viewer-handle-tr = 右上
+viewer-handle-r = 右
+viewer-handle-br = 右下
+viewer-handle-b = 下
+viewer-handle-bl = 左下
+viewer-handle-l = 左
+
+tool-select = 選択
+tool-pen = ペン
+tool-rectangle = 長方形
+tool-ellipse = 楕円形
+tool-polygon = 多角形
+tool-star = スター
+tool-text = テキスト
+tool-fill = 新しいシェイプの塗り
+tool-stroke = 新しいシェイプの線

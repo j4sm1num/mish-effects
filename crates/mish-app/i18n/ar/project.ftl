@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Projects and compositions: settings, unsaved changes, earlier versions.
+
+unsaved-title = حفظ التغييرات في { $name }؟
+unsaved-body = ستفقد تغييراتك إذا لم تحفظها.
+unsaved-save = حفظ
+unsaved-discard = عدم الحفظ
+
+copy-name = { $name } (نسخة)
+
+in-use-title = { $name } مفتوح في نافذة أخرى
+in-use-body = ستكتب كل نافذة فوق عمل الأخرى. يمكنك فتح نسخة من آخر حالة محفوظة؛ أما المشروع نفسه فيبقى كما هو.
+in-use-copy = فتح نسخة
+
+unsaved-found-title = مشاريع لم تُحفظ قط
+unsaved-found-body = أُغلق البرنامج قبل حفظ هذه المشاريع. كل ما أُنجز فيها موجود هنا.
+unsaved-found-open = فتح
+unsaved-found-delete = حذف
+unsaved-found-sure = حذف نهائي؟
+unsaved-found-later = لاحقًا
+
+versions-title = الإصدارات السابقة
+versions-body = يُفتح الإصدار كنسخة ويبقى المشروع كما هو. احفظ النسخة حيث تشاء.
+versions-none = لا يوجد أي إصدار بعد. يُحتفظ بإصدار مع كل حفظ وأثناء عملك.
+versions-open = فتح نسخة
+
+comp-title-new = تركيب جديد
+comp-title-edit = إعدادات التركيب
+comp-name = الاسم
+comp-size = الحجم
+comp-width = العرض
+comp-height = الارتفاع
+comp-rate = معدل الإطارات
+comp-duration = المدة
+comp-frames = الإطارات: { $n }
+comp-background = الخلفية
+comp-start = الإطار الأول
+comp-start-hint = ساعات:دقائق:ثوانٍ:إطارات
+comp-blur = ضبابية الحركة
+comp-blur-on = تطبيق الضبابية على الطبقات المفعّلة لها
+comp-blur-angle = زاوية الغالق
+comp-blur-phase = طور الغالق
+comp-blur-samples = العينات
+
+project-settings-title = إعدادات المشروع
+project-depth = عمق اللون
+project-depth-8 = 8 بت
+project-depth-16 = 16 بت
+project-depth-32 = 32 بت
+project-depth-8-note = سريع ويكفي معظم الأعمال.
+project-depth-8-managed = خشن جدًا للضوء الخطي: ستظهر درجات في التدرجات الداكنة. 16 بت أفضل.
+project-depth-16-note = تدرجات وتوهجات ناعمة. يستهلك ضعف الذاكرة.
+project-depth-32-note = يحتفظ بما هو أسطع من الأبيض. يستهلك أربعة أضعاف الذاكرة.
+project-colour = إدارة الألوان
+project-colour-manage = إدارة الألوان (ACES 2.0)
+project-colour-space = فضاء العمل اللوني
+project-colour-on-note = يُحوَّل كل ملف من فضائه اللوني إلى هذا الفضاء، ثم إلى فضاء الشاشة في النهاية. وتُحوَّل ألوان الطبقات عند تشغيل هذا الخيار أو إيقافه.
+project-colour-off-note = تُعرض الألوان كما هي في الملفات.
+project-mixing = المزج
+project-mixing-linear = مزج الألوان في الضوء الخطي
+project-mixing-note = تمتزج الشفافية والتوهج والضبابية كما يمتزج الضوء. ستبدو التركيبات المصنوعة بدونه مختلفة.
+project-mixing-managed = هكذا دائمًا مع إدارة الألوان.
+comp-default-name = تركيب { $n }
+
+project-open-comp = فتح
+project-add-to-comp = إضافة إلى التركيب
+project-comp-from-footage = تركيب جديد من اللقطات
+project-rename = إعادة تسمية
+project-search = بحث
+project-search-clear = مسح البحث
+project-nothing-found = لم يُعثر على شيء
+project-folder-name = مجلد جديد
+project-sequences-title = صور مرقّمة
+project-sequences-body = { $n ->
+        [one] تبدو هذه الصور إطارات فيديو واحد.
+       *[other] تبدو هذه الصور إطارات عدة فيديوهات ({ $n }).
+    }
+project-sequences-more = و{ $n } أخرى
+project-sequences-join = { $n ->
+        [one] استيراد كتسلسل
+       *[other] استيراد كتسلسلات
+    }
+project-sequences-separate = كصور منفصلة
+project-delete-title = حذف العناصر: { $n }؟
+project-delete-body = الطبقات التي تعرض ما تحذفه وستُحذف أيضًا: { $n }. التراجع يعيد كل شيء.
+project-delete-all = حذف الكل
+
+project-missing = الملفات المفقودة: { $n }
+project-missing-find = بحث…
+project-fonts-missing = الخطوط المفقودة: { $n }
+project-fonts-show = إظهار
+project-file-missing = مفقود
+project-proxy = وكيل
+project-proxy-off = استخدام الأصل
+
+footage-title = إعدادات اللقطات
+footage-many = الملفات: { $n }
+footage-many-hint = لا يُطبَّق على الجميع إلا ما تغيّره هنا
+footage-rate-file = من الملف ({ $rate })
+footage-rate-set = تعيين
+footage-loops = مرات التشغيل
+footage-alpha = الشفافية
+footage-alpha-straight = مباشرة
+footage-alpha-premultiplied = مضروبة مسبقًا
+footage-alpha-ignore = تجاهل
+footage-fields = فيديو متشابك
+footage-fields-off = لا
+footage-fields-upper = الحقل العلوي أولًا
+footage-fields-lower = الحقل السفلي أولًا
+footage-pixels = شكل البكسل
+footage-pixels-square = مربع
+footage-pixels-ntsc = NTSC
+footage-pixels-ntsc-wide = NTSC عريض
+footage-pixels-pal = PAL
+footage-pixels-pal-wide = PAL عريض
+footage-pixels-hdv = HDV 1080
+footage-pixels-dvcpro = DVCPRO HD 1080
+footage-pixels-anamorphic = مشوّه
+footage-colour = الفضاء اللوني
+footage-colour-project = مثل المشروع
+footage-proxy = الوكيل
+footage-proxy-none = نسخة أخف للعمل بها. لم تُختر أي نسخة
+footage-proxy-choose = اختيار…
+footage-proxy-remove = إزالة

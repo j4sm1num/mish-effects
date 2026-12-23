@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = Рендерлеу мүмкін емес: { $why }
+viewer-frame = { $n }-кадр
+viewer-res-full = Толық
+viewer-res-part = 1/{ $d }
+viewer-rendering = Рендерленуде…
+viewer-stopped = Суретті енді рендерлеу мүмкін емес. Жобаны сақтап, бағдарламаны қайта іске қосыңыз.
+viewer-no-frame = Экранда әзірге суретке түсіретін кадр жоқ
+viewer-channel = Арна
+viewer-channel-is = Арна: { $channel }
+viewer-ch-rgb = Түс (RGB)
+viewer-ch-red = Қызыл
+viewer-ch-green = Жасыл
+viewer-ch-blue = Көк
+viewer-ch-alpha = Альфа
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = Экспозиция, стоппен
+viewer-exposure-reset = Экспозицияны қалпына келтіру
+viewer-no-snapshot = Суретпен салыстыру: алдымен суретке түсіріңіз
+viewer-ruler-tip = Бағыттауыш қою үшін кескінге сүйреңіз; алып тастау үшін кескіннен тыс сүйреңіз
+viewer-ruler-top = Жоғарғы сызғыш
+viewer-ruler-left = Сол жақ сызғыш
+viewer-region-draw = Тек осы бөлікті рендерлеу үшін тіктөртбұрыш сызыңыз
+viewer-region-handle = Қызығушылық аймағы: { $where }
+vertex-soft-tip = Жиекті осы жерде жұмсарту үшін сыртқа немесе ішке тартыңыз
+vertices-selected = таңдалған төбелер
+viewer-handle-tl = сол жақ жоғарғы
+viewer-handle-t = жоғарғы
+viewer-handle-tr = оң жақ жоғарғы
+viewer-handle-r = оң жақ
+viewer-handle-br = оң жақ төменгі
+viewer-handle-b = төменгі
+viewer-handle-bl = сол жақ төменгі
+viewer-handle-l = сол жақ
+
+tool-select = Таңдау
+tool-pen = Қалам
+tool-rectangle = Тіктөртбұрыш
+tool-ellipse = Эллипс
+tool-polygon = Көпбұрыш
+tool-star = Жұлдыз
+tool-text = Мәтін
+tool-fill = Жаңа фигуралардың бояуы
+tool-stroke = Жаңа фигуралардың жиегі

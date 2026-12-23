@@ -14,11 +14,13 @@
 //! first one hangs from its top, and lines that its height has no room for are left out.
 #![forbid(unsafe_code)]
 
+mod files;
 mod fonts;
 mod frame;
 mod layout;
 mod raster;
 
+pub use files::{FontFile, can_write, file_for, ships};
 pub use fonts::{DEFAULT_FONT, families, family_shown, is_available, join, split, stamp, styles};
 pub use frame::{frame_around, unframed};
 pub use layout::{Face, Laid, Line, Placed, layout};

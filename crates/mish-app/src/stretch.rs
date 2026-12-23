@@ -4,7 +4,6 @@
 use crate::dialogs::{self, Outcome};
 use crate::fields::{self, Format};
 use crate::i18n::{tr, trf};
-use crate::theme::LEMON;
 use crate::widgets;
 use egui::{Color32, Vec2};
 
@@ -68,7 +67,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = egui::RichText::new(tr("stretch-ok")).color(Color32::BLACK);
                 let ok = egui::Button::new(label)
-                    .fill(LEMON)
+                    .fill(widgets::palette(ui).main)
                     .min_size(Vec2::new(80.0, 26.0));
                 let enter = ui.memory(|m| m.focused().is_none())
                     && ui.input(|i| i.key_pressed(egui::Key::Enter));

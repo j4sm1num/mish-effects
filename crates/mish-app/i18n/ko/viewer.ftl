@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = 렌더링할 수 없음: { $why }
+viewer-frame = 프레임 { $n }
+viewer-res-full = 전체
+viewer-res-part = 1/{ $d }
+viewer-rendering = 렌더링 중…
+viewer-stopped = 더 이상 그림을 렌더링할 수 없습니다. 프로젝트를 저장하고 프로그램을 다시 시작하세요.
+viewer-no-frame = 스냅숏을 찍을 프레임이 아직 화면에 없습니다
+viewer-channel = 채널
+viewer-channel-is = 채널: { $channel }
+viewer-ch-rgb = 색상 (RGB)
+viewer-ch-red = 빨강
+viewer-ch-green = 녹색
+viewer-ch-blue = 파랑
+viewer-ch-alpha = 알파
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = 노출(스톱)
+viewer-exposure-reset = 노출 초기화
+viewer-no-snapshot = 스냅숏과 비교: 먼저 스냅숏을 찍으세요
+viewer-ruler-tip = 이미지 위로 끌면 안내선이 생기고, 이미지 밖으로 끌면 제거됩니다
+viewer-ruler-top = 위쪽 눈금자
+viewer-ruler-left = 왼쪽 눈금자
+viewer-region-draw = 사각형을 끌어 그 부분만 렌더링합니다
+viewer-region-handle = 관심 영역: { $where }
+vertex-soft-tip = 당기면 이곳의 가장자리가 바깥쪽이나 안쪽으로 부드러워집니다
+vertices-selected = 선택한 꼭짓점
+viewer-handle-tl = 왼쪽 위
+viewer-handle-t = 위
+viewer-handle-tr = 오른쪽 위
+viewer-handle-r = 오른쪽
+viewer-handle-br = 오른쪽 아래
+viewer-handle-b = 아래
+viewer-handle-bl = 왼쪽 아래
+viewer-handle-l = 왼쪽
+
+tool-select = 선택
+tool-pen = 펜
+tool-rectangle = 사각형
+tool-ellipse = 타원
+tool-polygon = 다각형
+tool-star = 별
+tool-text = 텍스트
+tool-fill = 새 모양의 칠
+tool-stroke = 새 모양의 선

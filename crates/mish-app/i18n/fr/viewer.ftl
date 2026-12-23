@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = Rendu impossible : { $why }
+viewer-frame = image { $n }
+viewer-res-full = Entière
+viewer-res-part = 1/{ $d }
+viewer-rendering = Rendu…
+viewer-stopped = L’image ne peut plus être rendue. Enregistrez le projet et relancez le programme.
+viewer-no-frame = Aucune image à l’écran pour prendre un instantané
+viewer-channel = Couche
+viewer-channel-is = Couche : { $channel }
+viewer-ch-rgb = Couleur (RVB)
+viewer-ch-red = Rouge
+viewer-ch-green = Vert
+viewer-ch-blue = Bleu
+viewer-ch-alpha = Alpha
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = Exposition, en diaphragmes
+viewer-exposure-reset = Réinitialiser l’exposition
+viewer-no-snapshot = Comparer avec l’instantané : prenez d’abord un instantané
+viewer-ruler-tip = Faites glisser sur l’image pour placer un repère ; sortez-le de l’image pour le retirer
+viewer-ruler-top = Règle du haut
+viewer-ruler-left = Règle de gauche
+viewer-region-draw = Tracez un rectangle pour ne rendre que cette partie
+viewer-region-handle = Zone d’intérêt : { $where }
+vertex-soft-tip = Tirez pour adoucir le bord ici, vers l’extérieur ou l’intérieur
+vertices-selected = sommets sélectionnés
+viewer-handle-tl = en haut à gauche
+viewer-handle-t = en haut
+viewer-handle-tr = en haut à droite
+viewer-handle-r = à droite
+viewer-handle-br = en bas à droite
+viewer-handle-b = en bas
+viewer-handle-bl = en bas à gauche
+viewer-handle-l = à gauche
+
+tool-select = Sélection
+tool-pen = Plume
+tool-rectangle = Rectangle
+tool-ellipse = Ellipse
+tool-polygon = Polygone
+tool-star = Étoile
+tool-text = Texte
+tool-fill = Fond des nouvelles formes
+tool-stroke = Contour des nouvelles formes

@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Settings, themes, shortcuts, the command palette, the first run, updates.
+
+palette-hint = Escriba un comando
+palette-nothing = No hay comandos que coincidan
+
+settings-title = Ajustes
+settings-language = Idioma
+settings-language-system = Sistema ({ $name })
+settings-theme = Tema
+settings-scale = Escala de la interfaz
+settings-scale-reset = Restablecer
+settings-keyboard = Teclado
+settings-edit-shortcuts = Editar atajos…
+settings-versions = Versiones anteriores de los proyectos
+settings-versions-every = { $n ->
+        [0] Solo al guardar
+        [one] Cada minuto
+       *[other] Cada { $n } min
+    }
+settings-versions-hint = Se conservan en la carpeta del programa. El archivo del proyecto solo cambia cuando usted lo guarda.
+settings-updates = Buscar actualizaciones
+settings-cache = Caché de fotogramas terminados
+
+cache-video = Memoria de vídeo
+cache-memory = Memoria
+cache-disk = Disco
+cache-off = Desactivada
+cache-taken = { $size } en uso
+cache-disk-busy = En uso por otra ventana
+cache-disk-failed = No se puede escribir: { $why }
+cache-hint = Los fotogramas ya dibujados se reproducen al instante. Los del disco siguen ahí después de reiniciar. Se marcan en la parte superior de la línea de tiempo.
+
+theme-graphite = Grafito
+theme-black = Negro
+theme-light = Claro
+
+shortcuts-title = Atajos de teclado
+shortcuts-reset-all = Restablecer todo
+shortcuts-physical-note = Los atajos siguen la posición de las teclas, así que funcionan igual en cualquier distribución de teclado.
+shortcuts-search = Buscar por nombre o tecla
+shortcuts-conflict = También lo usa: { $actions }
+shortcuts-remove = Quitar este atajo
+shortcuts-press = Pulse una tecla… Esc cancela
+shortcuts-add = Añadir un atajo
+shortcuts-reset = Restaurar el predeterminado
+
+welcome-title = Le damos la bienvenida a MISH Effects
+welcome-subtitle = Tres preguntas antes de empezar.
+welcome-later = Todo esto se puede cambiar más tarde en Ajustes.
+welcome-start = Empezar
+welcome-choose = Elija cuándo buscar actualizaciones
+
+update-found = La versión { $version } está disponible
+update-at-start = Al iniciar el programa
+update-manual = Solo cuando yo lo pida
+update-privacy = La lista de versiones se solicita a GitHub. No se envía nada sobre usted ni sobre sus proyectos.
+update-check-now = Buscar ahora
+update-have = Tiene la versión { $version }
+update-checking = Buscando actualizaciones…
+update-newest = Tiene la versión más reciente
+update-failed = No se pudieron buscar actualizaciones
+update-no-connection = No hay conexión con GitHub.
+update-too-many = GitHub pide esperar. Inténtelo de nuevo en una hora.
+update-bad-answer = GitHub dio una respuesta inesperada.
+update-again = Intentar de nuevo
+update-open-page = Abrir la página de descarga
+update-no-notes = Sin descripción

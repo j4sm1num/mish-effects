@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The interface theme (docs/adr/010-interface-design.md).
 //!
-//! Work panels are neutral grey, never tinted: a tinted or pure black frame around the image
-//! shifts how its colour and contrast are judged. The brand lemon is the only accent and
-//! marks selection, focus and the active state, nothing else. Spacing sits on a 4 px grid.
-//! Type is IBM Plex Sans for the interface and IBM Plex Mono for numbers and timecode.
+//! The program's own themes are neutral grey, never tinted: a tinted or pure black frame
+//! around the image shifts how its colour and contrast are judged. Themes from elsewhere
+//! (`schemes.rs`) have tinted panels, but around the image they are grey as well. The accent
+//! marks selection, focus and the active state, nothing else; in our themes it is the brand
+//! lemon. Spacing sits on a 4 px grid. Type is IBM Plex Sans for the interface and IBM Plex
+//! Mono for numbers and timecode.
 
 use egui::epaint::Shadow;
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke};
 use egui::{TextStyle, Vec2};
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use crate::i18n::Lang;
+
+mod schemes;
 
 /// The brand accent (assets/brand/BRAND.md): on the image, and as the fill of the main
 /// button. Everywhere else the accent is the palette's, which can be read on its theme.
@@ -21,7 +28,7 @@ pub const SEMIBOLD: &str = "semibold";
 pub const MEDIUM: &str = "medium";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Theme {
     /// Neutral dark grey, the default.
     Graphite,
@@ -29,17 +36,62 @@ pub enum Theme {
     Black,
     /// Neutral light grey for bright rooms.
     Light,
+    CatppuccinMocha,
+    CatppuccinMacchiato,
+    CatppuccinLatte,
+    TokyoNight,
+    TokyoNightStorm,
+    Dracula,
+    Nord,
+    OneDark,
+    GruvboxDark,
+    GruvboxLight,
+    RosePine,
+    Kanagawa,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 3] = [Theme::Graphite, Theme::Black, Theme::Light];
+    /// The program's own themes.
+    pub const OWN: [Theme; 3] = [Theme::Graphite, Theme::Black, Theme::Light];
 
-    /// Translation key of the theme's name.
-    pub fn name_key(self) -> &'static str {
+    /// Colour schemes that people know from editors and terminals.
+    pub const KNOWN: [Theme; 12] = [
+        Theme::CatppuccinMocha,
+        Theme::CatppuccinMacchiato,
+        Theme::CatppuccinLatte,
+        Theme::TokyoNight,
+        Theme::TokyoNightStorm,
+        Theme::Dracula,
+        Theme::Nord,
+        Theme::OneDark,
+        Theme::GruvboxDark,
+        Theme::GruvboxLight,
+        Theme::RosePine,
+        Theme::Kanagawa,
+    ];
+
+    pub fn all() -> impl Iterator<Item = Theme> {
+        Theme::OWN.into_iter().chain(Theme::KNOWN)
+    }
+
+    /// The theme's name; those of the known ones are the same in every language.
+    pub fn name(self) -> &'static str {
         match self {
-            Theme::Graphite => "theme-graphite",
-            Theme::Black => "theme-black",
-            Theme::Light => "theme-light",
+            Theme::Graphite => crate::i18n::tr("theme-graphite"),
+            Theme::Black => crate::i18n::tr("theme-black"),
+            Theme::Light => crate::i18n::tr("theme-light"),
+            Theme::CatppuccinMocha => "Catppuccin Mocha",
+            Theme::CatppuccinMacchiato => "Catppuccin Macchiato",
+            Theme::CatppuccinLatte => "Catppuccin Latte",
+            Theme::TokyoNight => "Tokyo Night",
+            Theme::TokyoNightStorm => "Tokyo Night Storm",
+            Theme::Dracula => "Dracula",
+            Theme::Nord => "Nord",
+            Theme::OneDark => "One Dark",
+            Theme::GruvboxDark => "Gruvbox Dark",
+            Theme::GruvboxLight => "Gruvbox Light",
+            Theme::RosePine => "Rosé Pine",
+            Theme::Kanagawa => "Kanagawa",
         }
     }
 
@@ -49,11 +101,23 @@ impl Theme {
             Theme::Graphite => "graphite",
             Theme::Black => "black",
             Theme::Light => "light",
+            Theme::CatppuccinMocha => "catppuccin-mocha",
+            Theme::CatppuccinMacchiato => "catppuccin-macchiato",
+            Theme::CatppuccinLatte => "catppuccin-latte",
+            Theme::TokyoNight => "tokyo-night",
+            Theme::TokyoNightStorm => "tokyo-night-storm",
+            Theme::Dracula => "dracula",
+            Theme::Nord => "nord",
+            Theme::OneDark => "one-dark",
+            Theme::GruvboxDark => "gruvbox-dark",
+            Theme::GruvboxLight => "gruvbox-light",
+            Theme::RosePine => "rose-pine",
+            Theme::Kanagawa => "kanagawa",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Theme> {
-        Theme::ALL.into_iter().find(|t| t.key() == key)
+        Theme::all().find(|t| t.key() == key)
     }
 
     pub fn palette(self) -> Palette {
@@ -89,7 +153,20 @@ impl Theme {
                 selected: Color32::from_rgb(0xDF, 0xEA, 0xA2),
                 warn: Color32::from_rgb(0x80, 0x50, 0x00),
                 error: Color32::from_rgb(0xAE, 0x24, 0x1B),
+                main: LEMON,
             },
+            Theme::CatppuccinMocha => schemes::CATPPUCCIN_MOCHA,
+            Theme::CatppuccinMacchiato => schemes::CATPPUCCIN_MACCHIATO,
+            Theme::CatppuccinLatte => schemes::CATPPUCCIN_LATTE,
+            Theme::TokyoNight => schemes::TOKYO_NIGHT,
+            Theme::TokyoNightStorm => schemes::TOKYO_NIGHT_STORM,
+            Theme::Dracula => schemes::DRACULA,
+            Theme::Nord => schemes::NORD,
+            Theme::OneDark => schemes::ONE_DARK,
+            Theme::GruvboxDark => schemes::GRUVBOX_DARK,
+            Theme::GruvboxLight => schemes::GRUVBOX_LIGHT,
+            Theme::RosePine => schemes::ROSE_PINE,
+            Theme::Kanagawa => schemes::KANAGAWA,
         }
     }
 }
@@ -112,6 +189,7 @@ const DARK: Palette = Palette {
     selected: Color32::from_rgba_premultiplied(0x25, 0x29, 0x0F, 0x29),
     warn: Color32::from_rgb(0xF0, 0xB4, 0x4C),
     error: Color32::from_rgb(0xF0, 0x6A, 0x5E),
+    main: LEMON,
 };
 
 /// For controls drawn over the image: the same in every theme, as the image does not change
@@ -162,9 +240,17 @@ pub struct Palette {
     pub selected: Color32,
     pub warn: Color32,
     pub error: Color32,
+    /// The button that a window is there for; its text is black.
+    pub main: Color32,
 }
 
 impl Palette {
+    /// What the image lies on: as light as the ground of the theme, but without its colour.
+    pub fn around_image(&self) -> Color32 {
+        let [r, g, b] = [self.base.r(), self.base.g(), self.base.b()].map(f32::from);
+        gray((0.2126 * r + 0.7152 * g + 0.0722 * b).round() as u8)
+    }
+
     /// A colour chosen for thin lines on dark panels, made dark enough for light ones.
     pub fn line_colour(&self, c: Color32) -> Color32 {
         if !self.light {
@@ -175,9 +261,79 @@ impl Palette {
     }
 }
 
-/// Load the interface fonts. Plex covers Latin, Cyrillic and Greek; the default egui fonts
-/// stay behind them as a fallback for other scripts until the text engine brings system fonts.
-pub fn install_fonts(ctx: &egui::Context) {
+/// The fonts for the languages that Plex has no letters for, those of macOS, Windows and Linux
+/// that go best with it: the first that is there is used. Without one the system chooses.
+pub fn fonts_of(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Zh => &[
+            "PingFang SC",
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+            "Noto Sans CJK SC",
+            "Noto Sans SC",
+            "Source Han Sans SC",
+            "WenQuanYi Micro Hei",
+        ],
+        Lang::Ja => &[
+            "Hiragino Sans",
+            "Yu Gothic UI",
+            "Meiryo UI",
+            "Noto Sans CJK JP",
+            "Noto Sans JP",
+            "Source Han Sans JP",
+        ],
+        Lang::Ko => &[
+            "Apple SD Gothic Neo",
+            "Malgun Gothic",
+            "Noto Sans CJK KR",
+            "Noto Sans KR",
+            "NanumGothic",
+        ],
+        Lang::Hi => &[
+            "Kohinoor Devanagari",
+            "Nirmala UI",
+            "Noto Sans Devanagari",
+            "Lohit Devanagari",
+        ],
+        Lang::Ar => &[
+            "Geeza Pro",
+            "Segoe UI",
+            "Noto Sans Arabic",
+            "Noto Kufi Arabic",
+            "DejaVu Sans",
+        ],
+        _ => &[],
+    }
+}
+
+/// A font of the system for the interface.
+fn system_font(file: mish_text::FontFile) -> FontData {
+    let index = file.index();
+    FontData::from_blob(Arc::new(file), index)
+}
+
+/// Letters that none of the interface fonts has, in the name of a file or of a layer, come
+/// from the fonts of the system. Once for each window.
+pub fn add_system_fonts(ctx: &egui::Context) {
+    let find = |r: &egui::FallbackRequest<'_>| {
+        let file = mish_text::file_for(r.cluster, &[])?;
+        let family = egui::epaint::text::InsertFontFamily {
+            family: r.family.clone(),
+            priority: egui::FontPriority::Lowest,
+        };
+        let name = file.name();
+        Some(egui::FontInsert::new(
+            &name,
+            system_font(file),
+            vec![family],
+        ))
+    };
+    ctx.add_font_provider(Arc::new(find));
+}
+
+/// Load the interface fonts for a language. Plex covers Latin, Cyrillic and Greek; behind it
+/// comes the font for the language, if that needs another one, then the default fonts of egui.
+pub fn install_fonts(ctx: &egui::Context, lang: Lang) {
     let mut fonts = FontDefinitions::default();
     let face = |bytes: &'static [u8]| Arc::new(FontData::from_static(bytes));
     fonts.font_data.insert(
@@ -209,9 +365,30 @@ pub fn install_fonts(ctx: &egui::Context) {
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
+    let mut own = HashMap::new();
+    for (face, style) in [
+        ("plex-sans", ""),
+        ("plex-mono", ""),
+        ("plex-sans-medium", " Medium"),
+        ("plex-sans-semibold", " SemiBold"),
+    ] {
+        let names: Vec<String> = fonts_of(lang)
+            .iter()
+            .map(|f| format!("{f}{style}"))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        if !names.is_empty()
+            && let Some(file) = mish_text::file_for(lang.native_name(), &names)
+        {
+            let name = file.name();
+            own.insert(face, name.clone());
+            fonts.font_data.insert(name, Arc::new(system_font(file)));
+        }
+    }
     // Hack (egui's monospace face) carries the key symbols ⌘ ⇧ ⌥ that Plex lacks.
     let family = |first: &str| {
         let mut v = vec![first.to_owned()];
+        v.extend(own.get(first).cloned());
         v.extend(fallback.iter().cloned());
         v.push("Hack".to_owned());
         v
@@ -384,10 +561,11 @@ mod tests {
 
     #[test]
     fn theme_keys_round_trip() {
-        for t in Theme::ALL {
+        for t in Theme::all() {
             assert_eq!(Theme::from_key(t.key()), Some(t));
         }
         assert_eq!(Theme::from_key("petrol"), None);
+        assert_eq!(Theme::all().count(), 15);
     }
 
     /// Text must stay readable on every surface it is drawn on (WCAG AA: 4.5 for text,
@@ -409,7 +587,7 @@ mod tests {
             let (x, y) = (lum(a), lum(b));
             (x.max(y) + 0.05) / (x.min(y) + 0.05)
         }
-        for t in Theme::ALL {
+        for t in Theme::all() {
             let p = t.palette();
             for bg in [p.base, p.panel, p.raised, p.hover, p.row_alt] {
                 assert!(ratio(p.text, bg) >= 7.0, "{t:?} text on {bg:?}");
@@ -428,6 +606,10 @@ mod tests {
                 "{t:?} accent on a selected row"
             );
             assert!(ratio(p.text_faint, p.panel) >= 3.0, "{t:?} faint");
+            assert!(ratio(Color32::BLACK, p.main) >= 7.0, "{t:?} main button");
+            let ground = p.around_image();
+            assert!(ground.r() == ground.g() && ground.g() == ground.b());
+            assert!(ratio(ground, p.base) < 1.05, "{t:?} around the image");
         }
     }
 }

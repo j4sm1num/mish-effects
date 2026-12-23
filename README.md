@@ -33,7 +33,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 | | |
 |---|---|
 | ![Graph editor with the curves of a title's position and opacity](docs/screenshots/graph.png) | ![The light theme in Russian, a layer with its handles and motion path](docs/screenshots/window-light-ru.png) |
-| **Animation.** Keyframes with Bezier easing, a graph editor for values and speeds, motion paths and layer handles in the viewer. | **Interface.** Graphite, black and light themes, English and Russian, workspaces, a shortcut editor, everything reachable from the keyboard. |
+| **Animation.** Keyframes with Bezier easing, a graph editor for values and speeds, motion paths and layer handles in the viewer. | **Interface.** Graphite, black and light themes, and known ones such as Catppuccin, Tokyo Night, Dracula and Nord; fourteen languages; workspaces, a shortcut editor, everything reachable from the keyboard. |
 
 ![Shapes with gradients and dashes, and a soft mask with its path in the viewer](docs/screenshots/shapes.png)
 
@@ -54,6 +54,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 - **Sound:** plays in step with the picture, with keyframed levels, meters and waveforms in the timeline.
 - **Export:** H.264, HEVC, ProRes, PNG, EXR and WAV from a render queue or the command line.
 - **Safety:** every edit goes into a journal and is there again after a crash, also in a project that was never saved. Earlier versions are kept while you work and with every save. A project open in another window opens as a copy.
+- **Languages:** English, Russian, Ukrainian, Kazakh, German, Spanish, French, Italian, Portuguese, Chinese, Japanese, Korean, Hindi and Arabic. Except for the first two, nobody who speaks them has read the translations yet: corrections in `crates/mish-app/i18n` are welcome.
 
 Planned: effects, text animators, expressions, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
 

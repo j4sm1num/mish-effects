@@ -3,66 +3,106 @@
 //!
 //! Every string the interface shows lives in `crates/mish-app/i18n/<lang>/<area>.ftl`
 //! (Project Fluent syntax, https://projectfluent.org, which handles plural forms and
-//! grammatical cases); code only names messages by key. Both languages have the same areas
-//! with the same keys. The files are compiled into the binary, so an installed program needs
-//! nothing next to it. Switching the language takes effect on the next frame.
+//! grammatical cases); code only names messages by key. The files are compiled into the
+//! binary, so an installed program needs nothing next to it. Switching the language takes
+//! effect on the next frame.
 //!
-//! Messages without variables are formatted once at start and handed out as `&'static str`,
-//! so drawing a panel allocates nothing for its labels.
+//! A new message is written in English and Russian. The other languages show it in English
+//! until somebody translates it; `cargo test -p mish-app what_is_not_translated -- --ignored
+//! --nocapture` lists what is missing. They were not yet read by people who speak them.
+//!
+//! Messages without variables are formatted once, when their language is first used, and
+//! handed out as `&'static str`, so drawing a panel allocates nothing for its labels.
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 use std::collections::HashMap;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Lang {
-    En,
-    Ru,
+mod rtl;
+
+/// The files of one language; a new area is added here.
+macro_rules! areas {
+    ($lang:literal) => {
+        areas!($lang: "app", "actions", "commands", "panels", "timeline", "viewer",
+            "project", "queue", "settings")
+    };
+    ($lang:literal: $($area:literal),*) => {
+        &[$((
+            $area,
+            include_str!(concat!("../i18n/", $lang, "/", $area, ".ftl")),
+        )),*]
+    };
+}
+
+macro_rules! languages {
+    ($($lang:ident $key:literal $tag:literal $name:literal,)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum Lang {
+            $($lang,)*
+        }
+
+        impl Lang {
+            pub const ALL: [Lang; [$($key),*].len()] = [$(Lang::$lang),*];
+
+            /// Its folder in `i18n`, and its name for the `--lang` flag.
+            pub fn key(self) -> &'static str {
+                match self { $(Lang::$lang => $key,)* }
+            }
+
+            /// For the rules of its plurals.
+            fn tag(self) -> &'static str {
+                match self { $(Lang::$lang => $tag,)* }
+            }
+
+            /// The language's own name, the same in every language ("Русский" stays Russian).
+            pub fn native_name(self) -> &'static str {
+                match self { $(Lang::$lang => $name,)* }
+            }
+
+            /// The messages, area by area.
+            fn sources(self) -> &'static [(&'static str, &'static str)] {
+                match self { $(Lang::$lang => areas!($key),)* }
+            }
+        }
+    };
+}
+
+languages! {
+    En "en" "en-US" "English",
+    Ru "ru" "ru-RU" "Русский",
+    Uk "uk" "uk-UA" "Українська",
+    Kk "kk" "kk-KZ" "Қазақша",
+    De "de" "de-DE" "Deutsch",
+    Es "es" "es-ES" "Español",
+    Fr "fr" "fr-FR" "Français",
+    It "it" "it-IT" "Italiano",
+    Pt "pt" "pt-BR" "Português (Brasil)",
+    Zh "zh" "zh-CN" "简体中文",
+    Ja "ja" "ja-JP" "日本語",
+    Ko "ko" "ko-KR" "한국어",
+    Hi "hi" "hi-IN" "हिन्दी",
+    Ar "ar" "ar" "العربية",
 }
 
 impl Lang {
-    pub const ALL: [Lang; 2] = [Lang::En, Lang::Ru];
-
     fn index(self) -> usize {
         self as usize
     }
 
-    /// The messages, area by area.
-    fn sources(self) -> &'static [(&'static str, &'static str)] {
-        /// The files of one language; a new area is added here.
-        macro_rules! areas {
-            ($lang:literal) => {
-                areas!($lang: "app", "actions", "commands", "panels", "timeline", "viewer",
-                    "project", "queue", "settings")
-            };
-            ($lang:literal: $($area:literal),*) => {
-                &[$((
-                    $area,
-                    include_str!(concat!("../i18n/", $lang, "/", $area, ".ftl")),
-                )),*]
-            };
-        }
-        match self {
-            Lang::En => areas!("en"),
-            Lang::Ru => areas!("ru"),
-        }
+    pub fn from_key(key: &str) -> Option<Lang> {
+        Lang::ALL.into_iter().find(|l| l.key() == key)
     }
 
-    fn tag(self) -> &'static str {
-        match self {
-            Lang::En => "en-US",
-            Lang::Ru => "ru-RU",
-        }
-    }
-
-    /// The language's own name, the same in every language ("Русский" stays Russian).
-    pub fn native_name(self) -> &'static str {
-        tr(match self {
-            Lang::En => "lang-en",
-            Lang::Ru => "lang-ru",
+    /// The languages that can be chosen: those this computer has letters for.
+    pub fn offered() -> &'static [Lang] {
+        static OFFERED: OnceLock<Vec<Lang>> = OnceLock::new();
+        OFFERED.get_or_init(|| {
+            let all = Lang::ALL.into_iter();
+            all.filter(|l| mish_text::can_write(l.native_name()))
+                .collect()
         })
     }
 
@@ -73,17 +113,18 @@ impl Lang {
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        match primary.as_str() {
-            "ru" => Lang::Ru,
-            _ => Lang::En,
-        }
+        Lang::from_key(&primary).unwrap_or(Lang::En)
     }
 
     /// The system's interface language, English when it is one we do not have.
     pub fn system() -> Lang {
-        sys_locale::get_locale()
-            .map(|l| Lang::for_locale(&l))
-            .unwrap_or(Lang::En)
+        static SYSTEM: OnceLock<Lang> = OnceLock::new();
+        *SYSTEM.get_or_init(|| {
+            sys_locale::get_locale()
+                .map(|l| Lang::for_locale(&l))
+                .filter(|l| mish_text::can_write(l.native_name()))
+                .unwrap_or(Lang::En)
+        })
     }
 }
 
@@ -132,7 +173,8 @@ impl Catalog {
             // A message that refers to a variable reports it missing here: it is formatted
             // on every use instead.
             if errs.is_empty() {
-                plain.insert(id, &*Box::leak(text.into_owned().into_boxed_str()));
+                let text = as_seen(&id, text.into_owned());
+                plain.insert(id, &*Box::leak(text.into_boxed_str()));
             }
         }
         for e in &errors {
@@ -156,19 +198,55 @@ impl Catalog {
     }
 }
 
-static CATALOGS: OnceLock<[Catalog; 2]> = OnceLock::new();
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
-fn catalogs() -> &'static [Catalog; 2] {
-    CATALOGS.get_or_init(|| Lang::ALL.map(Catalog::load))
+/// The messages of a language, read when it is first used.
+fn catalog(lang: Lang) -> &'static Catalog {
+    static ALL: [OnceLock<Catalog>; Lang::ALL.len()] = [const { OnceLock::new() }; Lang::ALL.len()];
+    ALL[lang.index()].get_or_init(|| Catalog::load(lang))
+}
+
+/// What was turned around for the eye, and how it is read. Messages are put into others, and
+/// have to be turned only once, together with what is around them.
+static TURNED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// A message the way egui has to be given it, which matters for one that is read from right
+/// to left.
+fn as_seen(key: &str, text: String) -> String {
+    let most = match key.split('-').next() {
+        // Screen readers are given the first as it is read, the second goes after a number.
+        Some("a11y" | "unit") => return text,
+        // The status bar has a single line.
+        Some("status") => usize::MAX,
+        _ => rtl::LINE,
+    };
+    if !rtl::has_any(&text) {
+        return text;
+    }
+    let seen = rtl::visual(&text, most);
+    let mut turned = TURNED.lock().unwrap_or_else(PoisonError::into_inner);
+    let turned = turned.get_or_insert_default();
+    // Every number in a message makes another one, so what is old goes at some point.
+    if turned.len() > 4096 {
+        turned.clear();
+    }
+    turned.insert(seen.clone(), text);
+    seen
+}
+
+/// A message that goes into another one, as it is read.
+fn as_read(text: &str) -> Option<String> {
+    if !rtl::has_any(text) {
+        return None;
+    }
+    let turned = TURNED.lock().unwrap_or_else(PoisonError::into_inner);
+    turned.as_ref()?.get(text).cloned()
 }
 
 /// The language the interface is shown in.
 pub fn lang() -> Lang {
-    match CURRENT.load(Ordering::Relaxed) {
-        1 => Lang::Ru,
-        _ => Lang::En,
-    }
+    let i = usize::from(CURRENT.load(Ordering::Relaxed));
+    Lang::ALL.get(i).copied().unwrap_or(Lang::En)
 }
 
 pub fn set_lang(lang: Lang) {
@@ -181,12 +259,11 @@ pub fn tr(key: &str) -> &'static str {
 }
 
 /// The text of a message without variables in `lang`. Falls back to English, then to the
-/// key itself, so a missing translation is visible but never fatal; tests keep both files
-/// complete.
+/// key itself, so a missing translation is visible but never fatal; tests keep English and
+/// Russian complete.
 pub fn tr_in(lang: Lang, key: &str) -> &'static str {
-    let all = catalogs();
-    for c in [&all[lang.index()], &all[Lang::En.index()]] {
-        if let Some(s) = c.plain.get(key) {
+    for l in [lang, Lang::En] {
+        if let Some(s) = catalog(l).plain.get(key) {
             return s;
         }
     }
@@ -201,13 +278,17 @@ pub fn trf(key: &str, args: &[(&str, FluentValue<'_>)]) -> String {
 pub fn trf_in(lang: Lang, key: &str, args: &[(&str, FluentValue<'_>)]) -> String {
     let mut fa = FluentArgs::new();
     for (name, value) in args {
-        fa.set(*name, value.clone());
+        let read = match value {
+            FluentValue::String(s) => as_read(s),
+            _ => None,
+        };
+        fa.set(*name, read.map_or_else(|| value.clone(), FluentValue::from));
     }
-    let all = catalogs();
-    all[lang.index()]
+    let text = catalog(lang)
         .format(key, Some(&fa))
-        .or_else(|| all[Lang::En.index()].format(key, Some(&fa)))
-        .unwrap_or_else(|| key.to_owned())
+        .or_else(|| catalog(Lang::En).format(key, Some(&fa)))
+        .unwrap_or_else(|| key.to_owned());
+    as_seen(key, text)
 }
 
 /// The undo menu name of a command (`mish_core::Command::label` gives a `cmd-*` key).
@@ -453,34 +534,129 @@ pub(crate) mod tests {
         assert!(literals_after("s.push_str(\"Ctrl+\")", "tr(").is_empty());
     }
 
+    /// The variables of each message of an area.
+    fn variables(lang: Lang, area: &str) -> HashMap<String, BTreeSet<String>> {
+        let source = lang.sources().iter().find(|(a, _)| *a == area);
+        let (_, source) = source.expect("the area");
+        let mut out = HashMap::<String, BTreeSet<String>>::new();
+        let mut key = "";
+        for line in source.lines().filter(|l| !l.starts_with('#')) {
+            if let Some((id, _)) = line.split_once(" =")
+                && !line.starts_with(' ')
+            {
+                key = id;
+            }
+            let names = line.split('$').skip(1).map(|rest| {
+                let end = rest.find(|c: char| !c.is_ascii_alphanumeric());
+                rest[..end.unwrap_or(rest.len())].to_owned()
+            });
+            out.entry(key.to_owned()).or_default().extend(names);
+        }
+        out
+    }
+
     #[test]
-    fn both_languages_have_the_same_messages() {
+    fn the_languages_have_the_same_messages() {
         for lang in Lang::ALL {
             assert!(
-                catalogs()[lang.index()].errors.is_empty(),
+                catalog(lang).errors.is_empty(),
                 "{lang:?}: {:?}",
-                catalogs()[lang.index()].errors
+                catalog(lang).errors
             );
+            for (area, _) in Lang::En.sources() {
+                let (en, own) = (ids_of(Lang::En, area), ids_of(lang, area));
+                let unknown: Vec<_> = own.difference(&en).collect();
+                let key = lang.key();
+                assert!(
+                    unknown.is_empty(),
+                    "not in en/{area}.ftl: {key}, {unknown:?}"
+                );
+                // The others may lag behind.
+                if lang == Lang::Ru {
+                    let missing: Vec<_> = en.difference(&own).collect();
+                    assert!(missing.is_empty(), "missing in ru/{area}.ftl: {missing:?}");
+                }
+                let known = variables(Lang::En, area);
+                for (id, names) in variables(lang, area) {
+                    assert_eq!(names, known[&id], "{key}/{area}.ftl: {id}");
+                }
+            }
         }
-        for (area, _) in Lang::En.sources() {
-            let (en, ru) = (ids_of(Lang::En, area), ids_of(Lang::Ru, area));
-            let only_en: Vec<_> = en.difference(&ru).collect();
-            let only_ru: Vec<_> = ru.difference(&en).collect();
-            assert!(only_en.is_empty(), "missing in ru/{area}.ftl: {only_en:?}");
-            assert!(only_ru.is_empty(), "missing in en/{area}.ftl: {only_ru:?}");
+    }
+
+    #[test]
+    #[ignore = "a list for translators"]
+    fn what_is_not_translated() {
+        for lang in Lang::ALL {
+            for (area, _) in Lang::En.sources() {
+                let own = ids_of(lang, area);
+                for id in ids_of(Lang::En, area).difference(&own) {
+                    println!("{}/{area}.ftl: {id}", lang.key());
+                }
+            }
         }
     }
 
     #[test]
     fn every_translation_file_is_read() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n");
-        for (lang, name) in [(Lang::En, "en"), (Lang::Ru, "ru")] {
-            let files = std::fs::read_dir(dir.join(name)).expect("folder").flatten();
-            let there: BTreeSet<String> = files
-                .map(|f| f.file_name().to_string_lossy().into_owned())
-                .collect();
+        let names = |dir: &Path| -> BTreeSet<String> {
+            let all = std::fs::read_dir(dir).expect("folder").flatten();
+            all.map(|f| f.file_name().to_string_lossy().into_owned())
+                .filter(|n| !n.starts_with('.'))
+                .collect()
+        };
+        assert_eq!(names(&dir), Lang::ALL.map(|l| l.key().to_owned()).into());
+        for lang in Lang::ALL {
             let read = lang.sources().iter().map(|(a, _)| format!("{a}.ftl"));
-            assert_eq!(there, read.collect());
+            assert_eq!(names(&dir.join(lang.key())), read.collect());
+        }
+    }
+
+    /// The fonts in the program have every letter of the languages written in Latin and
+    /// Cyrillic, so these look the same on every computer.
+    #[test]
+    fn the_shipped_font_has_the_letters() {
+        for lang in Lang::ALL {
+            if crate::theme::fonts_of(lang).is_empty() {
+                for (area, source) in lang.sources() {
+                    let letters: BTreeSet<char> = source.chars().filter(|c| *c > ' ').collect();
+                    for c in letters {
+                        let own = mish_text::ships(c);
+                        assert!(own, "{}/{area}.ftl: {c:?}", lang.key());
+                    }
+                }
+            }
+        }
+    }
+
+    /// egui gets through everything in every language, on one line and on several, and finds
+    /// letters for it.
+    #[test]
+    fn every_message_can_be_laid_out() {
+        for lang in Lang::offered() {
+            let ctx = egui::Context::default();
+            crate::theme::add_system_fonts(&ctx);
+            crate::theme::install_fonts(&ctx, *lang);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for (key, text) in &catalog(*lang).plain {
+                    for width in [f32::INFINITY, 160.0] {
+                        let font = egui::FontId::proportional(13.0);
+                        let color = egui::Color32::WHITE;
+                        let laid = ui
+                            .painter()
+                            .layout((*text).into(), font.clone(), color, width);
+                        assert!(text.trim().is_empty() || laid.size().x > 0.0, "{key}");
+                        for c in text.chars().filter(|c| !c.is_whitespace()) {
+                            let has = ui.fonts_mut(|f| f.has_glyph(&font, c));
+                            // Marks that go over or under a letter are not looked up alone.
+                            let mark = !c.is_alphanumeric() && !c.is_ascii();
+                            assert!(has || mark, "{lang:?} {key}: {c:?}");
+                        }
+                    }
+                }
+            });
+            out.textures_delta.clear();
         }
     }
 
@@ -596,9 +772,38 @@ pub(crate) mod tests {
         assert_eq!(Lang::for_locale("ru-RU"), Lang::Ru);
         assert_eq!(Lang::for_locale("ru_UA.UTF-8"), Lang::Ru);
         assert_eq!(Lang::for_locale("en-GB"), Lang::En);
-        assert_eq!(Lang::for_locale("de"), Lang::En);
-        // A language's name is its own in every language.
-        assert_eq!(tr_in(Lang::En, "lang-ru"), "Русский");
-        assert_eq!(tr_in(Lang::Ru, "lang-en"), "English");
+        assert_eq!(Lang::for_locale("de"), Lang::De);
+        assert_eq!(Lang::for_locale("tlh"), Lang::En);
+        assert_eq!(Lang::for_locale("zh-Hans-CN"), Lang::Zh);
+        assert_eq!(Lang::for_locale("pt_BR.UTF-8"), Lang::Pt);
+        for l in Lang::ALL {
+            assert_eq!(Lang::from_key(l.key()), Some(l));
+            assert_eq!(Lang::for_locale(l.tag()), l);
+        }
+        assert!(Lang::offered().contains(&Lang::En) && Lang::offered().contains(&Lang::Kk));
+    }
+
+    #[test]
+    fn plurals_follow_the_language() {
+        let n = |lang, v: i64| trf_in(lang, "layers-count", &[("n", v.into())]);
+        assert_eq!(n(Lang::Uk, 1), "1 шар");
+        assert_eq!(n(Lang::Uk, 3), "3 шари");
+        assert_eq!(n(Lang::Uk, 11), "11 шарів");
+        assert_eq!(n(Lang::Fr, 0), "0 calque");
+        assert_eq!(n(Lang::De, 0), "0 Ebenen");
+        assert_eq!(n(Lang::Ja, 1), "1 レイヤー");
+        assert_eq!(n(Lang::Ar, 2), "طبقتان");
+    }
+
+    /// A message inside another one is turned around once, together with it.
+    #[test]
+    fn messages_from_right_to_left_go_into_each_other() {
+        let what = tr_in(Lang::Ar, "action-new-project");
+        assert_eq!(what, "جديد مشروع");
+        let whole = trf_in(Lang::Ar, "status-undone", &[("what", what.into())]);
+        assert_eq!(whole, "جديد مشروع :التراجع تم");
+        // Screen readers get it as it is read.
+        let name = trf_in(Lang::Ar, "a11y-stopwatch", &[("name", "X".into())]);
+        assert_eq!(name, "تحريك X");
     }
 }

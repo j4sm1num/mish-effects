@@ -3,9 +3,6 @@
 
 app-name = MISH Effects
 
-lang-en = English
-lang-ru = Русский
-
 untitled = Untitled
 
 menu-file = File

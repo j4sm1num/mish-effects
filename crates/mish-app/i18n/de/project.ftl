@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Projects and compositions: settings, unsaved changes, earlier versions.
+
+unsaved-title = Änderungen an { $name } speichern?
+unsaved-body = Ihre Änderungen gehen verloren, wenn Sie sie nicht speichern.
+unsaved-save = Speichern
+unsaved-discard = Nicht speichern
+
+copy-name = { $name } (Kopie)
+
+in-use-title = { $name } ist in einem anderen Fenster geöffnet
+in-use-body = Zwei Fenster würden sich gegenseitig überschreiben. Sie können eine Kopie des zuletzt gespeicherten Stands öffnen; das Projekt selbst bleibt, wie es ist.
+in-use-copy = Kopie öffnen
+
+unsaved-found-title = Nie gespeicherte Projekte
+unsaved-found-body = Das Programm wurde beendet, bevor diese Projekte gespeichert waren. Alles, was darin gemacht wurde, ist hier.
+unsaved-found-open = Öffnen
+unsaved-found-delete = Löschen
+unsaved-found-sure = Endgültig löschen?
+unsaved-found-later = Später
+
+versions-title = Frühere Versionen
+versions-body = Eine Version öffnet sich als Kopie, und das Projekt bleibt, wie es ist. Speichern Sie die Kopie, wo Sie möchten.
+versions-none = Es gibt noch keine. Eine wird bei jedem Speichern und während der Arbeit aufgehoben.
+versions-open = Kopie öffnen
+
+comp-title-new = Neue Komposition
+comp-title-edit = Kompositionseinstellungen
+comp-name = Name
+comp-size = Größe
+comp-width = Breite
+comp-height = Höhe
+comp-rate = Bildrate
+comp-duration = Dauer
+comp-frames = { $n } Frames
+comp-background = Hintergrund
+comp-start = Erster Frame
+comp-start-hint = Stunden:Minuten:Sekunden:Frames
+comp-blur = Bewegungsunschärfe
+comp-blur-on = Ebenen weichzeichnen, bei denen sie eingeschaltet ist
+comp-blur-angle = Verschlusswinkel
+comp-blur-phase = Verschlussphase
+comp-blur-samples = Samples
+
+project-settings-title = Projekteinstellungen
+project-depth = Farbtiefe
+project-depth-8 = 8 Bit
+project-depth-16 = 16 Bit
+project-depth-32 = 32 Bit
+project-depth-8-note = Schnell und für die meisten Arbeiten genug.
+project-depth-8-managed = Zu grob für lineares Licht: Dunkle Verläufe zeigen Stufen. 16 Bit sind besser.
+project-depth-16-note = Glatte Verläufe und Leuchten. Braucht doppelt so viel Speicher.
+project-depth-32-note = Behält, was heller als Weiß ist. Braucht viermal so viel Speicher.
+project-colour = Farbmanagement
+project-colour-manage = Farben verwalten (ACES 2.0)
+project-colour-space = Arbeitsfarbraum
+project-colour-on-note = Jede Datei wird aus ihrem Farbraum in diesen umgerechnet und am Ende in den des Bildschirms. Die Farben der Ebenen werden beim Ein- und Ausschalten umgerechnet.
+project-colour-off-note = Farben werden so gezeigt, wie sie in den Dateien sind.
+project-mixing = Mischen
+project-mixing-linear = Farben in linearem Licht mischen
+project-mixing-note = Transparenz, Leuchten und Unschärfe mischen sich wie Licht. Ohne dies erstellte Kompositionen sehen dann anders aus.
+project-mixing-managed = Mit Farbmanagement ist das immer so.
+comp-default-name = Komposition { $n }
+
+project-open-comp = Öffnen
+project-add-to-comp = Zur Komposition hinzufügen
+project-comp-from-footage = Neue Komposition aus Footage
+project-rename = Umbenennen
+project-search = Suchen
+project-search-clear = Suche leeren
+project-nothing-found = Nichts gefunden
+project-folder-name = Neuer Ordner
+project-sequences-title = Nummerierte Bilder
+project-sequences-body = { $n ->
+        [one] Diese Bilder sehen aus wie die Frames eines Videos.
+       *[other] Diese Bilder sehen aus wie die Frames von { $n } Videos.
+    }
+project-sequences-more = und { $n } weitere
+project-sequences-join = { $n ->
+        [one] Als Sequenz importieren
+       *[other] Als Sequenzen importieren
+    }
+project-sequences-separate = Als einzelne Bilder
+project-delete-title = { $n ->
+        [one] { $n } Element
+       *[other] { $n } Elemente
+    } löschen?
+project-delete-body = { $n ->
+        [one] { $n } Ebene zeigt, was Sie löschen, und wird ebenfalls gelöscht.
+       *[other] { $n } Ebenen zeigen, was Sie löschen, und werden ebenfalls gelöscht.
+    } Rückgängig holt alles zurück.
+project-delete-all = Alle löschen
+
+project-missing = { $n ->
+        [one] { $n } Datei fehlt
+       *[other] { $n } Dateien fehlen
+    }
+project-missing-find = Suchen…
+project-fonts-missing = { $n ->
+        [one] { $n } Schrift fehlt
+       *[other] { $n } Schriften fehlen
+    }
+project-fonts-show = Zeigen
+project-file-missing = fehlt
+project-proxy = Proxy
+project-proxy-off = Original verwenden
+
+footage-title = Footage-Einstellungen
+footage-many = { $n } Dateien
+footage-many-hint = Nur was Sie hier ändern, gilt für alle
+footage-rate-file = Aus der Datei ({ $rate })
+footage-rate-set = Festlegen
+footage-loops = Anzahl der Durchläufe
+footage-alpha = Transparenz
+footage-alpha-straight = Direkt
+footage-alpha-premultiplied = Vormultipliziert
+footage-alpha-ignore = Ignorieren
+footage-fields = Video mit Zeilensprung
+footage-fields-off = Nein
+footage-fields-upper = Oberes Halbbild zuerst
+footage-fields-lower = Unteres Halbbild zuerst
+footage-pixels = Pixelform
+footage-pixels-square = Quadratisch
+footage-pixels-ntsc = NTSC
+footage-pixels-ntsc-wide = NTSC breit
+footage-pixels-pal = PAL
+footage-pixels-pal-wide = PAL breit
+footage-pixels-hdv = HDV 1080
+footage-pixels-dvcpro = DVCPRO HD 1080
+footage-pixels-anamorphic = Anamorph
+footage-colour = Farbraum
+footage-colour-project = Wie das Projekt
+footage-proxy = Proxy
+footage-proxy-none = Eine leichtere Kopie zum Arbeiten. Keine gewählt
+footage-proxy-choose = Wählen…
+footage-proxy-remove = Entfernen

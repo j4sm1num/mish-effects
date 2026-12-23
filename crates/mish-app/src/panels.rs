@@ -540,7 +540,7 @@ impl Panels<'_> {
             });
 
         let painter = ui.painter().with_clip_rect(area);
-        painter.rect_filled(area, CornerRadius::ZERO, p.base);
+        painter.rect_filled(area, CornerRadius::ZERO, p.around_image());
         let transparent = viewport::transparent(view);
         let wanted = region::within(view.region, size);
         if transparent && view.look.channel != mish_render::Channel::Alpha {

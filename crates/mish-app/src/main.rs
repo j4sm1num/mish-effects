@@ -120,11 +120,7 @@ fn parse_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, St
             }
             "--lang" => {
                 let v = value()?;
-                a.lang = Some(match v.as_str() {
-                    "en" => Lang::En,
-                    "ru" => Lang::Ru,
-                    _ => return Err(format!("unknown language {v}")),
-                });
+                a.lang = Some(Lang::from_key(&v).ok_or_else(|| format!("unknown language {v}"))?);
             }
             "--screenshot" => a.screenshot = Some(value()?.into()),
             "--comp" => a.comp = Some(value()?),

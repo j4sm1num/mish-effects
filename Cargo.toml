@@ -50,6 +50,8 @@ proptest = "1"
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 sys-locale = "0.3"
+# The order of words that are read from right to left.
+unicode-bidi = "0.3"
 egui_kittest = "0.38"
 rfd = "0.18"
 winresource = "0.1"

@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The window itself: menus, buttons, the status bar, file dialogs, units.
+
+app-name = MISH Effects
+
+untitled = Атаусыз
+
+menu-file = Файл
+menu-edit = Өңдеу
+menu-tools = Құралдар
+menu-comp = Композиция
+menu-layer = Қабат
+menu-switches = Қосқыштар
+menu-layer-time = Уақыт
+menu-anim = Анимация
+menu-view = Көрініс
+menu-time = Уақыт
+menu-window = Терезе
+menu-workspace = Жұмыс кеңістігі
+menu-help = Анықтама
+
+a11y-stopwatch = Анимациялау: { $name }
+a11y-rename = Жаңа атауы: { $name }
+a11y-layer-control = { $what }: { $name }
+a11y-marker = { $frame }-кадрдағы белгі
+a11y-expand = Сипаттарын көрсету: { $name }
+a11y-keyframe = { $name }, { $frame }-кадрдағы негізгі кадр
+a11y-handle-in = { $name }, { $frame }-кадрдағы кіріс тұтқасы
+a11y-handle-out = { $name }, { $frame }-кадрдағы шығыс тұтқасы
+a11y-resize = Өлшемін өзгерту: { $name } ({ $where })
+a11y-resize-box = Мәтін жақтауы: { $name } ({ $where })
+a11y-rotate = Бұру: { $name } ({ $where })
+a11y-path-key = { $name }, { $frame }-кадрдағы траектория кілті
+a11y-tangent-in = { $name }, { $frame }-кадрдағы кіріс жанамасы
+a11y-tangent-out = { $name }, { $frame }-кадрдағы шығыс жанамасы
+a11y-vertex = { $name }, { $n }-төбе
+a11y-vertex-in = { $name }, { $n }-төбенің кіріс жанамасы
+a11y-vertex-soft = { $name }, { $n }-төбенің жұмсақтығы
+a11y-vertex-out = { $name }, { $n }-төбенің шығыс жанамасы
+
+tip-unsaved = Сақталмаған өзгерістер
+
+status-recovered = Журналдан { $n } сақталмаған өзгеріс қалпына келтірілді{ $skipped ->
+        [0] {""}
+       *[other] {" "}(қолданылмағаны: { $skipped })
+    }
+status-undone = Болдырылмады: { $what }
+status-redone = Қайталанды: { $what }
+status-saved = Сақталды: { $path }
+status-save-failed = Сақтау мүмкін болмады: { $why }
+status-saving = { $path } сақталуда…
+status-save-in-use = Сақталмады: { $path } басқа терезеде ашық
+status-journal-failed = Апат журналы қолжетімсіз: { $why }
+status-software-gpu = Бағдарламалық рендер, бейнекарта табылмады · { $adapter }
+status-no-gpu = Бейнекартадағы рендер жоқ
+status-no-sound = Дыбыссыз ойнатылуда: { $why }
+status-no-media = Футажды көрсету мүмкін емес: медиа көмекшісі жоқ
+status-version = v{ $version }  pre-alpha
+status-opening = { $path } ашылуда…
+status-new-shape-layer = Жаңа фигура қабаты: оған сурет жанындағы құралдармен салыңыз немесе таймлайнда фигуралар қосыңыз
+status-open-failed = { $path } ашылмады: { $why }
+status-nothing-to-paste = Бұл негізгі кадрлар сәйкес келмейді: дәл сондай сипаты бар, құлыпталмаған қабатты таңдаңыз
+status-all-locked = Ештеңе өзгерген жоқ: таңдалған қабаттар құлыптаулы
+status-nothing-to-split = Ағымдағы кадрды қиып өтетін қабатты таңдап, оны бөліңіз
+status-looking = Импорттайтын файлдар ізделуде…
+status-nothing-to-import = Импорттайтын ештеңе жоқ: бейне, сурет немесе дыбыс файлдары табылмады
+status-items-deleted = { $n } элемент жойылды. Болдырмау оларды қайтарады
+status-importing = { $n } файл оқылуда…
+status-imported = { $n } файл импортталды
+status-import-failed = { $n } файлды импорттау мүмкін болмады: { $why }
+
+drop-hint = Импорттау немесе жобаны ашу үшін осында тастаңыз
+
+button-close = Жабу
+button-cancel = Бас тарту
+button-ok = OK
+button-save = Сақтау
+button-replace = Ауыстыру
+
+size-kb = { $n } КБ
+
+ago-now = жаңа ғана
+ago-minutes = { $n } минут бұрын
+ago-hours = { $n } сағат бұрын
+ago-days = { $n } күн бұрын
+
+dialog-open-title = Жобаны ашу
+dialog-save-title = Жобаны сақтау
+dialog-import-title = Файлдарды импорттау
+dialog-import-folder-title = Қалтаны импорттау
+dialog-export-title = Композицияны экспорттау
+dialog-filter-project = MISH жобасы
+dialog-filter-media = Бейне, сурет және дыбыс файлдары
+dialog-filter-all = Барлық файлдар
+
+unit-seconds = {" "}с
+
+size-hd = Full HD
+size-uhd = 4K UHD
+size-720 = HD 720
+size-square = Шаршы
+size-vertical = Тік 9:16
+size-4-5 = Портрет 4:5
+size-custom = Өзгеше
+
+size-mb = { $n } МБ
+size-gb = { $n } ГБ
+
+dialog-replace-title = Файлды таңдаңыз
+dialog-find-title = Жоқ файлдарды қайдан іздеу керек
+dialog-collect-title = Жоба қалтасын қайда қою керек
+
+status-replaced = Файл ауыстырылды
+status-finding = Жоқ файлдар ізделуде…
+status-found = Жоқ { $all } файлдың { $n } табылды
+status-collecting = Файлдар көшірілуде: { $percent } %
+status-collected = { $n } файл көшірілді, { $size }: { $path }
+status-collect-missing = { $n } файл табылмады
+status-collect-stopped = Көшіру тоқтатылды, жаңа қалта жойылды
+status-collect-failed = Жоба жиналмады: { $why }

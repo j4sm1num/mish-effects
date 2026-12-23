@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = Impossibile eseguire il rendering: { $why }
+viewer-frame = fotogramma { $n }
+viewer-res-full = Piena
+viewer-res-part = 1/{ $d }
+viewer-rendering = Rendering…
+viewer-stopped = Il rendering dell’immagine non è più possibile. Salva il progetto e riavvia il programma.
+viewer-no-frame = Non c’è ancora un fotogramma sullo schermo da cui scattare un’istantanea
+viewer-channel = Canale
+viewer-channel-is = Canale: { $channel }
+viewer-ch-rgb = Colore (RGB)
+viewer-ch-red = Rosso
+viewer-ch-green = Verde
+viewer-ch-blue = Blu
+viewer-ch-alpha = Alfa
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = Esposizione, in stop
+viewer-exposure-reset = Ripristina esposizione
+viewer-no-snapshot = Confronta con l’istantanea: prima scattane una
+viewer-ruler-tip = Trascina sull’immagine per creare una guida; trascinala fuori dall’immagine per rimuoverla
+viewer-ruler-top = Righello in alto
+viewer-ruler-left = Righello a sinistra
+viewer-region-draw = Traccia un rettangolo per eseguire il rendering solo di quella parte
+viewer-region-handle = Area di interesse: { $where }
+vertex-soft-tip = Tira per ammorbidire il bordo qui, verso l’esterno o l’interno
+vertices-selected = vertici selezionati
+viewer-handle-tl = in alto a sinistra
+viewer-handle-t = in alto
+viewer-handle-tr = in alto a destra
+viewer-handle-r = a destra
+viewer-handle-br = in basso a destra
+viewer-handle-b = in basso
+viewer-handle-bl = in basso a sinistra
+viewer-handle-l = a sinistra
+
+tool-select = Selezione
+tool-pen = Penna
+tool-rectangle = Rettangolo
+tool-ellipse = Ellisse
+tool-polygon = Poligono
+tool-star = Stella
+tool-text = Testo
+tool-fill = Riempimento delle nuove forme
+tool-stroke = Traccia delle nuove forme

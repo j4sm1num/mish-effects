@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = Não é possível renderizar: { $why }
+viewer-frame = quadro { $n }
+viewer-res-full = Completa
+viewer-res-part = 1/{ $d }
+viewer-rendering = Renderizando…
+viewer-stopped = A imagem não pode mais ser renderizada. Salve o projeto e inicie o programa novamente.
+viewer-no-frame = Ainda não há quadro na tela para capturar um instantâneo
+viewer-channel = Canal
+viewer-channel-is = Canal: { $channel }
+viewer-ch-rgb = Cor (RGB)
+viewer-ch-red = Vermelho
+viewer-ch-green = Verde
+viewer-ch-blue = Azul
+viewer-ch-alpha = Alfa
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = Exposição, em pontos
+viewer-exposure-reset = Redefinir exposição
+viewer-no-snapshot = Comparar com o instantâneo: capture um primeiro
+viewer-ruler-tip = Arraste para a imagem para criar uma guia; arraste-a para fora da imagem para removê-la
+viewer-ruler-top = Régua superior
+viewer-ruler-left = Régua esquerda
+viewer-region-draw = Arraste um retângulo para renderizar só essa parte
+viewer-region-handle = Região de interesse: { $where }
+vertex-soft-tip = Puxe para suavizar a borda aqui, para fora ou para dentro
+vertices-selected = vértices selecionados
+viewer-handle-tl = superior esquerdo
+viewer-handle-t = superior
+viewer-handle-tr = superior direito
+viewer-handle-r = direito
+viewer-handle-br = inferior direito
+viewer-handle-b = inferior
+viewer-handle-bl = inferior esquerdo
+viewer-handle-l = esquerdo
+
+tool-select = Seleção
+tool-pen = Caneta
+tool-rectangle = Retângulo
+tool-ellipse = Elipse
+tool-polygon = Polígono
+tool-star = Estrela
+tool-text = Texto
+tool-fill = Preenchimento das novas formas
+tool-stroke = Traçado das novas formas

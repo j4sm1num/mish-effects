@@ -20,7 +20,7 @@ pub const DEFAULT_FONT: &str = "IBM Plex Sans";
 
 /// The fonts in the program: family, weight and file. They come before those of the system,
 /// so a project that uses them looks the same everywhere.
-const SHIPPED: &[(&str, f32, &[u8])] = &[
+pub(crate) const SHIPPED: &[(&str, f32, &[u8])] = &[
     (
         DEFAULT_FONT,
         400.0,

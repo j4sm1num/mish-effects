@@ -404,7 +404,7 @@ mod tests {
             .with_size(Vec2::new(300.0, 330.0))
             .build_ui_state(
                 |ui, s: &mut State| {
-                    crate::theme::install_fonts(ui.ctx());
+                    crate::theme::install_fonts(ui.ctx(), crate::i18n::Lang::En);
                     if let Some(c) = button(ui, s.color, s.encoded) {
                         s.color = c;
                     }

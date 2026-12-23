@@ -204,6 +204,8 @@ mod safety_tests;
 mod scenario;
 mod screenshot;
 #[cfg(test)]
+mod settings_tests;
+#[cfg(test)]
 mod split_tests;
 mod status;
 #[cfg(test)]
@@ -219,7 +221,7 @@ mod workspace_tests;
 
 impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
-        theme::install_fonts(&cc.egui_ctx);
+        theme::add_system_fonts(&cc.egui_ctx);
         // Interface scale is a setting with its own control; egui's built-in Cmd+Plus zoom
         // would change it behind the settings' back.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -238,6 +240,7 @@ impl MishApp {
         };
         // The language first: windows opened from the command line use it.
         i18n::set_lang(launch.lang.unwrap_or_else(|| settings.effective_language()));
+        theme::install_fonts(&cc.egui_ctx, i18n::lang());
         let keymap = Keymap::with_overrides(&settings.shortcuts);
         let active_comp = launch.session.as_ref().and_then(|s| {
             let p = s.doc.project();
@@ -437,7 +440,14 @@ impl MishApp {
         if old.as_ref().is_some_and(|o| o.language != s.language) {
             self.lang_override = None;
         }
-        i18n::set_lang(self.lang_override.unwrap_or_else(|| s.effective_language()));
+        let (was, lang) = (
+            i18n::lang(),
+            self.lang_override.unwrap_or_else(|| s.effective_language()),
+        );
+        i18n::set_lang(lang);
+        if theme::fonts_of(was) != theme::fonts_of(lang) {
+            theme::install_fonts(ctx, lang);
+        }
         theme::apply(ctx, self.theme_override.unwrap_or(s.theme));
         if old.as_ref().is_none_or(|o| o.scale != s.scale) {
             ctx.set_zoom_factor(s.scale);

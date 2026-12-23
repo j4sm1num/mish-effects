@@ -5,7 +5,6 @@
 use crate::dialogs::{Outcome, RATES, frame, section, title, trim_rate};
 use crate::fields::{self, Format};
 use crate::i18n::{tr, trf};
-use crate::theme::LEMON;
 use crate::widgets;
 use egui::{Color32, RichText};
 use mish_core::project::{AlphaMode, FieldMode, Footage, ItemKind};
@@ -212,7 +211,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let text = RichText::new(tr("button-ok")).color(Color32::BLACK);
                 let ok = egui::Button::new(text)
-                    .fill(LEMON)
+                    .fill(widgets::palette(ui).main)
                     .min_size(egui::vec2(80.0, 26.0));
                 if ui.add(ok).clicked() {
                     out = Outcome::Accept;
