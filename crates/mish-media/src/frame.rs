@@ -241,6 +241,46 @@ fn chroma_offset(loc: u8, shift: [u8; 2]) -> (f32, f32) {
     }
 }
 
+/// The numbers that turn the samples of a frame into R'G'B'. [`to_rgba`] uses them, and so
+/// does the renderer, which does the same in a shader.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Decoding {
+    /// Offset and gain of coded luma, to 0..1.
+    pub luma: [f32; 2],
+    /// Offset and gain of coded chroma, to -0.5..0.5.
+    pub chroma: [f32; 2],
+    /// Gain of samples that use every code: R'G'B' and alpha.
+    pub full: f32,
+    /// Kr and Kb of the matrix. `None` where the planes hold R'G'B' or grey.
+    pub matrix: Option<[f32; 2]>,
+    /// Where chroma sample 0 lies, in luma samples.
+    pub chroma_offset: [f32; 2],
+}
+
+impl Decoding {
+    pub fn of(desc: &FrameDesc) -> Decoding {
+        let limited = desc.color.range == code::RANGE_LIMITED
+            || (desc.color.range == 0 && desc.family == Family::Yuv);
+        let (lo, lg) = luma_range(desc.bits, limited);
+        let (co, cg) = chroma_range(desc.bits, limited);
+        let (ox, oy) = chroma_offset(desc.color.chroma_location, desc.chroma_shift);
+        Decoding {
+            luma: [lo, lg],
+            chroma: [co, cg],
+            full: if desc.bits == 32 {
+                1.0
+            } else {
+                1.0 / ((1u32 << desc.bits) - 1) as f32
+            },
+            matrix: match desc.family {
+                Family::Yuv => kr_kb(desc.color.matrix, desc.height).map(|(r, b)| [r, b]),
+                _ => None,
+            },
+            chroma_offset: [ox, oy],
+        }
+    }
+}
+
 /// Fills `out` (`width × height × 4`, rows top to bottom) with straight RGBA in the
 /// frame's own non-linear encoding. Alpha is 1 where the frame has none.
 pub fn to_rgba(desc: &FrameDesc, payload: &[u8], out: &mut [f32]) -> Result<(), FrameError> {
@@ -250,11 +290,8 @@ pub fn to_rgba(desc: &FrameDesc, payload: &[u8], out: &mut [f32]) -> Result<(), 
         return Err(FrameError::Layout("output size"));
     }
     let bps = desc.bytes_per_sample();
-    let full = if desc.bits == 32 {
-        1.0
-    } else {
-        1.0 / ((1u32 << desc.bits) - 1) as f32
-    };
+    let how = Decoding::of(desc);
+    let full = how.full;
     let plane = |i: usize, scale: f32| Plane {
         data: payload,
         desc: desc.planes[i],
@@ -263,8 +300,6 @@ pub fn to_rgba(desc: &FrameDesc, payload: &[u8], out: &mut [f32]) -> Result<(), 
     };
     let rows_per = (h as usize).div_ceil(threads());
     let chunks: Vec<&mut [f32]> = out.chunks_mut(rows_per * w as usize * 4).collect();
-    let limited = desc.color.range == code::RANGE_LIMITED
-        || (desc.color.range == 0 && desc.family == Family::Yuv);
     std::thread::scope(|s| {
         for (ci, chunk) in chunks.into_iter().enumerate() {
             let y0 = (ci * rows_per) as u32;
@@ -284,7 +319,7 @@ pub fn to_rgba(desc: &FrameDesc, payload: &[u8], out: &mut [f32]) -> Result<(), 
                 Family::Gray => {
                     let yp = plane(0, full);
                     let a = desc.alpha.then(|| plane(1, full));
-                    let (off, gain) = luma_range(desc.bits, limited && desc.bits != 32);
+                    let [off, gain] = how.luma;
                     for (k, px) in chunk.chunks_exact_mut(4).enumerate() {
                         let (x, y) = ((k as u32) % w, y0 + (k as u32) / w);
                         let v = (yp.raw(x, y) - off) * gain;
@@ -294,7 +329,7 @@ pub fn to_rgba(desc: &FrameDesc, payload: &[u8], out: &mut [f32]) -> Result<(), 
                         px[3] = a.as_ref().map_or(1.0, |a| a.get(x, y));
                     }
                 }
-                Family::Yuv => yuv_rows(desc, plane, limited, full, chunk, y0),
+                Family::Yuv => yuv_rows(desc, plane, how, chunk, y0),
             });
         }
     });
@@ -330,19 +365,17 @@ fn chroma_range(bits: u8, limited: bool) -> (f32, f32) {
 fn yuv_rows<'a>(
     desc: &FrameDesc,
     plane: &dyn Fn(usize, f32) -> Plane<'a>,
-    limited: bool,
-    full: f32,
+    how: Decoding,
     chunk: &mut [f32],
     y0: u32,
 ) {
     let w = desc.width;
     let (yp, up, vp) = (plane(0, 1.0), plane(1, 1.0), plane(2, 1.0));
+    let full = how.full;
     let a = desc.alpha.then(|| plane(3, full));
-    let (yo, yg) = luma_range(desc.bits, limited);
-    let (co, cg) = chroma_range(desc.bits, limited);
-    let kk = kr_kb(desc.color.matrix, desc.height);
+    let ([yo, yg], [co, cg]) = (how.luma, how.chroma);
     let [sx, sy] = desc.chroma_shift;
-    let (ox, oy) = chroma_offset(desc.color.chroma_location, desc.chroma_shift);
+    let [ox, oy] = how.chroma_offset;
     let (cw, ch) = (up.desc.width, up.desc.height);
     let (fx, fy) = ((1u32 << sx) as f32, (1u32 << sy) as f32);
     // Bilinear weights for one coordinate: (i0, i1, t).
@@ -375,8 +408,8 @@ fn yuv_rows<'a>(
             let yv = (yp.raw(x, y) - yo) * yg;
             let cb = (bil(&up) - co) * cg;
             let cr = (bil(&vp) - co) * cg;
-            let (rr, gg, bb) = match kk {
-                Some((kr, kb)) => {
+            let (rr, gg, bb) = match how.matrix {
+                Some([kr, kb]) => {
                     let kg = 1.0 - kr - kb;
                     let r = yv + 2.0 * (1.0 - kr) * cr;
                     let b = yv + 2.0 * (1.0 - kb) * cb;

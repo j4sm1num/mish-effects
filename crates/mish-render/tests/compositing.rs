@@ -567,11 +567,11 @@ struct Interrupted<'a>(&'a CancelToken);
 impl mish_render::Media for Interrupted<'_> {
     fn frame(&self, _item: Id, _seconds: f64) -> Option<std::sync::Arc<mish_render::Image>> {
         self.0.cancel();
-        Some(std::sync::Arc::new(mish_render::Image {
-            width: 8,
-            height: 8,
-            pixels: [0.1, 0.9, 0.2, 1.0].repeat(64),
-        }))
+        Some(std::sync::Arc::new(mish_render::Image::new(
+            8,
+            8,
+            [0.1, 0.9, 0.2, 1.0].repeat(64),
+        )))
     }
 }
 
@@ -690,11 +690,11 @@ struct Slides {
 impl mish_render::Media for Slides {
     fn frame(&self, _item: Id, _seconds: f64) -> Option<std::sync::Arc<mish_render::Image>> {
         self.ready.get().then(|| {
-            std::sync::Arc::new(mish_render::Image {
-                width: 8,
-                height: 8,
-                pixels: [0.0, 1.0, 0.0, 1.0].repeat(64),
-            })
+            std::sync::Arc::new(mish_render::Image::new(
+                8,
+                8,
+                [0.0, 1.0, 0.0, 1.0].repeat(64),
+            ))
         })
     }
 }

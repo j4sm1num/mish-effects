@@ -11,16 +11,16 @@
       ],
       "layers": 8,
       "frame": {
-        "median": 1.6,
-        "worst": 7.89
+        "median": 1.61,
+        "worst": 8.13
       },
       "edit_top": {
         "median": 0.47,
-        "worst": 6.75
+        "worst": 6.72
       },
       "edit_bottom": {
-        "median": 1.71,
-        "worst": 8.09
+        "median": 1.77,
+        "worst": 8.29
       },
       "slowest": "Title",
       "slowest_ms": 0.83
@@ -33,19 +33,19 @@
       ],
       "layers": 3,
       "frame": {
-        "median": 8.95,
-        "worst": 15.56
+        "median": 9.06,
+        "worst": 15.78
       },
       "edit_top": {
-        "median": 0.5,
-        "worst": 6.3
+        "median": 0.49,
+        "worst": 6.86
       },
       "edit_bottom": {
-        "median": 9.08,
-        "worst": 14.74
+        "median": 9.06,
+        "worst": 15.88
       },
       "slowest": "Credits",
-      "slowest_ms": 8.14
+      "slowest_ms": 8.25
     },
     {
       "name": "03-ten-layers",
@@ -55,19 +55,19 @@
       ],
       "layers": 10,
       "frame": {
-        "median": 0.93,
-        "worst": 6.81
+        "median": 0.98,
+        "worst": 7.59
       },
       "edit_top": {
-        "median": 0.32,
-        "worst": 6.19
+        "median": 0.31,
+        "worst": 6.89
       },
       "edit_bottom": {
-        "median": 1.04,
-        "worst": 6.79
+        "median": 1.09,
+        "worst": 7.48
       },
       "slowest": "Layer 3",
-      "slowest_ms": 0.16
+      "slowest_ms": 0.18
     },
     {
       "name": "04-twenty-layers",
@@ -77,19 +77,19 @@
       ],
       "layers": 20,
       "frame": {
-        "median": 1.85,
-        "worst": 7.35
+        "median": 1.86,
+        "worst": 8.2
       },
       "edit_top": {
-        "median": 0.43,
-        "worst": 6.47
+        "median": 0.37,
+        "worst": 6.44
       },
       "edit_bottom": {
-        "median": 1.87,
-        "worst": 12.53
+        "median": 1.91,
+        "worst": 7.8
       },
-      "slowest": "Layer 13",
-      "slowest_ms": 0.17
+      "slowest": "Layer 18",
+      "slowest_ms": 0.18
     },
     {
       "name": "05-film-1080p",
@@ -99,19 +99,19 @@
       ],
       "layers": 4,
       "frame": {
-        "median": 10.73,
-        "worst": 95.22
+        "median": 4.65,
+        "worst": 10.1
       },
       "edit_top": {
-        "median": 0.74,
-        "worst": 8.27
+        "median": 0.76,
+        "worst": 6.74
       },
       "edit_bottom": {
-        "median": 3.44,
-        "worst": 10.43
+        "median": 1.15,
+        "worst": 6.88
       },
       "slowest": "Film",
-      "slowest_ms": 9.09
+      "slowest_ms": 3.25
     },
     {
       "name": "06-film-4k",
@@ -121,19 +121,19 @@
       ],
       "layers": 4,
       "frame": {
-        "median": 81.34,
-        "worst": 302.41
+        "median": 14.02,
+        "worst": 18.11
       },
       "edit_top": {
-        "median": 2.9,
-        "worst": 11.04
+        "median": 1.62,
+        "worst": 7.49
       },
       "edit_bottom": {
-        "median": 42.16,
-        "worst": 45.8
+        "median": 3.98,
+        "worst": 7.36
       },
       "slowest": "Film",
-      "slowest_ms": 34.82
+      "slowest_ms": 11.45
     },
     {
       "name": "07-nested",
@@ -143,19 +143,19 @@
       ],
       "layers": 3,
       "frame": {
-        "median": 6.46,
-        "worst": 14.89
+        "median": 2.49,
+        "worst": 7.98
       },
       "edit_top": {
-        "median": 1.17,
-        "worst": 9.18
+        "median": 0.82,
+        "worst": 6.65
       },
       "edit_bottom": {
-        "median": 1.84,
-        "worst": 10.12
+        "median": 1.04,
+        "worst": 6.91
       },
       "slowest": "Wall 1",
-      "slowest_ms": 4.16
+      "slowest_ms": 1.59
     },
     {
       "name": "08-motion-blur",
@@ -165,19 +165,19 @@
       ],
       "layers": 11,
       "frame": {
-        "median": 5.96,
-        "worst": 15.39
+        "median": 2.51,
+        "worst": 8.46
       },
       "edit_top": {
-        "median": 1.23,
-        "worst": 9.2
+        "median": 0.99,
+        "worst": 7.07
       },
       "edit_bottom": {
-        "median": 4.86,
-        "worst": 12.54
+        "median": 2.64,
+        "worst": 8.5
       },
-      "slowest": "Layer 7",
-      "slowest_ms": 0.45
+      "slowest": "Layer 10",
+      "slowest_ms": 0.27
     },
     {
       "name": "09-shapes",
@@ -187,19 +187,19 @@
       ],
       "layers": 6,
       "frame": {
-        "median": 11.03,
-        "worst": 17.23
+        "median": 9.37,
+        "worst": 13.75
       },
       "edit_top": {
-        "median": 0.59,
-        "worst": 0.73
+        "median": 0.43,
+        "worst": 0.62
       },
       "edit_bottom": {
-        "median": 6.49,
-        "worst": 27.25
+        "median": 3.07,
+        "worst": 13.36
       },
       "slowest": "Wheel",
-      "slowest_ms": 8.71
+      "slowest_ms": 3.75
     },
     {
       "name": "10-mattes-aces",
@@ -209,19 +209,19 @@
       ],
       "layers": 10,
       "frame": {
-        "median": 10.94,
-        "worst": 26.35
+        "median": 3.18,
+        "worst": 9.31
       },
       "edit_top": {
-        "median": 1.11,
-        "worst": 10.1
+        "median": 0.52,
+        "worst": 8.48
       },
       "edit_bottom": {
-        "median": 6.94,
-        "worst": 15.39
+        "median": 3.43,
+        "worst": 9.86
       },
       "slowest": "Shine",
-      "slowest_ms": 3.65
+      "slowest_ms": 2.06
     }
   ],
   "date": "23.12.2026",

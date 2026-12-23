@@ -18,8 +18,8 @@ pub mod profile;
 pub mod vector;
 
 pub use engine::{
-    CancelToken, Channel, Engine, Frame, Image, Latest, Look, Media, NoMedia, Output, RenderError,
-    Stats, working_format,
+    CancelToken, Channel, Engine, Frame, Image, Latest, Look, Media, NoMedia, Output, Pixels,
+    Planes, RenderError, Stats, working_format,
 };
 pub use footage::FootageMedia;
 pub use frames::{Frames, Picture, Place, Stamps, frame_key};
