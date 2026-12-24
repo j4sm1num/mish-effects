@@ -448,6 +448,8 @@ fn what_never_ends_is_stopped() {
         "Array.from({length: 1e9}, (_, i) => i)",
         "new Array(1e9).fill(0)",
         "Array(1e9).join('ab')",
+        // Ends by itself, but too late on most computers.
+        "Array(4e7).join('')",
         "new Array(4e9).indexOf(5)",
         "[].concat.apply([], Array(1e7))",
         "BigInt(3) ** BigInt(1e8)",
@@ -482,7 +484,11 @@ fn stopped(all: &[&str]) {
         let took = start.elapsed();
         assert_eq!(v, Value::Scalar(25.0), "{text}");
         assert!(took < Duration::from_secs(4), "{text}: {took:?}");
-        assert_eq!(w.problems().len(), 1, "{text}");
+        let problems = w.problems();
+        assert_eq!(problems.len(), 1, "{text}");
+        // Some fail by themselves within their time, more or less quickly, and may run again.
+        let stopped = problems[0].message.starts_with("stopped");
+        assert!(stopped || took < Duration::from_secs(1), "{text}: {took:?}");
         let start = Instant::now();
         for t in 0..50 {
             w.at(me, &OPACITY, 3.0 + f64::from(t) * 0.04);
@@ -491,7 +497,7 @@ fn stopped(all: &[&str]) {
         good = w.solid("Another", [0.0; 2]);
         w.write(good, &OPACITY, "time * 10");
         w.at(me, &OPACITY, 1.0);
-        if took > Duration::from_millis(400) {
+        if stopped {
             assert!(start.elapsed() < Duration::from_millis(400), "{text}");
         }
         assert_eq!(w.at(good, &OPACITY, 2.0), Value::Scalar(20.0), "{text}");

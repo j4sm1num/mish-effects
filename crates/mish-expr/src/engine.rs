@@ -1484,19 +1484,27 @@ impl Evaluator {
             .replace(None)
             .is_some_and(|t| Instant::now() >= t);
         let mut st = self.state.borrow_mut();
-        let Some(why) = r.err() else {
-            return true;
-        };
-        if st.running.is_empty() {
-            // It failed in the usual way, and that is kept.
-            return st.known(h, t).is_some();
+        let ended = st.running.is_empty();
+        if ended && !late {
+            // It has a value or failed in the usual way, and that is kept.
+            return r.is_ok() || st.known(h, t).is_some();
         }
+        // What cannot be interrupted may end by itself, but too late: it would take as long
+        // for every frame or after every change of the project.
         let by = st.running.last().map_or(h, |r| r.slot);
         st.running.clear();
+        if ended {
+            st.kept.remove(&(h, t));
+            st.constant.remove(&h);
+            st.problems.remove(&h);
+        }
         if late && st.late.insert(by) && !st.stopped_before(by) {
             return true;
         }
-        let why = if late { too_long() } else { why };
+        let why = match r {
+            Err(why) if !late => why,
+            _ => too_long(),
+        };
         st.block(by, &why);
         drop(st);
         self.runtime.run_gc();
