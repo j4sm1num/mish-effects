@@ -79,6 +79,11 @@ fn motion_example_matches_the_reference_on_this_backend() {
     matches("light", "Motion", "motion");
 }
 
+#[test]
+fn expressions_example_matches_the_reference_on_this_backend() {
+    matches("expressions", "Expressions", "expressions");
+}
+
 fn matches(example: &str, comp: &str, name: &str) {
     let Some(mut e) = common::engine() else {
         return;

@@ -124,15 +124,17 @@ impl std::fmt::Debug for Player {
 
 impl Player {
     /// Starts playing `program` from mix sample `from` (at the device's rate). `pcm` must
-    /// deliver footage at the device's rate too.
+    /// deliver footage at the device's rate too; `host` answers expressions.
     pub fn start(
         device: &Device,
         program: Program,
         from: i64,
         pcm: Arc<dyn Pcm + Send + Sync>,
+        host: mish_expr::Host,
     ) -> Result<Player, PlayError> {
         let rate = device.rate();
         let mixer = Mixer::new(rate).map_err(|_| PlayError::Rate(rate))?;
+        let mixer = mixer.with_host(host);
         let channels = usize::from(device.channels().max(1));
         let (mut tx, mut rx) = rtrb::RingBuffer::<f32>::new(2 * RING);
         let clock = Arc::new(Clock::new(rate, Box::new(SystemTime::default())));
@@ -330,7 +332,7 @@ mod tests {
             turn: None,
         };
         let told = Arc::new(Told::default());
-        let p = match Player::start(&device, program(), 0, told.clone()) {
+        let p = match Player::start(&device, program(), 0, told.clone(), Default::default()) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("skipping: {e}");

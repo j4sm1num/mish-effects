@@ -131,6 +131,26 @@ pub fn temporal_dims(kind: ValueKind, spatial: bool) -> usize {
     if spatial { 1 } else { kind.dims().max(1) }
 }
 
+/// The longest text of an expression, in bytes.
+pub const MAX_EXPRESSION: usize = 256 * 1024;
+
+/// A script that gives the value of a property at every time. `mish-expr` runs it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expression {
+    pub text: String,
+    /// Off: the text is kept, and the property has the value of its keys.
+    pub enabled: bool,
+}
+
+impl Expression {
+    pub fn new(text: impl Into<String>) -> Expression {
+        Expression {
+            text: text.into(),
+            enabled: true,
+        }
+    }
+}
+
 /// An animatable property. Keys are sorted by time, at most one per time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Property {
@@ -140,6 +160,9 @@ pub struct Property {
     /// The value when there are no keys.
     pub value: Value,
     pub keys: Vector<Keyframe>,
+    // Added in schema 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<Box<Expression>>,
 }
 
 impl Property {
@@ -149,6 +172,7 @@ impl Property {
             spatial: false,
             value,
             keys: Vector::new(),
+            expression: None,
         }
     }
 
@@ -157,6 +181,12 @@ impl Property {
             spatial: true,
             ..Property::new(value)
         }
+    }
+
+    /// The text of its expression, if it is switched on and not blank.
+    pub fn live_expression(&self) -> Option<&str> {
+        let e = self.expression.as_ref().filter(|e| e.enabled)?;
+        (!e.text.trim().is_empty()).then_some(e.text.as_str())
     }
 
     pub fn is_animated(&self) -> bool {

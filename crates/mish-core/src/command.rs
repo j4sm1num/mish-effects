@@ -14,7 +14,7 @@ use crate::layer::{
 use crate::project::{
     Comp, CompSettings, Footage, Guide, Item, ItemKind, Project, ProjectSettings,
 };
-use crate::property::{Keyframe, PropGroup, PropNode, Property};
+use crate::property::{Expression, Keyframe, PropGroup, PropNode, Property};
 use crate::time::Time;
 use crate::validate;
 use crate::value::{Value, ValueKind};
@@ -174,6 +174,12 @@ pub enum Command {
         path: Vec<String>,
         time: Time,
     },
+    /// Give a property an expression, change it, or take it away.
+    SetExpression {
+        at: LayerRef,
+        path: Vec<String>,
+        expression: Option<Expression>,
+    },
     /// Replace a whole property (value and keys). Kind and spatiality must not change.
     SetProperty {
         at: LayerRef,
@@ -331,6 +337,7 @@ impl Command {
             SetPreserveTransparency { .. } => "cmd-preserve-transparency",
             SetPositionSeparated { .. } => "cmd-separate-dimensions",
             SetValue { .. } | SetProperty { .. } => "cmd-change-value",
+            SetExpression { .. } => "cmd-expression",
             SetKey { .. } => "cmd-keyframe",
             RemoveKey { .. } => "cmd-delete-keyframe",
             InsertProperty { .. } => "cmd-add-property",
@@ -609,6 +616,19 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             prop.value = value.clone();
             Ok(())
         })?,
+        SetExpression {
+            at,
+            path,
+            expression,
+        } => {
+            if let Some(e) = expression {
+                validate::expression(e)?;
+            }
+            edit_layer(p, *at, |l| {
+                prop_mut(l, path)?.expression = expression.clone().map(Box::new);
+                Ok(())
+            })?;
+        }
         SetKey { at, path, key } => edit_layer(p, *at, |l| {
             let prop = prop_mut(l, path)?;
             kind_matches(prop.kind, key.value.kind())?;

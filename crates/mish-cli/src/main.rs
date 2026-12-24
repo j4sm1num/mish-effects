@@ -197,6 +197,9 @@ fn run(args: &[String]) -> Result<(), Failure> {
                     eprintln!("warning: {}: {e}", it.name);
                 }
             }
+            for p in mish_render::expression_problems(&project) {
+                eprintln!("warning: {p}");
+            }
             image::save_buffer(&out, &px, w, h, image::ColorType::Rgba8)
                 .map_err(|e| err(format!("{}: {e}", out.display())))?;
             eprintln!("wrote {} ({w}x{h}, frame {frame})", out.display());

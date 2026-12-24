@@ -16,7 +16,9 @@ use mish_color::Conversion;
 use mish_core::layer::{LayerKind, MatteMode, props};
 use mish_core::project::{AlphaMode, BitDepth, ItemKind};
 use mish_core::{Comp, Id, Layer, Project, Time};
+use mish_expr::Evaluator;
 use mish_vector::kurbo::{Affine as Map, Point, Rect};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -541,6 +543,8 @@ type Placed = (Affine, f64, Time);
 
 /// Where a layer is.
 struct Motion {
+    /// The composition it is in.
+    comp: Id,
     /// At the time of the frame.
     now: Placed,
     /// While the shutter is open; just `now` without motion blur.
@@ -552,6 +556,10 @@ struct Motion {
 /// A composition at a time, the part of it if not all is drawn, and the part of an
 /// enclosing shutter that it is drawn for, if it has not its own.
 type Shown = (Id, Time, Option<[u32; 4]>, Option<(Time, Time)>);
+
+/// A composition with its number. Its layers have plain values where they have expressions,
+/// those of the time that is planned.
+type Here<'a> = (Id, &'a Comp);
 
 /// The plan of a nested composition, and how many levels are in it.
 type Planned = (Arc<CompPlan>, usize);
@@ -573,9 +581,51 @@ struct Ctx<'a> {
     moves: RefCell<HashMap<(Id, Time, Time), f64>>,
     /// Layers whose movement may still be looked at.
     probes: Cell<usize>,
+    /// What works out the expressions, if there are any.
+    expressions: Option<RefCell<&'a mut Evaluator>>,
+    /// Compositions with the values of their expressions, by time.
+    plain: RefCell<HashMap<(Id, Time), Comp>>,
+}
+
+/// What expressions ask about effects and sizes.
+#[must_use]
+pub fn host() -> mish_expr::Host {
+    mish_expr::Host {
+        params: Some(|kind| {
+            let all = mish_effects::find(kind).map_or(&[][..], |d| d.params);
+            all.iter().map(|p| p.id).collect()
+        }),
+        rect: Some(|project, layer, tau| {
+            // NOTE: letters and shapes are as large as their keyframes make them: a size that
+            // asks for the expressions of the same layer could go round in circles.
+            let own = match &layer.kind {
+                LayerKind::Text { text } => mish_text::bounds(text, &text_style(layer, tau))?,
+                LayerKind::Shape => {
+                    let b = vector::shape_bounds(layer, tau)?;
+                    [b.x0, b.y0, b.x1, b.y1]
+                }
+                _ => {
+                    let b = area_of_layer(project, layer, tau, 1.0)?;
+                    [b.x0, b.y0, b.x1, b.y1]
+                }
+            };
+            let [l, t, r, b] = own;
+            Some([l, t, r - l, b - t])
+        }),
+    }
+}
+
+/// What is wrong with the expressions of the frames that this thread has planned, a line for
+/// each. It is empty when all is well.
+// TODO(TopNots): the window shows them on their layers when it has the editor.
+#[must_use]
+pub fn expression_problems(project: &Project) -> Vec<String> {
+    mish_expr::problems(project, host())
 }
 
 /// Build the plan of `comp` at composition time `t`.
+///
+/// It waits for expressions, if there are any: not for the thread of a window.
 pub fn plan(
     project: &Project,
     comp: Id,
@@ -585,6 +635,20 @@ pub fn plan(
     if settings.downsample == 0 {
         return Err(PlanError::BadDownsample);
     }
+    let own = settings.clone();
+    let made = mish_expr::with(project, host(), move |project, e| {
+        plan_with(project, comp, t, &own, Some(e))
+    });
+    made.unwrap_or_else(|| plan_with(project, comp, t, settings, None))
+}
+
+fn plan_with(
+    project: &Project,
+    comp: Id,
+    t: Time,
+    settings: &RenderSettings,
+    expressions: Option<&mut Evaluator>,
+) -> Result<CompPlan, PlanError> {
     let ctx = Ctx {
         project,
         settings,
@@ -596,6 +660,8 @@ pub fn plan(
         reach: Cell::new(0.0),
         moves: RefCell::default(),
         probes: Cell::new(MAX_PROBED),
+        expressions: expressions.map(RefCell::new),
+        plain: RefCell::default(),
     };
     plan_comp(&ctx, (comp, t, settings.region, None), true, 0)
 }
@@ -613,6 +679,33 @@ fn working_color(ctx: &Ctx<'_>, rgb: [f64; 3]) -> [f64; 3] {
 }
 
 impl Ctx<'_> {
+    /// A composition as it is at a time of its own.
+    fn at(&self, id: Id, t: Time) -> Result<Cow<'_, Comp>, PlanError> {
+        let comp = self.project.comp(id).ok_or(PlanError::NoComp(id))?;
+        let Some(e) = &self.expressions else {
+            return Ok(Cow::Borrowed(comp));
+        };
+        if let Some(known) = self.plain.borrow().get(&(id, t)) {
+            return Ok(Cow::Owned(known.clone()));
+        }
+        Ok(match e.borrow_mut().comp(id, comp, t) {
+            Some(now) => {
+                self.plain.borrow_mut().insert((id, t), now.clone());
+                Cow::Owned(now)
+            }
+            None => Cow::Borrowed(comp),
+        })
+    }
+
+    /// The time in the source of a layer, which its expression may turn.
+    fn source_time(&self, comp: Id, id: Id, layer: &Layer, t: Time) -> Time {
+        let own = self.project.comp(comp).and_then(|c| c.layers.get(&id));
+        time_from_seconds(match (&self.expressions, own) {
+            (Some(e), Some(own)) => e.borrow_mut().source_seconds(comp, id, own, t),
+            _ => source_seconds(layer, t),
+        })
+    }
+
     fn comp(&self, id: Id, size: [u32; 2], background: [f64; 4], ops: Vec<LayerPlan>) -> CompPlan {
         let mut k = Key::new();
         k.u64(id.0);
@@ -726,7 +819,7 @@ fn plan_rect(
     root: bool,
     depth: usize,
 ) -> Result<CompPlan, PlanError> {
-    let comp = ctx.project.comp(id).ok_or(PlanError::NoComp(id))?;
+    let comp = &*ctx.at(id, t)?;
     let f = f64::from(ctx.settings.downsample);
     let to_render = [
         1.0 / f,
@@ -753,7 +846,7 @@ fn plan_rect(
         blur: shutter_of(ctx, comp, t, part).map_or(Blur::None, Blur::Shutter),
         moment: part.is_some(),
     };
-    let ops = plan_layers(ctx, comp, &frame, depth)?;
+    let ops = plan_layers(ctx, (id, comp), &frame, depth)?;
     Ok(ctx.comp(id, [width, height], background, ops))
 }
 
@@ -805,18 +898,33 @@ fn drawn_layers<'a>(
 }
 
 /// A layer's map, opacity and time in what encloses its composition.
-fn placed(comp: &Comp, id: Id, layer: &Layer, o: &Outer) -> Placed {
-    let m = compose(&o.to_render, &affine_of(&world_matrix(comp, id, o.t)));
-    let opacity = (transform_at(layer, layer_time(layer, o.t)).opacity / 100.0).clamp(0.0, 1.0);
+fn placed(ctx: &Ctx<'_>, (at, comp): Here<'_>, id: Id, layer: &Layer, o: &Outer) -> Placed {
+    // As the project has it: `comp` is that of another time.
+    let own = ctx.project.comp(at);
+    let (world, opacity) = match (&ctx.expressions, own) {
+        (Some(e), Some(own)) => e.borrow_mut().place(at, own, id, o.t),
+        _ => {
+            let opacity = transform_at(layer, layer_time(layer, o.t)).opacity;
+            (world_matrix(comp, id, o.t), opacity)
+        }
+    };
+    let m = compose(&o.to_render, &affine_of(&world));
+    let opacity = (opacity / 100.0).clamp(0.0, 1.0);
     (m, opacity * o.opacity, o.t)
 }
 
 /// What encloses the layers of a collapsed composition.
-fn within(layer: &Layer, (m, opacity, t): &Placed, stretch: f64, o: &Outer) -> Outer {
+fn within(
+    ctx: &Ctx<'_>,
+    (comp, id, layer): (Id, Id, &Layer),
+    (m, opacity, t): &Placed,
+    stretch: f64,
+    o: &Outer,
+) -> Outer {
     Outer {
         to_render: compose(m, &scale_affine_xy(stretch, 1.0)),
         opacity: *opacity,
-        t: time_from_seconds(source_seconds(layer, *t)),
+        t: ctx.source_time(comp, id, layer, *t),
         ..*o
     }
 }
@@ -853,13 +961,15 @@ fn way(maps: &[Placed], area: Rect, view: [u32; 2]) -> f64 {
 }
 
 /// How far a layer with motion blur moves over `probes`, in render pixels.
-fn layer_way(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, probes: &[Outer]) -> f64 {
+fn layer_way(ctx: &Ctx<'_>, here: Here<'_>, id: Id, layer: &Layer, probes: &[Outer]) -> f64 {
+    let comp = here.1;
     let left = ctx.probes.get();
     if left == 0 {
         return 0.0;
     }
     ctx.probes.set(left - 1);
-    let maps: Vec<Placed> = probes.iter().map(|o| placed(comp, id, layer, o)).collect();
+    let maps = probes.iter().map(|o| placed(ctx, here, id, layer, o));
+    let maps: Vec<Placed> = maps.collect();
     let middle = &probes[probes.len() / 2];
     let par = comp.settings.pixel_ratio();
     let aspect = aspect_of(ctx, layer, par);
@@ -868,14 +978,16 @@ fn layer_way(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, probes: &[Outer]
             return 0.0;
         };
         let inner = maps.iter().zip(probes);
-        let inner: Vec<Outer> = inner.map(|(p, o)| within(layer, p, aspect, o)).collect();
+        let inner: Vec<Outer> = inner
+            .map(|(p, o)| within(ctx, (here.0, id, layer), p, aspect, o))
+            .collect();
         let all = drawn_layers(ctx, nested, inner[inner.len() / 2].t);
         let all = all.filter(|(_, l)| l.switches.motion_blur);
         return all
-            .map(|(id, l)| layer_way(ctx, nested, id, l, &inner))
+            .map(|(id, l)| layer_way(ctx, (*item, nested), id, l, &inner))
             .fold(0.0, f64::max);
     }
-    let area = area_of_layer(ctx, layer, layer_time(layer, middle.t), aspect);
+    let area = area_of_layer(ctx.project, layer, layer_time(layer, middle.t), aspect);
     let s = &comp.settings;
     let area = area.unwrap_or(Rect::new(0.0, 0.0, s.width.into(), s.height.into()));
     // From the first probe to the last is a little less than from open to closed.
@@ -910,12 +1022,12 @@ fn comp_way(ctx: &Ctx<'_>, id: Id, from: Time, to: Time) -> f64 {
                 view: [w, h],
             })
             .collect();
-        for (id, l) in drawn_layers(ctx, comp, t).filter(|(_, l)| l.switches.motion_blur) {
-            far = far.max(layer_way(ctx, comp, id, l, &probes));
+        for (layer, l) in drawn_layers(ctx, comp, t).filter(|(_, l)| l.switches.motion_blur) {
+            far = far.max(layer_way(ctx, (id, comp), layer, l, &probes));
             if let (LayerKind::Comp { item }, false) = (&l.kind, l.switches.collapse)
                 && ctx.probes.get() > 0
             {
-                let [from, to] = [from, to].map(|t| time_from_seconds(source_seconds(l, t)));
+                let [from, to] = [from, to].map(|t| ctx.source_time(id, layer, l, t));
                 far = far.max(comp_way(ctx, *item, from, to));
             }
         }
@@ -926,8 +1038,8 @@ fn comp_way(ctx: &Ctx<'_>, id: Id, from: Time, to: Time) -> f64 {
 
 /// Where a layer is while the shutter is open: more samples the farther it goes, one for
 /// each pixel if it can be.
-fn motion_of(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, frame: &Frame) -> Motion {
-    let at = |o: &Outer| placed(comp, id, layer, o);
+fn motion_of(ctx: &Ctx<'_>, here: Here<'_>, id: Id, layer: &Layer, frame: &Frame) -> Motion {
+    let at = |o: &Outer| placed(ctx, here, id, layer, o);
     let now = at(&frame.now);
     let all = match &frame.blur {
         _ if !layer.switches.motion_blur => vec![now],
@@ -936,7 +1048,7 @@ fn motion_of(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, frame: &Frame) -
         Blur::Shutter(s) => {
             let on = |n| s.times(n).map(|t| Outer { t, ..frame.now });
             let probes: Vec<Outer> = on(PROBES).collect();
-            let far = layer_way(ctx, comp, id, layer, &probes);
+            let far = layer_way(ctx, here, id, layer, &probes);
             let [w, h] = frame.now.view.map(f64::from);
             let most = (MOST_READ / (w * h)).min(MAX_SAMPLES as f64);
             let n = (far.ceil().min(most) as usize).max(s.samples);
@@ -944,6 +1056,7 @@ fn motion_of(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, frame: &Frame) -
         }
     };
     let mut m = Motion {
+        comp: here.0,
         now,
         all,
         moment: frame.moment,
@@ -959,13 +1072,13 @@ fn motion_of(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, frame: &Frame) -
 
 fn plan_layers(
     ctx: &Ctx<'_>,
-    comp: &Comp,
+    here: Here<'_>,
     frame: &Frame,
     depth: usize,
 ) -> Result<Vec<LayerPlan>, PlanError> {
     let mut ops = Vec::new();
-    for (id, layer) in drawn_layers(ctx, comp, frame.now.t) {
-        for mut op in plan_layer(ctx, comp, id, layer, frame, depth)? {
+    for (id, layer) in drawn_layers(ctx, here.1, frame.now.t) {
+        for mut op in plan_layer(ctx, here, id, layer, frame, depth)? {
             op.row = id;
             ops.push(op);
         }
@@ -977,7 +1090,7 @@ fn plan_layers(
 /// layers instead, so it may be several.
 fn plan_layer(
     ctx: &Ctx<'_>,
-    comp: &Comp,
+    here: Here<'_>,
     id: Id,
     layer: &Layer,
     frame: &Frame,
@@ -990,7 +1103,8 @@ fn plan_layer(
         return Err(PlanError::TooManyLayers);
     }
     let f = f64::from(ctx.settings.downsample);
-    let per = motion_of(ctx, comp, id, layer, frame);
+    let comp = here.1;
+    let per = motion_of(ctx, here, id, layer, frame);
 
     let mut blend = BlendParams::new(layer.blend_mode);
     blend.preserve_transparency = layer.preserve_transparency;
@@ -1009,7 +1123,7 @@ fn plan_layer(
                 // The matte layer is drawn even when its own video is off, but only from
                 // its in point to its out point. It has motion blur by its own switch.
                 Some(ml) if is_active(ml, frame.now.t) => {
-                    let mut plans = plan_layer(ctx, comp, m.layer, ml, frame, depth + 1)?;
+                    let mut plans = plan_layer(ctx, here, m.layer, ml, frame, depth + 1)?;
                     match plans.len() {
                         0 | 1 => plans.pop(),
                         // A collapsed composition: its layers together are the matte.
@@ -1156,15 +1270,15 @@ fn aspect_of(ctx: &Ctx<'_>, layer: &Layer, comp_par: f64) -> f64 {
 }
 
 /// What a layer fills in its own pixels without its masks and effects, if that is known.
-fn area_of_layer(ctx: &Ctx<'_>, layer: &Layer, tau: Time, aspect: f64) -> Option<Rect> {
+fn area_of_layer(project: &Project, layer: &Layer, tau: Time, aspect: f64) -> Option<Rect> {
     let wide = |w: u32, h: u32| Rect::new(0.0, 0.0, f64::from(w) * aspect, f64::from(h));
     match &layer.kind {
         LayerKind::Solid { width, height, .. } => Some(wide(*width, *height)),
         LayerKind::Comp { item } => {
-            let s = &ctx.project.comp(*item)?.settings;
+            let s = &project.comp(*item)?.settings;
             Some(wide(s.width, s.height))
         }
-        LayerKind::Footage { item } => match &ctx.project.items.get(item)?.kind {
+        LayerKind::Footage { item } => match &project.items.get(item)?.kind {
             ItemKind::Footage(f) => f.meta.as_ref().map(|m| wide(m.width, m.height)),
             _ => None,
         },
@@ -1209,7 +1323,7 @@ fn plan_with_effects(
     let center = per.now.2;
     let tau = layer_time(layer, center);
     let aspect = aspect_of(ctx, layer, comp_par);
-    let area = area_of_layer(ctx, layer, tau, aspect);
+    let area = area_of_layer(ctx.project, layer, tau, aspect);
     let values = effects_of(ctx, layer, tau, area);
     if values.is_empty() {
         return Ok(None);
@@ -1268,6 +1382,7 @@ fn plan_with_effects(
         let m = moved([0, 1].map(|i| (corner[i] - start[i]) as f64));
         let to = |(p, o, t): &Placed| (compose(&m, p), *o, *t);
         Motion {
+            comp: per.comp,
             now: to(&per.now),
             all: per.all.iter().map(to).collect(),
             moment: per.moment,
@@ -1276,6 +1391,7 @@ fn plan_with_effects(
         let m = moved(start.map(|v| -(v as f64)));
         let now = (compose(&m, &chain.map), 1.0, center);
         Motion {
+            comp: per.comp,
             now,
             all: vec![now],
             moment: per.moment,
@@ -1396,7 +1512,7 @@ fn plan_moments(
     // The time in the composition where sample `i` begins.
     let begin = |i: usize| {
         let t = Time((first + step * (i as f64 - 0.5)).round() as i64);
-        time_from_seconds(source_seconds(layer, t))
+        ctx.source_time(per.comp, id, layer, t)
     };
     let far = way(&per.all, area, view);
     if far < MOMENT_STEP {
@@ -1543,13 +1659,15 @@ fn plan_layer_alone(
                     origin: blend.origin,
                     view,
                 };
-                let all = per.all.iter().map(|p| within(layer, p, stretch, &to));
+                let of = (per.comp, id, layer);
+                let all = per.all.iter().map(|p| within(ctx, of, p, stretch, &to));
                 let inner = Frame {
-                    now: within(layer, &per.now, stretch, &to),
+                    now: within(ctx, of, &per.now, stretch, &to),
                     blur: Blur::Samples(all.collect()),
                     moment: per.moment,
                 };
-                let children = plan_layers(ctx, nested, &inner, depth + 1)?;
+                let now = ctx.at(*item, inner.now.t)?;
+                let children = plan_layers(ctx, (*item, &now), &inner, depth + 1)?;
                 if simple {
                     // Children blend straight into this composition.
                     return Ok(children);
