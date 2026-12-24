@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The paths of masks and shapes, and the outlines of strokes.
 
+use crate::ops::{ENORMOUS, length};
 use crate::sweep::{Taper, Wave, is_tight, sweep};
 use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Stroke, StrokeOpts, Vec2};
 use mish_core::drawing::{LineCap, LineJoin};
@@ -11,6 +12,11 @@ pub(crate) const TOLERANCE: f64 = 1e-4;
 
 /// More dashes than this are drawn as one line: they would be finer than any pixel.
 const MAX_DASHES: f64 = 50_000.0;
+
+/// Paths of more parts than this get a plain line, without what only [`sweep`] can do. It
+/// joins every part of a line with all that it covers, and a zig zag of a hundred thousand
+/// ridges under a wide line took minutes.
+const MANY: usize = 20_000;
 
 /// A path of the model as one that can be drawn. A closed one ends where it began.
 pub fn bezier(p: &BezierPath) -> BezPath {
@@ -226,7 +232,14 @@ pub fn outline(path: &BezPath, line: &Line, scale: f64) -> BezPath {
     if line.width <= 0.0 || !line.width.is_finite() || !path.is_finite() {
         return BezPath::new();
     }
-    if line.taper.is_some() || line.wave.is_some() || is_tight(path, line.width / 2.0) {
+    // Only a damaged project has them, and numbers of this size do not make an outline.
+    let far = path.control_box().size().max_side();
+    if far + line.width > ENORMOUS {
+        return BezPath::new();
+    }
+    let simple = path.elements().len() > MANY;
+    if !simple && (line.taper.is_some() || line.wave.is_some() || is_tight(path, line.width / 2.0))
+    {
         return sweep(path, line, scale);
     }
     let cap = match line.cap {
@@ -248,11 +261,15 @@ pub fn outline(path: &BezPath, line: &Line, scale: f64) -> BezPath {
     // A dash without a gap is a gap as long as itself, as with one number in other programs.
     let gap = if gap > 0.0 { gap } else { dash };
     if dash > 0.0 {
-        let long = kurbo::Shape::perimeter(path, 0.1);
+        let long: f64 = path.segments().map(|s| length(&s, 0.1)).sum();
         if long / (dash + gap) < MAX_DASHES {
             style = style.with_dashes(line.offset.rem_euclid(dash + gap), [dash, gap]);
         }
     }
+    // FIXME: on a few bends that `is_tight` lets through, this one is off by up to 1.3 units.
+    // M-10,-10 C8,-28 29,-8 20,10 with a width of 23.608866628 and round ends and joins does
+    // not cover (-12.43, 0.29), which is 1.2 inside. `a_round_line_is_all_that_is_near_its_path`
+    // finds one in about 15 000 cases, so it fails in one run of 250.
     kurbo::stroke(
         path.iter(),
         &style,
@@ -317,6 +334,25 @@ mod tests {
         assert_eq!(star.elements().len(), 12, "five corners, five between");
         let first = star.elements()[0];
         assert!(matches!(first, PathEl::MoveTo(p) if p.x.abs() < 1e-9 && p.y == -10.0));
+    }
+
+    #[test]
+    fn a_wide_line_along_very_many_ridges_takes_no_minutes() {
+        let mut p = BezPath::new();
+        p.move_to((0.0, 0.0));
+        for i in 1..100_000 {
+            let (x, up) = (f64::from(i) * 0.003, f64::from(i % 2) * 10.0);
+            p.curve_to((x + 1.0, 10.0 - up), (x - 1.0, up), (x, up));
+        }
+        let line = Line {
+            width: 40.0,
+            ..Line::default()
+        };
+        assert!(is_tight(&p, 20.0));
+        let begun = std::time::Instant::now();
+        let all = outline(&p, &line, 1.0).bounding_box();
+        assert!(all.width() >= 299.0 && all.height() >= 49.0, "{all:?}");
+        assert!(begun.elapsed().as_secs() < 10);
     }
 
     #[test]

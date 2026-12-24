@@ -21,6 +21,21 @@ const ACCURACY: f64 = 1e-6;
 /// Shorter than this is no length at all.
 const NOTHING: f64 = 1e-9;
 
+/// Longer than this is not measured: only a damaged project has it.
+pub(crate) const ENORMOUS: f64 = 1e30;
+
+/// How far the outline of something of this size may be from the exact one, whatever the
+/// scale. Nothing for what a project has; what only a damaged one has is drawn more and more
+/// roughly, or it would take minutes.
+pub(crate) fn rough(size: f64) -> f64 {
+    const HUGE: f64 = 1e5;
+    if size > HUGE {
+        size * (size * 1e-12).clamp(1e-7, 1e-5)
+    } else {
+        0.0
+    }
+}
+
 /// A path gets no more points than this, whatever the numbers ask for.
 const MAX_POINTS: usize = 100_000;
 
@@ -114,7 +129,21 @@ fn to_path(all: impl IntoIterator<Item = Contour>) -> BezPath {
 }
 
 pub(crate) fn long(seg: &PathSeg) -> f64 {
-    seg.arclen(ACCURACY)
+    length(seg, ACCURACY)
+}
+
+/// The length of a segment. Of a very long one it is as exact as numbers go, and of one so
+/// long that squares of it are no numbers any more it is that of its legs: a search for more
+/// would not end.
+pub(crate) fn length(seg: &PathSeg, accuracy: f64) -> f64 {
+    let c = seg.to_cubic();
+    let leg = |a: Point, b: Point| (b.x - a.x).hypot(b.y - a.y);
+    let legs = leg(c.p0, c.p1) + leg(c.p1, c.p2) + leg(c.p2, c.p3);
+    if legs < ENORMOUS {
+        seg.arclen(accuracy.max(legs * 1e-12))
+    } else {
+        legs
+    }
 }
 
 /// The place on a segment that is `s` from its start, of its `all`.
@@ -125,8 +154,12 @@ pub(crate) fn place(seg: &PathSeg, s: f64, all: f64) -> f64 {
         0.0
     } else if s >= all - NOTHING {
         1.0
+    } else if all < ENORMOUS {
+        seg.inv_arclen(s, ACCURACY.max(all * 1e-12))
+    } else if all.is_finite() {
+        s / all
     } else {
-        seg.inv_arclen(s, ACCURACY)
+        0.0
     }
 }
 

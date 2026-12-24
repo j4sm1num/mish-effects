@@ -5,7 +5,7 @@
 //! but which knows only straight lines. So curves are cut into lines, every end of a line
 //! remembers its place on its curve, and what is left of a curve becomes a curve again.
 
-use super::{contours, cubic, to_path};
+use super::{ENORMOUS, contours, cubic, rough, to_path};
 use crate::geometry::{Line, TOLERANCE, outline};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::{IntOverlayOptions, Overlay};
@@ -241,14 +241,19 @@ struct Piece {
 }
 
 impl Plan {
-    /// None if there is no box around the paths.
+    /// None if there is no box around the paths, or one of a size that no project has.
     fn new(paths: &[&BezPath], scale: f64) -> Option<Plan> {
         let boxes = paths.iter().map(|p| p.control_box());
         let all: Rect = boxes.reduce(|a, b| a.union(b))?;
+        let size = all.size().max_side();
+        if size > ENORMOUS {
+            return None;
+        }
         let grid = Grid::new(all)?;
+        let tolerance = COARSER * TOLERANCE / scale.clamp(1e-3, 1e3);
         Some(Plan {
             grid,
-            tolerance: (COARSER * TOLERANCE / scale.clamp(1e-3, 1e3)).max(4.0 / grid.fine),
+            tolerance: tolerance.max(4.0 / grid.fine).max(rough(size)),
             curves: Vec::new(),
             places: HashMap::new(),
         })

@@ -6,8 +6,9 @@
 //! knows how far across it is; where bands lie on each other the one counts in which it is
 //! nearer to the path.
 
+use crate::ops::length;
 use crate::raster::Coverage;
-use kurbo::{Affine, BezPath, CubicBez, ParamCurve, ParamCurveArclen, Point, Vec2};
+use kurbo::{Affine, BezPath, CubicBez, ParamCurve, PathSeg, Point, Vec2};
 use mish_core::value::BezierPath;
 
 /// How far, in pixels, a band may be from where it should be: nobody sees that in something
@@ -322,7 +323,7 @@ fn segment(p: &BezierPath, i: usize) -> CubicBez {
 /// Places along segment `i`, near enough to each other for straight bands.
 fn along(path: &BezierPath, i: usize, s: &CubicBez, turned: f64, scale: f64) -> Vec<Place> {
     let j = (i + 1) % path.vertices.len();
-    let long = s.arclen(1e-3);
+    let long = length(&PathSeg::Cubic(*s), 1e-3);
     if long < 1e-9 {
         return Vec::new();
     }

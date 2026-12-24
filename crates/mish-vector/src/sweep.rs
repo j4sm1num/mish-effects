@@ -5,7 +5,9 @@
 //! itself and leaves a hole.
 
 use crate::geometry::{Line, TOLERANCE};
-use crate::ops::{Contour, Patch, arrives, contours, enclosed, heading, leaves, long, place};
+use crate::ops::{
+    Contour, Patch, arrives, contours, enclosed, heading, leaves, long, place, rough,
+};
 use kurbo::{BezPath, ParamCurve, PathSeg, Point, Vec2};
 use mish_core::drawing::{LineCap, LineJoin};
 use std::f64::consts::{PI, TAU};
@@ -94,6 +96,9 @@ pub(crate) fn is_tight(path: &BezPath, half: f64) -> bool {
 pub(crate) fn sweep(path: &BezPath, line: &Line, scale: f64) -> BezPath {
     // All of this is lines in the end, and nothing else is added to how far they are off.
     let tolerance = 3.0 * TOLERANCE / scale.clamp(1e-3, 1e3);
+    // A shape far larger than any picture would be cut into pieces without end.
+    let size = path.control_box().size().max_side() + line.width;
+    let tolerance = tolerance.max(rough(size));
     let mut pieces = Vec::new();
     for c in contours(path) {
         Sweep::new(&c, line, tolerance).draw(&mut pieces);
@@ -459,6 +464,49 @@ mod tests {
             width,
             ease,
         }
+    }
+
+    /// A damaged project may say so. The first took for ever.
+    #[test]
+    fn enormous_shapes_are_outlined_in_time() {
+        let circle = ellipse([9e18; 2], [0.0; 2]);
+        let line = Line {
+            width: 9e18,
+            ..Line::default()
+        };
+        let begun = std::time::Instant::now();
+        assert!(sweep(&circle, &line, 1.0).is_finite());
+        let c = &contours(&circle)[0];
+        for seg in &c.segs {
+            let all = long(seg);
+            assert!((place(seg, all / 2.0, all) - 0.5).abs() < 1e-3);
+            assert_eq!(place(seg, f64::INFINITY / 2.0, f64::INFINITY), 1.0);
+        }
+        // So large that squares of it are no numbers.
+        let circle = ellipse([1e300; 2], [0.0; 2]);
+        assert!(
+            crate::geometry::outline(&circle, &line, 1.0)
+                .elements()
+                .is_empty()
+        );
+        for seg in circle.segments() {
+            let all = long(&seg);
+            assert!(all.is_finite() && all > 0.0);
+            assert_eq!(place(&seg, all / 4.0, all), 0.25);
+        }
+        // The ends of its tangents are far away, and its sides cross each other.
+        for round in [1e6, 1e12, 1e20, 1e300] {
+            let star = crate::geometry::polygon(&crate::geometry::Polygon {
+                center: [0.0; 2],
+                points: 9.0,
+                rotation: 0.0,
+                outer: 100.0,
+                outer_roundness: round,
+                inner: Some([50.0, 0.0]),
+            });
+            let _ = crate::ops::offset(&star, 4.0, LineJoin::Round, 4.0, 1.0);
+        }
+        assert!(begun.elapsed().as_secs() < 20);
     }
 
     const FULL: End = End {
