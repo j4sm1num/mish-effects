@@ -297,6 +297,8 @@ pub fn separate_field(rgba: &mut [f32], width: u32, height: u32, field: Field) {
 /// Turns an RGBA picture by a multiple of 90° clockwise. Returns the new size.
 pub fn rotate(rgba: &[f32], width: u32, height: u32, degrees: u16) -> (Vec<f32>, u32, u32) {
     let (w, h) = (width as usize, height as usize);
+    // What the file says may be more than one turn.
+    let degrees = degrees % 360;
     let (nw, nh) = if degrees % 180 == 90 { (h, w) } else { (w, h) };
     let mut out = vec![0.0; rgba.len()];
     for y in 0..h {
@@ -522,5 +524,7 @@ mod tests {
         assert_eq!(&r[..4], &px[..4]);
         let (r, _, _) = rotate(&px, 2, 1, 180);
         assert_eq!(&r[..4], &px[4..]);
+        // More than a turn, from a damaged file, of a picture that is taller than wide.
+        assert_eq!(rotate(&px, 1, 2, 450), rotate(&px, 1, 2, 90));
     }
 }

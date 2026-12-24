@@ -10,13 +10,16 @@
 
 pub mod blend;
 pub mod budget;
+pub mod effects;
 pub mod engine;
 pub mod footage;
 pub mod frames;
 pub mod plan;
 pub mod profile;
 pub mod vector;
+pub mod window;
 
+pub use engine::effects::{Reloaded, ShaderFolder, check_shader};
 pub use engine::{
     CancelToken, Channel, Engine, Frame, Image, Latest, Look, Media, NoMedia, Output, Pixels,
     Planes, RenderError, Stats, working_format,
@@ -25,3 +28,4 @@ pub use footage::FootageMedia;
 pub use frames::{Frames, Picture, Place, Stamps, frame_key};
 pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan, region_pixels, text_style};
 pub use profile::{LayerTime, Profile};
+pub use window::LARGEST;

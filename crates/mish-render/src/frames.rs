@@ -12,6 +12,7 @@
 //! empty the cache, and undoing it finds the old frames again.
 
 use crate::budget::Budget;
+use crate::effects::EffectsPlan;
 use crate::engine::Output;
 use crate::plan::{CompPlan, Key, LayerPlan, SourcePlan};
 use mish_core::project::{Footage, ItemKind};
@@ -540,6 +541,8 @@ impl Stamps {
 #[derive(Default)]
 struct Outside {
     footage: Vec<Id>,
+    /// The colour tables of effects.
+    tables: Vec<PathBuf>,
     /// There is a text, which depends on the fonts.
     text: bool,
     /// The keys of the compositions that were looked into. One that is used many times is
@@ -548,8 +551,19 @@ struct Outside {
 }
 
 impl Outside {
+    fn look_at(&mut self, e: &EffectsPlan) {
+        for path in e.steps.iter().filter_map(|s| s.values.file()) {
+            if !self.tables.iter().any(|p| p == path) {
+                self.tables.push(path.to_owned());
+            }
+        }
+    }
+
     fn look(&mut self, ops: &[LayerPlan]) {
         for op in ops {
+            if let Some(e) = &op.effects {
+                self.look_at(e);
+            }
             match &op.source {
                 SourcePlan::Footage(f) if !self.footage.contains(&f.item) => {
                     self.footage.push(f.item);
@@ -557,6 +571,21 @@ impl Outside {
                 SourcePlan::Text(_) => self.text = true,
                 SourcePlan::Comp(c) if self.seen.insert(c.key) => self.look(&c.ops),
                 SourcePlan::Group(ops) => self.look(ops),
+                SourcePlan::Effects(e) => {
+                    self.look_at(e);
+                    if let Some(c) = &e.input
+                        && self.seen.insert(c.key)
+                    {
+                        self.look(&c.ops);
+                    }
+                }
+                SourcePlan::Tiled(t) => {
+                    for (_, c) in &t.pieces {
+                        if self.seen.insert(c.key) {
+                            self.look(&c.ops);
+                        }
+                    }
+                }
                 _ => {}
             }
             if let Some(m) = &op.matte {
@@ -588,6 +617,9 @@ pub fn frame_key(project: &Project, plan: &CompPlan, out: &Output, stamps: &Stam
             return None;
         };
         k.u64(stamps.footage(f)?);
+    }
+    for path in &outside.tables {
+        k.u64(stamps.of(path, None)?);
     }
     if outside.text {
         k.u64(mish_text::stamp());

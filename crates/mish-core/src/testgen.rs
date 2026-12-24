@@ -9,6 +9,7 @@ use crate::command::{Command, LayerRef};
 use crate::drawing::{
     FillRule, LineCap, LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind, StrokeWidth,
 };
+use crate::effect::Effect;
 use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, LightType, Marker, MatteMode, Stretch, Switch,
     TrackMatte, props,
@@ -316,6 +317,57 @@ fn drawing(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> C
     }
 }
 
+/// A random change to the effects of a layer: kinds that this build knows and others, with
+/// parameters that fit and some that do not.
+fn effect(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> Command {
+    let all: Vec<Effect> = layer.map_or_else(Vec::new, |l| l.effects.iter().cloned().collect());
+    let new = p.peek_id();
+    let old = rng
+        .pick(&all)
+        .unwrap_or_else(|| Effect::new(Id(new.0 + 7), "tint"));
+    match rng.below(6) {
+        0..=2 => {
+            let kinds = ["tint", "tint", "org.example.unknown", "Not a kind"];
+            let mut props = PropGroup::default();
+            for (name, kind) in [
+                ("amount", ValueKind::Scalar),
+                ("black", ValueKind::Color),
+                ("white", ValueKind::Color),
+                ("other", ValueKind::Vec2),
+            ] {
+                if rng.chance(60) {
+                    let kind = if rng.chance(90) {
+                        kind
+                    } else {
+                        ValueKind::Text
+                    };
+                    props.insert(&path(&[name]), Property::new(value(rng, kind, &[])));
+                }
+            }
+            Command::AddEffect {
+                at,
+                index: rng.below(all.len() + 2),
+                effect: Effect::new(new, rng.pick(&kinds).unwrap_or_default()),
+                props,
+            }
+        }
+        3 => Command::RemoveEffect { at, effect: old.id },
+        4 => Command::MoveEffect {
+            at,
+            effect: old.id,
+            index: rng.below(all.len() + 1),
+        },
+        _ => Command::SetEffect {
+            at,
+            effect: Effect {
+                name: rng.name(),
+                enabled: rng.chance(70),
+                ..old
+            },
+        },
+    }
+}
+
 /// A random command against `p`.
 pub fn command(p: &Project, rng: &mut Rng) -> Command {
     let folders: Vec<Id> = p
@@ -526,6 +578,9 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
     if rng.chance(20) {
         return drawing(p, rng, at, layer);
     }
+    if rng.chance(10) {
+        return effect(p, rng, at, layer);
+    }
     match rng.below(23) {
         20 => Command::SetBlendMode {
             at,
@@ -688,7 +743,7 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
             let prop_path = if rng.chance(20) {
                 path(&[props::TIME_REMAP])
             } else {
-                vec!["effects".into(), format!("fx{}", rng.below(3)), name]
+                vec!["extra".into(), format!("x{}", rng.below(3)), name]
             };
             let kind = if prop_path[0] == props::TIME_REMAP {
                 ValueKind::Scalar

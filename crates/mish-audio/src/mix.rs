@@ -17,7 +17,7 @@ use mish_core::property::path;
 use mish_core::time::{FLICKS_PER_SECOND, Time};
 use mish_core::value::Value;
 use mish_core::{Id, Project};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -29,11 +29,16 @@ const MAX_DEPTH: u32 = 32;
 /// What nested compositions sounded like, at most this many values at a time.
 const KEEP: usize = 1 << 24;
 
+/// Layers that may sound at once, those in nested compositions included, as for pictures.
+/// Thirty levels that each play the next one twice, a little apart, are 2^30 different
+/// sounds: a mix of more than this is silent, for it would not be ready in this century.
+const MAX_LAYERS: i64 = 100_000;
+/// Source samples further away than this do not exist, whatever Time Remap says.
+const FAR: f64 = (1i64 << 50) as f64;
+
 /// The sound of nested compositions mixed so far, by the composition, its first sample, how
 /// many there are and how deep it lies. Without it one that several layers play is mixed for
 /// each of them, which takes for ever where such compositions are nested.
-// TODO(TopNots): thirty levels that each play the next one twice, a little apart, are still
-// 2^30 different sounds. Pictures of such a project are refused (`MAX_LAYERS`), sound is not.
 #[derive(Default)]
 struct Mixed {
     sounds: HashMap<(Id, i64, usize, u32), Arc<[f32]>>,
@@ -45,6 +50,17 @@ struct Sources<'a> {
     project: &'a Project,
     pcm: &'a dyn Pcm,
     mixed: RefCell<Mixed>,
+    /// Samples that may still be mixed.
+    left: Cell<i64>,
+}
+
+impl Sources<'_> {
+    /// Counts samples that are about to be mixed. False if they are too many.
+    fn may_mix(&self, samples: usize) -> bool {
+        self.left
+            .set(self.left.get().saturating_sub(samples as i64));
+        self.left.get() >= 0
+    }
 }
 
 /// Where footage sound comes from.
@@ -133,8 +149,12 @@ impl Mixer {
             project,
             pcm,
             mixed: RefCell::default(),
+            left: Cell::new(MAX_LAYERS * (out.len() / 2).max(BLOCK) as i64),
         };
         self.comp_into(&all, comp, start, out, 0);
+        if all.left.get() < 0 {
+            out.fill(0.0);
+        }
     }
 
     fn comp_into(&self, src: &Sources<'_>, comp: Id, start: i64, out: &mut [f32], depth: u32) {
@@ -159,6 +179,9 @@ impl Mixer {
             let mut done = 0;
             while done < n {
                 let len = BLOCK.min(n - done);
+                if !src.may_mix(1) {
+                    return;
+                }
                 let s0 = start + done as i64;
                 self.layer_block(src, layer, s0, &mut out[2 * done..2 * (done + len)], depth);
                 done += len;
@@ -210,6 +233,9 @@ impl Mixer {
             let t = self.time_of(s0 + i as i64);
             layer.in_point <= t && t < layer.out_point
         };
+        if !all.may_mix(n) {
+            return;
+        }
         let mut src = vec![0.0f32; 2 * n];
         let linear = layer.stretch == Stretch::NORMAL && !layer.time_remap_enabled();
         if linear {
@@ -224,10 +250,14 @@ impl Mixer {
             let rate = f64::from(self.rate);
             let pos: Vec<f64> = (0..n)
                 .map(|i| source_seconds(layer, self.time_of(s0 + i as i64)) * rate)
+                .map(|p| if p.is_nan() { 0.0 } else { p.clamp(-FAR, FAR) })
                 .collect();
             let lo = pos.iter().copied().fold(f64::INFINITY, f64::min).floor() as i64;
             let hi = pos.iter().copied().fold(f64::NEG_INFINITY, f64::max).ceil() as i64 + 1;
             let span = (hi - lo + 1).clamp(1, 1 << 22) as usize;
+            if !all.may_mix(span) {
+                return;
+            }
             let mut raw = vec![0.0f32; 2 * span];
             if !self.source(all, layer, lo, &mut raw, depth) {
                 return;
@@ -544,6 +574,49 @@ mod tests {
         m.render(d.project(), inner, 7, &mut out, &Ramp { len: 1 << 30 });
         assert_eq!(out[0], 1007.0 * (1u32 << 30) as f32);
         assert_eq!(out[999], -1506.0 * (1u32 << 30) as f32);
+    }
+
+    /// Levels that each play the next one twice, a little apart: no two sounds are the same.
+    #[test]
+    fn too_many_different_sounds_are_silent() {
+        let m = Mixer::new(48_000).unwrap();
+        let (mut d, foot, bottom) = project();
+        let long = |kind| Layer::new("l", kind, Time::ZERO, Time(9 * S));
+        let film = long(LayerKind::Footage { item: foot });
+        add_layer(&mut d, bottom, Id(3), film);
+        let settings = d.project().comp(bottom).unwrap().settings.clone();
+        let mut levels = vec![bottom];
+        for i in 0..30 {
+            let id = Id(100 + 10 * i);
+            d.apply(Command::AddComp {
+                id,
+                name: "Level".into(),
+                parent: None,
+                settings: settings.clone(),
+            })
+            .unwrap();
+            for k in 0..2 {
+                let mut l = long(LayerKind::Comp {
+                    item: levels[i as usize],
+                });
+                // A sample apart, then two, four and so on, up to 2.7 seconds.
+                l.start_time = Time(-(k as i64) * (S / 48_000) * (1 << i.min(17)));
+                add_layer(&mut d, id, Id(id.0 + 1 + k), l);
+            }
+            levels.push(id);
+        }
+        struct One;
+        impl Pcm for One {
+            fn read(&self, _: Id, _: i64, out: &mut [f32]) -> bool {
+                out.fill(1.0);
+                true
+            }
+        }
+        let mut out = vec![9.0; 512];
+        m.render(d.project(), levels[8], 48_000, &mut out, &One);
+        assert!(out.iter().all(|v| *v == 256.0), "{}", out[0]);
+        m.render(d.project(), levels[30], 48_000, &mut out, &One);
+        assert!(out.iter().all(|v| *v == 0.0), "{}", out[0]);
     }
 
     #[test]

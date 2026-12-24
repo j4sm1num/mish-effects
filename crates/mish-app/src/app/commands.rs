@@ -54,6 +54,8 @@ impl MishApp {
             }
             Action::NewShape => self.new_shape_layer(),
             Action::NewMask => self.new_mask(),
+            Action::FindEffect => self.find_effect(),
+            Action::SavePreset => self.save_preset_dialog(),
             Action::GroupShapes => self.group_shapes(),
             Action::UngroupShapes => self.ungroup_shapes(),
             Action::ShapesToPaths => self.shapes_to_paths(),
@@ -264,6 +266,8 @@ impl MishApp {
             | Action::ToolText
             | Action::NewNull => self.comp_info().is_some(),
             Action::NewMask => self.mask_place().is_some(),
+            Action::FindEffect => self.comp_info().is_some(),
+            Action::SavePreset => self.can_save_preset(),
             Action::GroupShapes => self.can_group(false),
             Action::UngroupShapes => self.can_group(true),
             Action::ShapesToPaths => self.can_be_paths(),
@@ -392,6 +396,7 @@ impl MishApp {
             | Action::Export
             | Action::NewComp
             | Action::WorkspaceSave
+            | Action::SavePreset
             | Action::Precompose
             | Action::StretchLayer
             | Action::CompSettings => format!("{}…", tr(a.label_key())),

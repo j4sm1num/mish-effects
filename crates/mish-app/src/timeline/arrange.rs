@@ -45,7 +45,11 @@ impl TimelineState {
             self.expanded.insert(id);
             self.uncover(id, l, item);
             self.reveal_item = Some((id, item));
-            self.start_rename(id, Some(item), drawing::name(l, item).unwrap_or_default());
+            self.start_rename(
+                id,
+                Some(item),
+                crate::items::name(l, item).unwrap_or_default(),
+            );
             return true;
         }
         let chosen = |id: &Id| {
@@ -231,7 +235,7 @@ fn finish_rename(st: &mut TimelineState, cx: &mut Ctx<'_>, l: &Layer, keep_old: 
     };
     let name = r.text.trim();
     let old = match r.item {
-        Some(item) => drawing::name(l, item),
+        Some(item) => crate::items::name(l, item),
         None => Some(l.name.as_str()),
     };
     if keep_old || name.is_empty() || old.is_none_or(|old| old == name) || l.switches.lock {

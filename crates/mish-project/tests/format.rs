@@ -15,6 +15,12 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+fn example(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(name)
+}
+
 fn random_project(seed: u64, n: usize) -> Project {
     let mut rng = Rng::new(seed);
     let mut p = Project::new();
@@ -151,6 +157,82 @@ fn journal_replays_after_a_crash() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The files of effects are stored like footage, animated ones too, and collected with it.
+#[test]
+fn files_of_effects_move_with_the_project() {
+    use mish_core::effect::{Effect, FILE};
+    use mish_core::layer::LayerKind;
+    use mish_core::project::{CompSettings, MotionBlur};
+    use mish_core::property::{Keyframe, PropGroup, Property};
+    use mish_core::{Command, FrameRate, Layer, LayerRef, Time, Value};
+    let dir = scratch("effect-files");
+    let looks = dir.join("looks");
+    std::fs::create_dir_all(&looks).expect("a folder");
+    let path = |name: &str| looks.join(name).to_string_lossy().into_owned();
+    std::fs::write(path("a.cube"), b"one").expect("write");
+    std::fs::write(path("b.cube"), b"three").expect("write");
+    let mut p = Project::new();
+    let (comp, end) = (p.peek_id(), Time::from_seconds(1));
+    let settings = CompSettings {
+        width: 64,
+        height: 64,
+        pixel_aspect: [1, 1],
+        frame_rate: FrameRate::FPS_25,
+        duration: end,
+        start_time: Time::ZERO,
+        background: [0.0; 3],
+        motion_blur: MotionBlur::default(),
+    };
+    let add = Command::AddComp {
+        id: comp,
+        name: "c".into(),
+        parent: None,
+        settings,
+    };
+    add.apply(&mut p).expect("a composition");
+    let mut animated = Property::new(Value::Text(path("a.cube")));
+    for (t, name) in [(0, "a.cube"), (9, "b.cube")] {
+        animated.set_key(Keyframe::linear(Time(t), Value::Text(path(name)), 1));
+    }
+    let still = |name: &str| Property::new(Value::Text(path(name)));
+    // The last one is missing, and one has none.
+    let none = Property::new(Value::Text(String::new()));
+    for own in [still("a.cube"), animated, still("gone.cube"), none] {
+        let layer = p.peek_id();
+        let add = Command::AddLayer {
+            comp,
+            id: layer,
+            index: 0,
+            layer: Box::new(Layer::new("l", LayerKind::Null, Time::ZERO, end)),
+        };
+        add.apply(&mut p).expect("a layer");
+        let mut props = PropGroup::default();
+        props.insert(&[FILE.to_owned()], own);
+        let add = Command::AddEffect {
+            at: LayerRef { comp, layer },
+            index: 0,
+            effect: Effect::new(p.peek_id(), "lut"),
+            props,
+        };
+        add.apply(&mut p).expect("an effect");
+    }
+    let file = dir.join("p.mish");
+    save(&p, &file).expect("save");
+    let text = std::fs::read_to_string(&file).expect("read");
+    assert!(text.contains("\"looks/b.cube\""), "{text}");
+    assert_eq!(load(&file).expect("load"), p);
+
+    let report = mish_project::collect::collect(&p, "show", &dir.join("out")).expect("collect");
+    assert_eq!((report.files_copied, report.bytes_copied), (2, 8));
+    assert_eq!(report.missing, [path("gone.cube")]);
+    std::fs::remove_dir_all(&looks).expect("mine");
+    let text = std::fs::read_to_string(&report.project_file).expect("read");
+    for stored in ["effects/1/a.cube", "effects/2/b.cube", "looks/gone.cube"] {
+        assert!(text.contains(stored), "{stored} in {text}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn collect_copies_media_and_rewrites_paths() {
     use mish_core::Command;
@@ -263,7 +345,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 8,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 9,"));
 }
 
 #[test]
@@ -287,7 +369,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 8,"));
+    assert!(text.starts_with("{\n  \"schema\": 9,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -340,16 +422,16 @@ fn older_schemas_are_read_and_newer_ones_refused() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
     let text = std::fs::read_to_string(&path).expect("read");
     let base = mish_project::base_dir(&path);
-    for schema in [5, 6, 7] {
-        let old = text.replacen("\"schema\": 8", &format!("\"schema\": {schema}"), 1);
+    for schema in [5, 6, 7, 8] {
+        let old = text.replacen("\"schema\": 9", &format!("\"schema\": {schema}"), 1);
         assert_ne!(old, text);
         let p = from_bytes(old.as_bytes(), &base).expect("an older one loads");
         assert_eq!(p, load(&path).expect("today's loads"));
     }
-    let newer = text.replacen("\"schema\": 8", "\"schema\": 9", 1);
+    let newer = text.replacen("\"schema\": 9", "\"schema\": 10", 1);
     assert!(matches!(
         from_bytes(newer.as_bytes(), &base),
-        Err(LoadError::NewerSchema { found: 9 })
+        Err(LoadError::NewerSchema { found: 10 })
     ));
 }
 
@@ -475,4 +557,125 @@ fn collecting_takes_every_frame_wherever_its_number_is() {
     assert!(!dir.join("show 3").exists());
     assert!(dir.join("show 2").exists());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What may be made can be saved and opened again, however deep it is.
+#[test]
+fn the_deepest_project_opens_again() {
+    use mish_core::drawing::{MAX_SHAPE_DEPTH, Shape, ShapeKind};
+    use mish_core::property::{MAX_PROP_DEPTH, PropGroup, PropNode, Property};
+    use mish_core::{Command, Id, Layer, LayerKind, LayerRef, Time};
+    let base = Path::new("/");
+    let mut doc = Doc::new(load(&example("layers.mish")).expect("an example"));
+    let comp = doc.project().comps().next().expect("a composition").0;
+    let first = doc.project().peek_id().0;
+    let layer = Id(first);
+    doc.apply(Command::AddLayer {
+        comp,
+        id: layer,
+        index: 0,
+        layer: Box::new(Layer::new("l", LayerKind::Shape, Time::ZERO, Time(1000))),
+    })
+    .expect("a layer");
+    let at = LayerRef { comp, layer };
+    let nested = |depth: usize| {
+        let group = |items| ShapeKind::Group { items };
+        let mut shape = Shape::new(Id(first + 1), "s", group(Default::default()));
+        for n in 1..depth as u64 {
+            let items = [shape].into_iter().collect();
+            shape = Shape::new(Id(first + 1 + n), "s", group(items));
+        }
+        Command::AddShape {
+            at,
+            parent: None,
+            index: 0,
+            shape,
+            props: Default::default(),
+        }
+    };
+    let property = |depth: usize| Command::InsertProperty {
+        at,
+        path: vec!["deep".to_owned(); depth],
+        prop: Property::new(mish_core::Value::Scalar(1.0)),
+    };
+    assert!(doc.apply(nested(MAX_SHAPE_DEPTH + 1)).is_err());
+    assert!(doc.apply(property(MAX_PROP_DEPTH + 1)).is_err());
+    // As a damaged journal could ask for.
+    assert!(doc.apply(property(100_000)).is_err());
+    // Groups with nothing in them are as deep.
+    let mut hollow = Layer::new("h", LayerKind::Null, Time::ZERO, Time(1000));
+    let mut group = PropGroup::default();
+    for _ in 0..MAX_PROP_DEPTH {
+        let mut outer = PropGroup::default();
+        outer.0.insert("deep".into(), PropNode::Group(group));
+        group = outer;
+    }
+    hollow.props.0.insert("deep".into(), PropNode::Group(group));
+    assert_eq!(hollow.props.depth(), MAX_PROP_DEPTH + 1);
+    let hollow = Command::AddLayer {
+        comp,
+        id: Id(first + 500),
+        index: 0,
+        layer: Box::new(hollow),
+    };
+    assert!(doc.apply(hollow).is_err());
+    doc.apply(nested(MAX_SHAPE_DEPTH)).expect("deep shapes");
+    doc.apply(property(MAX_PROP_DEPTH))
+        .expect("a deep property");
+    let bytes = to_bytes(doc.project(), base).expect("encode");
+    assert!(from_bytes(&bytes, base).expect("opens again") == *doc.project());
+}
+
+#[test]
+fn schema_9_keeps_effects_also_unknown_ones() {
+    use mish_core::effect::Effect;
+    use mish_core::property::Property;
+    use mish_core::value::Value;
+    use mish_core::{Command, Id, LayerRef, PropGroup};
+    let now = include_str!("../../../examples/layers.mish");
+    let p = from_bytes(now.as_bytes(), Path::new("/")).expect("loads");
+    let mut comps = p.comps();
+    let found = comps.find(|(_, _, c)| !c.layers.is_empty());
+    let (comp, _, c) = found.expect("comp");
+    let layer = *c.layers.keys().next().expect("layer");
+    let at = LayerRef { comp, layer };
+    let next = p.peek_id().0;
+    drop(comps);
+    let mut doc = Doc::new(p);
+    for (i, kind) in ["tint", "org.example.from_the_future"].iter().enumerate() {
+        let mut own = PropGroup::default();
+        own.insert(&["amount".to_owned()], Property::new(Value::Scalar(12.5)));
+        doc.apply(Command::AddEffect {
+            at,
+            index: i,
+            effect: Effect::new(Id(next + i as u64), *kind),
+            props: own,
+        })
+        .expect("applies");
+    }
+    assert_eq!(doc.project().peek_id(), Id(next + 2));
+    let bytes = to_bytes(doc.project(), Path::new("/")).expect("encode");
+    let back = from_bytes(&bytes, Path::new("/")).expect("loads again");
+    assert_eq!(back, *doc.project());
+    let l = &back.comp(comp).expect("comp").layers[&layer];
+    assert_eq!(l.effects[1].kind, "org.example.from_the_future");
+    let amount = l.props.get(&Effect::prop(l.effects[1].id, "amount"));
+    assert_eq!(amount.map(|p| &p.value), Some(&Value::Scalar(12.5)));
+    // Parameters of an effect that is not there.
+    let text = String::from_utf8(bytes).expect("text");
+    let own = format!("\"{next}\": {{");
+    assert!(text.contains(&own));
+    let broken = text.replacen(&own, "\"777\": {", 1);
+    assert!(from_bytes(broken.as_bytes(), Path::new("/")).is_err());
+    // Taking them away and undoing leaves no trace.
+    let before = doc.project().clone();
+    doc.apply(Command::RemoveEffect {
+        at,
+        effect: Id(next),
+    })
+    .expect("applies");
+    let l = &doc.project().comp(comp).expect("comp").layers[&layer];
+    assert!(l.props.get(&Effect::prop(Id(next), "amount")).is_none());
+    doc.undo();
+    assert_eq!(*doc.project(), before);
 }

@@ -211,7 +211,7 @@ pub(super) fn keys_ui(
                 crate::i18n::trf(
                     "a11y-keyframe",
                     &[
-                        ("name", tr(key_name(ppath)).into()),
+                        ("name", tr(key_name(l, ppath)).into()),
                         ("frame", frame_no.into()),
                     ],
                 ),

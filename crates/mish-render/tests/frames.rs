@@ -11,8 +11,8 @@ use mish_core::project::Footage;
 use mish_core::testgen::{Rng, command};
 use mish_core::{Command, Id, Project, Time, Value};
 use mish_render::{
-    CancelToken, Frames, Look, NoMedia, Output, Picture, Place, RenderSettings, Stamps, frame_key,
-    plan,
+    CancelToken, Engine, Frames, LARGEST, Look, NoMedia, Output, Picture, Place, RenderSettings,
+    Stamps, frame_key, plan,
 };
 use std::path::PathBuf;
 
@@ -252,16 +252,57 @@ fn random_editing_never_passes_the_limits() {
     let Some(mut e) = common::engine() else {
         return;
     };
-    let dir = Dir::new("random");
     let f = Frames::new(MB);
+    let dir = Dir::new("random");
     assert!(f.open_disk(&dir.0, MB / 2).expect("open"));
+    let (drawn, full) = edit_at_random(&mut e, &f, &dir, 7, LARGEST, |step| step < 4000);
+    assert!(drawn > 100, "{drawn}");
+    assert!(full, "the limit was never near");
+}
+
+/// The same for as long as it is told to, and what the process takes meanwhile: `--ignored
+/// --nocapture` in a release build, `MISH_EDIT_MINUTES=120`. A new project now and then, as
+/// one that only grows says nothing about what is left behind; the engine stays.
+#[test]
+#[ignore = "takes as long as MISH_EDIT_MINUTES says"]
+fn hours_of_random_editing_leave_nothing_behind() {
+    let minutes = std::env::var("MISH_EDIT_MINUTES").ok();
+    let minutes: f64 = minutes.and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let f = Frames::new(MB);
+    let dir = Dir::new("hours");
+    assert!(f.open_disk(&dir.0, MB / 2).expect("open"));
+    let start = std::time::Instant::now();
+    let left = || start.elapsed().as_secs_f64() < minutes * 60.0;
+    let mut seed = 0;
+    while left() {
+        seed += 1;
+        // Every other one with compositions drawn in parts.
+        let largest = if seed % 2 == 0 { 128 } else { LARGEST };
+        let (drawn, _) = edit_at_random(&mut e, &f, &dir, seed, largest, |s| s < 4000 && left());
+        let min = start.elapsed().as_secs_f64() / 60.0;
+        println!("{min:.1} min, project {seed}: {drawn} frames");
+    }
+}
+
+/// How many frames were drawn, and whether the graphics card's limit was near.
+fn edit_at_random(
+    e: &mut Engine,
+    f: &Frames,
+    dir: &Dir,
+    seed: u64,
+    largest: u32,
+    go_on: impl Fn(usize) -> bool,
+) -> (u32, bool) {
     let vram = 4 * MB;
     e.set_cache_budget(vram);
     let (stamps, ocio) = (Stamps::new(), Ocio::new());
-    let mut rng = Rng::new(7);
+    let mut rng = Rng::new(seed);
     let mut p = Project::new();
     let (mut drawn, mut full) = (0, false);
-    for step in 0..4000 {
+    for step in (0..).take_while(|s| go_on(*s)) {
         let _ = command(&p, &mut rng).apply(&mut p);
         if step % 8 != 0 {
             continue;
@@ -275,6 +316,7 @@ fn random_editing_never_passes_the_limits() {
         };
         let s = RenderSettings {
             downsample: size[0].max(size[1]).div_ceil(256).max(1),
+            largest,
             ..RenderSettings::default()
         };
         let Ok(plan) = plan(&p, c, Time::ZERO, &s) else {
@@ -302,8 +344,7 @@ fn random_editing_never_passes_the_limits() {
         assert!(f.usage().memory <= MB && f.usage().disk <= MB / 2);
         assert_eq!(f.usage().disk, dir.bytes());
     }
-    assert!(drawn > 100, "{drawn}");
-    assert!(full, "the limit was never near");
+    (drawn, full)
 }
 
 /// Not a check of speed, which depends on the machine: `--ignored --nocapture` prints how

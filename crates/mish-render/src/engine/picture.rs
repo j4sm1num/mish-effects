@@ -7,7 +7,8 @@
 //! times as large, and the processor would need longer to work it out than to decode it.
 
 use super::{Engine, Held, Layouts, Look, RenderError, Run, full_view, level_view, mip_levels};
-use crate::plan::{FootagePlan, Key};
+use crate::plan::{FootagePlan, Key, LayerPlan};
+use crate::window::Window;
 use mish_core::project::AlphaMode;
 use mish_media::frame::{Decoding, Family, FrameDesc};
 use mish_media::source::{self, Field};
@@ -116,6 +117,14 @@ impl Image {
         }
         let (w, h) = planes.size();
         Some(Image::with(w, h, Pixels::Planes(planes)))
+    }
+
+    /// Bytes of memory it takes.
+    pub fn bytes(&self) -> u64 {
+        match &self.pixels {
+            Pixels::Rgba(px) => 4 * px.len() as u64,
+            Pixels::Planes(p) => p.data.len() as u64,
+        }
     }
 
     pub fn pixels(&self) -> &Pixels {
@@ -232,15 +241,82 @@ fn texture(
     }
 }
 
+/// What there is of a footage frame for a layer.
+pub(super) enum Shown {
+    /// It is out of sight.
+    Nothing,
+    Whole(Held),
+    Part(Held, Window),
+}
+
+/// A part of a frame on the graphics card. It may be more than what was asked for.
+pub(super) struct UploadedPart {
+    pub source: Source,
+    pub size: [u32; 2],
+    /// Its first pixel in the frame.
+    pub corner: [u32; 2],
+}
+
+/// What a frame is found by once it is in the working space.
+pub(super) fn key(img: &Image, f: &FootagePlan, flags: u32, format: wgpu::TextureFormat) -> u64 {
+    let mut k = Key::new();
+    k.str("footage picture");
+    k.u64(img.id);
+    k.u64(flags.into());
+    k.str(&format!("{format:?} {:?}", f.conversion));
+    k.finish()
+}
+
+/// Pixels around a part that putting its planes together reads: a sample of the coarsest
+/// chroma, and the lines of the other field. Also what its first pixel is a multiple of.
+const AROUND: u32 = 8;
+
+/// The part `[x, y, w, h]` of a turned picture, as a description of the same planes, and
+/// the first pixel of what it describes in the turned picture.
+fn cut(p: &Planes, [x, y, w, h]: [u32; 4]) -> (FrameDesc, [u32; 2]) {
+    let (wide, high) = (p.desc.width, p.desc.height);
+    let (x1, y1) = (x + w, y + h);
+    // Where it lies in the frame as decoded: left, top, right, bottom.
+    let raw = match p.rotation {
+        90 => [y, high - x1, y1, high - x],
+        180 => [wide - x1, high - y1, wide - x, high - y],
+        270 => [wide - y1, x, wide - y, x1],
+        _ => [x, y, x1, y1],
+    };
+    let first = |v: u32| v.saturating_sub(AROUND) / AROUND * AROUND;
+    let last = |v: u32, end: u32| (v + AROUND).next_multiple_of(AROUND).min(end);
+    let (l, t) = (first(raw[0]), first(raw[1]));
+    let (r, b) = (last(raw[2], wide), last(raw[3], high));
+    let corner = match p.rotation {
+        90 => [high - b, l],
+        180 => [wide - r, high - b],
+        270 => [t, wide - r],
+        _ => [l, t],
+    };
+    let mut d = p.desc.clone();
+    (d.width, d.height) = (r - l, b - t);
+    let bytes = d.bytes_per_sample() as u64;
+    for (i, plane) in d.planes.iter_mut().enumerate() {
+        let chroma = d.family == Family::Yuv && (i == 1 || i == 2);
+        let [sx, sy] = if chroma { d.chroma_shift } else { [0; 2] };
+        plane.offset += u64::from(t >> sy) * plane.stride + u64::from(l >> sx) * bytes;
+        plane.width = d.width.div_ceil(1 << sx);
+        plane.height = d.height.div_ceil(1 << sy);
+    }
+    (d, corner)
+}
+
 impl Engine {
     /// A footage frame in the working space with its mip levels. It stays in the cache, so
     /// a layer that moves over a still, or is edited, does not bring it here every time.
     pub(super) fn footage_source(
         &mut self,
         f: &FootagePlan,
+        op: &LayerPlan,
+        view: [u32; 2],
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
-    ) -> Result<Option<Held>, RenderError> {
+    ) -> Result<Option<Shown>, RenderError> {
         let Some(img) = run.media.frame(f.item, f.seconds) else {
             return Ok(None);
         };
@@ -249,16 +325,17 @@ impl Engine {
             AlphaMode::Premultiplied => 0,
             AlphaMode::Ignore => 2,
         } | if f.linearize { 4 } else { 0 };
-        let key = {
-            let mut k = Key::new();
-            k.str("footage picture");
-            k.u64(img.id);
-            k.u64(flags.into());
-            k.str(&format!("{format:?} {:?}", f.conversion));
-            k.finish()
-        };
+        if img.width.max(img.height) > self.largest {
+            let whole = [img.width, img.height];
+            let Some(w) = Window::of(whole, &op.samples, view, self.largest) else {
+                return Ok(Some(Shown::Nothing));
+            };
+            let part = self.large_footage(&img, f, flags, &w, format, run)?;
+            return Ok(part.map(|t| Shown::Part(t, w)));
+        }
+        let key = key(&img, f, flags, format);
         if let Some(t) = self.cache.get(key) {
-            return Ok(Some(Held::Shared(t)));
+            return Ok(Some(Shown::Whole(Held::Shared(t))));
         }
         let Some(raw) = self.upload_image(&img) else {
             return Ok(None);
@@ -270,13 +347,13 @@ impl Engine {
         self.convert_into(&raw, &target, &f.conversion, look, format, run)?;
         self.gen_mips(&t, format, run);
         if !self.cache_prefixes {
-            return Ok(Some(Held::Pooled(t)));
+            return Ok(Some(Shown::Whole(Held::Pooled(t))));
         }
         // Worth less than anything drawn: the frames of a film that plays are used once
         // and are the first to make room.
         let work = f64::from(img.width) * f64::from(img.height);
         self.cache.insert(key, t.clone(), work);
-        Ok(Some(Held::Shared(t)))
+        Ok(Some(Shown::Whole(Held::Shared(t))))
     }
 
     /// Textures are new every time: what is written to one happens before the commands of
@@ -287,21 +364,70 @@ impl Engine {
         }
         self.stats.uploads += 1;
         let d = &self.gpu.device;
-        let planes = match &img.pixels {
-            Pixels::Planes(p) => p,
+        match &img.pixels {
+            Pixels::Planes(p) => self.upload_planes(p, &p.desc),
             Pixels::Rgba(px) => {
                 if px.len() != img.width as usize * img.height as usize * 4 {
                     return None;
                 }
-                return Some(Source::Picture(d.create_texture_with_data(
+                Some(Source::Picture(d.create_texture_with_data(
                     &self.gpu.queue,
                     &texture(img.width, img.height, wgpu::TextureFormat::Rgba32Float),
                     wgpu::util::TextureDataOrder::LayerMajor,
                     bytemuck::cast_slice(px),
-                )));
+                )))
             }
-        };
-        let desc = &planes.desc;
+        }
+    }
+
+    /// The part `[x, y, w, h]` of a frame, with a little around it.
+    pub(super) fn upload_part(&mut self, img: &Image, part: [u32; 4]) -> Option<UploadedPart> {
+        self.stats.uploads += 1;
+        match &img.pixels {
+            Pixels::Planes(p) => {
+                let (desc, corner) = cut(p, part);
+                let source = self.upload_planes(p, &desc)?;
+                let size = if p.rotation % 180 == 90 {
+                    [desc.height, desc.width]
+                } else {
+                    [desc.width, desc.height]
+                };
+                Some(UploadedPart {
+                    source,
+                    size,
+                    corner,
+                })
+            }
+            Pixels::Rgba(px) => {
+                let [x, y, w, h] = part;
+                let t = self.gpu.device.create_texture(&texture(
+                    w,
+                    h,
+                    wgpu::TextureFormat::Rgba32Float,
+                ));
+                let first = (y as usize * img.width as usize + x as usize) * 4;
+                self.gpu.queue.write_texture(
+                    t.as_image_copy(),
+                    bytemuck::cast_slice(px.get(first..)?),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(img.width * 16),
+                        rows_per_image: None,
+                    },
+                    t.size(),
+                );
+                Some(UploadedPart {
+                    source: Source::Picture(t),
+                    size: [w, h],
+                    corner: [x, y],
+                })
+            }
+        }
+    }
+
+    /// The planes `desc` describes: those of the frame, or a part of each.
+    fn upload_planes(&self, planes: &Planes, desc: &FrameDesc) -> Option<Source> {
+        let d = &self.gpu.device;
         let format = match desc.bytes_per_sample() {
             1 => wgpu::TextureFormat::R8Uint,
             2 => wgpu::TextureFormat::R16Uint,
@@ -323,7 +449,8 @@ impl Engine {
             );
             views.push(full_view(&t));
         }
-        let how = Decoding::of(desc);
+        // Of the whole frame: what a file does not say is guessed from its size.
+        let how = Decoding::of(&planes.desc);
         let u = PlanesU {
             size: [desc.width, desc.height],
             shift: desc.chroma_shift.map(u32::from),

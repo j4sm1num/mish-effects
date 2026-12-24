@@ -367,6 +367,15 @@ impl Handles<'_> {
         Some(corners(&self.world(id), r))
     }
 
+    /// The topmost visible, unlocked layer under a point of the screen, for what is dropped
+    /// there, with its corners.
+    pub fn under_pointer(&self, q: Pos2) -> Option<(Id, [Pos2; 4])> {
+        let id = self.pick(self.comp_point(q))?;
+        let quad = self.quad(id, self.comp.layers.get(&id)?)?;
+        let to = |p: [f64; 2]| self.img.min + Vec2::new(p[0] as f32, p[1] as f32) * self.scale;
+        Some((id, quad.map(to)))
+    }
+
     /// The topmost visible, unlocked layer under a composition point.
     fn pick(&self, p: [f64; 2]) -> Option<Id> {
         self.comp

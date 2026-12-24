@@ -308,3 +308,48 @@ fn matroska_audio_is_continuous() {
         );
     }
 }
+
+/// A damaged file whose sound goes on ten hours later. The gap was kept as samples once:
+/// 14 GB of them.
+#[test]
+fn a_jump_in_time_is_silence_and_takes_no_memory() {
+    if !have_ffmpeg() {
+        return;
+    }
+    const RATE: i64 = 48_000;
+    let jump = 10 * 3600 * RATE;
+    let file = dir("media-audio").join("jump.mka");
+    let mut a = s(&["-f", "lavfi", "-i", "aevalsrc=0.5|0.5:s=48000:d=2"]);
+    // Matroska counts milliseconds, and the filter does so too.
+    a.extend(s(&["-c:a", "pcm_s16le", "-bsf:a"]));
+    a.push(format!("setts=ts=TS+if(gte(TS*TB\\,1)\\,{jump}\\,0)"));
+    a.push(file.to_string_lossy().into_owned());
+    ffmpeg(&a);
+    let mut c = client();
+    let (h, _) = c.open(&file, OpenOptions::default()).expect("open");
+    let mut read = |from: i64| {
+        let mut out = vec![9.0; 2 * RATE as usize / 2];
+        c.audio(h, from, RATE as u32, &mut out).expect("sound");
+        let loud = |v: &f32| (v - 0.5).abs() < 0.01;
+        let quiet = |v: &f32| *v == 0.0;
+        (
+            out.iter().filter(|v| loud(v)).count(),
+            out.iter().filter(|v| quiet(v)).count(),
+        )
+    };
+    let all = RATE as usize;
+    assert_eq!(read(0), (all, 0));
+    // Over the edge, inside, and where it goes on.
+    let (loud, quiet) = read(3 * RATE / 4);
+    assert!(
+        loud + quiet == all && loud > all / 3 && quiet > all / 3,
+        "{loud} {quiet}"
+    );
+    assert_eq!(read(2 * RATE), (0, all));
+    assert_eq!(read(jump / 2), (0, all));
+    assert_eq!(read(jump + 5 * RATE / 4), (all, 0));
+    assert_eq!(read(0), (all, 0));
+    for edge in [i64::MIN, i64::MAX] {
+        assert_eq!(read(edge), (0, all));
+    }
+}

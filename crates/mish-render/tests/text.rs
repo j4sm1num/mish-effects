@@ -194,3 +194,21 @@ fn colour_and_scale_apply() {
     assert!(lit > 800);
     assert!(same as f64 / lit as f64 > 0.97, "{same} of {lit}");
 }
+
+/// Drawn text is kept to be used again, but large titles do not fill the memory: 20 MB each.
+#[test]
+fn large_titles_do_not_pile_up() {
+    let Some(mut e) = engine() else {
+        return;
+    };
+    let mut largest = 0;
+    for i in 0..6 {
+        let mut b = B::new();
+        let c = b.comp(64, 64, [0.0; 3]);
+        add_text(&mut b, c, &format!("TITLE {i}"), 2600.0, [0.0, 60.0]);
+        render(&mut e, b.p(), c, 0);
+        largest = largest.max(e.text_bytes());
+    }
+    assert!(largest > 40 << 20, "several fit: {largest}");
+    assert!(largest <= 64 << 20, "{largest}");
+}

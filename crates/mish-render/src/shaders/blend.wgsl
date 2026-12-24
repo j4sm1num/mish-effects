@@ -5,7 +5,8 @@
 struct BlendU {
     mode: u32,
     seed: u32,
-    // bit 0 preserve transparency, bit 1 clamp, bit 2 quantize to 8 bits, bit 3 matte
+    // bit 0 preserve transparency, bit 1 clamp, bit 2 quantize to 8 bits, bit 3 matte,
+    // bit 4 an adjustment layer
     flags: u32,
     matte_mode: u32,
     // the texture's corner in the whole frame, for the dissolve pattern
@@ -17,6 +18,8 @@ struct BlendU {
 @group(0) @binding(1) var below: texture_2d<f32>;
 @group(0) @binding(2) var layer: texture_2d<f32>;
 @group(0) @binding(3) var matte: texture_2d<f32>;
+// What an adjustment layer puts in place of what is below, as far as `layer` covers it.
+@group(0) @binding(4) var instead: texture_2d<f32>;
 
 const LUMA_709 = vec3<f32>(0.2126, 0.7152, 0.0722);
 const LUMA_NS = vec3<f32>(0.3, 0.59, 0.11);
@@ -242,6 +245,20 @@ fn blend_px(dst: vec4<f32>, src0: vec4<f32>, mt: vec4<f32>, px: vec2<u32>) -> ve
     return o;
 }
 
+fn adjusted(d: vec4<f32>, s: vec4<f32>, cover: f32) -> vec4<f32> {
+    var o = mix(d, s, cover);
+    if ((bu.flags & 1u) != 0u) {
+        o = vec4<f32>(unpremult(o) * d.a, d.a);
+    }
+    if ((bu.flags & 2u) != 0u) {
+        o = clamp(o, vec4<f32>(0.0), vec4<f32>(1.0));
+    }
+    if ((bu.flags & 4u) != 0u) {
+        o = floor(o * 255.0 + 0.5) / 255.0;
+    }
+    return o;
+}
+
 @fragment
 fn fs_blend(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
@@ -250,6 +267,13 @@ fn fs_blend(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var m = vec4<f32>(0.0);
     if ((bu.flags & 8u) != 0u) {
         m = textureLoad(matte, p, 0);
+    }
+    if ((bu.flags & 16u) != 0u) {
+        var cover = s.a;
+        if ((bu.flags & 8u) != 0u) {
+            cover = cover * matte_factor(bu.matte_mode, m);
+        }
+        return stored(adjusted(d, textureLoad(instead, p, 0), cover));
     }
     return stored(blend_px(d, s, m, vec2<u32>(p) + bu.origin));
 }

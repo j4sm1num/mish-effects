@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Which files and fonts of the project are not there. Disks can be slow or asleep, so they
+//! Which files, fonts and colour tables of the project are not there. Disks can be slow or asleep, so they
 //! are looked at in the background: when the project uses other files or fonts than before,
 //! and when the user comes back to the window.
 
+use crate::effects::table;
 use mish_core::layer::props;
 use mish_core::project::{Footage, ItemKind};
 use mish_core::property::path;
@@ -18,6 +19,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 struct Lost {
     files: HashSet<String>,
     fonts: BTreeSet<String>,
+    tables: table::Bad,
 }
 
 pub struct Gone {
@@ -87,6 +89,7 @@ impl Gone {
     /// Once a frame. `project` tells one project from another.
     pub fn follow(&mut self, ctx: &egui::Context, p: &Project, project: u64, revision: u64) {
         if let Some(lost) = self.rx.try_iter().last() {
+            table::tell(ctx, lost.tables.clone());
             self.lost = lost;
             self.running = false;
         }
@@ -100,6 +103,7 @@ impl Gone {
             let mut h = DefaultHasher::new();
             paths(p).for_each(|p| p.hash(&mut h));
             fonts(p).for_each(|f| f.hash(&mut h));
+            table::all(p).for_each(|t| t.hash(&mut h));
             let paths = h.finish();
             changed |= paths != self.paths;
             self.paths = paths;
@@ -110,11 +114,16 @@ impl Gone {
         }
         let all: HashSet<String> = paths(p).cloned().collect();
         let set: BTreeSet<String> = fonts(p).cloned().collect();
+        let tables: BTreeSet<String> = table::all(p).cloned().collect();
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
         let look = move || {
             let files = all.into_iter().filter(|p| !Path::new(p).exists());
             let fonts = set.into_iter().filter(|f| !mish_text::is_available(f));
+            let bad = tables
+                .into_iter()
+                .filter_map(|t| table::look(&t).map(|why| (t, why)));
             let _ = tx.send(Lost {
+                tables: std::sync::Arc::new(bad.collect()),
                 files: files.collect(),
                 fonts: fonts.collect(),
             });

@@ -26,7 +26,7 @@ mod rtl;
 macro_rules! areas {
     ($lang:literal) => {
         areas!($lang: "app", "actions", "commands", "panels", "timeline", "viewer",
-            "project", "queue", "settings")
+            "project", "queue", "settings", "effects")
     };
     ($lang:literal: $($area:literal),*) => {
         &[$((
@@ -397,6 +397,7 @@ pub(crate) mod tests {
         "button",
         "cache",
         "cmd",
+        "effects",
         "empty",
         "err",
         "footage",

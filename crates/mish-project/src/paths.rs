@@ -5,13 +5,15 @@
 //! project is stored relative to the project's folder with `/` separators, so a project
 //! folder can be moved or shared as a whole. Other paths are stored as they are.
 
-use mish_core::Project;
+use mish_core::effect::{Effect, FILE};
 use mish_core::project::ItemKind;
+use mish_core::{Project, Value};
 use std::path::{Component, Path, PathBuf};
 
-/// Apply `f` to every media path in the project (footage and proxies).
+/// Apply `f` to every path of a file in the project: footage, proxies, and what effects use.
 pub fn map_media(p: &Project, f: impl Fn(&str) -> String) -> Project {
     let mut out = p.clone();
+    map_effects(&mut out, &f);
     let ids: Vec<_> = p
         .items
         .iter()
@@ -29,6 +31,42 @@ pub fn map_media(p: &Project, f: impl Fn(&str) -> String) -> Project {
         }
     }
     out
+}
+
+/// Apply `f` to the paths of the files that effects use.
+pub fn map_effects(p: &mut Project, f: impl Fn(&str) -> String) {
+    let with_effects = |i: &mish_core::Item| match &i.kind {
+        ItemKind::Comp(c) => c.layers.values().any(|l| !l.effects.is_empty()),
+        _ => false,
+    };
+    let comps = p.items.iter().filter(|(_, i)| with_effects(i));
+    let ids: Vec<_> = comps.map(|(id, _)| *id).collect();
+    let new = |v: &mut Value| {
+        if let Value::Text(path) = v
+            && !path.is_empty()
+        {
+            *path = f(path);
+        }
+    };
+    for id in ids {
+        let Some(ItemKind::Comp(c)) = p.items.get_mut(&id).map(|i| &mut i.kind) else {
+            continue;
+        };
+        let layers = c.layers.iter().filter(|(_, l)| !l.effects.is_empty());
+        let layers: Vec<_> = layers.map(|(id, _)| *id).collect();
+        for l in layers {
+            let Some(l) = c.layers.get_mut(&l) else {
+                continue;
+            };
+            let own: Vec<_> = l.effects.iter().map(|e| Effect::prop(e.id, FILE)).collect();
+            for path in own {
+                if let Some(prop) = l.props.get_mut(&path) {
+                    new(&mut prop.value);
+                    prop.keys.iter_mut().for_each(|k| new(&mut k.value));
+                }
+            }
+        }
+    }
 }
 
 /// Remove `.` and resolve `..` without touching the file system.

@@ -14,6 +14,7 @@ mish-text = { workspace = true }
 mish-vector = { workspace = true }
 mish-color = { workspace = true }
 mish-gpu = { workspace = true }
+mish-effects = { workspace = true }
 mish-media = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
@@ -24,6 +25,7 @@ thiserror = { workspace = true }
 proptest = { workspace = true }
 mish-core = { workspace = true, features = ["testgen"] }
 mish-project = { workspace = true }
+mish-effects = { workspace = true, features = ["probe"] }
 image = { workspace = true }
 
 [lints]

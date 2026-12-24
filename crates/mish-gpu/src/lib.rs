@@ -175,13 +175,15 @@ impl Gpu {
         self
     }
 
-    /// Run commands on the GPU, after those given before.
-    pub fn submit(&self, commands: wgpu::CommandBuffer) {
+    /// Run commands on the GPU, after those given before. Returns what to wait for, unless
+    /// another thread submits them.
+    pub fn submit(&self, commands: wgpu::CommandBuffer) -> Option<wgpu::SubmissionIndex> {
         match &self.submitter {
-            Some(submit) => submit(commands),
-            None => {
-                self.queue.submit([commands]);
+            Some(submit) => {
+                submit(commands);
+                None
             }
+            None => Some(self.queue.submit([commands])),
         }
     }
 
@@ -249,52 +251,62 @@ impl Gpu {
         })?;
         let row = size.width as usize * bpp as usize;
         let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
+        // A frame of 8K in floats is larger than a buffer may be: a part after the other.
+        let most = self.device.limits().max_buffer_size / padded.max(1) as u64;
+        let rows = u64::from(size.height).min(most.max(1)) as u32;
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
-            size: (padded * size.height as usize) as u64,
+            size: (padded * rows as usize) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut enc = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("readback"),
-            });
-        enc.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded as u32),
-                    rows_per_image: Some(size.height),
-                },
-            },
-            wgpu::Extent3d {
-                depth_or_array_layers: 1,
-                ..size
-            },
-        );
-        self.queue.submit([enc.finish()]);
-
-        let (tx, rx) = std::sync::mpsc::channel();
-        buffer.map_async(wgpu::MapMode::Read, .., move |r| {
-            let _ = tx.send(r);
-        });
-        self.device.poll(wgpu::PollType::wait_indefinitely())?;
-        rx.recv()
-            .map_err(|e| GpuError::Readback(e.to_string()))?
-            .map_err(|e| GpuError::Readback(e.to_string()))?;
-
-        let mapped = buffer
-            .get_mapped_range(..)
-            .map_err(|e| GpuError::Readback(e.to_string()))?;
         let mut out = Vec::with_capacity(row * size.height as usize);
-        for chunk in mapped.chunks(padded) {
-            out.extend_from_slice(&chunk[..row]);
+        for top in (0..size.height).step_by(rows.max(1) as usize) {
+            let high = rows.min(size.height - top);
+            let mut enc = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("readback"),
+                });
+            enc.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    origin: wgpu::Origin3d { x: 0, y: top, z: 0 },
+                    ..texture.as_image_copy()
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(padded as u32),
+                        rows_per_image: Some(high),
+                    },
+                },
+                wgpu::Extent3d {
+                    height: high,
+                    depth_or_array_layers: 1,
+                    ..size
+                },
+            );
+            self.queue.submit([enc.finish()]);
+
+            let (tx, rx) = std::sync::mpsc::channel();
+            buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+                let _ = tx.send(r);
+            });
+            self.device.poll(wgpu::PollType::wait_indefinitely())?;
+            rx.recv()
+                .map_err(|e| GpuError::Readback(e.to_string()))?
+                .map_err(|e| GpuError::Readback(e.to_string()))?;
+
+            let mapped = buffer
+                .get_mapped_range(..)
+                .map_err(|e| GpuError::Readback(e.to_string()))?;
+            for chunk in mapped.chunks(padded).take(high as usize) {
+                out.extend_from_slice(&chunk[..row]);
+            }
+            drop(mapped);
+            buffer.unmap();
         }
-        drop(mapped);
-        buffer.unmap();
         Ok(out)
     }
 }

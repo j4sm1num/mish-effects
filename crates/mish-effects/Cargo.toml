@@ -7,7 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A blur for tests, which no project should use.
+probe = []
+
 [dependencies]
+mish-core = { workspace = true }
+
+[dev-dependencies]
+# Its shader compiler, to check the shaders without a graphics card.
+wgpu = { workspace = true }
 
 [lints]
 workspace = true

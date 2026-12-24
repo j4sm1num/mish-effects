@@ -41,6 +41,8 @@ pub struct FrameKey {
     pub look: Look,
     /// The part of the composition rendered, all of it without one.
     pub region: Option<Region>,
+    /// The shaders of the effects, if they are being written.
+    pub shaders: u32,
 }
 
 struct Job {
@@ -135,6 +137,8 @@ struct Fetch {
 }
 
 pub struct Viewer {
+    /// Shaders that are being written.
+    pub shaders: crate::shaders::Shaders,
     /// None once the viewer is closing.
     jobs: Option<Sender<Ask>>,
     /// The render thread, waited for on closing.
@@ -298,6 +302,7 @@ impl Viewer {
             render_state,
             shown: None,
             snapshot: None,
+            shaders: crate::shaders::Shaders::from_env(),
             asked: None,
             fetch: None,
             pixel: None,
@@ -448,6 +453,7 @@ impl Viewer {
 
     /// Take finished frames; the newest replaces what is shown.
     pub fn poll(&mut self, ctx: &egui::Context) {
+        self.shaders.poll(ctx);
         self.poll_fetch();
         if self.keeper.is_busy() || self.timing > 0 {
             // Buffers are handed over only when the device is asked.
@@ -712,6 +718,7 @@ pub fn plan_of(p: &Project, key: &FrameKey) -> Result<CompPlan, String> {
         guides: true,
         transparent: key.transparent,
         region: key.region,
+        ..RenderSettings::default()
     };
     mish_render::plan(p, key.comp, t, &settings).map_err(|e| e.to_string())
 }
@@ -951,6 +958,18 @@ impl View {
     }
 }
 
+/// The resolution to render at so that the frame fits a texture: `wanted` or a coarser one.
+pub fn fitting_downsample(size: [u32; 2], region: Option<Region>, wanted: u32) -> u32 {
+    let mut d = wanted.max(1);
+    loop {
+        let [_, _, w, h] = mish_render::region_pixels(size, region, d);
+        if w.max(h) <= mish_render::LARGEST {
+            return d;
+        }
+        d *= 2;
+    }
+}
+
 /// Render resolution for a zoom: the largest power of two not finer than the screen,
 /// up to 1/8 (fewer pixels while zoomed out, full detail at 100 % and above).
 pub fn auto_downsample(zoom: f32) -> u32 {
@@ -1010,6 +1029,11 @@ mod tests {
         assert_eq!(v.step(1.0, false), 0.666);
         assert_eq!(v.step(0.7, false), 0.666);
         assert_eq!(v.step(16.0, true), 16.0);
+        assert_eq!(fitting_downsample([8192, 100], None, 1), 1);
+        assert_eq!(fitting_downsample([20_000, 100], None, 1), 4);
+        assert_eq!(fitting_downsample([20_000, 100], None, 8), 8);
+        let part = Some([9000, 0, 1000, 100]);
+        assert_eq!(fitting_downsample([20_000, 100], part, 1), 1);
         assert_eq!(auto_downsample(1.0), 1);
         assert_eq!(auto_downsample(2.0), 1);
         assert_eq!(auto_downsample(0.5), 2);

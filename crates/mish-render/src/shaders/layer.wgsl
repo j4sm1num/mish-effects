@@ -9,6 +9,7 @@ struct LayerU {
     kind: u32,
     n: u32,
     // bit 0: adjustment layer (color from below, coverage from the source)
+    // bit 1: the coverage alone
     flags: u32,
     levels: u32,
     solid: vec4<f32>,
@@ -27,7 +28,7 @@ struct Sample {
 };
 
 struct Samples {
-    s: array<Sample, 64>,
+    s: array<Sample, 128>,
 };
 
 @group(0) @binding(0) var<uniform> lu: LayerU;
@@ -132,6 +133,9 @@ fn fs_layer(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             acc = acc + v * (s.r0.w * left_by_masks(pos.xy, q));
         }
         acc = acc / f32(max(lu.n, 1u));
+    }
+    if ((lu.flags & 2u) != 0u) {
+        return stored(vec4<f32>(acc.a));
     }
     if ((lu.flags & 1u) != 0u) {
         return stored(textureLoad(below, ip, 0) * acc.a);

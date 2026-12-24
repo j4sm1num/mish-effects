@@ -3,12 +3,13 @@
 //!
 //! Layout: `<dest>/<name>.mish` and `<dest>/media/<item id>/<file>`, with a proxy in
 //! `<dest>/media/<item id>/proxy`. Of image sequences the frames in their range are
-//! copied. The original project is not changed.
+//! copied. The files of effects go into `<dest>/media/effects/<number>`. The original project is not changed.
 
 use crate::{SaveError, save};
 use mish_core::frames::{frame_number, is_picture, sequence_frame_path};
 use mish_core::project::{Footage, ItemKind};
 use mish_core::{Id, Project};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -43,32 +44,38 @@ fn sequence_files(first: &Path, range: [u32; 2]) -> std::io::Result<Vec<PathBuf>
     Ok(out)
 }
 
+enum Of {
+    Item(Id),
+    Proxy(Id),
+    Effects,
+}
+
+/// A file with its size, if it is there.
+fn whole(p: &PathBuf) -> Option<(PathBuf, u64)> {
+    let m = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
+    Some((p.clone(), m.len()))
+}
+
 /// A media file, or the frames of a sequence, to be copied into a folder.
 struct Job {
-    item: Id,
-    proxy: bool,
+    of: Of,
     src: PathBuf,
     folder: PathBuf,
     files: Vec<(PathBuf, u64)>,
 }
 
-fn job(item: Id, proxy: bool, src: &str, f: &Footage, folder: PathBuf) -> Job {
+fn job(of: Of, src: &str, f: &Footage, folder: PathBuf) -> Job {
     let src = PathBuf::from(src);
     let files = match f.sequence {
         // A movie can stand in for a sequence.
-        Some(range) if !proxy || is_picture(&src) => {
+        Some(range) if matches!(of, Of::Item(_)) || is_picture(&src) => {
             sequence_files(&src, range).unwrap_or_default()
         }
         _ => vec![src.clone()],
     };
-    let size = |p: &PathBuf| std::fs::metadata(p).ok().filter(|m| m.is_file());
-    let files = files
-        .into_iter()
-        .filter_map(|p| size(&p).map(|m| (p, m.len())))
-        .collect();
+    let files = files.iter().filter_map(whole).collect();
     Job {
-        item,
-        proxy,
+        of,
         src,
         folder,
         files,
@@ -114,9 +121,25 @@ pub fn collect_with(
         };
         let folder = dest.join("media").join(id.0.to_string());
         if let Some(p) = &f.proxy {
-            jobs.push(job(*id, true, p, f, folder.join("proxy")));
+            jobs.push(job(Of::Proxy(*id), p, f, folder.join("proxy")));
         }
-        jobs.push(job(*id, false, &f.path, f, folder));
+        jobs.push(job(Of::Item(*id), &f.path, f, folder));
+    }
+    // The same file for many layers is copied once.
+    let used = std::cell::RefCell::new(BTreeSet::new());
+    crate::paths::map_effects(&mut out, |path| {
+        used.borrow_mut().insert(path.to_owned());
+        path.to_owned()
+    });
+    let mut moved = BTreeMap::new();
+    for (n, src) in used.into_inner().into_iter().enumerate() {
+        let folder = dest.join("media").join("effects").join((n + 1).to_string());
+        jobs.push(Job {
+            of: Of::Effects,
+            files: whole(&PathBuf::from(&src)).into_iter().collect(),
+            src: src.into(),
+            folder,
+        });
     }
     let all: u64 = jobs.iter().flat_map(|j| &j.files).map(|(_, n)| n).sum();
     let mut done = 0;
@@ -146,16 +169,23 @@ pub fn collect_with(
         let new = j.folder.join(j.src.file_name().unwrap_or_default());
         let new = std::path::absolute(&new).unwrap_or(new);
         let new = new.to_string_lossy().into_owned();
-        if let Some(it) = out.items.get_mut(&j.item)
+        let (Of::Item(id) | Of::Proxy(id)) = j.of else {
+            moved.insert(j.src.to_string_lossy().into_owned(), new);
+            continue;
+        };
+        if let Some(it) = out.items.get_mut(&id)
             && let ItemKind::Footage(f) = &mut it.kind
         {
-            if j.proxy {
+            if matches!(j.of, Of::Proxy(_)) {
                 f.proxy = Some(new);
             } else {
                 f.path = new;
             }
         }
     }
+    crate::paths::map_effects(&mut out, |path| {
+        moved.get(path).cloned().unwrap_or_else(|| path.to_owned())
+    });
     let file = dest.join(format!("{name}.mish"));
     save(&out, &file)?;
     report.project_file = file;

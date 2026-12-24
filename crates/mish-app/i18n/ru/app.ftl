@@ -141,6 +141,8 @@ size-gb = { $n } ГБ
 
 dialog-replace-title = Выберите файл
 dialog-find-title = Где искать потерянные файлы
+dialog-table-title = Выберите LUT
+dialog-filter-table = Файлы LUT
 dialog-collect-title = Куда положить папку с проектом
 
 status-replaced = Файл заменён

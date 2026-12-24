@@ -84,6 +84,7 @@ Dependencies only point down: `core` knows nothing about the GPU, `render` knows
 - **Precision**: working textures are `rgba16float` or `rgba32float`, premultiplied alpha. 8-bit mode is emulated by rounding. Every pass rounds to the nearest half itself (`stored` in `common.wgsl`), since drivers differ: Apple's cut the rest off. `rgba32float` filtering and blending are not on every GPU, so there is a shader fallback.
 - **Two color modes**: classic gamma-space blending (what users of other tools expect) and linear blending with OCIO.
 - **Layer order**: source, masks, effects, transform, layer styles, matte, blending; with the known exceptions (continuous rasterize, collapse transformations, adjustment layers, 3D layers).
+- **Effects**: one description gives an effect its parameters, uniforms, bounds, passes, documentation and random tests ([ADR 022](adr/022-effects.md), [EFFECTS.md](EFFECTS.md)). A layer with effects is drawn on a picture of its own first, with its masks; lengths and places reach the shader in pixels of that picture, so every resolution looks the same. The panels are made from the same descriptions. Presets are files of their own ([ADR 023](adr/023-presets.md)).
 - **Memory**: a 4K `rgba16float` frame is 66 MB; caches are compressed and capped per level; preview supports 1/2, 1/4 and auto resolution; images larger than the texture limit are tiled.
 
 ## Tests
@@ -95,7 +96,7 @@ Dependencies only point down: `core` knows nothing about the GPU, `render` knows
 | Cross-backend | Metal, Vulkan and DX12 render the same |
 | Fidelity | `cargo xtask fidelity` against frames rendered in After Effects |
 | UI | `egui_kittest` scenarios and panel snapshots |
-| Fuzzing | `.mish`, Lottie, SVG, PSD, `.aep`, LUTs, IPC messages |
+| Fuzzing | damaged `.mish` files, crash journals and messages of the media helper, both ways (`tests/fuzz.rs` in four crates and `tests/liar.rs`, on `tools/fuzz`): a short run with every `cargo test`, an hour with `MISH_FUZZ_MINUTES=60`; later Lottie, SVG, PSD, `.aep`, LUTs |
 | Benchmarks | a slowdown over 10 % blocks the merge |
 | Endurance | leaks, memory growth, GPU loss |
 

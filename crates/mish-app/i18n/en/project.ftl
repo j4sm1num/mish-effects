@@ -40,7 +40,7 @@ comp-blur = Motion blur
 comp-blur-on = Blur the layers that have it switched on
 comp-blur-angle = Shutter angle
 comp-blur-phase = Shutter phase
-comp-blur-samples = Samples
+comp-blur-samples = Samples, at least
 
 project-settings-title = Project Settings
 project-depth = Colour depth

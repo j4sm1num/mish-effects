@@ -133,6 +133,8 @@ size-gb = { $n } GB
 
 dialog-replace-title = Choose a file
 dialog-find-title = Where to look for the missing files
+dialog-table-title = Choose a LUT
+dialog-filter-table = LUT files
 dialog-collect-title = Where to put the folder with the project
 
 status-replaced = File replaced

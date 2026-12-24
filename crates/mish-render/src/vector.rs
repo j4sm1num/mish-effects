@@ -386,7 +386,7 @@ impl Place {
     }
 
     /// The part of the layer that is on screen at any moment.
-    fn seen(&self) -> Option<Rect> {
+    pub fn seen(&self) -> Option<Rect> {
         let view = Rect::new(0.0, 0.0, self.view[0], self.view[1]);
         let maps = self
             .to_render
@@ -398,7 +398,7 @@ impl Place {
 
     /// Pixels to a unit of the layer in x and y, at its largest. Steps of a quarter of an
     /// octave, so that a layer that grows does not have everything drawn anew each frame.
-    fn scale(&self) -> [f64; 2] {
+    pub fn scale(&self) -> [f64; 2] {
         let of = |i: usize| {
             let long = |m: &Affine| {
                 let c = m.as_coeffs();

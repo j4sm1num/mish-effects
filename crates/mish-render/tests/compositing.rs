@@ -1060,3 +1060,23 @@ fn the_limit_of_levels_holds_for_a_plan_used_again() {
         assert_eq!(r.err(), Some(mish_render::plan::PlanError::TooDeep));
     }
 }
+
+/// A frame of many layers goes to the graphics card in portions: a list of commands keeps
+/// the memory of the longest it ever was, and random editing took 6 GB that way.
+#[test]
+fn a_frame_of_many_layers_is_handed_over_in_portions() {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
+    let mut b = B::new();
+    let c = b.comp(8, 8, [0.0; 3]);
+    for _ in 0..200 {
+        b.solid(c, [1.0, 0.5, 0.0, 0.1], 8, 8, [0.0, 0.0]);
+    }
+    let (w, px) = render(&mut e, b.p(), c, 0);
+    let passes = e.stats.layer_passes + e.stats.blend_passes;
+    assert_eq!(passes, 400);
+    assert!(e.stats.portions >= passes / 100, "{}", e.stats.portions);
+    // All of them are there: what is behind shines through less than 0.9 to the 200th.
+    assert!(close(at(&px, w, 4, 4), [1.0, 0.5, 0.0, 1.0], 0.01));
+}

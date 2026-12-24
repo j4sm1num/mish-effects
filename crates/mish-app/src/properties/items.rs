@@ -21,7 +21,7 @@ pub(super) fn head(
     item: Item,
     inset: f32,
 ) {
-    let Some(name) = drawing::name(l, item) else {
+    let Some(name) = items::name(l, item) else {
         return;
     };
     let p = widgets::palette(ui);
@@ -45,7 +45,7 @@ pub(super) fn head(
     icons::paint(ui, icon, place(8.0), hot);
     let label = match item {
         Item::Mask(id) => drawing::mask(l, id).and_then(|m| label_color(m.label)),
-        Item::Shape(_) => None,
+        Item::Shape(_) | Item::Effect(_) => None,
     };
     icons::paint(
         ui,
@@ -126,11 +126,10 @@ pub(super) fn head(
                 }
             });
         }
-        Item::Shape(id) => {
-            let shape = mish_core::drawing::find(&l.shapes, id);
-            let on = shape.is_some_and(|s| s.visible);
+        Item::Shape(_) | Item::Effect(_) => {
+            let on = items::is_on(l, item);
             line(ui, &mut |ui| {
-                if switch(ui, "shape-visible", on, true) {
+                if switch(ui, items::on_key(item), on, true) {
                     set(Set::Visible(!on));
                 }
             });

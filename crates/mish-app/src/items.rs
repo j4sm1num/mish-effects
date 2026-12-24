@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Masks and shapes in lists and panels: their icons, what can be chosen for them besides
+//! Masks, shapes and effects in lists and panels: their names and icons, what can be chosen for them besides
 //! their properties, and new ones.
 
 use crate::i18n::{tr, trf};
@@ -11,6 +11,7 @@ use mish_core::drawing::{
     FillRule, LineCap, LineJoin, Mask, MaskMode, MergeMode, PaintKind, Shape, ShapeKind,
     StrokeWidth, find,
 };
+use mish_core::effect::Effect;
 use mish_core::layer::props;
 use mish_core::property::{PropGroup, PropNode};
 use mish_core::value::{BezierPath, Value};
@@ -107,6 +108,7 @@ pub fn choices(l: &Layer, item: Item) -> Vec<Choice> {
             return drawing::mask(l, id).map(mode).into_iter().collect();
         }
         Item::Shape(id) => id,
+        Item::Effect(_) => return Vec::new(),
     };
     match find(&l.shapes, id).map(|s| &s.kind) {
         Some(ShapeKind::Polygon { star }) => vec![Choice {
@@ -247,6 +249,17 @@ fn set_one(at: LayerRef, l: &Layer, item: Item, set: Set) -> Option<Command> {
             }
             (shape != *old).then_some(Command::SetShape { at, shape })
         }
+        Item::Effect(id) => {
+            let old = drawing::effect(l, id)?;
+            let Set::Visible(enabled) = set else {
+                return None;
+            };
+            let effect = Effect {
+                enabled,
+                ..old.clone()
+            };
+            (effect != *old).then_some(Command::SetEffect { at, effect })
+        }
     }
 }
 
@@ -256,16 +269,46 @@ pub fn set(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, set: Set) -> Option<
         .iter()
         .filter_map(|i| set_one(at, l, *i, set))
         .collect();
-    let masks = matches!(commands.first(), Some(Command::SetMask { .. }));
-    (!commands.is_empty()).then(|| Command::Batch {
-        label: if masks { "cmd-mask" } else { "cmd-shape" }.into(),
+    let label = match commands.first()? {
+        Command::SetMask { .. } => "cmd-mask",
+        Command::SetEffect { .. } => "cmd-effect",
+        _ => "cmd-shape",
+    };
+    Some(Command::Batch {
+        label: label.into(),
         commands,
     })
+}
+
+/// What an item is called in lists.
+pub fn name(l: &Layer, item: Item) -> Option<&str> {
+    match item {
+        Item::Effect(id) => drawing::effect(l, id).map(crate::effects::name),
+        _ => drawing::name(l, item),
+    }
+}
+
+/// Whether a shape is seen or an effect is on. A mask always does something.
+pub fn is_on(l: &Layer, item: Item) -> bool {
+    match item {
+        Item::Mask(_) => true,
+        Item::Shape(id) => find(&l.shapes, id).is_some_and(|s| s.visible),
+        Item::Effect(id) => drawing::effect(l, id).is_some_and(|e| e.enabled),
+    }
+}
+
+/// What the switch for that is called.
+pub fn on_key(item: Item) -> &'static str {
+    match item {
+        Item::Effect(_) => "effects-on",
+        _ => "shape-visible",
+    }
 }
 
 pub fn icon(l: &Layer, item: Item) -> Icon {
     match item {
         Item::Mask(_) => Icon::Mask,
+        Item::Effect(_) => Icon::Effect,
         Item::Shape(id) => find(&l.shapes, id).map_or(Icon::Shape, |s| kind_icon(&s.kind)),
     }
 }

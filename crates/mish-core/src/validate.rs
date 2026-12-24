@@ -4,9 +4,10 @@
 use crate::Id;
 use crate::command::CmdError;
 use crate::drawing::{MAX_SHAPE_DEPTH, Mask};
+use crate::effect::{MAX_EFFECTS, is_kind};
 use crate::layer::{Layer, LayerKind, Marker, props};
 use crate::project::{Comp, CompSettings, Footage, ItemKind, Project, ProjectSettings};
-use crate::property::{PropNode, Property, path};
+use crate::property::{MAX_PROP_DEPTH, PropNode, Property, path};
 use crate::time::Time;
 use crate::value::{Value, ValueKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -111,6 +112,13 @@ pub fn property(prop: &Property) -> Result<(), CmdError> {
     times(prop.keys.iter().map(|k| k.time))
 }
 
+pub fn prop_depth(depth: usize) -> Result<(), CmdError> {
+    if depth > MAX_PROP_DEPTH {
+        return Err(invalid("properties are nested too deep"));
+    }
+    Ok(())
+}
+
 /// Check one layer of `comp` (which may be an edited copy of the composition `comp_id`).
 pub fn layer(p: &Project, comp_id: Id, comp: &Comp, id: Id) -> Result<(), CmdError> {
     let l = comp.layers.get(&id).ok_or(CmdError::NoLayer(comp_id, id))?;
@@ -189,6 +197,7 @@ pub fn layer(p: &Project, comp_id: Id, comp: &Comp, id: Id) -> Result<(), CmdErr
         }
     }
     masks_and_shapes(l)?;
+    effects(l)?;
     layer_props(comp_id, comp, l)
 }
 
@@ -244,6 +253,41 @@ fn masks_and_shapes(l: &Layer) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Effects have ids of their own, and nothing else is among their parameters. Which ones an
+/// effect has is not known here: any that are properties will do.
+fn effects(l: &Layer) -> Result<(), CmdError> {
+    let all = props::EFFECTS;
+    if l.effects.len() > MAX_EFFECTS {
+        return Err(invalid("too many effects on a layer"));
+    }
+    let mut known = BTreeSet::new();
+    for e in &l.effects {
+        name(&e.name)?;
+        if !is_kind(&e.kind) {
+            return Err(invalid("an effect has no proper kind"));
+        }
+        if e.id == Id(0) || e.id == Id(u64::MAX) || !known.insert(e.id.0.to_string()) {
+            return Err(CmdError::IdInUse(e.id));
+        }
+    }
+    let group = match l.props.0.get(all) {
+        None => return Ok(()),
+        Some(PropNode::Group(g)) => g,
+        Some(PropNode::Prop(_)) => return Err(invalid(format!("{all} is not a group"))),
+    };
+    for (id, node) in &group.0 {
+        let (true, PropNode::Group(own)) = (known.contains(id), node) else {
+            return Err(invalid(format!("{all}.{id} belongs to nothing")));
+        };
+        for (n, node) in &own.0 {
+            if !is_kind(n) || !matches!(node, PropNode::Prop(_)) {
+                return Err(invalid(format!("{all}.{id}.{n} does not fit there")));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn layer_props(comp_id: Id, comp: &Comp, l: &Layer) -> Result<(), CmdError> {
     let t = |n: &str| path(&[props::TRANSFORM, n]);
     let joined = l.props.get(&t(props::POSITION));
@@ -270,6 +314,7 @@ fn layer_props(comp_id: Id, comp: &Comp, l: &Layer) -> Result<(), CmdError> {
     {
         return Err(invalid("time remap must be a scalar"));
     }
+    prop_depth(l.props.depth())?;
     for (path, prop) in l.props.walk() {
         property(prop).map_err(|e| invalid(format!("{}: {e}", path.join("."))))?;
         if prop.kind == ValueKind::Layer {
@@ -337,13 +382,14 @@ pub fn project(p: &Project) -> Result<(), CmdError> {
             layer(p, cid, c, *lid)?;
         }
     }
-    // Masks and shapes take their ids from the same source, so that a new one is free.
+    // Masks, shapes and effects take their ids from the same source, so that a new one is free.
     let drawn = p
         .comps()
         .flat_map(|(_, _, c)| c.layers.values())
         .flat_map(|l| {
             let shapes = l.shapes.iter().flat_map(|s| s.walk()).map(|s| s.id);
-            l.masks.iter().map(|m| m.id).chain(shapes)
+            let effects = l.effects.iter().map(|e| e.id);
+            l.masks.iter().map(|m| m.id).chain(shapes).chain(effects)
         });
     let last = drawn.chain(ids.last().copied()).max();
     if last.is_some_and(|max| max.0 >= p.next_id) {

@@ -293,8 +293,9 @@ impl Workspace {
                 | Panel::Paragraph
                 | Panel::Info
                 | Panel::Audio
-                | Panel::Preview => row(0.22, new, old),
-                Panel::Properties => row(0.78, old, new),
+                | Panel::Preview
+                | Panel::Effects => row(0.22, new, old),
+                Panel::Properties | Panel::EffectControls => row(0.78, old, new),
                 Panel::Timeline | Panel::RenderQueue => column(0.6, old, new),
                 Panel::Composition => column(0.6, new, old),
             },
@@ -400,7 +401,7 @@ impl Preset {
                 0.22,
                 column(
                     0.42,
-                    tabs(&[Project]),
+                    tabs(&[Project, Effects]),
                     column(
                         0.45,
                         tabs(&[Align, Character, Paragraph]),
@@ -409,7 +410,11 @@ impl Preset {
                 ),
                 column(
                     0.6,
-                    row(0.72, tabs(&[Composition]), tabs(&[Properties])),
+                    row(
+                        0.72,
+                        tabs(&[Composition]),
+                        tabs(&[Properties, EffectControls]),
+                    ),
                     tabs(&[Timeline, RenderQueue]),
                 ),
             ),
@@ -417,8 +422,12 @@ impl Preset {
                 0.5,
                 row(
                     0.2,
-                    tabs(&[Project, Align]),
-                    row(0.74, tabs(&[Composition]), tabs(&[Properties])),
+                    tabs(&[Project, Effects, Align]),
+                    row(
+                        0.74,
+                        tabs(&[Composition]),
+                        tabs(&[Properties, EffectControls]),
+                    ),
                 ),
                 tabs(&[Timeline, RenderQueue]),
             ),
@@ -647,7 +656,8 @@ mod tests {
         }
         let below = tabs(&[Panel::Info, Panel::Audio, Panel::Preview]);
         let tools = column(0.45, place, below);
-        assert_eq!(**first, column(0.42, tabs(&[Panel::Project]), tools));
+        let above = tabs(&[Panel::Project, Panel::Effects]);
+        assert_eq!(**first, column(0.42, above, tools));
 
         // The last panel stays.
         let mut w = Workspace {

@@ -134,7 +134,7 @@ impl State {
                 }
             }
             Request::EncodeVideo { id, width, height } => {
-                let len = width as usize * height as usize * 8;
+                let len = (width as usize * height as usize).saturating_mul(8);
                 let (Some(m), Some(shm)) = (self.encoders.get_mut(&id), self.shm.as_ref()) else {
                     return error(ErrorKind::BadRequest, "unknown encoder or no shared memory");
                 };

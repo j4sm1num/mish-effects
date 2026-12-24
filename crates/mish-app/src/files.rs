@@ -79,6 +79,31 @@ pub fn pick_media() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// A file with a colour table to use in place of `old`, looked for where that one is.
+#[cfg(not(test))]
+pub fn pick_table(old: &str) -> Option<PathBuf> {
+    let mut d = rfd::FileDialog::new()
+        .set_title(tr("dialog-table-title"))
+        .add_filter(tr("dialog-filter-table"), &mish_color::TABLES);
+    // System dialogs do not take the long form of Windows paths.
+    let old = Path::new(old.strip_prefix(r"\\?\").unwrap_or(old));
+    if let Some(dir) = old.parent().filter(|d| d.is_dir()) {
+        d = d.set_directory(dir);
+    }
+    d.pick_file()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the user chooses in a test, where no dialog can be answered.
+    pub static CHOSEN: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub fn pick_table(_: &str) -> Option<PathBuf> {
+    CHOSEN.take()
+}
+
 pub fn pick_folder(title: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(tr(title)).pick_folder()
 }

@@ -195,3 +195,28 @@ fn a_film_of_odd_sides_is_not_offered_for_rendering() {
     b.edit_comp(|s| s.width = 640);
     assert!(can(&b));
 }
+
+/// A composition longer than a texture may be is shown at the resolution that fits, whatever
+/// is asked for, and a part of it as sharp as it is.
+#[test]
+fn a_composition_of_20_000_pixels_is_shown() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(vec![(BOX, the_box())]);
+    b.edit_comp(|s| [s.width, s.height] = [20_000, 1000]);
+    b.h.state_mut().settings.preview.downsample = 1;
+    let limit = Duration::from_secs(20);
+    let at = |d: u32| move |a: &super::MishApp| shown_key(a).is_some_and(|k| k.downsample == d);
+    assert!(wait(&mut b.h, limit, at(4)), "at a quarter");
+    let v = b.h.state().viewer.as_ref().expect("a viewer");
+    assert_eq!(v.error, None);
+    assert_eq!(v.shown().map(|(_, _, size)| size), Some([5000, 250]));
+    // The box is (0.9, 0.3, 0.2) around (260, 160).
+    let px = v.shown_pixels();
+    let i = (40 * 5000 + 65) * 4;
+    assert!(px[i].abs_diff(230) <= 2 && px[i + 1].abs_diff(77) <= 2);
+
+    b.h.state_mut().views.entry(COMP).or_default().region = Some([100, 100, 400, 300]);
+    assert!(wait(&mut b.h, limit, at(1)), "a part of it at full size");
+}

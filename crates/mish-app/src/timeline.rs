@@ -9,6 +9,7 @@
 //! single undo step.
 
 use crate::actions::{Action, Keymap};
+use crate::effects;
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::widgets::{self, ROW};
@@ -52,6 +53,7 @@ pub use easing::{Interpolation, PathKey, has_path_keys, interpolation_command, p
 pub use graph::GraphState;
 use groups::key_name;
 pub use groups::{What, all_props, groups};
+pub use items::pick as pick_item;
 pub use keyboard::{Retime, key_frame, nudge_keys, retime, step_layer};
 use markers::{MarkerRef, Owner, markers_ui};
 pub use markers::{mark, marker_frame};
@@ -188,6 +190,8 @@ pub struct Ctx<'a> {
     pub style: crate::items::Style,
     /// An action asked for with a button.
     pub run: &'a mut Option<Action>,
+    /// An effect chosen for a layer or dropped on it.
+    pub apply: &'a mut Option<(effects::What, effects::Target)>,
     /// The frames that need not be drawn again.
     pub cached: &'a [crate::cache_bar::Mark],
     /// How long the layers take.
@@ -379,6 +383,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
     }
     check_rename(st, &mut cx);
     drags(ui, st, &geo, &mut cx, len, &rows);
+    items::effect_drop(ui, st, &geo, &mut cx, &rows);
     if st.graph.on {
         graph::show(ui, st, &geo, &mut cx, time);
     }

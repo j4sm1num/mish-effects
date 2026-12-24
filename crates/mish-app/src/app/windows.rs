@@ -167,10 +167,28 @@ impl MishApp {
             }
             Dialog::Workspace(name) => {
                 let known = &self.settings.workspaces;
-                let o = dialogs::workspace(ctx, name, |n| known.has_own(n));
+                let o =
+                    dialogs::naming(ctx, ["workspace-title", "workspace-replaces"], name, |n| {
+                        known.has_own(n)
+                    });
                 if o == Outcome::Accept {
                     let now = Workspace::of(&self.dock);
                     self.settings.workspaces.save_as(name.trim(), now);
+                }
+                o
+            }
+            Dialog::Preset(form) => {
+                let known = &self.browser.presets;
+                let o = dialogs::naming(
+                    ctx,
+                    ["effects-preset-title", "effects-preset-replaces"],
+                    &mut form.name,
+                    |n| known.iter().any(|p| p.name == n),
+                );
+                if o == Outcome::Accept
+                    && let Dialog::Preset(form) = std::mem::take(&mut self.dialog)
+                {
+                    self.save_preset(&form);
                 }
                 o
             }

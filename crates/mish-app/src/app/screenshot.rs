@@ -13,8 +13,10 @@ impl MishApp {
         };
         self.frames += 1;
         ctx.request_repaint();
-        // Wait for the composition frame, but never forever.
-        let rendering = self.viewer.as_ref().is_some_and(Viewer::working) && self.frames < 600;
+        // Wait for the composition frame, but never forever. A picture of 20 000 pixels takes
+        // some ten seconds to be read.
+        let rendering =
+            self.viewer.as_ref().is_some_and(Viewer::working) && ctx.input(|i| i.time) < 60.0;
         if self.shot_rx.is_none() && self.frames >= 5 && !rendering {
             let (tx, rx) = mpsc::channel();
             let cb = egui::ScreenshotCallback::new(move |img| {

@@ -481,6 +481,9 @@ impl Movie {
         Ok(Some(m))
     }
 
+    // TODO(TopNots): opening a still decodes it six times: every input that is opened looks
+    // into its streams, here it is decoded for its time, then for its format, and its sound is
+    // looked for. 20 000 × 10 000 pixels of PNG take 10 s instead of 3.
     /// Timestamp of the first picture decoding from the start produces. Falls back to
     /// software decoding if the hardware decoder produces nothing.
     fn first_decodable(&mut self) -> Result<i64, Fail> {

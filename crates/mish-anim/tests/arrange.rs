@@ -113,7 +113,7 @@ fn family(p: &mut Project) -> (Id, [Id; 4]) {
             },
             Command::InsertProperty {
                 at,
-                path: path(&["effects", "layer"]),
+                path: path(&["extra", "layer"]),
                 prop: points,
             },
             Command::SetSwitch {
@@ -127,7 +127,7 @@ fn family(p: &mut Project) -> (Id, [Id; 4]) {
 }
 
 fn points_to(l: &Layer) -> [Option<Id>; 2] {
-    let p = l.props.get(&path(&["effects", "layer"])).expect("property");
+    let p = l.props.get(&path(&["extra", "layer"])).expect("property");
     [&p.value, &p.keys[0].value].map(|v| match v {
         Value::Layer(id) => *id,
         other => panic!("{other:?}"),

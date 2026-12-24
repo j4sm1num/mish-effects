@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Five scenes, the same pixels on every backend.
+//! Nine scenes, the same pixels on every backend.
 //!
 //! `examples/compositing.mish` uses every feature of the compositor: blending modes, a
 //! track matte from a lower layer, a collapsed and a minified nested composition, an
@@ -12,7 +12,11 @@
 //! groups, a path that changes and a mask with a soft edge. `examples/operations.mish` has
 //! every operation on paths, each in a place of its own, and a composition of lines: with
 //! changing width, and wider than their path is bent. `examples/masks.mish` has masks that are
-//! soft by their vertices.
+//! soft by their vertices. `examples/effects.mish` has effects on layers of several kinds, on an
+//! adjustment layer and with keyframes. `examples/colours.mish` has every effect on colours, on
+//! the same card with bars and a ramp of greys. `examples/light.mish` has glow, shadows, fills
+//! and gradients, and a composition with motion blur: a fast layer, and one that turns in a
+//! composition that moves.
 //!
 //! A reference changes only in its own commit that says why. To write one:
 //! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden -- <name of the test>`.
@@ -53,6 +57,26 @@ fn lines_example_matches_the_reference_on_this_backend() {
 #[test]
 fn masks_example_matches_the_reference_on_this_backend() {
     matches("masks", "Masks", "masks");
+}
+
+#[test]
+fn effects_example_matches_the_reference_on_this_backend() {
+    matches("effects", "Effects", "effects");
+}
+
+#[test]
+fn colours_example_matches_the_reference_on_this_backend() {
+    matches("colours", "Colours", "colours");
+}
+
+#[test]
+fn light_example_matches_the_reference_on_this_backend() {
+    matches("light", "Light", "light");
+}
+
+#[test]
+fn motion_example_matches_the_reference_on_this_backend() {
+    matches("light", "Motion", "motion");
 }
 
 fn matches(example: &str, comp: &str, name: &str) {
