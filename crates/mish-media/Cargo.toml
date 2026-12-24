@@ -18,7 +18,13 @@ memmap2 = { workspace = true }
 libc = "0.2"
 
 [dev-dependencies]
+mish-core = { workspace = true, features = ["testgen"] }
 proptest = { workspace = true }
+
+# A helper that lies: the test starts itself as one.
+[[test]]
+name = "liar"
+harness = false
 
 [lints]
 workspace = true

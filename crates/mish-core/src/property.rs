@@ -187,6 +187,10 @@ impl Property {
     }
 }
 
+/// Properties deeper in groups than this are refused: a project file with them could not be
+/// read again, and a journal could ask for more than the stack holds.
+pub const MAX_PROP_DEPTH: usize = 16;
+
 /// A node of the property tree.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -249,6 +253,15 @@ impl PropGroup {
             PropNode::Group(g) => g.remove(rest),
             PropNode::Prop(_) => None,
         }
+    }
+
+    /// How many names the longest path has, one to an empty group included.
+    pub fn depth(&self) -> usize {
+        let below = |node: &PropNode| match node {
+            PropNode::Prop(_) => 1,
+            PropNode::Group(g) => 1 + g.depth(),
+        };
+        self.0.values().map(below).max().unwrap_or(0)
     }
 
     /// All properties with their paths, depth first in name order.

@@ -607,6 +607,7 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             if path.is_empty() {
                 return Err(CmdError::Invalid("empty property path".into()));
             }
+            validate::prop_depth(path.len())?;
             if node_exists(l, path) {
                 return Err(CmdError::PropertyExists(path.join(".")));
             }

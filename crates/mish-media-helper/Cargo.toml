@@ -16,7 +16,8 @@ mish-media = { workspace = true }
 ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-scaling", "software-resampling"] }
 
 [dev-dependencies]
-mish-core = { workspace = true }
+mish-core = { workspace = true, features = ["testgen"] }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

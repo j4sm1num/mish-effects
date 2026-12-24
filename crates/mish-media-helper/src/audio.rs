@@ -23,12 +23,75 @@ const PREROLL: f64 = 0.25;
 const MAX_GAP: f64 = 2.0;
 /// Decoded audio kept behind the end of the last request, in seconds.
 const HISTORY: f64 = 1.0;
+/// Samples further from the origin than this do not exist, whatever a timestamp or a request
+/// says: 186 years at 192 kHz. Sums of such places stay whole numbers.
+const FAR: i64 = 1 << 50;
 
 #[derive(Clone, Copy, Debug)]
 struct Grid {
     first: i64,
     origin: i64,
     step: i64,
+}
+
+/// Decoded stereo samples that follow each other.
+#[derive(Debug, Default)]
+struct Heard {
+    buf: Vec<f32>,
+    /// The native sample `buf` starts with.
+    start: i64,
+    /// Between this one and `start` there is silence.
+    silent_from: i64,
+}
+
+/// What is asked for: native samples from `start` on.
+struct Wanted<'a> {
+    out: &'a mut [f32],
+    start: i64,
+}
+
+impl Heard {
+    fn end(&self) -> i64 {
+        self.start + (self.buf.len() / 2) as i64
+    }
+
+    /// Add a decoded block at native sample `pos`. A gap longer than `long` is not kept as
+    /// samples, for a timestamp of a damaged file can be hours ahead; what was there before
+    /// it goes to `wanted` and is forgotten.
+    fn push(&mut self, block: &[f32], pos: i64, long: i64, wanted: &mut Wanted<'_>) {
+        if self.buf.is_empty() {
+            self.start = pos;
+            self.silent_from = pos;
+        }
+        let end = self.end();
+        if pos > end + long {
+            place(&self.buf, self.start, wanted.out, wanted.start);
+            self.buf.clear();
+            self.start = pos;
+            self.silent_from = end;
+        } else if pos > end {
+            // A real gap in the stream: silence.
+            self.buf
+                .resize(self.buf.len() + 2 * (pos - end) as usize, 0.0);
+        } else if pos < end {
+            // The block starts earlier than the last one ended: it replaces the overlap.
+            let keep = (pos - self.start).max(0) as usize;
+            self.buf.truncate(2 * keep);
+            self.start = self.start.min(pos);
+            self.silent_from = self.silent_from.min(pos);
+        }
+        self.buf.extend_from_slice(block);
+    }
+
+    /// Forget what is before native sample `from`.
+    fn forget(&mut self, from: i64) {
+        if from > self.start {
+            let drop = ((from - self.start) as usize).min(self.buf.len() / 2);
+            self.buf.drain(..2 * drop);
+            self.start += drop as i64;
+            self.silent_from = self.start;
+        }
+    }
 }
 
 pub struct Track {
@@ -40,11 +103,9 @@ pub struct Track {
     origin: f64,
     /// Native sample just after the last decoded block, while decoding can continue.
     next: Option<i64>,
-    /// Decoded stereo samples from native sample `buf_start` up to `next`. Keeps a short
-    /// history behind the last request, so a resampler that reaches back a few samples
-    /// does not cause a seek.
-    buf: Vec<f32>,
-    buf_start: i64,
+    /// Decoded samples up to `next`. Keeps a short history behind the last request, so a
+    /// resampler that reaches back a few samples does not cause a seek.
+    heard: Heard,
     /// Two timestamps closer than this many samples cannot be told apart by the
     /// container (1 ms in Matroska is 48 samples at 48 kHz).
     stamp_slack: i64,
@@ -156,8 +217,7 @@ impl Track {
             rate,
             origin,
             next: None,
-            buf: Vec::new(),
-            buf_start: 0,
+            heard: Heard::default(),
             stamp_slack,
             grid,
             odd_block: false,
@@ -171,6 +231,11 @@ impl Track {
 
     /// Stereo samples at `rate` Hz from output sample `start` into `out`.
     pub fn read(&mut self, start: i64, rate: u32, out: &mut [f32]) -> Result<(), Fail> {
+        // In samples of either rate.
+        if !(-FAR / 1024..FAR / 1024).contains(&start) {
+            out.fill(0.0);
+            return Ok(());
+        }
         if rate == self.rate {
             return self.read_native(start, out);
         }
@@ -226,7 +291,7 @@ impl Track {
         }
         self.decoder.flush();
         self.next = None;
-        self.buf.clear();
+        self.heard.buf.clear();
         self.eof = false;
         self.odd_block = false;
         self.seeks += 1;
@@ -255,44 +320,17 @@ impl Track {
         }
     }
 
-    fn buf_end(&self) -> i64 {
-        self.buf_start + (self.buf.len() / 2) as i64
-    }
-
-    /// Add a decoded block at native sample `pos` to the buffer.
-    fn push_block(&mut self, block: &[f32], pos: i64) {
-        if self.buf.is_empty() {
-            self.buf_start = pos;
-        }
-        let end = self.buf_end();
-        if pos > end {
-            // A real gap in the stream: silence.
-            // FIXME: all of it, so a timestamp that jumps hours ahead (a damaged file) takes
-            // gigabytes. Keep long gaps as positions instead of samples.
-            self.buf
-                .resize(self.buf.len() + 2 * (pos - end) as usize, 0.0);
-        } else if pos < end {
-            // The block starts earlier than the last one ended: it replaces the overlap.
-            let keep = (pos - self.buf_start).max(0) as usize;
-            self.buf.truncate(2 * keep);
-            if pos < self.buf_start {
-                self.buf_start = pos;
-            }
-        }
-        self.buf.extend_from_slice(block);
-    }
-
     /// Native stereo samples `[start, start + out.len()/2)`; silence where the file has
     /// none.
     fn read_native(&mut self, start: i64, out: &mut [f32]) -> Result<(), Fail> {
         out.fill(0.0);
         let end = start + (out.len() / 2) as i64;
         let rate = f64::from(self.rate);
-        let buf_end = self.buf_end();
+        let long = (MAX_GAP * rate) as i64;
         let can_continue = self.next.is_some()
-            && start >= self.buf_start
-            && start <= buf_end + (MAX_GAP * rate) as i64;
-        if !can_continue && !(self.eof && start >= self.buf_start) {
+            && start >= self.heard.silent_from
+            && start <= self.heard.end() + long;
+        if !can_continue && !(self.eof && start >= self.heard.silent_from) {
             self.seek(start);
         }
         let mut frame = ff::frame::Audio::empty();
@@ -305,7 +343,8 @@ impl Track {
                     let stamp = frame
                         .timestamp()
                         .or(frame.pts())
-                        .map(|p| ((p as f64 * self.tb - self.origin) * rate).round() as i64);
+                        .map(|p| ((p as f64 * self.tb - self.origin) * rate).round() as i64)
+                        .map(|p| p.clamp(-FAR, FAR));
                     // Blocks that follow each other stay contiguous: a timestamp within the
                     // container's resolution of where the last block ended is that place.
                     // Only a larger jump (a real gap or overlap) moves the block.
@@ -325,7 +364,8 @@ impl Track {
                         self.odd_block = pos > g.first && n != g.step;
                     }
                     let block = stereo(&frame);
-                    self.push_block(&block, pos);
+                    self.heard
+                        .push(&block, pos, long, &mut Wanted { out, start });
                     self.next = Some(pos + n);
                     continue;
                 }
@@ -352,14 +392,9 @@ impl Track {
                 return Err(Fail::new("too many broken audio packets"));
             }
         }
-        place(&self.buf, self.buf_start, out, start);
+        place(&self.heard.buf, self.heard.start, out, start);
         // Forget what lies more than the history behind this request.
-        let keep_from = end - (HISTORY * rate) as i64;
-        if keep_from > self.buf_start {
-            let drop = ((keep_from - self.buf_start) as usize).min(self.buf.len() / 2);
-            self.buf.drain(..2 * drop);
-            self.buf_start += drop as i64;
-        }
+        self.heard.forget(end - (HISTORY * rate) as i64);
         Ok(())
     }
 }
@@ -589,6 +624,41 @@ fn stereo(frame: &ff::frame::Audio) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blocks with gaps and overlaps, read as they come: the same whether a gap is kept as
+    /// samples or not.
+    #[test]
+    fn long_gaps_sound_like_short_ones() {
+        let block = |n: usize, v: f32| vec![v; 2 * n];
+        let blocks = [
+            (block(10, 1.0), 0),
+            (block(10, 2.0), 10),
+            (block(10, 3.0), 95),
+            (block(10, 4.0), 100),
+            (block(4, 5.0), 300),
+        ];
+        let read = |long: i64, at: i64, n: usize| {
+            let mut out = vec![0.0; 2 * n];
+            let mut heard = Heard::default();
+            for (b, pos) in &blocks {
+                let mut wanted = Wanted {
+                    out: &mut out,
+                    start: at,
+                };
+                heard.push(b, *pos, long, &mut wanted);
+            }
+            place(&heard.buf, heard.start, &mut out, at);
+            (out, heard)
+        };
+        for at in [0, 5, 15, 40, 98, 290] {
+            for n in [1, 20, 120, 400] {
+                assert_eq!(read(20, at, n).0, read(i64::MAX / 2, at, n).0, "{at} {n}");
+            }
+        }
+        let (_, heard) = read(20, 0, 1);
+        assert_eq!((heard.start, heard.silent_from), (300, 110));
+        assert_eq!(heard.buf.len(), 8);
+    }
 
     /// Reading a 44.1 kHz file at 48 kHz in playback-sized pieces decodes it once: the
     /// resampler reaches a few samples back before each piece, which the history covers.

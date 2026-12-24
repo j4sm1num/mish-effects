@@ -15,6 +15,12 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+fn example(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(name)
+}
+
 fn random_project(seed: u64, n: usize) -> Project {
     let mut rng = Rng::new(seed);
     let mut p = Project::new();
@@ -475,4 +481,71 @@ fn collecting_takes_every_frame_wherever_its_number_is() {
     assert!(!dir.join("show 3").exists());
     assert!(dir.join("show 2").exists());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What may be made can be saved and opened again, however deep it is.
+#[test]
+fn the_deepest_project_opens_again() {
+    use mish_core::drawing::{MAX_SHAPE_DEPTH, Shape, ShapeKind};
+    use mish_core::property::{MAX_PROP_DEPTH, PropGroup, PropNode, Property};
+    use mish_core::{Command, Id, Layer, LayerKind, LayerRef, Time};
+    let base = Path::new("/");
+    let mut doc = Doc::new(load(&example("layers.mish")).expect("an example"));
+    let comp = doc.project().comps().next().expect("a composition").0;
+    let first = doc.project().peek_id().0;
+    let layer = Id(first);
+    doc.apply(Command::AddLayer {
+        comp,
+        id: layer,
+        index: 0,
+        layer: Box::new(Layer::new("l", LayerKind::Shape, Time::ZERO, Time(1000))),
+    })
+    .expect("a layer");
+    let at = LayerRef { comp, layer };
+    let nested = |depth: usize| {
+        let group = |items| ShapeKind::Group { items };
+        let mut shape = Shape::new(Id(first + 1), "s", group(Default::default()));
+        for n in 1..depth as u64 {
+            let items = [shape].into_iter().collect();
+            shape = Shape::new(Id(first + 1 + n), "s", group(items));
+        }
+        Command::AddShape {
+            at,
+            parent: None,
+            index: 0,
+            shape,
+            props: Default::default(),
+        }
+    };
+    let property = |depth: usize| Command::InsertProperty {
+        at,
+        path: vec!["deep".to_owned(); depth],
+        prop: Property::new(mish_core::Value::Scalar(1.0)),
+    };
+    assert!(doc.apply(nested(MAX_SHAPE_DEPTH + 1)).is_err());
+    assert!(doc.apply(property(MAX_PROP_DEPTH + 1)).is_err());
+    // As a damaged journal could ask for.
+    assert!(doc.apply(property(100_000)).is_err());
+    // Groups with nothing in them are as deep.
+    let mut hollow = Layer::new("h", LayerKind::Null, Time::ZERO, Time(1000));
+    let mut group = PropGroup::default();
+    for _ in 0..MAX_PROP_DEPTH {
+        let mut outer = PropGroup::default();
+        outer.0.insert("deep".into(), PropNode::Group(group));
+        group = outer;
+    }
+    hollow.props.0.insert("deep".into(), PropNode::Group(group));
+    assert_eq!(hollow.props.depth(), MAX_PROP_DEPTH + 1);
+    let hollow = Command::AddLayer {
+        comp,
+        id: Id(first + 500),
+        index: 0,
+        layer: Box::new(hollow),
+    };
+    assert!(doc.apply(hollow).is_err());
+    doc.apply(nested(MAX_SHAPE_DEPTH)).expect("deep shapes");
+    doc.apply(property(MAX_PROP_DEPTH))
+        .expect("a deep property");
+    let bytes = to_bytes(doc.project(), base).expect("encode");
+    assert!(from_bytes(&bytes, base).expect("opens again") == *doc.project());
 }

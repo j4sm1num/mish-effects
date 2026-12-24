@@ -2757,6 +2757,7 @@ dependencies = [
  "ffmpeg-next",
  "mish-core",
  "mish-media",
+ "serde_json",
 ]
 
 [[package]]

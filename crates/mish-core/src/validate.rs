@@ -6,7 +6,7 @@ use crate::command::CmdError;
 use crate::drawing::{MAX_SHAPE_DEPTH, Mask};
 use crate::layer::{Layer, LayerKind, Marker, props};
 use crate::project::{Comp, CompSettings, Footage, ItemKind, Project, ProjectSettings};
-use crate::property::{PropNode, Property, path};
+use crate::property::{MAX_PROP_DEPTH, PropNode, Property, path};
 use crate::time::Time;
 use crate::value::{Value, ValueKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -109,6 +109,13 @@ pub fn property(prop: &Property) -> Result<(), CmdError> {
         }
     }
     times(prop.keys.iter().map(|k| k.time))
+}
+
+pub fn prop_depth(depth: usize) -> Result<(), CmdError> {
+    if depth > MAX_PROP_DEPTH {
+        return Err(invalid("properties are nested too deep"));
+    }
+    Ok(())
 }
 
 /// Check one layer of `comp` (which may be an edited copy of the composition `comp_id`).
@@ -270,6 +277,7 @@ fn layer_props(comp_id: Id, comp: &Comp, l: &Layer) -> Result<(), CmdError> {
     {
         return Err(invalid("time remap must be a scalar"));
     }
+    prop_depth(l.props.depth())?;
     for (path, prop) in l.props.walk() {
         property(prop).map_err(|e| invalid(format!("{}: {e}", path.join("."))))?;
         if prop.kind == ValueKind::Layer {

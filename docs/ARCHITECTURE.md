@@ -95,7 +95,7 @@ Dependencies only point down: `core` knows nothing about the GPU, `render` knows
 | Cross-backend | Metal, Vulkan and DX12 render the same |
 | Fidelity | `cargo xtask fidelity` against frames rendered in After Effects |
 | UI | `egui_kittest` scenarios and panel snapshots |
-| Fuzzing | `.mish`, Lottie, SVG, PSD, `.aep`, LUTs, IPC messages |
+| Fuzzing | damaged `.mish` files, crash journals and messages of the media helper, both ways (`tests/fuzz.rs` in four crates and `tests/liar.rs`, on `tools/fuzz`): a short run with every `cargo test`, an hour with `MISH_FUZZ_MINUTES=60`; later Lottie, SVG, PSD, `.aep`, LUTs |
 | Benchmarks | a slowdown over 10 % blocks the merge |
 | Endurance | leaks, memory growth, GPU loss |
 
