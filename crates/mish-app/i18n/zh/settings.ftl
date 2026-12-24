@@ -9,7 +9,6 @@ settings-language = 语言
 settings-language-system = 系统（{ $name }）
 settings-theme = 主题
 settings-scale = 界面缩放
-settings-scale-reset = 重置
 settings-keyboard = 键盘
 settings-edit-shortcuts = 编辑快捷键…
 settings-versions = 项目的较早版本

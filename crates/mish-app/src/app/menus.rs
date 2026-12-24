@@ -188,6 +188,36 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Snapshot));
                     clicked = clicked.or(self.menu_item(ui, Action::Compare));
                     ui.separator();
+                    ui.menu_button(tr("settings-scale"), |ui| {
+                        let most = self.most_scale;
+                        let now = self.settings.scale.min(most);
+                        for v in crate::scale::STEPS {
+                            let text = format!("{} %", crate::scale::percent(v));
+                            let on = (now - v).abs() < 0.005;
+                            let there = v <= most + 0.005;
+                            if ui
+                                .add_enabled(there, egui::RadioButton::new(on, text))
+                                .clicked()
+                            {
+                                self.settings.scale = v;
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        for a in [Action::ScaleUp, Action::ScaleDown, Action::ScaleReset] {
+                            clicked = clicked.or(self.menu_item(ui, a));
+                        }
+                        ui.separator();
+                        if ui
+                            .button(format!("{}…", tr("settings-page-size")))
+                            .clicked()
+                        {
+                            let page = crate::settings_window::Page::Size;
+                            let state = crate::settings_window::State::at(page);
+                            self.dialog = crate::dialogs::Dialog::Settings(state);
+                            ui.close();
+                        }
+                    });
                     ui.menu_button(tr("settings-theme"), |ui| {
                         for t in Theme::all() {
                             if t == Theme::KNOWN[0] {

@@ -9,7 +9,6 @@ settings-language = 언어
 settings-language-system = 시스템 ({ $name })
 settings-theme = 테마
 settings-scale = 인터페이스 배율
-settings-scale-reset = 초기화
 settings-keyboard = 키보드
 settings-edit-shortcuts = 단축키 편집…
 settings-versions = 프로젝트의 이전 버전

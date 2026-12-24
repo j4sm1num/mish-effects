@@ -9,7 +9,6 @@ settings-language = Тіл
 settings-language-system = Жүйелік ({ $name })
 settings-theme = Тақырып
 settings-scale = Интерфейс масштабы
-settings-scale-reset = Қалпына келтіру
 settings-keyboard = Пернетақта
 settings-edit-shortcuts = Тіркесімдерді өзгерту…
 settings-versions = Жобалардың бұрынғы нұсқалары

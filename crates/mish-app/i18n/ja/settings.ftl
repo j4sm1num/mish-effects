@@ -9,7 +9,6 @@ settings-language = 言語
 settings-language-system = システム（{ $name }）
 settings-theme = テーマ
 settings-scale = インターフェイスの倍率
-settings-scale-reset = リセット
 settings-keyboard = キーボード
 settings-edit-shortcuts = ショートカットを編集…
 settings-versions = プロジェクトの以前のバージョン

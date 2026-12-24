@@ -39,6 +39,7 @@ rfd = { workspace = true }
 ureq = { workspace = true }
 rustls = { workspace = true }
 semver = { workspace = true }
+ron = { workspace = true }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { workspace = true }

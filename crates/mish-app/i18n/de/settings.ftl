@@ -9,7 +9,6 @@ settings-language = Sprache
 settings-language-system = System ({ $name })
 settings-theme = Design
 settings-scale = Größe der Oberfläche
-settings-scale-reset = Zurücksetzen
 settings-keyboard = Tastatur
 settings-edit-shortcuts = Kürzel bearbeiten…
 settings-versions = Frühere Versionen von Projekten
