@@ -118,3 +118,52 @@ effect-tritone-shadows = Тени
 effect-tritone-middle = Средние тона
 effect-tritone-highlights = Света
 effect-tritone-amount = Сила
+
+effect-fill = Заливка
+effect-fill-color = Цвет
+effect-fill-amount = Сила
+
+effect-four_colors = Градиент из 4 цветов
+effect-four_colors-point_1 = Точка 1
+effect-four_colors-color_1 = Цвет 1
+effect-four_colors-point_2 = Точка 2
+effect-four_colors-color_2 = Цвет 2
+effect-four_colors-point_3 = Точка 3
+effect-four_colors-color_3 = Цвет 3
+effect-four_colors-point_4 = Точка 4
+effect-four_colors-color_4 = Цвет 4
+effect-four_colors-softness = Мягкость
+effect-four_colors-scatter = Рассеивание
+effect-four_colors-amount = Сила
+
+effect-gradient = Градиент
+effect-gradient-start = Начало
+effect-gradient-start_color = Цвет в начале
+effect-gradient-end = Конец
+effect-gradient-end_color = Цвет в конце
+effect-gradient-shape = Форма
+effect-gradient-shape-linear = Линейный
+effect-gradient-shape-radial = Радиальный
+effect-gradient-scatter = Рассеивание
+effect-gradient-amount = Сила
+
+effect-drop_shadow = Тень
+effect-drop_shadow-color = Цвет
+effect-drop_shadow-opacity = Непрозрачность
+effect-drop_shadow-direction = Направление
+effect-drop_shadow-distance = Расстояние
+effect-drop_shadow-softness = Мягкость
+effect-drop_shadow-only = Только тень
+
+effect-glow = Свечение
+effect-glow-threshold = Порог
+effect-glow-radius = Радиус
+effect-glow-intensity = Яркость
+effect-glow-colors = Цвета
+effect-glow-colors-own = Слоя
+effect-glow-colors-chosen = Выбранный
+effect-glow-color = Цвет
+effect-glow-mode = Наложение
+effect-glow-mode-add = Сложение
+effect-glow-mode-screen = Осветление
+effect-glow-only = Только свечение

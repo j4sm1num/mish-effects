@@ -66,7 +66,10 @@ fn place(pos: vec4<f32>) -> vec2<f32> {
 const COLOR: &str = include_str!("shaders/color.wgsl");
 
 /// What every effect gets, for [`crate::shader_version`].
-pub(crate) const SHARED: [&str; 2] = [HEAD, COLOR];
+pub(crate) const SHARED: [&str; 3] = [HEAD, COLOR, BLUR];
+
+/// The passes of [`crate::blur`].
+const BLUR: &str = include_str!("shaders/blur.wgsl");
 
 /// `along_<id>(x)`, what the curve makes of a number: [`crate::curve::along`]. The points are
 /// read where they are, for a copy of them all for each pixel takes longer than the rest.
@@ -102,7 +105,8 @@ fn along_{id}(x: f32) -> f32 {{
 }
 
 /// The functions of input `i`: `texel0(c)` is a pixel of its own, `at0(p)` the picture at a
-/// place, straight between the pixels. Around the picture there is nothing.
+/// place, straight between the pixels, `soft0(p)` the same without a trace of the pixels of a
+/// smaller picture. Around the picture there is nothing.
 fn input(out: &mut String, i: usize) {
     let binding = i + 2;
     let _ = write!(
@@ -124,6 +128,30 @@ fn at{i}(p: vec2<f32>) -> vec4<f32> {{
     let a = mix(texel{i}(k), texel{i}(k + vec2<i32>(1, 0)), t.x);
     let b = mix(texel{i}(k + vec2<i32>(0, 1)), texel{i}(k + vec2<i32>(1, 1)), t.x);
     return mix(a, b, t.y);
+}}
+fn soft{i}(p: vec2<f32>) -> vec4<f32> {{
+    if (fx.inputs[{i}].x >= 1.0) {{
+        return at{i}(p);
+    }}
+    let c = p * fx.inputs[{i}].xy + fx.inputs[{i}].zw - 0.5;
+    let f = floor(c);
+    let t = c - f;
+    let k = vec2<i32>(f);
+    // A smooth curve over four pixels each way: the shares of the outer and the inner ones.
+    let s = 1.0 - t;
+    let u = array<vec2<f32>, 4>(
+        s * s * s / 6.0,
+        (3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0,
+        (3.0 * s * s * s - 6.0 * s * s + 4.0) / 6.0,
+        t * t * t / 6.0,
+    );
+    var sum = vec4<f32>(0.0);
+    for (var y = 0; y < 4; y = y + 1) {{
+        for (var x = 0; x < 4; x = x + 1) {{
+            sum = sum + texel{i}(k + vec2<i32>(x - 1, y - 1)) * (u[x].x * u[y].y);
+        }}
+    }}
+    return sum;
 }}
 "
     );
@@ -169,6 +197,7 @@ pub fn wgsl_with(d: &Description, text: &str) -> String {
         input(&mut out, i);
     }
     out.push_str(COLOR);
+    out.push_str(BLUR);
     for p in d.params.iter().filter(|p| p.kind == ParamKind::Curve) {
         along(&mut out, p.id);
     }

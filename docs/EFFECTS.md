@@ -115,4 +115,76 @@ In projects: `tritone`.
 | Highlights | `highlights` | a colour | 1, 1, 1, alpha 1 |
 | Amount | `amount` | 0 to 100 % | 100 % |
 
+## Generate
+
+### Fill (Заливка)
+
+In projects: `fill`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Colour | `color` | a colour | 0.9, 0.25, 0.2, alpha 1 |
+| Amount | `amount` | 0 to 100 % | 100 % |
+
+### Four-Colour Gradient (Градиент из 4 цветов)
+
+In projects: `four_colors`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Point 1 | `point_1` | a point | 10 %, 10 % of the layer |
+| Colour 1 | `color_1` | a colour | 1, 0.8, 0.25, alpha 1 |
+| Point 2 | `point_2` | a point | 90 %, 10 % of the layer |
+| Colour 2 | `color_2` | a colour | 0.1, 0.7, 0.6, alpha 1 |
+| Point 3 | `point_3` | a point | 10 %, 90 % of the layer |
+| Colour 3 | `color_3` | a colour | 0.9, 0.25, 0.35, alpha 1 |
+| Point 4 | `point_4` | a point | 90 %, 90 % of the layer |
+| Colour 4 | `color_4` | a colour | 0.2, 0.3, 0.9, alpha 1 |
+| Softness | `softness` | 0 to 100 % | 50 % |
+| Scatter | `scatter` | 0 to 100 % | 0 % |
+| Amount | `amount` | 0 to 100 % | 100 % |
+
+### Gradient (Градиент)
+
+In projects: `gradient`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Start | `start` | a point | 50 %, 0 % of the layer |
+| Start Colour | `start_color` | a colour | 0, 0, 0, alpha 1 |
+| End | `end` | a point | 50 %, 100 % of the layer |
+| End Colour | `end_color` | a colour | 1, 1, 1, alpha 1 |
+| Shape | `shape` | Linear, Radial | Linear |
+| Scatter | `scatter` | 0 to 100 % | 0 % |
+| Amount | `amount` | 0 to 100 % | 100 % |
+
+## Stylize
+
+### Drop Shadow (Тень)
+
+In projects: `drop_shadow`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Colour | `color` | a colour | 0, 0, 0, alpha 1 |
+| Opacity | `opacity` | 0 to 100 % | 50 % |
+| Direction | `direction` | any angle | 135° |
+| Distance | `distance` | 0 to 2000 px | 12 px |
+| Softness | `softness` | 0 to 2000 px | 18 px |
+| Shadow Only | `only` | on, off | off |
+
+### Glow (Свечение)
+
+In projects: `glow`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Threshold | `threshold` | 0 to 100 % | 60 % |
+| Radius | `radius` | 0 to 2000 px | 40 px |
+| Intensity | `intensity` | 0 to 1000 % | 100 % |
+| Colours | `colors` | Of the Layer, Chosen | Of the Layer |
+| Colour | `color` | a colour | 1, 0.72, 0.3, alpha 1 |
+| Mode | `mode` | Add, Screen | Add |
+| Glow Only | `only` | on, off | off |
+
 <!-- effects:end -->

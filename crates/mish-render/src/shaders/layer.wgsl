@@ -28,7 +28,7 @@ struct Sample {
 };
 
 struct Samples {
-    s: array<Sample, 64>,
+    s: array<Sample, 128>,
 };
 
 @group(0) @binding(0) var<uniform> lu: LayerU;

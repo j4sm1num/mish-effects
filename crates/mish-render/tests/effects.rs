@@ -642,6 +642,18 @@ fn a_shader_is_changed_while_the_program_runs() {
     std::fs::remove_dir_all(&dir).expect("remove");
 }
 
+/// The end of a length in pixels.
+fn longest(p: &mish_effects::Param) -> Option<f64> {
+    match p.kind {
+        mish_effects::ParamKind::Number {
+            unit: mish_effects::Unit::Pixels,
+            range,
+            ..
+        } => Some(range[1]),
+        _ => None,
+    }
+}
+
 /// Every effect on a picture of 4K that changes with each frame: the budget is 30 frames a
 /// second. Run alone and in release, see docs/BENCH.md.
 #[test]
@@ -650,7 +662,11 @@ fn time_of_effects_in_4k() {
     let Some(mut e) = common::engine() else {
         return;
     };
-    for d in mish_effects::ALL {
+    // The second time with lengths as large as they get.
+    let all = mish_effects::ALL.iter().map(|d| (d, false));
+    let long = |d: &&&mish_effects::Description| d.params.iter().any(|p| longest(p).is_some());
+    let wide = mish_effects::ALL.iter().filter(long).map(|d| (d, true));
+    for (d, widest) in all.chain(wide) {
         let mut b = B::new();
         let c = b.comp(3840, 2160, [0.1; 3]);
         let l = b.solid(c, [0.8, 0.4, 0.2, 1.0], 3840, 2160, [0.0, 0.0]);
@@ -659,7 +675,10 @@ fn time_of_effects_in_4k() {
         let mut values = Vec::new();
         for p in d.params {
             let v = match p.default_value([3840.0, 2160.0]) {
-                Value::Scalar(v) => Value::Scalar(v + 1.0),
+                Value::Scalar(v) => {
+                    let most = longest(p).filter(|_| widest);
+                    Value::Scalar(most.unwrap_or(v + 1.0))
+                }
                 Value::Path(_) => Value::Path(BezierPath {
                     vertices: vec![[0.0, 0.1], [0.4, 0.5], [1.0, 0.9]],
                     in_tangents: vec![[0.0; 2]; 3],
@@ -696,8 +715,11 @@ fn time_of_effects_in_4k() {
         }
         took.sort_by(f64::total_cmp);
         println!(
-            "{}: median {:.1} ms, worst {:.1} ms",
-            d.id, took[30], took[59]
+            "{}{}: median {:.1} ms, worst {:.1} ms",
+            d.id,
+            if widest { ", widest" } else { "" },
+            took[30],
+            took[59]
         );
     }
 }

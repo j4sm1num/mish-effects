@@ -16,13 +16,24 @@ use mish_color::Conversion;
 use mish_core::layer::{LayerKind, MatteMode, props};
 use mish_core::project::{AlphaMode, BitDepth, ItemKind};
 use mish_core::{Comp, Id, Layer, Project, Time};
-use mish_vector::kurbo::{Affine as Map, Rect};
+use mish_vector::kurbo::{Affine as Map, Point, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Largest number of motion blur samples (the shader's array size).
-pub const MAX_SAMPLES: usize = 64;
+pub const MAX_SAMPLES: usize = 128;
+/// A layer reads its source for at most so many samples of all pixels of the frame, unless
+/// the composition asks for more: a graphics card that takes seconds is reset by the system.
+const MOST_READ: f64 = (1u64 << 30) as f64;
+/// Times at which it is looked how far a layer moves while the shutter is open.
+const PROBES: usize = 9;
+/// Layers whose movement is looked at in a frame. What is beyond counts as standing still.
+const MAX_PROBED: usize = 20_000;
+/// A nested composition is drawn at most this many times while the shutter is open.
+const MAX_MOMENTS: usize = 16;
+/// How far, in render pixels, a layer and what is in it both move between those times.
+const MOMENT_STEP: f64 = 2.0;
 /// Nesting deeper than this is refused (validation forbids cycles; this bounds the work).
 pub const MAX_DEPTH: usize = 64;
 /// A frame of more layers than this is refused. Collapsed compositions in each other can
@@ -485,8 +496,62 @@ struct Outer {
     view: [u32; 2],
 }
 
-/// A composition at a time, and the part of it if not all is drawn.
-type Shown = (Id, Time, Option<[u32; 4]>);
+/// How long the shutter is open.
+#[derive(Clone, Copy, Debug)]
+struct Shutter {
+    t: Time,
+    /// Flicks from `t` to where it opens, and from there to where it closes.
+    open: f64,
+    span: f64,
+    /// Samples there are at least.
+    samples: usize,
+}
+
+impl Shutter {
+    /// The middles of `n` equal parts.
+    fn times(&self, n: usize) -> impl Iterator<Item = Time> + '_ {
+        (0..n).map(move |i| {
+            let off = self.open + self.span * (i as f64 + 0.5) / n as f64;
+            Time(self.t.0.saturating_add(off.round() as i64))
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Blur {
+    None,
+    /// Each layer takes as many samples as its movement needs.
+    Shutter(Shutter),
+    /// In a collapsed composition: those of the layer that holds it.
+    Samples(Vec<Outer>),
+}
+
+/// What the layers of a composition are drawn into.
+#[derive(Clone, Debug)]
+struct Frame {
+    /// At the time of the frame, for all that has no motion blur.
+    now: Outer,
+    blur: Blur,
+    /// It is one of several pictures made while the shutter is open.
+    moment: bool,
+}
+
+/// From a layer to render pixels, its opacity, and the time of its composition.
+type Placed = (Affine, f64, Time);
+
+/// Where a layer is.
+struct Motion {
+    /// At the time of the frame.
+    now: Placed,
+    /// While the shutter is open; just `now` without motion blur.
+    all: Vec<Placed>,
+    /// See [`Frame::moment`].
+    moment: bool,
+}
+
+/// A composition at a time, the part of it if not all is drawn, and the part of an
+/// enclosing shutter that it is drawn for, if it has not its own.
+type Shown = (Id, Time, Option<[u32; 4]>, Option<(Time, Time)>);
 
 /// The plan of a nested composition, and how many levels are in it.
 type Planned = (Arc<CompPlan>, usize);
@@ -504,6 +569,10 @@ struct Ctx<'a> {
     /// How far around the composition that is planned its adjustment layers look, in render
     /// pixels.
     reach: Cell<f64>,
+    /// How far the layers of a composition move between two times.
+    moves: RefCell<HashMap<(Id, Time, Time), f64>>,
+    /// Layers whose movement may still be looked at.
+    probes: Cell<usize>,
 }
 
 /// Build the plan of `comp` at composition time `t`.
@@ -525,8 +594,10 @@ pub fn plan(
         deepest: Cell::new(0),
         layers: Cell::new(0),
         reach: Cell::new(0.0),
+        moves: RefCell::default(),
+        probes: Cell::new(MAX_PROBED),
     };
-    plan_comp(&ctx, (comp, t, settings.region), true, 0)
+    plan_comp(&ctx, (comp, t, settings.region, None), true, 0)
 }
 
 fn time_from_seconds(s: f64) -> Time {
@@ -593,7 +664,7 @@ fn nested_comp(ctx: &Ctx<'_>, of: Shown, depth: usize) -> Result<Arc<CompPlan>, 
 
 fn plan_comp(
     ctx: &Ctx<'_>,
-    (id, t, region): Shown,
+    (id, t, region, part): Shown,
     root: bool,
     depth: usize,
 ) -> Result<CompPlan, PlanError> {
@@ -602,7 +673,7 @@ fn plan_comp(
     let size = [comp.settings.width, comp.settings.height];
     let rect = region_pixels(size, region, ctx.settings.downsample);
     let outside = ctx.reach.replace(0.0);
-    let plan = plan_rect(ctx, (id, t), rect, root, depth);
+    let plan = plan_rect(ctx, (id, t, part), rect, root, depth);
     let reach = ctx.reach.replace(outside).ceil();
     let plan = plan?;
     let [_, _, w, h] = region_pixels(size, None, ctx.settings.downsample);
@@ -611,7 +682,7 @@ fn plan_comp(
         return Ok(plan);
     }
     // An adjustment layer looks at what is around the part: draw more, and take the part out.
-    let more = plan_rect(ctx, (id, t), wider, root, depth);
+    let more = plan_rect(ctx, (id, t, part), wider, root, depth);
     ctx.reach.set(outside);
     let mut part = LayerPlan {
         key: 0,
@@ -650,7 +721,7 @@ fn with_margin(rect: [u32; 4], reach: f64, frame: [u32; 2], largest: u32) -> [u3
 /// The part `rect` of a composition: left, top, width and height in render pixels.
 fn plan_rect(
     ctx: &Ctx<'_>,
-    (id, t): (Id, Time),
+    (id, t, part): (Id, Time, Option<(Time, Time)>),
     [left, top, width, height]: [u32; 4],
     root: bool,
     depth: usize,
@@ -671,64 +742,230 @@ fn plan_rect(
     } else {
         [0.0; 4]
     };
-    let times = shutter_times(ctx, comp, t);
-    let outer: Vec<Outer> = times
-        .iter()
-        .map(|&t| Outer {
+    let frame = Frame {
+        now: Outer {
             to_render,
             opacity: 1.0,
             t,
             origin: [left, top],
             view: [width, height],
-        })
-        .collect();
-    let ops = plan_layers(ctx, comp, &outer, depth)?;
+        },
+        blur: shutter_of(ctx, comp, t, part).map_or(Blur::None, Blur::Shutter),
+        moment: part.is_some(),
+    };
+    let ops = plan_layers(ctx, comp, &frame, depth)?;
     Ok(ctx.comp(id, [width, height], background, ops))
 }
 
-/// Sample times of the shutter around `t`; just `t` without motion blur.
-fn shutter_times(ctx: &Ctx<'_>, comp: &Comp, t: Time) -> Vec<Time> {
+/// The shutter of a composition around `t`, or the `part` of one that encloses it. None
+/// without motion blur.
+fn shutter_of(ctx: &Ctx<'_>, comp: &Comp, t: Time, part: Option<(Time, Time)>) -> Option<Shutter> {
     let mb = comp.settings.motion_blur;
-    if !(ctx.settings.motion_blur && mb.enabled) || mb.shutter_angle <= 0.0 {
-        return vec![t];
+    if !(ctx.settings.motion_blur && mb.enabled) {
+        return None;
+    }
+    if let Some((from, to)) = part {
+        return Some(Shutter {
+            t: from,
+            open: 0.0,
+            span: to.0 as f64 - from.0 as f64,
+            samples: 1,
+        });
+    }
+    if mb.shutter_angle <= 0.0 {
+        return None;
     }
     let rate = comp.settings.frame_rate;
     let frame = f64::from(rate.num()) / f64::from(rate.den());
     let flicks_per_frame = mish_core::time::FLICKS_PER_SECOND as f64 / frame;
-    let n = (mb.samples as usize).clamp(2, MAX_SAMPLES);
-    let open = mb.shutter_phase / 360.0 * flicks_per_frame;
-    let span = mb.shutter_angle / 360.0 * flicks_per_frame;
-    (0..n)
-        .map(|i| {
-            let off = open + span * (i as f64 + 0.5) / n as f64;
-            Time(t.0.saturating_add(off.round() as i64))
-        })
-        .collect()
+    Some(Shutter {
+        t,
+        open: mb.shutter_phase / 360.0 * flicks_per_frame,
+        span: mb.shutter_angle / 360.0 * flicks_per_frame,
+        samples: (mb.samples as usize).clamp(2, MAX_SAMPLES),
+    })
+}
+
+/// The layers of a composition that are drawn at `t`, the lowest first.
+fn drawn_layers<'a>(
+    ctx: &'a Ctx<'_>,
+    comp: &'a Comp,
+    t: Time,
+) -> impl Iterator<Item = (Id, &'a Layer)> {
+    let any_solo = comp.layers.values().any(|l| l.switches.solo);
+    let ids: Vec<Id> = comp.layers_in_order().map(|(id, _)| id).collect();
+    let all = ids.into_iter().rev();
+    let all = all.filter_map(|id| comp.layers.get(&id).map(|l| (id, l)));
+    all.filter(move |(_, l)| {
+        l.switches.visible
+            && (!any_solo || l.switches.solo)
+            && (!l.switches.guide || ctx.settings.guides)
+            && is_active(l, t)
+    })
+}
+
+/// A layer's map, opacity and time in what encloses its composition.
+fn placed(comp: &Comp, id: Id, layer: &Layer, o: &Outer) -> Placed {
+    let m = compose(&o.to_render, &affine_of(&world_matrix(comp, id, o.t)));
+    let opacity = (transform_at(layer, layer_time(layer, o.t)).opacity / 100.0).clamp(0.0, 1.0);
+    (m, opacity * o.opacity, o.t)
+}
+
+/// What encloses the layers of a collapsed composition.
+fn within(layer: &Layer, (m, opacity, t): &Placed, stretch: f64, o: &Outer) -> Outer {
+    Outer {
+        to_render: compose(m, &scale_affine_xy(stretch, 1.0)),
+        opacity: *opacity,
+        t: time_from_seconds(source_seconds(layer, *t)),
+        ..*o
+    }
+}
+
+/// How far, in render pixels, the corners of what is in sight of `area` go on these maps.
+fn way(maps: &[Placed], area: Rect, view: [u32; 2]) -> f64 {
+    let maps: Vec<Map> = maps.iter().map(|(m, _, _)| map_of(m)).collect();
+    let place = Place {
+        to_render: maps,
+        view: view.map(f64::from),
+    };
+    let Some(seen) = place.seen().map(|s| s.intersect(area)) else {
+        return 0.0;
+    };
+    if !(seen.width() > 0.0 && seen.height() > 0.0) {
+        return 0.0;
+    }
+    let corners = [
+        (seen.x0, seen.y0),
+        (seen.x1, seen.y0),
+        (seen.x0, seen.y1),
+        (seen.x1, seen.y1),
+    ];
+    let each = corners.map(|c| {
+        let at: Vec<_> = place
+            .to_render
+            .iter()
+            .map(|m| *m * Point::from(c))
+            .collect();
+        at.windows(2).map(|p| p[0].distance(p[1])).sum::<f64>()
+    });
+    let far = each.into_iter().fold(0.0, f64::max);
+    if far.is_finite() { far } else { 0.0 }
+}
+
+/// How far a layer with motion blur moves over `probes`, in render pixels.
+fn layer_way(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, probes: &[Outer]) -> f64 {
+    let left = ctx.probes.get();
+    if left == 0 {
+        return 0.0;
+    }
+    ctx.probes.set(left - 1);
+    let maps: Vec<Placed> = probes.iter().map(|o| placed(comp, id, layer, o)).collect();
+    let middle = &probes[probes.len() / 2];
+    let par = comp.settings.pixel_ratio();
+    let aspect = aspect_of(ctx, layer, par);
+    if let (LayerKind::Comp { item }, true) = (&layer.kind, layer.switches.collapse) {
+        let Some(nested) = ctx.project.comp(*item) else {
+            return 0.0;
+        };
+        let inner = maps.iter().zip(probes);
+        let inner: Vec<Outer> = inner.map(|(p, o)| within(layer, p, aspect, o)).collect();
+        let all = drawn_layers(ctx, nested, inner[inner.len() / 2].t);
+        let all = all.filter(|(_, l)| l.switches.motion_blur);
+        return all
+            .map(|(id, l)| layer_way(ctx, nested, id, l, &inner))
+            .fold(0.0, f64::max);
+    }
+    let area = area_of_layer(ctx, layer, layer_time(layer, middle.t), aspect);
+    let s = &comp.settings;
+    let area = area.unwrap_or(Rect::new(0.0, 0.0, s.width.into(), s.height.into()));
+    // From the first probe to the last is a little less than from open to closed.
+    let all = PROBES as f64 / (PROBES - 1) as f64;
+    way(&maps, area, middle.view) * all
+}
+
+/// How far the layers of a composition with motion blur move in it, in render pixels.
+fn comp_way(ctx: &Ctx<'_>, id: Id, from: Time, to: Time) -> f64 {
+    let Some(comp) = ctx.project.comp(id) else {
+        return 0.0;
+    };
+    let key = (id, from, to);
+    if let Some(known) = ctx.moves.borrow().get(&key) {
+        return *known;
+    }
+    let t = Time((from.0 / 2).saturating_add(to.0 / 2));
+    let mut far = 0.0f64;
+    if from != to
+        && let Some(shutter) = shutter_of(ctx, comp, t, Some((from, to)))
+    {
+        let f = f64::from(ctx.settings.downsample);
+        let size = [comp.settings.width, comp.settings.height];
+        let [_, _, w, h] = region_pixels(size, None, ctx.settings.downsample);
+        let probes: Vec<Outer> = shutter
+            .times(PROBES)
+            .map(|t| Outer {
+                to_render: scale_affine_xy(1.0 / f, 1.0 / f),
+                opacity: 1.0,
+                t,
+                origin: [0, 0],
+                view: [w, h],
+            })
+            .collect();
+        for (id, l) in drawn_layers(ctx, comp, t).filter(|(_, l)| l.switches.motion_blur) {
+            far = far.max(layer_way(ctx, comp, id, l, &probes));
+            if let (LayerKind::Comp { item }, false) = (&l.kind, l.switches.collapse)
+                && ctx.probes.get() > 0
+            {
+                let [from, to] = [from, to].map(|t| time_from_seconds(source_seconds(l, t)));
+                far = far.max(comp_way(ctx, *item, from, to));
+            }
+        }
+    }
+    ctx.moves.borrow_mut().insert(key, far);
+    far
+}
+
+/// Where a layer is while the shutter is open: more samples the farther it goes, one for
+/// each pixel if it can be.
+fn motion_of(ctx: &Ctx<'_>, comp: &Comp, id: Id, layer: &Layer, frame: &Frame) -> Motion {
+    let at = |o: &Outer| placed(comp, id, layer, o);
+    let now = at(&frame.now);
+    let all = match &frame.blur {
+        _ if !layer.switches.motion_blur => vec![now],
+        Blur::None => vec![now],
+        Blur::Samples(all) => all.iter().map(at).collect(),
+        Blur::Shutter(s) => {
+            let on = |n| s.times(n).map(|t| Outer { t, ..frame.now });
+            let probes: Vec<Outer> = on(PROBES).collect();
+            let far = layer_way(ctx, comp, id, layer, &probes);
+            let [w, h] = frame.now.view.map(f64::from);
+            let most = (MOST_READ / (w * h)).min(MAX_SAMPLES as f64);
+            let n = (far.ceil().min(most) as usize).max(s.samples);
+            on(n).map(|o| at(&o)).collect()
+        }
+    };
+    let mut m = Motion {
+        now,
+        all,
+        moment: frame.moment,
+    };
+    // One that stands still is read once. What is in a collapsed composition may still move.
+    let collapsed = layer.switches.collapse && matches!(layer.kind, LayerKind::Comp { .. });
+    let (map, opacity, _) = m.all[0];
+    if !collapsed && m.all.iter().all(|p| p.0 == map && p.1 == opacity) {
+        m.all = vec![(map, opacity, now.2)];
+    }
+    m
 }
 
 fn plan_layers(
     ctx: &Ctx<'_>,
     comp: &Comp,
-    outer: &[Outer],
+    frame: &Frame,
     depth: usize,
 ) -> Result<Vec<LayerPlan>, PlanError> {
-    let center = outer[outer.len() / 2].t;
-    let any_solo = comp.layers.values().any(|l| l.switches.solo);
     let mut ops = Vec::new();
-    // Bottom to top.
-    let ids: Vec<Id> = comp.layers_in_order().map(|(id, _)| id).collect();
-    for id in ids.into_iter().rev() {
-        let Some(layer) = comp.layers.get(&id) else {
-            continue;
-        };
-        if !layer.switches.visible
-            || (any_solo && !layer.switches.solo)
-            || (layer.switches.guide && !ctx.settings.guides)
-            || !is_active(layer, center)
-        {
-            continue;
-        }
-        for mut op in plan_layer(ctx, comp, id, layer, outer, depth)? {
+    for (id, layer) in drawn_layers(ctx, comp, frame.now.t) {
+        for mut op in plan_layer(ctx, comp, id, layer, frame, depth)? {
             op.row = id;
             ops.push(op);
         }
@@ -743,7 +980,7 @@ fn plan_layer(
     comp: &Comp,
     id: Id,
     layer: &Layer,
-    outer: &[Outer],
+    frame: &Frame,
     depth: usize,
 ) -> Result<Vec<LayerPlan>, PlanError> {
     // Collapsed compositions and chains of mattes come here without a `plan_comp`.
@@ -753,31 +990,16 @@ fn plan_layer(
         return Err(PlanError::TooManyLayers);
     }
     let f = f64::from(ctx.settings.downsample);
-    // Inherit the enclosing samples, or pick this layer's own.
-    let outer: Vec<Outer> = if outer.len() > 1 && !layer.switches.motion_blur {
-        vec![outer[outer.len() / 2]]
-    } else {
-        outer.to_vec()
-    };
-    // Layer space to render pixels, opacity and source time for each sample.
-    let per: Vec<(Affine, f64, Time)> = outer
-        .iter()
-        .map(|o| {
-            let m = compose(&o.to_render, &affine_of(&world_matrix(comp, id, o.t)));
-            let opacity =
-                (transform_at(layer, layer_time(layer, o.t)).opacity / 100.0).clamp(0.0, 1.0);
-            (m, opacity * o.opacity, o.t)
-        })
-        .collect();
+    let per = motion_of(ctx, comp, id, layer, frame);
 
     let mut blend = BlendParams::new(layer.blend_mode);
     blend.preserve_transparency = layer.preserve_transparency;
     blend.clamp = ctx.depth != Depth::ThirtyTwo;
     blend.quantize8 = ctx.depth == Depth::Eight;
     blend.seed = id.0 as u32;
-    blend.origin = outer[0].origin;
+    blend.origin = frame.now.origin;
     if layer.blend_mode == BlendMode::DancingDissolve {
-        let frame = comp.settings.frame_rate.time_to_frame(per[per.len() / 2].2);
+        let frame = comp.settings.frame_rate.time_to_frame(per.now.2);
         blend.seed ^= (frame as u32).wrapping_mul(0x2545_F491);
     }
     let matte = match layer.track_matte {
@@ -785,9 +1007,9 @@ fn plan_layer(
             blend.matte = Some(m.mode);
             match comp.layers.get(&m.layer) {
                 // The matte layer is drawn even when its own video is off, but only from
-                // its in point to its out point.
-                Some(ml) if is_active(ml, outer[outer.len() / 2].t) => {
-                    let mut plans = plan_layer(ctx, comp, m.layer, ml, &outer, depth + 1)?;
+                // its in point to its out point. It has motion blur by its own switch.
+                Some(ml) if is_active(ml, frame.now.t) => {
+                    let mut plans = plan_layer(ctx, comp, m.layer, ml, frame, depth + 1)?;
                     match plans.len() {
                         0 | 1 => plans.pop(),
                         // A collapsed composition: its layers together are the matte.
@@ -820,7 +1042,7 @@ fn plan_layer(
                     depth,
                     f,
                     par,
-                    outer[0].view,
+                    frame.now.view,
                 )
             }
             _ => Ok(Vec::new()),
@@ -837,12 +1059,12 @@ fn plan_layer(
         depth,
         f,
         par,
-        outer[0].view,
+        frame.now.view,
     )
 }
 
 /// The samples of a picture whose pixels are `scale` large in the layer.
-fn samples_of(per: &[(Affine, f64, Time)], scale: [f64; 2]) -> Vec<Sample> {
+fn samples_of(per: &[Placed], scale: [f64; 2]) -> Vec<Sample> {
     per.iter()
         .filter_map(|(m, opacity, _)| {
             // Render pixels to source texels.
@@ -888,7 +1110,7 @@ fn plan_tiled(
     let mut pieces = Vec::new();
     for p in window.pieces(crate::engine::piece_side(largest)) {
         let part = p.from.map(|v| v * ctx.settings.downsample);
-        let plan = nested_comp(ctx, (id, t, Some(part)), depth)?;
+        let plan = nested_comp(ctx, (id, t, Some(part), None), depth)?;
         k.u64(plan.key);
         pieces.push((p, plan));
     }
@@ -974,7 +1196,7 @@ fn plan_with_effects(
     ctx: &Ctx<'_>,
     id: Id,
     layer: &Layer,
-    per: &[(Affine, f64, Time)],
+    per: &Motion,
     out: (BlendParams, &Option<Box<LayerPlan>>),
     depth: usize,
     (f, comp_par): (f64, f64),
@@ -984,7 +1206,7 @@ fn plan_with_effects(
         return Ok(None);
     }
     let (blend, matte) = out;
-    let (_, _, center) = per[per.len() / 2];
+    let center = per.now.2;
     let tau = layer_time(layer, center);
     let aspect = aspect_of(ctx, layer, comp_par);
     let area = area_of_layer(ctx, layer, tau, aspect);
@@ -995,13 +1217,13 @@ fn plan_with_effects(
     let largest = ctx.settings.largest;
     let corner = corner_of(&blend);
     let place = Place {
-        to_render: per.iter().map(|(m, _, _)| map_of(m)).collect(),
+        to_render: per.all.iter().map(|(m, _, _)| map_of(m)).collect(),
         view: view.map(f64::from),
     };
     let collapsed = layer.switches.collapse && matches!(layer.kind, LayerKind::Comp { .. });
     let chain = if collapsed {
         // Its layers are drawn at the size they have in the frame, and so are the effects.
-        let map = compose(&moved(corner.map(|v| v as f64)), &per[per.len() / 2].0);
+        let map = compose(&moved(corner.map(|v| v as f64)), &per.now.0);
         let [x, y] = corner;
         let seen = [x, y, x + i64::from(view[0]), y + i64::from(view[1])];
         Chain::new(
@@ -1020,7 +1242,7 @@ fn plan_with_effects(
             return Ok(Some(Vec::new()));
         };
         // And what the filter reads around it.
-        let samples = samples_of(per, scale.map(|s| 1.0 / s));
+        let samples = samples_of(&per.all, scale.map(|s| 1.0 / s));
         let coarsest = samples.iter().map(|s| s.lod).fold(0.0, f64::max);
         let around = 4.0 * (coarsest.ceil() + 1.0).exp2();
         let seen = seen.inflate(around / scale[0], around / scale[1]);
@@ -1042,14 +1264,22 @@ fn plan_with_effects(
     // The layer alone, on the picture for the first effect.
     let (from, to) = (chain.from(), chain.to());
     let start = [from[0], from[1]];
-    let inner: Vec<_> = if collapsed {
+    let inner = if collapsed {
         let m = moved([0, 1].map(|i| (corner[i] - start[i]) as f64));
-        per.iter()
-            .map(|(p, o, t)| (compose(&m, p), *o, *t))
-            .collect()
+        let to = |(p, o, t): &Placed| (compose(&m, p), *o, *t);
+        Motion {
+            now: to(&per.now),
+            all: per.all.iter().map(to).collect(),
+            moment: per.moment,
+        }
     } else {
         let m = moved(start.map(|v| -(v as f64)));
-        vec![(compose(&m, &chain.map), 1.0, center)]
+        let now = (compose(&m, &chain.map), 1.0, center);
+        Motion {
+            now,
+            all: vec![now],
+            moment: per.moment,
+        }
     };
     let size = effects::size_of(from);
     let plain = ctx.plain(start.map(|v| v as i32 as u32));
@@ -1060,7 +1290,7 @@ fn plan_with_effects(
         in_place(to, corner)
     } else {
         let [sx, _, _, _, sy, _] = chain.map;
-        let mut all = samples_of(per, [1.0 / sx, 1.0 / sy]);
+        let mut all = samples_of(&per.all, [1.0 / sx, 1.0 / sy]);
         for s in &mut all {
             s.inv[2] -= to[0] as f64;
             s.inv[5] -= to[1] as f64;
@@ -1092,7 +1322,7 @@ fn plan_layer_body(
     ctx: &Ctx<'_>,
     id: Id,
     layer: &Layer,
-    per: &[(Affine, f64, Time)],
+    per: &Motion,
     blend: BlendParams,
     matte: Option<Box<LayerPlan>>,
     depth: usize,
@@ -1111,12 +1341,12 @@ fn plan_layer_body(
 fn plan_adjustment(
     ctx: &Ctx<'_>,
     layer: &Layer,
-    per: &[(Affine, f64, Time)],
+    per: &Motion,
     corner: [i64; 2],
     area: Option<Rect>,
     view: [u32; 2],
 ) -> Option<Box<EffectsPlan>> {
-    let (m, _, center) = &per[per.len() / 2];
+    let (m, _, center) = &per.now;
     let values = effects_of(ctx, layer, layer_time(layer, *center), area);
     if values.is_empty() {
         return None;
@@ -1130,13 +1360,133 @@ fn plan_adjustment(
     Some(Box::new(chain.plan(None, frame)))
 }
 
+/// A nested composition that moves while things move in it, drawn at several times while the
+/// shutter is open: two movements against each other cancel out, which two blurs one after
+/// the other would not. `None` if either stands still, for then those are the same.
+///
+/// The parts are added up in 32 bits, whatever the depth of the project is.
+fn plan_moments(
+    ctx: &Ctx<'_>,
+    (id, layer): (Id, &Layer),
+    per: &Motion,
+    (blend, matte): (BlendParams, &Option<Box<LayerPlan>>),
+    depth: usize,
+    (f, comp_par): (f64, f64),
+    view: [u32; 2],
+) -> Result<Option<LayerPlan>, PlanError> {
+    let LayerKind::Comp { item } = &layer.kind else {
+        return Ok(None);
+    };
+    let n = per.all.len();
+    // Pictures within pictures would multiply.
+    if n < 2 || per.moment || layer.switches.collapse || layer.switches.adjustment {
+        return Ok(None);
+    }
+    let nested = ctx.project.comp(*item).ok_or(PlanError::NoComp(*item))?;
+    let s = &nested.settings;
+    let [_, _, w, h] = region_pixels([s.width, s.height], None, ctx.settings.downsample);
+    // TODO: one larger than a texture is still drawn at the time of the frame alone.
+    if w.max(h) > ctx.settings.largest {
+        return Ok(None);
+    }
+    let aspect = s.pixel_ratio() / comp_par;
+    let area = Rect::new(0.0, 0.0, f64::from(s.width) * aspect, f64::from(s.height));
+    let (first, last) = (per.all[0].2.0 as f64, per.all[n - 1].2.0 as f64);
+    let step = (last - first) / (n - 1) as f64;
+    // The time in the composition where sample `i` begins.
+    let begin = |i: usize| {
+        let t = Time((first + step * (i as f64 - 0.5)).round() as i64);
+        time_from_seconds(source_seconds(layer, t))
+    };
+    let far = way(&per.all, area, view);
+    if far < MOMENT_STEP {
+        return Ok(None);
+    }
+    let far = far.min(comp_way(ctx, *item, begin(0), begin(n)));
+    let count = ((far / MOMENT_STEP).ceil() as usize)
+        .min(MAX_MOMENTS)
+        .min(n);
+    if count < 2 {
+        return Ok(None);
+    }
+    let place = Place {
+        to_render: per.all.iter().map(|(m, _, _)| map_of(m)).collect(),
+        view: view.map(f64::from),
+    };
+    let masks = if layer.masks.is_empty() {
+        None
+    } else {
+        let to_layer = Map::scale_non_uniform(f * aspect, f);
+        let tau = layer_time(layer, per.now.2);
+        vector::plan_masks(layer, tau, &place, Some(area), Some(to_layer)).map(Box::new)
+    };
+    let t = time_from_seconds(source_seconds(layer, per.now.2));
+    let mut ops = Vec::new();
+    for i in 0..count {
+        let (from, to) = (n * i / count, n * (i + 1) / count);
+        let mut samples = samples_of(&per.all[from..to], [f * aspect, f]);
+        for s in &mut samples {
+            s.opacity *= (to - from) as f64 / n as f64;
+        }
+        if samples.iter().all(|s| s.opacity <= 0.0) {
+            continue;
+        }
+        let part = Some((begin(from), begin(to)));
+        let mut op = LayerPlan {
+            key: 0,
+            layer: id,
+            row: id,
+            source: SourcePlan::Comp(nested_comp(ctx, (*item, t, None, part), depth + 1)?),
+            samples,
+            masks: masks.clone(),
+            adjustment: false,
+            effects: None,
+            blend: BlendParams {
+                origin: blend.origin,
+                ..BlendParams::new(BlendMode::AlphaAdd)
+            },
+            matte: None,
+        };
+        op.blend.clamp = false;
+        op.blend.quantize8 = false;
+        op.rekey();
+        ops.push(op);
+    }
+    let mut k = Key::new();
+    k.str("moments");
+    k.u64(view[0].into());
+    k.u64(view[1].into());
+    for op in &ops {
+        k.u64(op.key);
+    }
+    let sum = CompPlan::new(k.finish(), id, view, [0.0; 4], ops, Depth::ThirtyTwo);
+    let mut p = LayerPlan {
+        key: 0,
+        layer: id,
+        row: id,
+        source: SourcePlan::Comp(Arc::new(sum)),
+        samples: vec![Sample {
+            inv: AFFINE_ID,
+            opacity: 1.0,
+            lod: 0.0,
+        }],
+        masks: None,
+        adjustment: false,
+        effects: None,
+        blend,
+        matte: matte.clone(),
+    };
+    p.rekey();
+    Ok(Some(p))
+}
+
 /// The plan of a layer without its effects.
 #[allow(clippy::too_many_arguments)]
 fn plan_layer_alone(
     ctx: &Ctx<'_>,
     id: Id,
     layer: &Layer,
-    per: &[(Affine, f64, Time)],
+    per: &Motion,
     blend: BlendParams,
     matte: Option<Box<LayerPlan>>,
     depth: usize,
@@ -1144,11 +1494,15 @@ fn plan_layer_alone(
     comp_par: f64,
     view: [u32; 2],
 ) -> Result<Vec<LayerPlan>, PlanError> {
-    let center = per[per.len() / 2].2;
+    let out = (blend, &matte);
+    if let Some(p) = plan_moments(ctx, (id, layer), per, out, depth, (f, comp_par), view)? {
+        return Ok(vec![p]);
+    }
+    let center = per.now.2;
     // Horizontal stretch of source pixels in composition pixels (pixel aspect ratios).
     let mut aspect = 1.0;
     let place = Place {
-        to_render: per.iter().map(|(m, _, _)| map_of(m)).collect(),
+        to_render: per.all.iter().map(|(m, _, _)| map_of(m)).collect(),
         view: view.map(f64::from),
     };
     // The maps of shapes come with their picture.
@@ -1182,16 +1536,19 @@ fn plan_layer_alone(
             let nested = ctx.project.comp(*item).ok_or(PlanError::NoComp(*item))?;
             let stretch = nested.settings.pixel_ratio() / comp_par;
             if layer.switches.collapse {
-                let inner: Vec<Outer> = per
-                    .iter()
-                    .map(|(m, o, t)| Outer {
-                        to_render: compose(m, &scale_affine_xy(stretch, 1.0)),
-                        opacity: *o,
-                        t: time_from_seconds(source_seconds(layer, *t)),
-                        origin: blend.origin,
-                        view,
-                    })
-                    .collect();
+                let to = Outer {
+                    to_render: AFFINE_ID,
+                    opacity: 1.0,
+                    t: center,
+                    origin: blend.origin,
+                    view,
+                };
+                let all = per.all.iter().map(|p| within(layer, p, stretch, &to));
+                let inner = Frame {
+                    now: within(layer, &per.now, stretch, &to),
+                    blur: Blur::Samples(all.collect()),
+                    moment: per.moment,
+                };
                 let children = plan_layers(ctx, nested, &inner, depth + 1)?;
                 if simple {
                     // Children blend straight into this composition.
@@ -1207,9 +1564,9 @@ fn plan_layer_alone(
                 let [_, _, w, h] =
                     region_pixels([s.width, s.height], None, ctx.settings.downsample);
                 let source = if w.max(h) <= ctx.settings.largest {
-                    SourcePlan::Comp(nested_comp(ctx, (*item, t, None), depth + 1)?)
+                    SourcePlan::Comp(nested_comp(ctx, (*item, t, None, None), depth + 1)?)
                 } else {
-                    let samples = samples_of(per, [f * aspect, f]);
+                    let samples = samples_of(&per.all, [f * aspect, f]);
                     match plan_tiled(ctx, (*item, t), [w, h], &samples, view, depth + 1)? {
                         Some(p) => SourcePlan::Tiled(Box::new(p)),
                         // Out of sight, but a matte or an adjustment still counts.
@@ -1272,6 +1629,7 @@ fn plan_layer_alone(
             // The largest scale any sample draws the layer at, in render pixels per
             // layer pixel.
             let largest = per
+                .all
                 .iter()
                 .map(|(m, _, _)| m[0].hypot(m[3]).max(m[1].hypot(m[4])))
                 .fold(0.0f64, f64::max);
@@ -1318,7 +1676,7 @@ fn plan_layer_alone(
         vector::plan_masks(layer, tau, &place, area, to_layer).map(Box::new)
     };
     let samples: Vec<Sample> = if let Some((_, maps)) = &own_maps {
-        let each = maps.iter().zip(per);
+        let each = maps.iter().zip(&per.all);
         each.filter(|(m, _)| m.is_finite())
             .map(|(m, (_, opacity, _))| Sample {
                 inv: affine_from(*m),
@@ -1328,16 +1686,13 @@ fn plan_layer_alone(
             .collect()
     } else if src_scale == 0.0 {
         // A group is already in render pixels.
-        per.iter()
-            .take(1)
-            .map(|_| Sample {
-                inv: AFFINE_ID,
-                opacity: 1.0,
-                lod: 0.0,
-            })
-            .collect()
+        vec![Sample {
+            inv: AFFINE_ID,
+            opacity: 1.0,
+            lod: 0.0,
+        }]
     } else {
-        samples_of(per, [src_scale * aspect, src_scale])
+        samples_of(&per.all, [src_scale * aspect, src_scale])
     };
     if samples.is_empty() || samples.iter().all(|s| s.opacity <= 0.0) && !layer.switches.adjustment
     {

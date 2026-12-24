@@ -9,8 +9,11 @@
 //! `mish-app/i18n/{en,ru}/effects.ftl`, and a test against its formula or a reference image.
 #![forbid(unsafe_code)]
 
+mod blur;
 mod color;
 mod curve;
+mod generate;
+mod light;
 mod live;
 #[cfg(any(test, feature = "probe"))]
 mod probe;
@@ -39,6 +42,11 @@ pub static ALL: &[&Description] = &[
     &color::PHOTO_FILTER,
     &tint::TINT,
     &color::TRITONE,
+    &generate::FILL,
+    &generate::FOUR_COLORS,
+    &generate::GRADIENT,
+    &light::DROP_SHADOW,
+    &light::GLOW,
 ];
 
 /// The description of the effect that a project calls `kind`.
@@ -237,7 +245,8 @@ pub enum Input {
 pub struct Pass {
     /// The function of the shader.
     pub entry: &'static str,
-    /// What it reads, [`INPUTS`] at most: `texel0`, `at0` for the first and so on.
+    /// What it reads, [`INPUTS`] at most: `texel0`, `at0` for the first and so on, `soft0` for
+    /// one that is smaller, so that its pixels do not show.
     pub inputs: Vec<Input>,
     /// Its picture is this many times smaller each way: 1, 2, 4, 8 or 16. The last one must
     /// have 1.

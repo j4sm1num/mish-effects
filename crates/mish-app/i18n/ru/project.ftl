@@ -44,7 +44,7 @@ comp-blur = Размытие движения
 comp-blur-on = Размывать слои, у которых оно включено
 comp-blur-angle = Угол затвора
 comp-blur-phase = Фаза затвора
-comp-blur-samples = Сэмплы
+comp-blur-samples = Сэмплов, не меньше
 
 project-settings-title = Настройки проекта
 project-depth = Глубина цвета

@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! A soft blur for effects that need one: a bell curve of any width, on a picture that is made
+//! smaller first where nobody can tell.
+
+use crate::{Area, Input, Pass, grown};
+
+/// Its deviation is this part of the radius: at the radius it ends.
+const DEVIATION: f64 = 1.0 / 3.0;
+
+/// How many times smaller the picture is made. What is left of the bell is wide enough for
+/// its shape, and for the pixels not to show when it is made large again.
+fn shrink(radius: [f64; 2]) -> u32 {
+    let wide = radius[0].min(radius[1]) * DEVIATION;
+    let fits = [16, 8, 4, 2]
+        .into_iter()
+        .find(|s| wide >= 4.0 * f64::from(*s));
+    fits.unwrap_or(1)
+}
+
+/// The passes that blur `input`, and what the last of them made. `made` is how many passes
+/// the effect has before them. The result is to be read with `soft..`, for it may be smaller.
+/// The radius is how far a pixel reaches across and down.
+pub fn passes(input: Input, made: usize, radius: [f64; 2]) -> (Vec<Pass>, Input) {
+    let mut all: Vec<Pass> = Vec::new();
+    let mut from = input;
+    if radius.iter().all(|r| *r <= 0.0) {
+        return (all, from);
+    }
+    let small = shrink(radius);
+    let mut add = |all: &mut Vec<Pass>, p: Pass| {
+        all.push(Pass {
+            inputs: vec![from],
+            ..p
+        });
+        from = Input::Pass(made + all.len() - 1);
+    };
+    let mut size = 2;
+    while size <= small {
+        let half = Pass {
+            shrink: size,
+            ..Pass::new("fs_half")
+        };
+        add(&mut all, half);
+        size *= 2;
+    }
+    let s = f64::from(small);
+    // Making it smaller and large again blurs a little too.
+    let known = if small > 1 {
+        (s * s - 1.0) / 12.0 + s * s / 3.0
+    } else {
+        0.0
+    };
+    for (dir, r) in [([1.0, 0.0], radius[0]), ([0.0, 1.0], radius[1])] {
+        let wide = r.max(0.0) * DEVIATION;
+        let wide = (wide * wide - known).max(0.0).sqrt() / s;
+        let bell = Pass {
+            shrink: small,
+            numbers: [dir[0], dir[1], wide as f32, 0.0],
+            work: 2.0 * (6.0 * wide).min(96.0) + 1.0,
+            ..Pass::new("fs_bell")
+        };
+        add(&mut all, bell);
+    }
+    (all, from)
+}
+
+/// What a picture that fills `area` fills when it is blurred, and what is needed of it for
+/// `area`.
+pub fn around(area: Area, radius: [f64; 2]) -> Area {
+    // The filter that makes it large again reads two pixels farther.
+    let more = 3.0 * f64::from(shrink(radius));
+    grown(area, radius.map(|r| r.max(0.0) + more))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_blur_works_on_a_small_picture() {
+        for (radius, small, passes_there) in
+            [(0.0, 1, 0), (20.0, 1, 2), (24.0, 2, 3), (900.0, 16, 6)]
+        {
+            let (all, last) = passes(Input::Source, 1, [radius; 2]);
+            assert_eq!(all.len(), passes_there, "{radius}");
+            let Some(end) = all.last() else {
+                assert_eq!(last, Input::Source);
+                continue;
+            };
+            assert_eq!((end.shrink, last), (small, Input::Pass(passes_there)));
+            assert_eq!(all[0].inputs, [Input::Source]);
+            assert!(
+                all[1..]
+                    .iter()
+                    .zip(1..)
+                    .all(|(p, i)| p.inputs == [Input::Pass(i)])
+            );
+        }
+    }
+}

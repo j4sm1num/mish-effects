@@ -117,3 +117,52 @@ effect-tritone-shadows = Shadows
 effect-tritone-middle = Midtones
 effect-tritone-highlights = Highlights
 effect-tritone-amount = Amount
+
+effect-fill = Fill
+effect-fill-color = Colour
+effect-fill-amount = Amount
+
+effect-four_colors = Four-Colour Gradient
+effect-four_colors-point_1 = Point 1
+effect-four_colors-color_1 = Colour 1
+effect-four_colors-point_2 = Point 2
+effect-four_colors-color_2 = Colour 2
+effect-four_colors-point_3 = Point 3
+effect-four_colors-color_3 = Colour 3
+effect-four_colors-point_4 = Point 4
+effect-four_colors-color_4 = Colour 4
+effect-four_colors-softness = Softness
+effect-four_colors-scatter = Scatter
+effect-four_colors-amount = Amount
+
+effect-gradient = Gradient
+effect-gradient-start = Start
+effect-gradient-start_color = Start Colour
+effect-gradient-end = End
+effect-gradient-end_color = End Colour
+effect-gradient-shape = Shape
+effect-gradient-shape-linear = Linear
+effect-gradient-shape-radial = Radial
+effect-gradient-scatter = Scatter
+effect-gradient-amount = Amount
+
+effect-drop_shadow = Drop Shadow
+effect-drop_shadow-color = Colour
+effect-drop_shadow-opacity = Opacity
+effect-drop_shadow-direction = Direction
+effect-drop_shadow-distance = Distance
+effect-drop_shadow-softness = Softness
+effect-drop_shadow-only = Shadow Only
+
+effect-glow = Glow
+effect-glow-threshold = Threshold
+effect-glow-radius = Radius
+effect-glow-intensity = Intensity
+effect-glow-colors = Colours
+effect-glow-colors-own = Of the Layer
+effect-glow-colors-chosen = Chosen
+effect-glow-color = Colour
+effect-glow-mode = Mode
+effect-glow-mode-add = Add
+effect-glow-mode-screen = Screen
+effect-glow-only = Glow Only
