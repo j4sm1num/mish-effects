@@ -2635,6 +2635,7 @@ dependencies = [
  "mish-audio",
  "mish-color",
  "mish-core",
+ "mish-effects",
  "mish-export",
  "mish-gpu",
  "mish-media",
@@ -2707,6 +2708,10 @@ dependencies = [
 [[package]]
 name = "mish-effects"
 version = "0.0.0"
+dependencies = [
+ "mish-core",
+ "wgpu",
+]
 
 [[package]]
 name = "mish-export"

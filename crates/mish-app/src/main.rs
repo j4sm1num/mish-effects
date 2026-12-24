@@ -19,6 +19,8 @@ mod cache_settings;
 mod colour;
 mod dialogs;
 mod drawing;
+#[cfg(test)]
+mod effect_docs;
 mod fields;
 mod files;
 mod focus;

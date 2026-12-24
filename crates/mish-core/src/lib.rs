@@ -7,6 +7,7 @@
 
 pub mod command;
 pub mod drawing;
+pub mod effect;
 pub mod frames;
 pub mod history;
 pub mod layer;

@@ -3,6 +3,7 @@
 
 use crate::Id;
 use crate::drawing::{Mask, Shape};
+use crate::effect::Effect;
 use crate::property::{PropGroup, Property, path};
 use crate::time::Time;
 use crate::value::Value;
@@ -321,6 +322,8 @@ pub mod props {
     pub const TIME_REMAP: &str = "time_remap";
     /// The group of a layer's masks, each a group named by its id.
     pub const MASKS: &str = "masks";
+    /// The group of a layer's effects, each a group named by its id.
+    pub const EFFECTS: &str = "effects";
     pub const PATH: &str = "path";
     /// Width of the soft edge in x and y, half of it on each side of the path.
     pub const FEATHER: &str = "feather";
@@ -466,6 +469,10 @@ pub struct Layer {
     /// What a shape layer shows, the topmost first.
     #[serde(default, skip_serializing_if = "Vector::is_empty")]
     pub shapes: Vector<Shape>,
+    // Added in schema 9.
+    /// From the top, in the order they are applied.
+    #[serde(default, skip_serializing_if = "Vector::is_empty")]
+    pub effects: Vector<Effect>,
     pub props: PropGroup,
 }
 
@@ -535,6 +542,7 @@ impl Layer {
             preserve_transparency: false,
             masks: Vector::new(),
             shapes: Vector::new(),
+            effects: Vector::new(),
             props,
         }
     }

@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The values that the parameters of an effect have at one moment.
+
+use crate::{Description, ParamKind, Unit};
+use mish_core::value::Value;
+
+/// Colours are kept in what a half can hold, places in what an `f32` still counts by
+/// hundredths of a pixel.
+const BRIGHTEST: f64 = 65504.0;
+const FARTHEST: f64 = 100_000.0;
+
+/// The picture an effect makes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picture {
+    /// In pixels.
+    pub size: [u32; 2],
+    /// Its pixels to a pixel of the layer, across and down.
+    pub scale: [f64; 2],
+}
+
+/// Every parameter has one, within its range and finite.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Values {
+    of: &'static Description,
+    /// One for each parameter: numbers in the first, or the first two, or all.
+    all: Vec<[f64; 4]>,
+}
+
+impl Values {
+    /// The values `get` has for the parameters of `of`, by name. One that it lacks, or has in
+    /// another kind, is the default for a layer of `size`. `color` brings a colour into the
+    /// working space.
+    pub fn new(
+        of: &'static Description,
+        size: [f64; 2],
+        get: impl Fn(&str) -> Option<Value>,
+        color: impl Fn([f64; 3]) -> [f64; 3],
+    ) -> Values {
+        let one = |p: &crate::Param| {
+            let own = get(p.id).filter(|v| v.kind() == p.value_kind() && v.is_valid());
+            let value = own.unwrap_or_else(|| p.default_value(size));
+            match (p.kind, value) {
+                (ParamKind::Number { range, unit, .. }, Value::Scalar(v)) => {
+                    let v = v.clamp(range[0], range[1]);
+                    match unit {
+                        Unit::None => [v, 0.0, 0.0, 0.0],
+                        Unit::Percent => [v / 100.0, 0.0, 0.0, 0.0],
+                        Unit::Pixels => [v, v, 0.0, 0.0],
+                    }
+                }
+                (ParamKind::Angle { .. }, Value::Scalar(v)) => {
+                    [(v % 360.0).to_radians(), 0.0, 0.0, 0.0]
+                }
+                (ParamKind::Point { .. }, Value::Vec2(v)) => {
+                    let [x, y] = v.map(|v| v.clamp(-FARTHEST, FARTHEST));
+                    [x, y, 0.0, 0.0]
+                }
+                (ParamKind::Color { .. }, Value::Color([r, g, b, a])) => {
+                    let near = |v: f64| v.clamp(-BRIGHTEST, BRIGHTEST);
+                    let [r, g, b] = color([r, g, b].map(near)).map(near);
+                    [r, g, b, a.clamp(0.0, 1.0)]
+                }
+                (ParamKind::Switch { .. }, Value::Enum(v)) => [f64::from(v.min(1)), 0.0, 0.0, 0.0],
+                (ParamKind::Menu { default, items }, Value::Enum(v)) => {
+                    // From a newer version, with more to choose from.
+                    let v = if (v as usize) < items.len() {
+                        v
+                    } else {
+                        default
+                    };
+                    [f64::from(v), 0.0, 0.0, 0.0]
+                }
+                // The kinds agree: this is not reached.
+                _ => [0.0; 4],
+            }
+        };
+        Values {
+            of,
+            all: of.params.iter().map(one).collect(),
+        }
+    }
+
+    /// The same for a picture of the layer. `map` leads from the layer to it, the rows of a
+    /// 2×3 matrix. Lengths are measured along its pixels, and angles turn with it.
+    pub fn in_picture(&self, map: [f64; 6]) -> Values {
+        let [a, b, c, d, e, f] = map;
+        let scale = [a.hypot(b), d.hypot(e)];
+        let turned = d.atan2(a);
+        let one = |(p, v): (&crate::Param, &[f64; 4])| match p.kind {
+            ParamKind::Number {
+                unit: Unit::Pixels, ..
+            } => [v[0] * scale[0], v[1] * scale[1], 0.0, 0.0],
+            ParamKind::Angle { .. } => [v[0] + turned, 0.0, 0.0, 0.0],
+            ParamKind::Point { .. } => [a * v[0] + b * v[1] + c, d * v[0] + e * v[1] + f, 0.0, 0.0],
+            _ => *v,
+        };
+        Values {
+            of: self.of,
+            all: self.of.params.iter().zip(&self.all).map(one).collect(),
+        }
+    }
+
+    pub fn of(&self) -> &'static Description {
+        self.of
+    }
+
+    /// All of them, in the order of the parameters: for keys and for the shader.
+    pub fn all(&self) -> &[[f64; 4]] {
+        &self.all
+    }
+
+    fn get(&self, id: &str) -> [f64; 4] {
+        let i = self.of.params.iter().position(|p| p.id == id);
+        debug_assert!(i.is_some(), "{} has no {id}", self.of.id);
+        i.and_then(|i| self.all.get(i)).copied().unwrap_or_default()
+    }
+
+    /// A number without a unit, a part of a whole, or an angle in radians.
+    pub fn number(&self, id: &str) -> f64 {
+        self.get(id)[0]
+    }
+
+    /// A length across and down, or a point.
+    pub fn pair(&self, id: &str) -> [f64; 2] {
+        let [x, y, ..] = self.get(id);
+        [x, y]
+    }
+
+    pub fn color(&self, id: &str) -> [f64; 4] {
+        self.get(id)
+    }
+
+    pub fn is_on(&self, id: &str) -> bool {
+        self.get(id)[0] != 0.0
+    }
+
+    pub fn choice(&self, id: &str) -> u32 {
+        self.get(id)[0] as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Category, Param, same};
+
+    static ONE_OF_EACH: Description = Description {
+        id: "one_of_each",
+        category: Category::Color,
+        params: &[
+            Param::percent("part", 50.0),
+            Param::new(
+                "length",
+                ParamKind::Number {
+                    default: 10.0,
+                    range: [0.0, 500.0],
+                    slider: [0.0, 100.0],
+                    unit: Unit::Pixels,
+                },
+            ),
+            Param::new("angle", ParamKind::Angle { default: 0.0 }),
+            Param::new("place", ParamKind::Point { default: [0.5; 2] }),
+            Param::new("color", ParamKind::Color { default: [1.0; 4] }),
+            Param::new("switch", ParamKind::Switch { default: true }),
+            Param::new(
+                "menu",
+                ParamKind::Menu {
+                    default: 1,
+                    items: &["a", "b"],
+                },
+            ),
+        ],
+        shader: "",
+        covers: same,
+        reads: same,
+        passes: |_, _| Vec::new(),
+    };
+
+    #[test]
+    fn what_is_missing_or_wrong_is_the_default() {
+        let none = Values::new(&ONE_OF_EACH, [200.0, 100.0], |_| None, |c| c);
+        assert_eq!(none.number("part"), 0.5);
+        assert_eq!(none.pair("length"), [10.0, 10.0]);
+        assert_eq!(none.pair("place"), [100.0, 50.0]);
+        assert!(none.is_on("switch"));
+        assert_eq!(none.choice("menu"), 1);
+        let text = |_: &str| Some(Value::Text("?".into()));
+        let wrong = Values::new(&ONE_OF_EACH, [200.0, 100.0], text, |c| c);
+        assert_eq!(wrong, none);
+        let newer = |n: &str| (n == "menu").then_some(Value::Enum(7));
+        let newer = Values::new(&ONE_OF_EACH, [200.0, 100.0], newer, |c| c);
+        assert_eq!(newer.choice("menu"), 1);
+    }
+
+    #[test]
+    fn values_stay_in_their_range() {
+        for big in [1e300, -1e300, 1e40, -1e40] {
+            let get = |n: &str| {
+                Some(match n {
+                    "place" => Value::Vec2([big; 2]),
+                    "color" => Value::Color([big; 4]),
+                    "switch" | "menu" => Value::Enum(u32::MAX),
+                    _ => Value::Scalar(big),
+                })
+            };
+            let v = Values::new(&ONE_OF_EACH, [200.0; 2], get, |c| c.map(|v| v * v * v));
+            assert!((0.0..=1.0).contains(&v.number("part")));
+            assert!((0.0..=500.0).contains(&v.pair("length")[0]));
+            assert!(v.number("angle").abs() <= 7.0);
+            let small = |v: &f64| (*v as f32).is_finite() && v.abs() <= FARTHEST;
+            assert!(v.all().iter().flatten().all(small), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_smaller_picture_has_shorter_lengths() {
+        let v = Values::new(&ONE_OF_EACH, [200.0, 100.0], |_| None, |c| c);
+        // Half as wide, a quarter as high, and it begins 20 pixels further left.
+        let p = v.in_picture([0.5, 0.0, 20.0, 0.0, 0.25, 0.0]);
+        assert_eq!(p.pair("length"), [5.0, 2.5]);
+        assert_eq!(p.pair("place"), [70.0, 12.5]);
+        assert_eq!((p.number("part"), p.number("angle")), (0.5, 0.0));
+        // Turned by a quarter, clockwise as the screen has it.
+        let p = v.in_picture([0.0, -1.0, 100.0, 1.0, 0.0, 0.0]);
+        assert_eq!(p.pair("length"), [10.0, 10.0]);
+        assert_eq!(p.pair("place"), [50.0, 100.0]);
+        assert_eq!(p.number("angle"), std::f64::consts::FRAC_PI_2);
+    }
+}

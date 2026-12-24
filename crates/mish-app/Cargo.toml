@@ -43,6 +43,7 @@ semver = { workspace = true }
 winresource = { workspace = true }
 
 [dev-dependencies]
+mish-effects = { workspace = true }
 egui_kittest = { workspace = true, features = ["eframe", "wgpu"] }
 
 [lints]

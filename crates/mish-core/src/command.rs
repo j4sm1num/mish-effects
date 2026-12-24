@@ -7,6 +7,7 @@
 
 use crate::Id;
 use crate::drawing::{self, Mask, Shape, ShapeKind};
+use crate::effect::Effect;
 use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, Marker, Stretch, Switch, TrackMatte, props,
 };
@@ -236,6 +237,29 @@ pub enum Command {
         shape: Shape,
     },
 
+    /// Put an effect at `index` in the layer's list, with its parameters by name. Those that
+    /// are missing count as their defaults.
+    AddEffect {
+        at: LayerRef,
+        index: usize,
+        effect: Effect,
+        props: PropGroup,
+    },
+    RemoveEffect {
+        at: LayerRef,
+        effect: Id,
+    },
+    MoveEffect {
+        at: LayerRef,
+        effect: Id,
+        index: usize,
+    },
+    /// The name of an effect and whether it is on. It stays the same kind of effect.
+    SetEffect {
+        at: LayerRef,
+        effect: Effect,
+    },
+
     /// Several commands as one undo step. All apply or none.
     Batch {
         label: String,
@@ -317,6 +341,9 @@ impl Command {
             AddShape { .. } => "cmd-new-shape",
             RemoveShape { .. } => "cmd-delete-shape",
             MoveShape { .. } | SetShape { .. } => "cmd-shape",
+            AddEffect { .. } => "cmd-new-effect",
+            RemoveEffect { .. } => "cmd-delete-effect",
+            MoveEffect { .. } | SetEffect { .. } => "cmd-effect",
             Batch { label, .. } => return label.clone(),
         }
         .to_owned()
@@ -444,9 +471,11 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             c.order.insert(*index, *id);
             validate::layer(p, *comp, &c, *id)?;
             *comp_mut(p, *comp)? = c;
-            // Above those of its masks and shapes too: the next ones of the layer get new ids.
+            // Above those of its masks, shapes and effects too: the next ones of the layer get
+            // new ids.
             let shapes = layer.shapes.iter().flat_map(|s| s.walk()).map(|s| s.id);
             let own = layer.masks.iter().map(|m| m.id).chain(shapes);
+            let own = own.chain(layer.effects.iter().map(|e| e.id));
             let last = own.max().map_or(id.0, |own| own.0.max(id.0));
             p.next_id = p.next_id.max(last.saturating_add(1));
         }
@@ -703,6 +732,40 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             put_shape(l, *parent, *index, s)
         })?,
         SetShape { at, shape } => edit_layer(p, *at, |l| set_shape(l, shape))?,
+        AddEffect {
+            at,
+            index,
+            effect,
+            props: own,
+        } => {
+            edit_layer(p, *at, |l| {
+                in_list(*index, l.effects.len() + 1, "effect")?;
+                l.effects.insert(*index, effect.clone());
+                put_group(l, props::EFFECTS, effect.id, own.clone())
+            })?;
+            p.next_id = p.next_id.max(effect.id.0.saturating_add(1));
+        }
+        RemoveEffect { at, effect } => edit_layer(p, *at, |l| {
+            let i = effect_place(l, *effect)?;
+            l.effects.remove(i);
+            drop_group(l, props::EFFECTS, *effect);
+            Ok(())
+        })?,
+        MoveEffect { at, effect, index } => edit_layer(p, *at, |l| {
+            in_list(*index, l.effects.len(), "effect")?;
+            let i = effect_place(l, *effect)?;
+            let e = l.effects.remove(i);
+            l.effects.insert(*index, e);
+            Ok(())
+        })?,
+        SetEffect { at, effect } => edit_layer(p, *at, |l| {
+            let i = effect_place(l, effect.id)?;
+            if l.effects[i].kind != effect.kind {
+                return Err(CmdError::Invalid("an effect of another kind".into()));
+            }
+            l.effects.set(i, effect.clone());
+            Ok(())
+        })?,
         Batch { label: _, commands } => {
             for c in commands {
                 apply_one(c, p)?;
@@ -817,7 +880,12 @@ fn mask_place(l: &Layer, mask: Id) -> Result<usize, CmdError> {
     i.ok_or_else(|| CmdError::Invalid(format!("no mask {mask}")))
 }
 
-/// Store the properties of a mask or a shape under its id.
+fn effect_place(l: &Layer, effect: Id) -> Result<usize, CmdError> {
+    let i = l.effects.iter().position(|e| e.id == effect);
+    i.ok_or_else(|| CmdError::Invalid(format!("no effect {effect}")))
+}
+
+/// Store the properties of a mask, a shape or an effect under its id.
 fn put_group(l: &mut Layer, all: &str, id: Id, own: PropGroup) -> Result<(), CmdError> {
     let node = l
         .props

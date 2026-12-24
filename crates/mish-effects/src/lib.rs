@@ -1,6 +1,304 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Built-in effects.
 //!
-//! See docs/ARCHITECTURE.md. Nothing in this crate is user-facing yet; features land in the
-//! phase that owns them and are tracked in docs/PARITY.md.
+//! An effect is one [`Description`]: its parameters, how far it reaches, its passes and its
+//! shader. All else follows from that: the properties with their keyframes, the controls, the
+//! shader's uniforms, the tests with random parameters and the page in docs/EFFECTS.md.
+//!
+//! A new effect is a file here, a shader in `shaders/`, a line in [`ALL`], its names in
+//! `mish-app/i18n/{en,ru}/effects.ftl`, and a test against its formula or a reference image.
 #![forbid(unsafe_code)]
+
+mod shader;
+mod tint;
+mod values;
+
+pub use shader::{FxU, INPUTS, InputU, param_block, wgsl};
+pub use values::{Picture, Values};
+
+use mish_core::property::{PropGroup, Property};
+use mish_core::value::{Value, ValueKind};
+
+/// The effects there are, by category and name.
+pub static ALL: &[&Description] = &[&tint::TINT];
+
+/// The description of the effect that a project calls `kind`.
+pub fn find(kind: &str) -> Option<&'static Description> {
+    ALL.iter().find(|d| d.id == kind).copied()
+}
+
+/// Left, top, right and bottom.
+pub type Area = [f64; 4];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Category {
+    Blur,
+    Channel,
+    Color,
+    Distort,
+    Generate,
+    Noise,
+    Stylize,
+    Transition,
+}
+
+impl Category {
+    /// The end of its key in the translations, `effects-category-<name>`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Category::Blur => "blur",
+            Category::Channel => "channel",
+            Category::Color => "color",
+            Category::Distort => "distort",
+            Category::Generate => "generate",
+            Category::Noise => "noise",
+            Category::Stylize => "stylize",
+            Category::Transition => "transition",
+        }
+    }
+}
+
+/// What the number of a parameter counts, and what the shader gets for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    /// The number as it is: `f32`.
+    None,
+    /// Parts of the whole: 100 comes as an `f32` of 1.
+    Percent,
+    /// Pixels of the layer. They come as a `vec2<f32>`, the pixels of the picture that is
+    /// worked on across and down: it may be of half the size, or its pixels not square.
+    Pixels,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ParamKind {
+    Number {
+        default: f64,
+        /// It never leaves this range: what is beyond, typed or between keyframes, counts as
+        /// its end. All in it must give a picture without a NaN.
+        range: [f64; 2],
+        /// What a slider goes over.
+        slider: [f64; 2],
+        unit: Unit,
+    },
+    /// Degrees clockwise, any number of turns. An `f32` in radians.
+    Angle { default: f64 },
+    /// A place on the layer. The default is in parts of its size, `[0.5, 0.5]` the middle. A
+    /// `vec2<f32>` in pixels of the picture.
+    Point { default: [f64; 2] },
+    /// A `vec4<f32>` in the working space, not premultiplied.
+    Color { default: [f64; 4] },
+    /// A `u32` of 0 or 1.
+    Switch { default: bool },
+    /// One of several by its place in the list, a `u32`. The list may get longer, but what is
+    /// in it keeps its place: projects store the number.
+    Menu {
+        default: u32,
+        items: &'static [&'static str],
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Param {
+    /// Its name in projects, in the shader (`param.<id>`) and in the translations
+    /// (`effect-<effect>-<id>`). It never changes.
+    pub id: &'static str,
+    pub kind: ParamKind,
+}
+
+impl Param {
+    pub const fn new(id: &'static str, kind: ParamKind) -> Param {
+        Param { id, kind }
+    }
+
+    /// Percent from 0 to 100.
+    pub const fn percent(id: &'static str, default: f64) -> Param {
+        Param::new(
+            id,
+            ParamKind::Number {
+                default,
+                range: [0.0, 100.0],
+                slider: [0.0, 100.0],
+                unit: Unit::Percent,
+            },
+        )
+    }
+
+    pub fn value_kind(&self) -> ValueKind {
+        match self.kind {
+            ParamKind::Number { .. } | ParamKind::Angle { .. } => ValueKind::Scalar,
+            ParamKind::Point { .. } => ValueKind::Vec2,
+            ParamKind::Color { .. } => ValueKind::Color,
+            ParamKind::Switch { .. } | ParamKind::Menu { .. } => ValueKind::Enum,
+        }
+    }
+
+    /// The value it has in a new effect on a layer of `size`.
+    pub fn default_value(&self, size: [f64; 2]) -> Value {
+        match self.kind {
+            ParamKind::Number { default, .. } | ParamKind::Angle { default } => {
+                Value::Scalar(default)
+            }
+            ParamKind::Point { default } => {
+                Value::Vec2([default[0] * size[0], default[1] * size[1]])
+            }
+            ParamKind::Color { default } => Value::Color(default),
+            ParamKind::Switch { default } => Value::Enum(default.into()),
+            ParamKind::Menu { default, .. } => Value::Enum(default),
+        }
+    }
+}
+
+/// Where the pixels of a pass come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// The layer as the effect gets it.
+    Source,
+    /// What an earlier pass made, by its number.
+    Pass(usize),
+}
+
+/// One run of a fragment shader over a whole picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pass {
+    /// The function of the shader.
+    pub entry: &'static str,
+    /// What it reads, [`INPUTS`] at most: `texel0`, `at0` for the first and so on.
+    pub inputs: Vec<Input>,
+    /// Its picture is this many times smaller each way. The last one must have 1.
+    pub shrink: u32,
+    /// Numbers for this pass alone, `fx.numbers`: a direction, a step.
+    pub numbers: [f32; 4],
+    /// About how much longer than copying the picture it takes, for what is worth keeping.
+    pub work: f64,
+}
+
+impl Pass {
+    /// A pass over the source that looks at each pixel once.
+    pub fn new(entry: &'static str) -> Pass {
+        Pass {
+            entry,
+            inputs: vec![Input::Source],
+            shrink: 1,
+            numbers: [0.0; 4],
+            work: 1.0,
+        }
+    }
+}
+
+/// An effect.
+#[derive(Debug)]
+pub struct Description {
+    /// Its name in projects and in the translations (`effect-<id>`). It never changes.
+    pub id: &'static str,
+    pub category: Category,
+    pub params: &'static [Param],
+    /// WGSL. Around it comes what [`wgsl`] adds. Colours are premultiplied, and every pass
+    /// ends with `stored(..)`.
+    pub shader: &'static str,
+    /// The area the effect fills if its input fills this one, both in pixels of the layer: a
+    /// blur makes it larger. The values are in those pixels too.
+    pub covers: fn(&Values, Area) -> Area,
+    /// The part of the input that is needed to work this area out.
+    pub reads: fn(&Values, Area) -> Area,
+    /// What to run, the last one giving the result; nothing if the effect changes nothing
+    /// with these values. The values are in pixels of the picture.
+    pub passes: fn(&Values, &Picture) -> Vec<Pass>,
+}
+
+/// For [`Description::covers`] and [`Description::reads`] of an effect that looks at no other
+/// pixel than its own.
+pub fn same(_: &Values, area: Area) -> Area {
+    area
+}
+
+/// An area with this much more on the left and right, and above and below.
+pub fn grown(area: Area, by: [f64; 2]) -> Area {
+    [
+        area[0] - by[0],
+        area[1] - by[1],
+        area[2] + by[0],
+        area[3] + by[1],
+    ]
+}
+
+impl PartialEq for Description {
+    fn eq(&self, other: &Description) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Description {
+    pub fn param(&self, id: &str) -> Option<&'static Param> {
+        self.params.iter().find(|p| p.id == id)
+    }
+
+    /// The properties of a new effect on a layer of `size`.
+    pub fn props(&self, size: [f64; 2]) -> PropGroup {
+        let mut g = PropGroup::default();
+        for p in self.params {
+            let value = p.default_value(size);
+            let prop = match p.kind {
+                // Along a path, like a position.
+                ParamKind::Point { .. } => Property::spatial(value),
+                _ => Property::new(value),
+            };
+            g.insert(&[p.id.to_owned()], prop);
+        }
+        g
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mish_core::effect::is_kind;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn descriptions_are_in_order() {
+        let mut seen = BTreeSet::new();
+        for d in ALL {
+            assert!(is_kind(d.id) && !d.id.contains('.'), "{}", d.id);
+            assert!(seen.insert(d.id), "{} is there twice", d.id);
+            assert_eq!(find(d.id), Some(*d));
+            let mut own = BTreeSet::new();
+            for p in d.params {
+                let what = format!("{}.{}", d.id, p.id);
+                assert!(is_kind(p.id) && !p.id.contains('.'), "{what}");
+                assert!(own.insert(p.id), "{what} is there twice");
+                assert_eq!(p.default_value([4.0; 2]).kind(), p.value_kind(), "{what}");
+                match p.kind {
+                    ParamKind::Number {
+                        default,
+                        range: [a, b],
+                        slider: [c, d],
+                        ..
+                    } => {
+                        assert!(a.is_finite() && b.is_finite() && c < d, "{what}");
+                        assert!(a <= c && d <= b && (a..=b).contains(&default), "{what}");
+                    }
+                    ParamKind::Menu { default, items } => {
+                        assert!((default as usize) < items.len(), "{what}");
+                        let all: BTreeSet<_> = items.iter().collect();
+                        assert_eq!(all.len(), items.len(), "{what}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let order: Vec<_> = ALL.iter().map(|d| (d.category, d.id)).collect();
+        assert!(order.is_sorted(), "{order:?}");
+    }
+
+    #[test]
+    fn a_new_effect_has_all_its_parameters() {
+        for d in ALL {
+            let g = d.props([1920.0, 1080.0]);
+            assert_eq!(g.0.len(), d.params.len());
+            for (_, p) in g.walk() {
+                mish_core::validate::property(p).expect("valid");
+            }
+        }
+    }
+}
