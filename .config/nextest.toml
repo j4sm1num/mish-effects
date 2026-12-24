@@ -3,3 +3,13 @@
 # The slowest one, ten minutes of media in six formats, takes four on the Intel runner.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 10 }
+
+# Two tests that watch the clock run with nothing beside them on the Intel runner: it is the
+# slowest one, and next to the tests of the renderer they ran out of time there.
+[[profile.default.overrides]]
+platform = 'cfg(all(target_os = "macos", target_arch = "x86_64"))'
+filter = '''
+(package(mish-media-helper) & test(=ten_minutes_stay_within_half_a_frame))
+| (package(mish-vector) & test(=geometry::tests::a_wide_line_along_very_many_ridges_takes_no_minutes))
+'''
+threads-required = "num-test-threads"
