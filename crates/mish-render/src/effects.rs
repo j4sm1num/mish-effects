@@ -99,6 +99,13 @@ pub(crate) fn size_of(p: Pixels) -> [u32; 2] {
     [p[2] - p[0], p[3] - p[1]].map(|v| v.clamp(1, i64::from(u32::MAX)) as u32)
 }
 
+/// The largest side of a picture for what is seen in a view of this size. Far larger than
+/// that nobody sees the difference, and a layer of enormous scale would ask for all a
+/// graphics card has: lengths grow with it.
+pub(crate) fn near(largest: u32, view: [f64; 2]) -> u32 {
+    largest.min((2.0 * view[0].max(view[1])).max(2048.0) as u32)
+}
+
 /// What is in sight, on a grid.
 pub(crate) fn in_sight(seen: Area) -> Area {
     [
@@ -145,6 +152,13 @@ struct Rects {
     all: Vec<Pixels>,
     /// How far around what is in sight they look, at most.
     reach: f64,
+}
+
+impl Rects {
+    fn fit(&self, largest: u32) -> bool {
+        let mut sides = self.all.iter().flat_map(|r| size_of(*r));
+        sides.all(|n| n <= largest)
+    }
 }
 
 /// `values` are in pixels of the picture, `area` is what the input fills, `seen` what is
@@ -224,11 +238,6 @@ impl Chain {
         if seen.iter().any(|v| !v.is_finite()) {
             return None;
         }
-        let fits = |r: &Rects| {
-            r.all
-                .iter()
-                .all(|r| size_of(*r).iter().all(|n| *n <= largest))
-        };
         let on = |map: [f64; 6]| values.iter().map(|v| v.in_picture(map)).collect::<Vec<_>>();
         if let Space::Own(scale) = space {
             let mut scale = scale;
@@ -241,7 +250,7 @@ impl Chain {
                 };
                 let area = area.map_or(EVERYWHERE, to);
                 let r = rects(&on(map), area, in_sight(to(seen)), EVERYWHERE, false)?;
-                if fits(&r) {
+                if r.fit(largest) {
                     return Some(Chain {
                         map,
                         values: values.to_vec(),
@@ -259,8 +268,9 @@ impl Chain {
             Space::Own(_) => return None,
         };
         let values_there = on(map);
+        let largest = near(largest, [seen[2] - seen[0], seen[3] - seen[1]]);
         let r = rects(&values_there, EVERYWHERE, seen, EVERYWHERE, below)?;
-        let r = if fits(&r) {
+        let r = if r.fit(largest) {
             r
         } else {
             // What lies farther from the frame than a texture holds is left out.

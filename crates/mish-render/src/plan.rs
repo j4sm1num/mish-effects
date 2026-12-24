@@ -1026,7 +1026,7 @@ fn plan_with_effects(
         // effects read around them. Far larger than the frame nobody sees the difference.
         let largest = match layer.kind {
             LayerKind::Text { .. } | LayerKind::Shape => {
-                largest.min((2 * view[0].max(view[1])).max(2048))
+                effects::near(largest, view.map(f64::from))
             }
             _ => largest,
         };

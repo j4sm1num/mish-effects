@@ -453,6 +453,30 @@ fn a_moving_layer_keeps_its_effects() {
     assert_eq!(e.stats.effect_passes, passes);
 }
 
+/// Lengths grow with an adjustment layer, and one of enormous scale would ask for pictures
+/// as large as a texture can be around a frame of a few pixels. A slow graphics card took a
+/// minute for it, or gave up and showed nothing from then on.
+#[test]
+fn an_enormous_layer_does_not_ask_for_enormous_pictures() {
+    for (w, h, limit) in [(48, 40, 2048), (1920, 1080, 3840)] {
+        let mut b = B::new();
+        let c = b.comp(w, h, [0.1; 3]);
+        let l = b.solid(c, RED, 30, 30, [4.0, 4.0]);
+        switch(&mut b, l, Switch::Adjustment);
+        b.set(l, props::SCALE, Value::Vec3([1e300, 1e6, 100.0]));
+        blur(&mut b, l, 100.0);
+        blur(&mut b, l, 100.0);
+        let p = mish_render::plan(b.p(), c, Time::ZERO, &settings(1)).expect("plan");
+        let own = p.ops.iter().find_map(|o| o.effects.as_ref());
+        let steps = &own.expect("effects").steps;
+        assert_eq!(steps.len(), 2);
+        for s in steps {
+            let [x, y] = s.picture.size;
+            assert!(x.max(y) <= limit, "{x}x{y} for {w}x{h}");
+        }
+    }
+}
+
 /// Shaders do not see a number outside its range, whatever the project says: ten thousand
 /// layers with random effects and places, and not one value that is no number.
 #[test]
