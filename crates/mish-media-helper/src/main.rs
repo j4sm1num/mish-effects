@@ -6,8 +6,9 @@
 //! process, not the project (docs/ARCHITECTURE.md). The helper exits when its stdin
 //! closes.
 //!
-//! One that reads opens nothing by name: the main process hands it the files (ADR 020).
-//! Movies are written by a helper of their own, started with `--write`.
+//! One that reads locks itself up and opens nothing by name: the main process hands it the
+//! files (ADR 020). Movies are written by a helper of their own, started with `--write`, which
+//! gets nothing but pictures and sound of ours.
 // Unsafe is permitted in the media helper (docs/ARCHITECTURE.md): FFmpeg fields that
 // ffmpeg-next does not wrap. Every block is marked and explained.
 #![deny(unsafe_code)]
@@ -21,6 +22,7 @@ mod video;
 
 use ffmpeg_next as ff;
 use mish_media::proto::{ErrorKind, MediaInfo, PROTOCOL, Request, Response, WRITES, write_msg};
+use mish_media::sandbox::{self, Hold};
 use mish_media::shm::SharedMem;
 use mish_media::wire::Receiver;
 use source::Source;
@@ -43,6 +45,7 @@ struct OpenFile {
 struct State {
     /// It writes movies and reads no files, or the other way round.
     writes: bool,
+    hold: Hold,
     shm: Option<SharedMem>,
     files: HashMap<u32, OpenFile>,
     encoders: HashMap<u32, encode::Movie>,
@@ -87,6 +90,7 @@ impl State {
                 protocol: PROTOCOL,
                 pid: std::process::id(),
                 ffmpeg: versions(),
+                hold: self.hold.clone(),
             },
             Request::Attach { name, len } => match shared(&name, len, file) {
                 Ok(m) => {
@@ -342,22 +346,61 @@ fn versions() -> String {
     )
 }
 
+/// Test hook: `--try <what> <path or address>` does what a taken over decoder might, and tells
+/// what came of it.
+#[cfg(debug_assertions)]
+fn attempt(hold: &Hold) -> Option<ExitCode> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [flag, what, at] = args.as_slice() else {
+        return None;
+    };
+    if flag != "--try" {
+        return None;
+    }
+    println!("{hold}");
+    // From a thread, as decoders work.
+    let (what, at) = (what.clone(), at.clone());
+    let done = std::thread::spawn(move || sandbox::attempt(&what, &at)).join();
+    Some(match done {
+        Ok(Ok(())) => {
+            println!("done");
+            ExitCode::SUCCESS
+        }
+        Ok(Err(e)) => {
+            println!("{:?}: {e}", e.kind());
+            ExitCode::FAILURE
+        }
+        Err(_) => ExitCode::from(101),
+    })
+}
+
 fn main() -> ExitCode {
     if ff::init().is_err() {
         eprintln!("mish-media-helper: FFmpeg failed to initialise");
         return ExitCode::FAILURE;
     }
     ff::log::set_level(ff::log::Level::Error);
+    let writes = std::env::args().any(|a| a == WRITES);
+    let hold = if writes {
+        Hold::Free("it only writes".into())
+    } else {
+        sandbox::enter()
+    };
+    #[cfg(debug_assertions)]
+    if let Some(code) = attempt(&hold) {
+        return code;
+    }
     let mut input = match Receiver::from_stdin() {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("mish-media-helper: MISH Effects starts it, it does nothing alone ({e})");
+            eprintln!("mish-media-helper: nothing to read from: {e}");
             return ExitCode::FAILURE;
         }
     };
     let mut output = BufWriter::new(io::stdout().lock());
     let mut state = State {
-        writes: std::env::args().any(|a| a == WRITES),
+        writes,
+        hold,
         shm: None,
         files: HashMap::new(),
         encoders: HashMap::new(),

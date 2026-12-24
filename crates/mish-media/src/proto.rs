@@ -7,17 +7,20 @@
 //! for finding out the format and for messages to the user.
 
 use crate::frame::{ColorDesc, FrameDesc};
+use crate::sandbox::Hold;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
-/// Bumped on any incompatible change; both sides check it in `Hello`.
-pub const PROTOCOL: u32 = 2;
+/// Bumped on any change that the other side does not understand; the client checks it in the
+/// answer to `Hello`. That answer has to stay readable for all of them: what is added to it has
+/// a default.
+pub const PROTOCOL: u32 = 3;
 
 /// Largest message either side reads. Frame times of a long variable-rate video fit.
 pub const MAX_MESSAGE: usize = 32 << 20;
 
-/// The argument of a helper that writes movies. It opens no file of anybody else, and one
-/// without the argument writes none.
+/// The argument of a helper that writes movies. It opens no file of anybody else and is in no
+/// sandbox; one without the argument is and writes none.
 pub const WRITES: &str = "--write";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +90,8 @@ pub enum Response {
         pid: u32,
         /// FFmpeg library versions, for the About box and bug reports.
         ffmpeg: String,
+        #[serde(default)]
+        hold: Hold,
     },
     Done,
     Opened {

@@ -20,6 +20,15 @@ fn picture(name: &str, colour: &str, size: &str, more: &[&str]) -> PathBuf {
     out
 }
 
+/// The files are what is tested here. Without a graphics card some drivers take the helper
+/// down, which `robust.rs` is about.
+fn software() -> OpenOptions {
+    OpenOptions {
+        sequence: None,
+        hardware: false,
+    }
+}
+
 fn kind(e: MediaError) -> (ErrorKind, String) {
     match e {
         MediaError::Helper { kind, message } => (kind, message),
@@ -39,7 +48,7 @@ fn every_kind_of_picture_is_one_still() {
             _ => &[],
         };
         let file = picture(&format!("kind.{ext}"), "red", "64x48", more);
-        let (h, info) = c.open(&file, OpenOptions::default()).expect(ext);
+        let (h, info) = c.open(&file, software()).expect(ext);
         let v = info.video.expect(ext);
         assert_eq!((v.width, v.height, v.frames), (64, 48, 1), "{ext}");
         assert!(v.still && v.times.is_none(), "{ext}");
@@ -65,8 +74,8 @@ fn a_photo_with_a_picture_behind_it_is_the_photo() {
         both.extend(std::fs::read(small).expect("small"));
         let two = photo.with_file_name(format!("two-{size}.jpg"));
         std::fs::write(&two, both).expect("two");
-        let (one, _) = c.open(&photo, OpenOptions::default()).expect("one");
-        let (h, info) = c.open(&two, OpenOptions::default()).expect("two");
+        let (one, _) = c.open(&photo, software()).expect("one");
+        let (h, info) = c.open(&two, software()).expect("two");
         println!("{size}: {}", info.container);
         let v = info.video.expect("a picture");
         assert_eq!(format!("{}x{}", v.width, v.height), size);
@@ -83,11 +92,11 @@ fn what_is_not_there_is_said_and_the_rest_goes_on() {
     }
     let mut c = client();
     let missing = dir("media-files").join("missing.mp4");
-    let e = c.open(&missing, OpenOptions::default());
+    let e = c.open(&missing, software());
     let (k, message) = kind(e.expect_err("nothing there"));
     assert_eq!(k, ErrorKind::NotFound);
     assert!(message.contains("missing.mp4"), "{message}");
-    let e = c.open(&dir("media-files"), OpenOptions::default());
+    let e = c.open(&dir("media-files"), software());
     assert_eq!(kind(e.expect_err("a folder")).0, ErrorKind::NotFound);
 
     let first = picture("gap_01.png", "red", "64x48", &[]);
@@ -120,7 +129,7 @@ fn a_file_that_is_deleted_goes_on_playing() {
     a.push(out.to_string_lossy().into_owned());
     ffmpeg(&a);
     let mut c = client();
-    let (h, _) = c.open(&out, OpenOptions::default()).expect("open");
+    let (h, _) = c.open(&out, software()).expect("open");
     std::fs::remove_file(&out).expect("delete");
     for n in [59, 0, 30] {
         assert_eq!(c.video(h, n, |d, _| d.index).expect("frame"), n);
@@ -141,7 +150,7 @@ fn a_name_that_is_not_utf_8_opens() {
     let odd = file.with_file_name(odd);
     std::fs::rename(&file, &odd).expect("rename");
     let mut c = client();
-    assert!(c.open(&odd, OpenOptions::default()).is_ok());
+    assert!(c.open(&odd, software()).is_ok());
 }
 
 fn settings() -> EncodeSettings {
@@ -169,7 +178,7 @@ fn a_helper_reads_or_writes_but_not_both() {
     let _ = std::fs::remove_file(&out);
 
     let mut reads = client();
-    reads.open(&photo, OpenOptions::default()).expect("reads");
+    reads.open(&photo, software()).expect("reads");
     let e = reads.encode_start(&out, settings());
     assert_eq!(kind(e.expect_err("it writes")).0, ErrorKind::BadRequest);
     assert!(!Path::new(&out).exists());
@@ -177,7 +186,7 @@ fn a_helper_reads_or_writes_but_not_both() {
     let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
     cmd.args.push(WRITES.into());
     let mut writes = MediaClient::with_command(cmd);
-    let e = writes.open(&photo, OpenOptions::default());
+    let e = writes.open(&photo, software());
     assert_eq!(kind(e.expect_err("it reads")).0, ErrorKind::BadRequest);
     let movie = writes.encode_start(&out, settings()).expect("writes");
     let grey = vec![0x8000; 64 * 48 * 4];
@@ -185,6 +194,6 @@ fn a_helper_reads_or_writes_but_not_both() {
         writes.encode_video(&movie, 64, 48, &grey).expect("frame");
     }
     writes.encode_finish(movie).expect("finish");
-    let (_, info) = reads.open(&out, OpenOptions::default()).expect("the movie");
+    let (_, info) = reads.open(&out, software()).expect("the movie");
     assert_eq!(info.video.expect("video").frames, 5);
 }

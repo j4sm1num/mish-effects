@@ -41,6 +41,7 @@ impl Pending {
 #[cfg(unix)]
 mod imp {
     use super::*;
+    use rustix::io::Errno;
     use rustix::net::{
         RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
         SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
@@ -86,21 +87,21 @@ mod imp {
 
     #[cfg(test)]
     pub fn tests_only(ours: UnixStream, socket: UnixStream) -> (Sender, Receiver) {
+        let socket = OwnedFd::from(socket);
         (Sender(ours), Receiver { socket, file: None })
     }
 
     /// The helper's end.
     #[derive(Debug)]
     pub struct Receiver {
-        socket: UnixStream,
+        socket: OwnedFd,
         file: Option<File>,
     }
 
     impl Receiver {
-        /// What the helper was started with. Fails if that is no socket.
+        /// What the helper was started with.
         pub fn from_stdin() -> io::Result<Receiver> {
-            let socket = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
-            socket.peer_addr()?;
+            let socket = io::stdin().as_fd().try_clone_to_owned()?;
             Ok(Receiver { socket, file: None })
         }
 
@@ -119,7 +120,14 @@ mod imp {
             let got = rustix::io::retry_on_intr(|| {
                 let mut buf = [IoSliceMut::new(buf)];
                 recvmsg(&self.socket, &mut buf, &mut with, RecvFlags::empty())
-            })?;
+            });
+            // A program of an earlier version gives a pipe. It is told which one this is.
+            if matches!(got, Err(Errno::NOTSOCK)) {
+                return Ok(rustix::io::retry_on_intr(|| {
+                    rustix::io::read(&self.socket, &mut *buf)
+                })?);
+            }
+            let got = got?;
             for m in with.drain() {
                 if let RecvAncillaryMessage::ScmRights(files) = m {
                     self.file = files.last().map(File::from);

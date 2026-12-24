@@ -11,6 +11,7 @@ use crate::frame::FrameDesc;
 use crate::proto::{
     EncodeSettings, ErrorKind, MediaInfo, PROTOCOL, Request, Response, WRITES, read_msg,
 };
+use crate::sandbox::Hold;
 use crate::shm::{self, SharedMem};
 use crate::source::sequence_frame_path;
 use crate::wire;
@@ -44,9 +45,14 @@ pub enum MediaError {
     Spawn(io::Error),
     /// It ended before it said a word, so no file is to blame.
     #[error(
-        "the media helper cannot run ({0}); are the libraries of FFmpeg beside it or in the folder FFMPEG_DIR names?"
+        "the media helper cannot run ({0}); was it built together with this program, and are the libraries of FFmpeg beside it or in the folder FFMPEG_DIR names?"
     )]
     NoStart(String),
+    /// Programs that were built at different times, or of two installations.
+    #[error(
+        "the media helper is of another version (it speaks protocol {helper}, this program {PROTOCOL}); build or install both together"
+    )]
+    OtherVersion { helper: u32 },
     #[error("media helper stopped: {0}")]
     HelperDied(String),
     /// The helper did not answer in time. It is stopped, but the file and hardware
@@ -184,6 +190,7 @@ struct Proc {
     rx: Receiver<io::Result<Option<Response>>>,
     pid: u32,
     ffmpeg: String,
+    hold: Option<Hold>,
 }
 
 impl Drop for Proc {
@@ -268,6 +275,11 @@ impl MediaClient {
         self.proc.as_ref().map(|p| p.ffmpeg.as_str())
     }
 
+    /// Whether the running helper is in a sandbox.
+    pub fn hold(&self) -> Option<&Hold> {
+        self.proc.as_ref().and_then(|p| p.hold.as_ref())
+    }
+
     /// True once hardware decoding crashed the helper and was turned off.
     pub fn hardware_off(&self) -> bool {
         self.hardware_off
@@ -347,6 +359,7 @@ impl MediaClient {
             rx,
             pid,
             ffmpeg: String::new(),
+            hold: None,
         });
         let t = self.timeouts.start;
         let hello = self.exchange(&Request::Hello { protocol: PROTOCOL }, None, t);
@@ -357,17 +370,17 @@ impl MediaClient {
             Response::Hello {
                 protocol: PROTOCOL,
                 ffmpeg,
+                hold,
                 ..
             } => {
                 if let Some(p) = self.proc.as_mut() {
                     p.ffmpeg = ffmpeg;
+                    p.hold = Some(hold);
                 }
             }
             Response::Hello { protocol, .. } => {
                 self.proc = None;
-                return Err(MediaError::Protocol(format!(
-                    "helper speaks protocol {protocol}, expected {PROTOCOL}"
-                )));
+                return Err(MediaError::OtherVersion { helper: protocol });
             }
             other => return Err(self.unexpected(other)),
         }

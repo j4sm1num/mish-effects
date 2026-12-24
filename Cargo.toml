@@ -47,7 +47,7 @@ rquickjs = "0.15"
 ocio = "0.3"
 memmap2 = "0.9"
 # Open files are handed to the media helper through a socket.
-rustix = { version = "1.1", features = ["net"] }
+rustix = { version = "1.1", features = ["net", "process"] }
 proptest = "1"
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
