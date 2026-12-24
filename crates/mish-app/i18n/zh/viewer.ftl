@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = 无法渲染：{ $why }
+viewer-frame = 第 { $n } 帧
+viewer-res-full = 完整
+viewer-res-part = 1/{ $d }
+viewer-rendering = 正在渲染…
+viewer-stopped = 画面无法继续渲染。请保存项目并重新启动程序。
+viewer-no-frame = 屏幕上还没有可拍摄快照的帧
+viewer-channel = 通道
+viewer-channel-is = 通道：{ $channel }
+viewer-ch-rgb = 颜色 (RGB)
+viewer-ch-red = 红色
+viewer-ch-green = 绿色
+viewer-ch-blue = 蓝色
+viewer-ch-alpha = Alpha
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = 曝光度（档）
+viewer-exposure-reset = 重置曝光度
+viewer-no-snapshot = 与快照比较：请先拍摄快照
+viewer-ruler-tip = 拖到画面上可添加参考线；将参考线拖出画面可将其移除
+viewer-ruler-top = 顶部标尺
+viewer-ruler-left = 左侧标尺
+viewer-region-draw = 拖出一个矩形，只渲染该部分
+viewer-region-handle = 目标区域：{ $where }
+vertex-soft-tip = 拖动可使此处的边缘变柔和，向外或向内
+vertices-selected = 所选顶点
+viewer-handle-tl = 左上
+viewer-handle-t = 上
+viewer-handle-tr = 右上
+viewer-handle-r = 右
+viewer-handle-br = 右下
+viewer-handle-b = 下
+viewer-handle-bl = 左下
+viewer-handle-l = 左
+
+tool-select = 选择
+tool-pen = 钢笔
+tool-rectangle = 矩形
+tool-ellipse = 椭圆
+tool-polygon = 多边形
+tool-star = 星形
+tool-text = 文本
+tool-fill = 新形状的填充
+tool-stroke = 新形状的描边

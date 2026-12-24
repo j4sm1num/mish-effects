@@ -7,6 +7,10 @@ use std::time::Duration;
 
 /// The window, the viewer and the render queue each have a device in one process. A driver
 /// that deadlocks there leaves the threads waiting for ever, so this waits with a limit.
+// FIXME(TopNots): on a Windows runner (Direct3D 12 without a graphics card) the process ended
+// here once with code 0x87D and without a panic, on 2026-12-23; it passed in the runs before and
+// after. It looks like an exception from inside Direct3D, and the program opens devices like
+// this too.
 #[test]
 fn threads_open_and_close_devices_side_by_side() {
     if let Err(e) = Gpu::new_headless(AdapterChoice::Auto) {

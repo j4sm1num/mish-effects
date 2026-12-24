@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = Не вдалося відрендерити: { $why }
+viewer-frame = кадр { $n }
+viewer-res-full = Повна
+viewer-res-part = 1/{ $d }
+viewer-rendering = Рендеринг…
+viewer-stopped = Зображення більше не можна відрендерити. Збережіть проєкт і запустіть програму знову.
+viewer-no-frame = На екрані ще немає кадру для знімка
+viewer-channel = Канал
+viewer-channel-is = Канал: { $channel }
+viewer-ch-rgb = Колір (RGB)
+viewer-ch-red = Червоний
+viewer-ch-green = Зелений
+viewer-ch-blue = Синій
+viewer-ch-alpha = Альфа
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = Експозиція, у стопах
+viewer-exposure-reset = Скинути експозицію
+viewer-no-snapshot = Порівняння зі знімком: спершу зробіть знімок
+viewer-ruler-tip = Потягніть на зображення, щоб поставити напрямну; потягніть її за межі зображення, щоб прибрати
+viewer-ruler-top = Лінійка вгорі
+viewer-ruler-left = Лінійка ліворуч
+viewer-region-draw = Обведіть прямокутник, щоб рендерити лише цю частину
+viewer-region-handle = Область інтересу: { $where }
+vertex-soft-tip = Потягніть, щоб край тут став м’яким: назовні або всередину
+vertices-selected = вибрані вершини
+viewer-handle-tl = ліворуч угорі
+viewer-handle-t = угорі
+viewer-handle-tr = праворуч угорі
+viewer-handle-r = праворуч
+viewer-handle-br = праворуч унизу
+viewer-handle-b = унизу
+viewer-handle-bl = ліворуч унизу
+viewer-handle-l = ліворуч
+
+tool-select = Вибір
+tool-pen = Перо
+tool-rectangle = Прямокутник
+tool-ellipse = Еліпс
+tool-polygon = Багатокутник
+tool-star = Зірка
+tool-text = Текст
+tool-fill = Заливка нових фігур
+tool-stroke = Обведення нових фігур

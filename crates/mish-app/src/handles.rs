@@ -489,6 +489,11 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
     if !down {
         grab = None;
     }
+    // egui ends the writing in a text field with a click elsewhere, but not with a drag; the
+    // next undo would be about the text and not about what was dragged.
+    if grab.is_some() || h.drawing.is_busy() {
+        ui.memory_mut(|m| m.stop_text_input());
+    }
     ui.data_mut(|d| match grab {
         Some(g) => {
             d.insert_temp(key, g);

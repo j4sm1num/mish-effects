@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Putting a text into a box and taking it out, with every letter staying where it is.
+
+use crate::{Justify, Style, layout};
+
+/// A box for a text that has none: it is wide enough for the longest line, as high as the
+/// text, and the letters stay in their places.
+pub fn frame_around(text: &str, style: &Style) -> [f64; 4] {
+    let bare = Style {
+        frame: None,
+        ..style.clone()
+    };
+    let longest = layout(text, &bare)
+        .lines
+        .iter()
+        .map(|l| l.right - l.left)
+        .fold(0.0, f64::max);
+    // With a little room, so that no rounding breaks the longest line.
+    let width = (longest + style.indent.iter().sum::<f64>()).max(0.0).ceil() + 1.0;
+    let x = match style.justify.alone() {
+        Justify::Center => -width / 2.0,
+        Justify::Right => -width,
+        _ => 0.0,
+    };
+    let framed = Style {
+        frame: Some([x, 0.0, width, 0.0]),
+        ..bare
+    };
+    let first = layout(text, &framed)
+        .lines
+        .first()
+        .map_or(0.0, |l| l.baseline);
+    [x, -first, width, 0.0]
+}
+
+/// A text without its box: every line it was broken into is one of its own, also those the box
+/// had no room for. The point is where the origin of the new text has to be for the letters to
+/// stay where they were.
+pub fn unframed(text: &str, style: &Style) -> (String, [f64; 2]) {
+    let Some([x, y, width, _]) = style.frame else {
+        return (text.to_owned(), [0.0; 2]);
+    };
+    let whole = Style {
+        frame: Some([x, y, width, 0.0]),
+        ..style.clone()
+    };
+    let lines = layout(text, &whole).lines;
+    let parts: Vec<&str> = lines
+        .iter()
+        .map(|l| text[l.text.clone()].trim_end())
+        .collect();
+    let at = match style.justify.alone() {
+        Justify::Center => x + width / 2.0,
+        Justify::Right => x + width,
+        _ => x,
+    };
+    (
+        parts.join("\n"),
+        [at, lines.first().map_or(0.0, |l| l.baseline)],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn places(text: &str, style: &Style, by: [f64; 2]) -> Vec<(u32, [f64; 2])> {
+        let all = layout(text, style).glyphs.into_iter();
+        // Spaces at the end of a line are not there without the box.
+        all.map(|g| (g.glyph, [g.x + by[0], g.y + by[1]])).collect()
+    }
+
+    #[track_caller]
+    fn assert_same(a: &[(u32, [f64; 2])], b: &[(u32, [f64; 2])]) {
+        assert_eq!(a.len(), b.len());
+        for ((g, p), (h, q)) in a.iter().zip(b) {
+            assert_eq!(g, h);
+            assert!((p[0] - q[0]).abs() < 1e-6, "{p:?} {q:?}");
+            assert!((p[1] - q[1]).abs() < 1e-6, "{p:?} {q:?}");
+        }
+    }
+
+    const TEXT: &str = "A title\nof three lines,\n\nand Привет";
+
+    #[test]
+    fn a_box_around_a_text_moves_nothing() {
+        for justify in Justify::ALL {
+            for indent in [[0.0; 3], [12.0, 7.5, 20.0], [0.0, 30.0, -9.0]] {
+                let plain = Style {
+                    justify,
+                    indent,
+                    tracking: 25.0,
+                    space: [4.0, 6.0],
+                    ..Style::default()
+                };
+                let frame = frame_around(TEXT, &plain);
+                let framed = Style {
+                    // The last lines are the only ones, except where all are stretched.
+                    justify: justify.alone(),
+                    frame: Some(frame),
+                    ..plain.clone()
+                };
+                let laid = layout(TEXT, &framed);
+                assert_eq!(laid.lines.len(), 4, "{justify:?}");
+                assert_same(
+                    &places(TEXT, &plain, [0.0; 2]),
+                    &places(TEXT, &framed, [0.0; 2]),
+                );
+                // It is as high as the lines in it.
+                let [_, y, _, h] = laid.frame.expect("a box");
+                assert!(y < -40.0 && y + h > laid.lines[3].baseline);
+            }
+        }
+        // Nothing to go around is no reason to fail.
+        assert!(frame_around("", &Style::default())[2] > 0.0);
+    }
+
+    #[test]
+    fn taking_the_box_away_keeps_the_lines() {
+        let text = "The quick brown fox jumps over the lazy dog\nand runs away";
+        for justify in [Justify::Left, Justify::Center, Justify::Right] {
+            let framed = Style {
+                size: 40.0,
+                justify,
+                frame: Some([30.0, 50.0, 300.0, 100.0]),
+                ..Style::default()
+            };
+            let (lines, at) = unframed(text, &framed);
+            assert!(lines.lines().count() > 3, "{lines:?}");
+            assert_eq!(lines.replace('\n', " "), text.replace('\n', " "));
+            let plain = Style {
+                frame: None,
+                ..framed.clone()
+            };
+            let whole = Style {
+                frame: Some([30.0, 50.0, 300.0, 0.0]),
+                ..framed
+            };
+            assert_same(&places(text, &whole, [0.0; 2]), &places(&lines, &plain, at));
+        }
+        let plain = Style::default();
+        assert_eq!(unframed("a \nb", &plain), ("a \nb".to_owned(), [0.0; 2]));
+    }
+}

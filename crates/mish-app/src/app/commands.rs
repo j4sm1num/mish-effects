@@ -62,7 +62,8 @@ impl MishApp {
             | Action::ToolRectangle
             | Action::ToolEllipse
             | Action::ToolPolygon
-            | Action::ToolStar => {
+            | Action::ToolStar
+            | Action::ToolText => {
                 self.drawing.take(Tool::of(a).unwrap_or_default());
             }
             Action::Precompose => self.precompose_dialog(),
@@ -260,6 +261,7 @@ impl MishApp {
             | Action::ToolEllipse
             | Action::ToolPolygon
             | Action::ToolStar
+            | Action::ToolText
             | Action::NewNull => self.comp_info().is_some(),
             Action::NewMask => self.mask_place().is_some(),
             Action::GroupShapes => self.can_group(false),

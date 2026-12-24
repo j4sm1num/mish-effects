@@ -96,6 +96,8 @@ project-delete-all = Удалить всё
 
 project-missing = Не найдено файлов: { $n }
 project-missing-find = Найти…
+project-fonts-missing = Не найдено шрифтов: { $n }
+project-fonts-show = Показать
 project-file-missing = не найден
 project-proxy = прокси
 project-proxy-off = Показывать оригинал

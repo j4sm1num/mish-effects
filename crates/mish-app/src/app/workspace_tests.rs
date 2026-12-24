@@ -48,7 +48,7 @@ fn toggle(h: &mut Harness<'_, MishApp>, panel: &str) {
 }
 
 #[derive(Default)]
-struct Store(HashMap<String, String>);
+pub(super) struct Store(HashMap<String, String>);
 
 impl eframe::Storage for Store {
     fn get_string(&self, key: &str) -> Option<String> {

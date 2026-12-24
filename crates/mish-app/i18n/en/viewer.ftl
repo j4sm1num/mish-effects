@@ -45,5 +45,6 @@ tool-rectangle = Rectangle
 tool-ellipse = Ellipse
 tool-polygon = Polygon
 tool-star = Star
+tool-text = Text
 tool-fill = Fill of new shapes
 tool-stroke = Stroke of new shapes

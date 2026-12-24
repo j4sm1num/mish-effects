@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Projects and compositions: settings, unsaved changes, earlier versions.
+
+unsaved-title = { $name } өзгерістерін сақтау керек пе?
+unsaved-body = Сақтамасаңыз, өзгерістеріңіз жоғалады.
+unsaved-save = Сақтау
+unsaved-discard = Сақтамау
+
+copy-name = { $name } (көшірме)
+
+in-use-title = { $name } басқа терезеде ашық
+in-use-body = Екі терезе бір-бірінің жұмысын өшіріп жазар еді. Соңғы сақталған күйінің көшірмесін ашуға болады; жобаның өзі өзгермейді.
+in-use-copy = Көшірмесін ашу
+
+unsaved-found-title = Ешқашан сақталмаған жобалар
+unsaved-found-body = Бұл жобалар сақталмай тұрып бағдарлама жабылды. Оларда жасалғанның бәрі осында.
+unsaved-found-open = Ашу
+unsaved-found-delete = Жою
+unsaved-found-sure = Біржола жою керек пе?
+unsaved-found-later = Кейінірек
+
+versions-title = Бұрынғы нұсқалар
+versions-body = Нұсқа көшірме ретінде ашылады, ал жоба сол күйінде қалады. Көшірмені қалаған жеріңізге сақтаңыз.
+versions-none = Әзірге жоқ. Әр сақтаған сайын және жұмыс кезінде бір нұсқа сақталады.
+versions-open = Көшірмесін ашу
+
+comp-title-new = Жаңа композиция
+comp-title-edit = Композиция параметрлері
+comp-name = Атауы
+comp-size = Өлшемі
+comp-width = Ені
+comp-height = Биіктігі
+comp-rate = Кадр жиілігі
+comp-duration = Ұзақтығы
+comp-frames = { $n } кадр
+comp-background = Фон
+comp-start = Бірінші кадр
+comp-start-hint = сағат:минут:секунд:кадр
+comp-blur = Қозғалыс бұлдыры
+comp-blur-on = Бұл қосылған қабаттарды бұлдырату
+comp-blur-angle = Ысырма бұрышы
+comp-blur-phase = Ысырма фазасы
+comp-blur-samples = Сэмплдер
+
+project-settings-title = Жоба параметрлері
+project-depth = Түс тереңдігі
+project-depth-8 = 8 бит
+project-depth-16 = 16 бит
+project-depth-32 = 32 бит
+project-depth-8-note = Жылдам әрі көп жұмысқа жеткілікті.
+project-depth-8-managed = Сызықтық жарық үшін тым дөрекі: күңгірт градиенттерде сатылар көрінеді. 16 бит жақсырақ.
+project-depth-16-note = Тегіс градиенттер мен жарқыл. Екі есе көп жад алады.
+project-depth-32-note = Ақтан жарық нәрсені сақтайды. Төрт есе көп жад алады.
+project-colour = Түсті басқару
+project-colour-manage = Түсті басқару (ACES 2.0)
+project-colour-space = Жұмыс түс кеңістігі
+project-colour-on-note = Әр файл өз түс кеңістігінен осыған, соңында экран кеңістігіне түрлендіріледі. Мұны қосқанда не өшіргенде қабаттардың түстері де түрлендіріледі.
+project-colour-off-note = Түстер файлдардағыдай көрсетіледі.
+project-mixing = Араластыру
+project-mixing-linear = Түстерді сызықтық жарықта араластыру
+project-mixing-note = Мөлдірлік, жарқыл мен бұлдыр жарық сияқты араласады. Мұнсыз жасалған композициялар басқаша көрінеді.
+project-mixing-managed = Түсті басқару қосулы болса, әрқашан солай.
+comp-default-name = { $n }-композиция
+
+project-open-comp = Ашу
+project-add-to-comp = Композицияға қосу
+project-comp-from-footage = Футаждан жаңа композиция
+project-rename = Атын өзгерту
+project-search = Іздеу
+project-search-clear = Іздеуді тазалау
+project-nothing-found = Ештеңе табылмады
+project-folder-name = Жаңа қалта
+project-sequences-title = Нөмірленген суреттер
+project-sequences-body = { $n ->
+        [one] Бұл суреттер бір бейненің кадрларына ұқсайды.
+       *[other] Бұл суреттер { $n } бейненің кадрларына ұқсайды.
+    }
+project-sequences-more = және тағы { $n }
+project-sequences-join = { $n ->
+        [one] Тізбек ретінде импорттау
+       *[other] Тізбектер ретінде импорттау
+    }
+project-sequences-separate = Жеке суреттер ретінде
+project-delete-title = { $n } элементті жою керек пе?
+project-delete-body = Жойылатынды көрсететін { $n } қабат та бірге жойылады. Болдырмау бәрін қайтарады.
+project-delete-all = Барлығын жою
+
+project-missing = { $n } файл жоқ
+project-missing-find = Табу…
+project-fonts-missing = { $n } қаріп жоқ
+project-fonts-show = Көрсету
+project-file-missing = жоқ
+project-proxy = прокси
+project-proxy-off = Түпнұсқаны пайдалану
+
+footage-title = Футаж параметрлері
+footage-many = { $n } файл
+footage-many-hint = Тек осында өзгерткеніңіз барлығына қолданылады
+footage-rate-file = Файлдан ({ $rate })
+footage-rate-set = Орнату
+footage-loops = Неше рет ойнату
+footage-alpha = Мөлдірлік
+footage-alpha-straight = Тура
+footage-alpha-premultiplied = Алдын ала көбейтілген
+footage-alpha-ignore = Елемеу
+footage-fields = Жоларалық бейне
+footage-fields-off = Жоқ
+footage-fields-upper = Алдымен жоғарғы өріс
+footage-fields-lower = Алдымен төменгі өріс
+footage-pixels = Пиксель пішіні
+footage-pixels-square = Шаршы
+footage-pixels-ntsc = NTSC
+footage-pixels-ntsc-wide = NTSC кең
+footage-pixels-pal = PAL
+footage-pixels-pal-wide = PAL кең
+footage-pixels-hdv = HDV 1080
+footage-pixels-dvcpro = DVCPRO HD 1080
+footage-pixels-anamorphic = Анаморфты
+footage-colour = Түс кеңістігі
+footage-colour-project = Жобадағыдай
+footage-proxy = Прокси
+footage-proxy-none = Жұмысқа арналған жеңіл көшірме. Таңдалмаған
+footage-proxy-choose = Таңдау…
+footage-proxy-remove = Алып тастау

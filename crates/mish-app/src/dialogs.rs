@@ -8,7 +8,7 @@ use crate::icons::{self, Icon};
 use crate::panels::{parse_timecode, signed_timecode};
 use crate::session::Session;
 use crate::settings::{SCALE_MAX, SCALE_MIN, Settings, VERSION_MINUTES};
-use crate::theme::{LEMON, MEDIUM, SEMIBOLD, Theme};
+use crate::theme::{MEDIUM, SEMIBOLD, Theme};
 use crate::updates::{self, Mode, Problem, Release, State};
 use crate::widgets::{self, ROW};
 use egui::{
@@ -491,7 +491,7 @@ pub fn settings(
                 section(ui, tr("settings-language"));
                 language_choice(ui, s, true);
                 section(ui, tr("settings-theme"));
-                theme_choice(ui, s);
+                theme_choice(ui, s, true);
                 section(ui, tr("settings-scale"));
                 ui.horizontal(|ui| {
                     let mut pct = (s.scale * 100.0).round();
@@ -571,37 +571,47 @@ fn update_choice(ui: &mut Ui, s: &mut Settings) {
 }
 
 fn language_choice(ui: &mut Ui, s: &mut Settings, offer_system: bool) {
-    ui.horizontal_wrapped(|ui| {
-        if offer_system {
-            let system = trf(
-                "settings-language-system",
-                &[("name", Lang::system().native_name().into())],
-            );
-            if ui.radio(s.language.is_none(), system).clicked() {
-                s.language = None;
+    let system = trf(
+        "settings-language-system",
+        &[("name", Lang::system().native_name().into())],
+    );
+    let shown = match s.language {
+        None if offer_system => system.clone(),
+        _ => s.effective_language().native_name().to_owned(),
+    };
+    let list = egui::ComboBox::from_id_salt("language")
+        .selected_text(shown)
+        .width(220.0)
+        .height(420.0)
+        .show_ui(ui, |ui| {
+            if offer_system {
+                ui.selectable_value(&mut s.language, None, system);
+                ui.separator();
             }
-        }
-        for l in Lang::ALL {
-            let on = if offer_system {
-                s.language == Some(l)
-            } else {
-                s.effective_language() == l
-            };
-            if ui.radio(on, l.native_name()).clicked() {
-                s.language = Some(l);
+            for l in Lang::offered() {
+                let on = s.language == Some(*l) || !offer_system && s.effective_language() == *l;
+                if ui.selectable_label(on, l.native_name()).clicked() {
+                    s.language = Some(*l);
+                }
             }
-        }
-    });
+        });
+    crate::focus::name(&list.response, tr("settings-language"));
 }
 
-fn theme_choice(ui: &mut Ui, s: &mut Settings) {
-    ui.horizontal(|ui| {
-        for t in Theme::ALL {
-            if theme_swatch(ui, t, s.theme == t).clicked() {
-                s.theme = t;
+/// The program's own themes, and with `known` those from elsewhere below them.
+fn theme_choice(ui: &mut Ui, s: &mut Settings, known: bool) {
+    let rows = Theme::OWN
+        .chunks(3)
+        .chain(Theme::KNOWN.chunks(3).filter(|_| known));
+    for row in rows {
+        ui.horizontal(|ui| {
+            for t in row {
+                if theme_swatch(ui, *t, s.theme == *t).clicked() {
+                    s.theme = *t;
+                }
             }
-        }
-    });
+        });
+    }
 }
 
 /// A small picture of a theme: its panel, a row and the accent.
@@ -609,6 +619,9 @@ fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
     let p = widgets::palette(ui);
     let tp = t.palette();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(132.0, 76.0), Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, t.name())
+    });
     let pic = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 52.0));
     let painter = ui.painter();
     painter.rect_filled(pic, CornerRadius::same(4), tp.base);
@@ -650,7 +663,7 @@ fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
     painter.text(
         egui::pos2(rect.left() + 2.0, rect.bottom() - 10.0),
         Align2::LEFT_CENTER,
-        tr(t.name_key()),
+        t.name(),
         FontId::proportional(12.0),
         if selected { p.text } else { p.text_dim },
     );
@@ -875,7 +888,7 @@ pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle
             section(ui, tr("settings-language"));
             language_choice(ui, s, false);
             section(ui, tr("settings-theme"));
-            theme_choice(ui, s);
+            theme_choice(ui, s, false);
             section(ui, tr("settings-updates"));
             update_choice(ui, s);
             ui.add_space(8.0);
@@ -889,7 +902,7 @@ pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle
                 let start = egui::Button::new(
                     egui::RichText::new(tr("welcome-start")).color(Color32::BLACK),
                 )
-                .fill(LEMON)
+                .fill(widgets::palette(ui).main)
                 .min_size(Vec2::new(96.0, 28.0));
                 // Going online is the user's choice, so none is made for them.
                 let ready = s.updates.is_some();
@@ -971,7 +984,7 @@ pub fn update(ctx: &egui::Context, state: &State) -> Outcome {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some((text, then)) = main {
                     let b = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
-                    if ui.add(b.fill(LEMON)).clicked() {
+                    if ui.add(b.fill(widgets::palette(ui).main)).clicked() {
                         out = then;
                     }
                 }
@@ -1024,7 +1037,7 @@ pub fn unsaved(ctx: &egui::Context, project: &str) -> Outcome {
                 let save = egui::Button::new(
                     egui::RichText::new(tr("unsaved-save")).color(Color32::BLACK),
                 )
-                .fill(LEMON);
+                .fill(widgets::palette(ui).main);
                 if ui.add(save).clicked() {
                     out = Outcome::Save;
                 }
@@ -1061,7 +1074,7 @@ pub fn in_use(ctx: &egui::Context, path: &Path) -> Outcome {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let copy =
                     egui::Button::new(egui::RichText::new(tr("in-use-copy")).color(Color32::BLACK));
-                if ui.add(copy.fill(LEMON)).clicked() {
+                if ui.add(copy.fill(widgets::palette(ui).main)).clicked() {
                     out = Outcome::Accept;
                 }
                 if ui.button(tr("button-cancel")).clicked() {
@@ -1128,7 +1141,7 @@ pub fn sequences(ctx: &egui::Context, f: &mut SequencesForm) -> Outcome {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let text = trf("project-sequences-join", &n(all.len()));
                 let join = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
-                if ui.add(join.fill(LEMON)).clicked() {
+                if ui.add(join.fill(widgets::palette(ui).main)).clicked() {
                     out = Outcome::Accept;
                 }
                 if ui.button(tr("project-sequences-separate")).clicked() {
@@ -1160,7 +1173,10 @@ pub fn delete_items(ctx: &egui::Context, d: &crate::project_panel::Deletion) -> 
             ui.add_space(16.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let text = egui::RichText::new(tr("project-delete-all")).color(Color32::BLACK);
-                if ui.add(egui::Button::new(text).fill(LEMON)).clicked() {
+                if ui
+                    .add(egui::Button::new(text).fill(widgets::palette(ui).main))
+                    .clicked()
+                {
                     out = Outcome::Accept;
                 }
                 if ui.button(tr("button-cancel")).clicked() {
@@ -1358,7 +1374,7 @@ pub fn workspace(ctx: &egui::Context, name: &mut String, taken: impl Fn(&str) ->
                     "button-save"
                 });
                 let ok = egui::Button::new(egui::RichText::new(label).color(Color32::BLACK))
-                    .fill(LEMON)
+                    .fill(widgets::palette(ui).main)
                     .min_size(Vec2::new(80.0, 26.0));
                 if ui.add_enabled(valid, ok).clicked() || valid && enter {
                     out = Outcome::Accept;
@@ -1392,7 +1408,7 @@ pub(crate) fn buttons(ui: &mut Ui, valid: bool, out: &mut Outcome) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let text = egui::RichText::new(tr("button-ok")).color(Color32::BLACK);
         let ok = egui::Button::new(text)
-            .fill(LEMON)
+            .fill(widgets::palette(ui).main)
             .min_size(Vec2::new(80.0, 26.0));
         if ui.add_enabled(valid, ok).clicked() {
             *out = Outcome::Accept;

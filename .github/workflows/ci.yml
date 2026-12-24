@@ -1,7 +1,9 @@
 # Branch flow: every developer has a branch of their own, `dev/<login>`. A push to it runs CI
 # on four targets; when all pass, the same commit is fast-forwarded to `main`. So `main`
 # only ever has commits that were tested as they are, and a red branch holds up nobody
-# else. A branch that `main` has left behind takes it in first: `git merge origin/main`.
+# else. GitHub often has no machine for macOS ARM: then `main` does not wait for it, and the
+# job is tried again (scripts/ci-may-promote.sh). A branch that `main` has left behind takes it
+# in first: `git merge origin/main`.
 name: ci
 
 on:
@@ -113,10 +115,12 @@ jobs:
 
   promote:
     name: Fast-forward main
-    needs: ci
-    if: github.event_name == 'push'
+    needs: [start, ci]
+    # Also when a job was given up: the first step looks at how each of them ended.
+    if: always() && github.event_name == 'push' && needs.start.outputs.new == 'true'
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -124,9 +128,21 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
+      - name: Has it passed?
+        id: jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: scripts/ci-may-promote.sh
+
+      # `main` may have moved on while this commit was tested, or have it already.
+      - name: Compare with main
+        id: look
+        if: steps.jobs.outputs.may == 'true'
+        run: scripts/ci-compare-main.sh
+
       - name: Push the tested commit to main (fast-forward only)
-        run: |
-          # `main` may have moved on while this commit was tested.
-          scripts/ci-compare-main.sh
-          # A plain push (no --force) is rejected by the server unless it is a fast-forward.
-          git push origin "$GITHUB_SHA:refs/heads/main"
+        if: steps.look.outputs.new == 'true'
+        # A plain push (no --force) is rejected by the server unless it is a fast-forward.
+        run: git push origin "$GITHUB_SHA:refs/heads/main"

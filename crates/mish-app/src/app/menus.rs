@@ -180,15 +180,18 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Compare));
                     ui.separator();
                     ui.menu_button(tr("settings-theme"), |ui| {
-                        for t in Theme::ALL {
-                            if ui.radio(self.theme() == t, tr(t.name_key())).clicked() {
+                        for t in Theme::all() {
+                            if t == Theme::KNOWN[0] {
+                                ui.separator();
+                            }
+                            if ui.radio(self.theme() == t, t.name()).clicked() {
                                 self.settings.theme = t;
                                 ui.close();
                             }
                         }
                     });
                     ui.menu_button(tr("settings-language"), |ui| {
-                        for l in Lang::ALL {
+                        for l in Lang::offered().iter().copied() {
                             if ui.radio(i18n::lang() == l, l.native_name()).clicked() {
                                 self.settings.language = Some(l);
                                 ui.close();

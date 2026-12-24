@@ -4,7 +4,6 @@
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::queue::{Preset, Queue, State};
-use crate::theme::LEMON;
 use crate::widgets::{self, ROW};
 use egui::{Align2, CornerRadius, FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_core::Project;
@@ -26,7 +25,7 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                     p.text_faint
                 },
             ))
-            .fill(if ready.is_some() { LEMON } else { p.raised });
+            .fill(if ready.is_some() { p.main } else { p.raised });
             if ui.add_enabled(ready.is_some(), render).clicked()
                 && let Some(project) = ready
             {

@@ -21,7 +21,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const COMP: Id = Id(1);
-const LIMIT: Duration = Duration::from_secs(20);
+/// How long something may take before it counts as stuck. These tests are about what is drawn,
+/// not how fast: without a graphics card, as on the Windows runners, the processor runs the
+/// shaders, and fifty frames of a video take up to twenty seconds.
+const LIMIT: Duration = Duration::from_secs(60);
 
 /// Two seconds at 25 frames in which a solid moves, so that no two frames are the same.
 fn session(width: u32, height: u32) -> Session {

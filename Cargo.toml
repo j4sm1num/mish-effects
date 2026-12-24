@@ -50,6 +50,8 @@ proptest = "1"
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 sys-locale = "0.3"
+# The order of words that are read from right to left.
+unicode-bidi = "0.3"
 egui_kittest = "0.38"
 rfd = "0.18"
 winresource = "0.1"
@@ -57,7 +59,10 @@ winresource = "0.1"
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip", "win-system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 semver = "1"
-harfrust = "0.16"
+# Text: letters and line breaks, with the dictionaries for languages that put no spaces between
+# words. On Linux fontconfig is looked up when the program runs, so it starts without it as well.
+parley = { version = "0.14", features = ["complex-scripts"] }
+fontique = { version = "0.14", features = ["fontconfig-dlopen"] }
 skrifa = "0.50"
 tiny-skia = "0.12"
 kurbo = "0.13"

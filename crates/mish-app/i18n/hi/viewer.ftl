@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = रेंडर नहीं हो सकता: { $why }
+viewer-frame = फ़्रेम { $n }
+viewer-res-full = पूरा
+viewer-res-part = 1/{ $d }
+viewer-rendering = रेंडर हो रहा है…
+viewer-stopped = चित्र अब रेंडर नहीं हो सकता। प्रोजेक्ट सहेजें और प्रोग्राम फिर से शुरू करें।
+viewer-no-frame = स्नैपशॉट लेने के लिए स्क्रीन पर अभी कोई फ़्रेम नहीं है
+viewer-channel = चैनल
+viewer-channel-is = चैनल: { $channel }
+viewer-ch-rgb = रंग (RGB)
+viewer-ch-red = लाल
+viewer-ch-green = हरा
+viewer-ch-blue = नीला
+viewer-ch-alpha = अल्फ़ा
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = एक्सपोज़र, स्टॉप में
+viewer-exposure-reset = एक्सपोज़र रीसेट करें
+viewer-no-snapshot = स्नैपशॉट से तुलना: पहले स्नैपशॉट लें
+viewer-ruler-tip = गाइड के लिए चित्र पर खींचें; हटाने के लिए गाइड को चित्र से बाहर खींचें
+viewer-ruler-top = ऊपर का रूलर
+viewer-ruler-left = बाएँ का रूलर
+viewer-region-draw = सिर्फ़ उतना हिस्सा रेंडर करने के लिए आयत खींचें
+viewer-region-handle = रुचि का क्षेत्र: { $where }
+vertex-soft-tip = यहाँ किनारे को कोमल करने के लिए बाहर या अंदर खींचें
+vertices-selected = चुने हुए शीर्ष
+viewer-handle-tl = ऊपर बाएँ
+viewer-handle-t = ऊपर
+viewer-handle-tr = ऊपर दाएँ
+viewer-handle-r = दाएँ
+viewer-handle-br = नीचे दाएँ
+viewer-handle-b = नीचे
+viewer-handle-bl = नीचे बाएँ
+viewer-handle-l = बाएँ
+
+tool-select = चयन
+tool-pen = पेन
+tool-rectangle = आयत
+tool-ellipse = दीर्घवृत्त
+tool-polygon = बहुभुज
+tool-star = तारा
+tool-text = टेक्स्ट
+tool-fill = नई आकृतियों का भराव
+tool-stroke = नई आकृतियों की रेखा

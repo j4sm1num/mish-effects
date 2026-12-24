@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The window itself: menus, buttons, the status bar, file dialogs, units.
+
+app-name = MISH Effects
+
+untitled = Sans titre
+
+menu-file = Fichier
+menu-edit = Édition
+menu-tools = Outils
+menu-comp = Composition
+menu-layer = Calque
+menu-switches = Options
+menu-layer-time = Temps
+menu-anim = Animation
+menu-view = Affichage
+menu-time = Temps
+menu-window = Fenêtre
+menu-workspace = Espace de travail
+menu-help = Aide
+
+a11y-stopwatch = Animer { $name }
+a11y-rename = Nouveau nom de { $name }
+a11y-layer-control = { $what }: { $name }
+a11y-marker = Marqueur à l’image { $frame }
+a11y-expand = Afficher les propriétés de { $name }
+a11y-keyframe = Image clé de { $name } à l’image { $frame }
+a11y-handle-in = Poignée entrante de { $name } à l’image { $frame }
+a11y-handle-out = Poignée sortante de { $name } à l’image { $frame }
+a11y-resize = Redimensionner { $name } ({ $where })
+a11y-resize-box = Cadre de texte de { $name } ({ $where })
+a11y-rotate = Faire pivoter { $name } ({ $where })
+a11y-path-key = Image clé de trajectoire de { $name } à l’image { $frame }
+a11y-tangent-in = Tangente entrante de { $name } à l’image { $frame }
+a11y-tangent-out = Tangente sortante de { $name } à l’image { $frame }
+a11y-vertex = Sommet { $n } de { $name }
+a11y-vertex-in = Tangente entrante du sommet { $n } de { $name }
+a11y-vertex-soft = Douceur au sommet { $n } de { $name }
+a11y-vertex-out = Tangente sortante du sommet { $n } de { $name }
+
+tip-unsaved = Modifications non enregistrées
+
+status-recovered = { $n ->
+        [one] { $n } modification non enregistrée récupérée
+       *[other] { $n } modifications non enregistrées récupérées
+    } depuis le journal{ $skipped ->
+        [0] {""}
+       *[other] {" "}({ $skipped } impossibles à appliquer)
+    }
+status-undone = Annulé : { $what }
+status-redone = Rétabli : { $what }
+status-saved = { $path } enregistré
+status-save-failed = Enregistrement impossible : { $why }
+status-saving = Enregistrement de { $path }…
+status-save-in-use = Non enregistré : { $path } est ouvert dans une autre fenêtre
+status-journal-failed = Journal de secours indisponible : { $why }
+status-software-gpu = Rendu logiciel, aucune carte graphique trouvée · { $adapter }
+status-no-gpu = Aucun moteur de rendu graphique
+status-no-sound = Lecture sans son : { $why }
+status-no-media = Impossible d’afficher le métrage : l’assistant multimédia est absent
+status-version = v{ $version }  pre-alpha
+status-opening = Ouverture de { $path }…
+status-new-shape-layer = Nouveau calque de forme : dessinez dessus avec les outils à côté de l’image, ou ajoutez des formes dans la timeline
+status-open-failed = Impossible d’ouvrir { $path } : { $why }
+status-nothing-to-paste = Ces images clés ne conviennent pas : sélectionnez un calque non verrouillé doté de la même propriété
+status-all-locked = Rien n’a changé : les calques sélectionnés sont verrouillés
+status-nothing-to-split = Sélectionnez un calque qui traverse l’image actuelle, puis scindez-le
+status-looking = Recherche de fichiers à importer…
+status-nothing-to-import = Rien à importer : aucun fichier vidéo, image ou audio
+status-items-deleted = { $n ->
+        [one] { $n } élément supprimé
+       *[other] { $n } éléments supprimés
+    }. Annuler les rétablit
+status-importing = { $n ->
+        [one] Lecture d’un fichier
+       *[other] Lecture de { $n } fichiers
+    }…
+status-imported = { $n ->
+        [one] Un fichier importé
+       *[other] { $n } fichiers importés
+    }
+status-import-failed = { $n ->
+        [one] Un fichier n’a pas pu être importé
+       *[other] { $n } fichiers n’ont pas pu être importés
+    } : { $why }
+
+drop-hint = Déposez pour importer ou pour ouvrir un projet
+
+button-close = Fermer
+button-cancel = Annuler
+button-ok = OK
+button-save = Enregistrer
+button-replace = Remplacer
+
+size-kb = { $n } Ko
+
+ago-now = à l’instant
+ago-minutes = il y a { $n } min
+ago-hours = il y a { $n } h
+ago-days = { $n ->
+        [one] il y a un jour
+       *[other] il y a { $n } jours
+    }
+
+dialog-open-title = Ouvrir un projet
+dialog-save-title = Enregistrer le projet
+dialog-import-title = Importer des fichiers
+dialog-import-folder-title = Importer un dossier
+dialog-export-title = Exporter la composition
+dialog-filter-project = Projet MISH
+dialog-filter-media = Fichiers vidéo, image et audio
+dialog-filter-all = Tous les fichiers
+
+unit-seconds = {" "}s
+
+size-hd = Full HD
+size-uhd = 4K UHD
+size-720 = HD 720
+size-square = Carré
+size-vertical = Vertical 9:16
+size-4-5 = Portrait 4:5
+size-custom = Personnalisé
+
+size-mb = { $n } Mo
+size-gb = { $n } Go
+
+dialog-replace-title = Choisir un fichier
+dialog-find-title = Où chercher les fichiers manquants
+dialog-collect-title = Où placer le dossier du projet
+
+status-replaced = Fichier remplacé
+status-finding = Recherche des fichiers manquants…
+status-found = { $n } fichiers manquants retrouvés sur { $all }
+status-collecting = Copie des fichiers : { $percent } %
+status-collected = { $n ->
+        [one] { $n } fichier copié
+       *[other] { $n } fichiers copiés
+    }, { $size } : { $path }
+status-collect-missing = { $n ->
+        [one] { $n } fichier introuvable
+       *[other] { $n } fichiers introuvables
+    }
+status-collect-stopped = Copie arrêtée, le nouveau dossier est supprimé
+status-collect-failed = Le projet n’a pas été rassemblé : { $why }

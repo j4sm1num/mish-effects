@@ -3,7 +3,8 @@
 //! selected layers with their vertices and tangents.
 //!
 //! On a layer with a picture the tools draw masks; on a shape layer they draw shapes, and
-//! where nothing is selected a new shape layer. A drag is one step to undo.
+//! where nothing is selected a new shape layer. The text tool always makes layers of its own.
+//! A drag is one step to undo.
 
 use crate::actions::{Action, Keymap};
 use crate::handles::{Affine2, Handles};
@@ -26,6 +27,7 @@ pub mod frame;
 mod paths;
 mod pen;
 pub mod soft;
+mod text;
 
 pub use figure::{empty_layer, full_mask};
 pub use paths::delete_vertices;
@@ -42,16 +44,18 @@ pub enum Tool {
     Ellipse,
     Polygon,
     Star,
+    Text,
 }
 
 impl Tool {
-    const ALL: [Tool; 6] = [
+    const ALL: [Tool; 7] = [
         Tool::Select,
         Tool::Pen,
         Tool::Rectangle,
         Tool::Ellipse,
         Tool::Polygon,
         Tool::Star,
+        Tool::Text,
     ];
 
     pub fn action(self) -> Action {
@@ -62,6 +66,7 @@ impl Tool {
             Tool::Ellipse => Action::ToolEllipse,
             Tool::Polygon => Action::ToolPolygon,
             Tool::Star => Action::ToolStar,
+            Tool::Text => Action::ToolText,
         }
     }
 
@@ -78,6 +83,7 @@ impl Tool {
             Tool::Ellipse => Icon::Ellipse,
             Tool::Polygon => Icon::Polygon,
             Tool::Star => Icon::Star,
+            Tool::Text => Icon::Text,
         }
     }
 }
@@ -104,11 +110,18 @@ enum Grab {
     Tangent(paths::Tangent),
     Frame(frame::Frame),
     Feather(soft::Pull),
+    Text(text::Draw),
+    TextBox(Box<text::Pull>),
 }
 
 impl Drawing {
     pub fn tool(&self) -> Tool {
         self.tool
+    }
+
+    /// Something is being dragged.
+    pub fn is_busy(&self) -> bool {
+        self.grab.is_some()
     }
 
     /// Take up a tool. The path being drawn is done.
@@ -210,6 +223,7 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
     let taken = match tool {
         Tool::Select => paths::take(ui, area, h),
         Tool::Pen => pen::input(ui, area, h),
+        Tool::Text => text::input(ui, area, h),
         _ => figure::input(ui, area, h, tool),
     };
     // A drag goes on until the button is up; the last move can come together with that.
@@ -230,6 +244,8 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
                 Grab::Tangent(g) => paths::pull(h, g, q),
                 Grab::Frame(f) => frame::drag(h, f, q, m),
                 Grab::Feather(f) => soft::pull(h, f, q),
+                Grab::Text(d) => text::draw(ui, h, d, q, m),
+                Grab::TextBox(p) => text::pull(h, p, q),
             }
         }
         if down {
@@ -242,6 +258,7 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
 /// Draw the paths of the selected layers and let their vertices be moved.
 pub fn show(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) {
     frame::show(ui, h);
+    text::show(ui, h);
     paths::show(ui, h);
     if h.drawing.tool == Tool::Pen {
         pen::preview(ui, area, h);

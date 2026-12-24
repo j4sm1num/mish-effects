@@ -218,7 +218,7 @@ fn deb(job: &Job, stage: &Path, base: &str, depends: &[String]) -> Result<PathBu
              Priority: optional\n\
              Installed-Size: {}\n\
              Depends: {}\n\
-             Recommends: mesa-vulkan-drivers, xdg-desktop-portal\n\
+             Recommends: mesa-vulkan-drivers, xdg-desktop-portal, libfontconfig1\n\
              Homepage: https://github.com/j4sm1num/mish-effects\n\
              Maintainer: j4sm1num <199264889+j4sm1num@users.noreply.github.com>\n\
              Description: {SUMMARY}\n {ABOUT}\n",
@@ -265,6 +265,7 @@ fn rpm(job: &Job, stage: &Path, base: &str, requires: &[String]) -> Result<PathB
          {requires}\
          Recommends: mesa-vulkan-drivers\n\
          Recommends: xdg-desktop-portal\n\
+         Recommends: fontconfig\n\
          # The libraries inside are for this program only, and are not looked for outside.\n\
          %global __provides_exclude_from ^/{HOME}/lib/.*$\n\
          # What they need is said above: rpm would look for those inside in the system.\n\

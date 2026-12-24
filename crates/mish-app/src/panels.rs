@@ -127,6 +127,8 @@ pub enum Request {
     /// Delete what is selected in the Project panel.
     DeleteItems,
     HidePanel(Panel),
+    /// Go to the texts whose fonts are not on this computer.
+    ShowMissingFonts,
 }
 
 pub fn kind_key(kind: &mish_core::LayerKind) -> &'static str {
@@ -539,7 +541,7 @@ impl Panels<'_> {
             });
 
         let painter = ui.painter().with_clip_rect(area);
-        painter.rect_filled(area, CornerRadius::ZERO, p.base);
+        painter.rect_filled(area, CornerRadius::ZERO, p.around_image());
         let transparent = viewport::transparent(view);
         if transparent && view.look.channel != mish_render::Channel::Alpha {
             let part = wanted.map_or(img, |r| region::on_screen(r, img, scale));

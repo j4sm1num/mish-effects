@@ -88,6 +88,9 @@ prop-opacity = Opacity
 prop-layer-name = Layer name
 prop-text = Text
 prop-font = Font
+prop-font-style = Font style
+font-search = Find a font
+font-missing = “{ $font }” is not on this computer. { $shown } is shown instead.
 prop-font-size = Size
 prop-tracking = Tracking
 prop-time-remap = Time Remap
@@ -103,6 +106,16 @@ prop-indent-right = Right indent
 prop-indent-first = First line
 prop-space-before = Space before
 prop-space-after = Space after
+prop-box-size = Box Size
+prop-box-position = Box Position
+prop-box-width = Box width
+prop-box-height = Box height
+text-in-box = In a box
+text-in-box-tip = Lines break at the sides of the box. With the text tool its handles change its size.
+text-left-out = { $n ->
+        [one] { $n } line does not fit into the box
+       *[other] { $n } lines do not fit into the box
+    }
 prop-fill = Fill
 prop-justify = Alignment
 prop-solid = Solid
@@ -178,6 +191,10 @@ gradient-delete = Delete Colour
 justify-left = Left
 justify-center = Centre
 justify-right = Right
+justify-last-left = Justify, last line left
+justify-last-center = Justify, last line centred
+justify-last-right = Justify, last line right
+justify-all = Justify all lines
 
 text-default = Title
 

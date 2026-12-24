@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = Rendern nicht möglich: { $why }
+viewer-frame = Frame { $n }
+viewer-res-full = Voll
+viewer-res-part = 1/{ $d }
+viewer-rendering = Wird gerendert…
+viewer-stopped = Das Bild kann nicht mehr gerendert werden. Speichern Sie das Projekt und starten Sie das Programm neu.
+viewer-no-frame = Noch kein Frame auf dem Bildschirm für einen Schnappschuss
+viewer-channel = Kanal
+viewer-channel-is = Kanal: { $channel }
+viewer-ch-rgb = Farbe (RGB)
+viewer-ch-red = Rot
+viewer-ch-green = Grün
+viewer-ch-blue = Blau
+viewer-ch-alpha = Alpha
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = Belichtung in Blendenstufen
+viewer-exposure-reset = Belichtung zurücksetzen
+viewer-no-snapshot = Mit Schnappschuss vergleichen: Nehmen Sie zuerst einen auf
+viewer-ruler-tip = Ins Bild ziehen, um eine Hilfslinie zu setzen; aus dem Bild ziehen, um sie zu entfernen
+viewer-ruler-top = Lineal oben
+viewer-ruler-left = Lineal links
+viewer-region-draw = Ein Rechteck aufziehen, um nur diesen Teil zu rendern
+viewer-region-handle = Interessenbereich: { $where }
+vertex-soft-tip = Ziehen, um die Kante hier weich zu machen, nach außen oder innen
+vertices-selected = ausgewählte Scheitelpunkte
+viewer-handle-tl = oben links
+viewer-handle-t = oben
+viewer-handle-tr = oben rechts
+viewer-handle-r = rechts
+viewer-handle-br = unten rechts
+viewer-handle-b = unten
+viewer-handle-bl = unten links
+viewer-handle-l = links
+
+tool-select = Auswahl
+tool-pen = Zeichenstift
+tool-rectangle = Rechteck
+tool-ellipse = Ellipse
+tool-polygon = Polygon
+tool-star = Stern
+tool-text = Text
+tool-fill = Füllung neuer Formen
+tool-stroke = Kontur neuer Formen

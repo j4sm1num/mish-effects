@@ -65,6 +65,19 @@ fn numbers(kind: &ShapeKind, a: Point, b: Point, even: bool, middle: bool) -> Nu
             rotation: if even { 0.0 } else { turned },
         };
     }
+    let (center, size) = span(a, b, even, middle);
+    Numbers {
+        center,
+        size,
+        radius: 0.0,
+        rotation: 0.0,
+    }
+}
+
+/// The middle and the size of a rectangle dragged from `a` to `b`: from corner to corner, or
+/// with `middle` from its middle, with `even` as high as wide.
+pub(super) fn span(a: Point, b: Point, even: bool, middle: bool) -> ([f64; 2], [f64; 2]) {
+    let d = b - a;
     let mut span = [d.x, d.y];
     if even {
         let long = d.x.abs().max(d.y.abs());
@@ -75,12 +88,7 @@ fn numbers(kind: &ShapeKind, a: Point, b: Point, even: bool, middle: bool) -> Nu
     } else {
         ([a.x + span[0] / 2.0, a.y + span[1] / 2.0], 1.0)
     };
-    Numbers {
-        center,
-        size: span.map(|v| v.abs() * k),
-        radius: 0.0,
-        rotation: 0.0,
-    }
+    (center, span.map(|v| v.abs() * k))
 }
 
 impl Numbers {

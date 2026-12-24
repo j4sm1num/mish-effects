@@ -96,6 +96,11 @@ project-missing = { $n ->
        *[other] { $n } files are missing
     }
 project-missing-find = Find…
+project-fonts-missing = { $n ->
+        [one] { $n } font is missing
+       *[other] { $n } fonts are missing
+    }
+project-fonts-show = Show
 project-file-missing = missing
 project-proxy = proxy
 project-proxy-off = Use Original

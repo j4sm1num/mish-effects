@@ -322,11 +322,34 @@ pub fn show(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
     // menu would close.
     let mut line = ui.available_rect_before_wrap();
     let lost = cx.gone.count(cx.project);
-    let taken = if lost > 0 { MISSING } else { 0.0 };
+    let fonts = cx.gone.fonts();
+    let lines = u8::from(lost > 0) + u8::from(!fonts.is_empty());
+    let taken = MISSING * f32::from(lines);
     line.min.y = line.max.y - taken;
     list(ui, st, cx, taken);
+    let (above, below) = line.split_top_bottom_at_y(line.max.y - MISSING);
     if lost > 0 {
-        missing(ui, cx, lost, line);
+        let text = trf("project-missing", &[("n", (lost as i64).into())]);
+        let line = if fonts.is_empty() { below } else { above };
+        if missing(ui, line, &text, tr("project-missing-find"), &text) {
+            cx.requests.push(Request::Run(Action::FindMissing));
+        }
+    }
+    if !fonts.is_empty() {
+        let text = trf(
+            "project-fonts-missing",
+            &[("n", (fonts.len() as i64).into())],
+        );
+        let names: Vec<&str> = fonts.iter().map(String::as_str).collect();
+        if missing(
+            ui,
+            below,
+            &text,
+            tr("project-fonts-show"),
+            &names.join("\n"),
+        ) {
+            cx.requests.push(Request::ShowMissingFonts);
+        }
     }
 }
 
@@ -413,8 +436,9 @@ const MISSING: f32 = 34.0;
 
 /// Says that files are not there, and offers to look for them. At the bottom: it comes up
 /// by itself, and above the list it would move the rows away from under the mouse.
-fn missing(ui: &mut Ui, cx: &mut Ctx<'_>, n: usize, line: egui::Rect) {
+fn missing(ui: &mut Ui, line: egui::Rect, text: &str, button: &str, tip: &str) -> bool {
     let p = widgets::palette(ui);
+    let mut clicked = false;
     let mut below = ui.new_child(egui::UiBuilder::new().max_rect(line));
     let inner = egui::Margin::symmetric(8, 4);
     egui::Frame::new()
@@ -424,17 +448,15 @@ fn missing(ui: &mut Ui, cx: &mut Ctx<'_>, n: usize, line: egui::Rect) {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                 icons::paint(ui, Icon::Warning, r.shrink(1.0), p.warn);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tr("project-missing-find")).clicked() {
-                        cx.requests.push(Request::Run(Action::FindMissing));
-                    }
+                    clicked = ui.button(button).clicked();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let text = trf("project-missing", &[("n", (n as i64).into())]);
                         let text = egui::RichText::new(text).color(p.warn);
-                        ui.add(egui::Label::new(text).truncate());
+                        ui.add(egui::Label::new(text).truncate()).on_hover_text(tip);
                     });
                 });
             });
         });
+    clicked
 }
 
 fn detail(it: &Item, gone: &Gone) -> String {

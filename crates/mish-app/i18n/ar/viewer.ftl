@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The composition viewer.
+
+viewer-error = تعذّر العرض: { $why }
+viewer-frame = الإطار { $n }
+viewer-res-full = كاملة
+viewer-res-part = 1/{ $d }
+viewer-rendering = جارٍ العرض…
+viewer-stopped = لم يعد من الممكن عرض الصورة. احفظ المشروع وأعد تشغيل البرنامج.
+viewer-no-frame = لا يوجد إطار على الشاشة لالتقاطه بعد
+viewer-channel = القناة
+viewer-channel-is = القناة: { $channel }
+viewer-ch-rgb = اللون (RGB)
+viewer-ch-red = الأحمر
+viewer-ch-green = الأخضر
+viewer-ch-blue = الأزرق
+viewer-ch-alpha = ألفا
+viewer-ch-short-rgb = RGB
+viewer-ch-short-red = R
+viewer-ch-short-green = G
+viewer-ch-short-blue = B
+viewer-ch-short-alpha = A
+viewer-exposure = التعريض الضوئي بالدرجات
+viewer-exposure-reset = إعادة ضبط التعريض
+viewer-no-snapshot = المقارنة باللقطة: التقط لقطة أولًا
+viewer-ruler-tip = اسحب إلى الصورة لإضافة دليل؛ واسحبه خارجها لإزالته
+viewer-ruler-top = المسطرة العلوية
+viewer-ruler-left = المسطرة اليسرى
+viewer-region-draw = ارسم مستطيلًا لعرض ذلك الجزء فقط
+viewer-region-handle = منطقة الاهتمام: { $where }
+vertex-soft-tip = اسحب لتنعيم الحافة هنا إلى الخارج أو الداخل
+vertices-selected = الرؤوس المحددة
+viewer-handle-tl = أعلى اليسار
+viewer-handle-t = أعلى
+viewer-handle-tr = أعلى اليمين
+viewer-handle-r = اليمين
+viewer-handle-br = أسفل اليمين
+viewer-handle-b = أسفل
+viewer-handle-bl = أسفل اليسار
+viewer-handle-l = اليسار
+
+tool-select = تحديد
+tool-pen = قلم
+tool-rectangle = مستطيل
+tool-ellipse = قطع ناقص
+tool-polygon = مضلع
+tool-star = نجمة
+tool-text = نص
+tool-fill = تعبئة الأشكال الجديدة
+tool-stroke = حدود الأشكال الجديدة
