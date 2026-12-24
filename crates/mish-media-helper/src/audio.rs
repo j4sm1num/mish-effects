@@ -8,13 +8,13 @@
 //! contiguous, so timestamp rounding cannot open a gap. Conversion to the requested rate
 //! is done by `mish_media::resample`, which is exact per sample.
 
+use crate::source::Source;
 use crate::video::{Fail, codec_name};
 use ff::ffi;
 use ff::format::context::Input;
 use ffmpeg_next as ff;
 use mish_media::proto::AudioInfo;
 use mish_media::resample::Resampler;
-use std::path::Path;
 
 /// Decoding starts this long before the wanted sample after a seek, so codecs with
 /// inter-frame state (MP3 bit reservoir, Opus) have settled.
@@ -88,8 +88,8 @@ fn find_stream(input: &Input) -> (Option<usize>, usize) {
 
 impl Track {
     /// `None` when the file has no audio. `origin` is the video's first frame in seconds.
-    pub fn open(path: &Path, origin: Option<f64>) -> Result<Option<Track>, Fail> {
-        let mut input = ff::format::input(path).map_err(|e| Fail::new(e.to_string()))?;
+    pub fn open(source: &Source, origin: Option<f64>) -> Result<Option<Track>, Fail> {
+        let mut input = source.input()?;
         let (Some(stream), tracks) = find_stream(&input) else {
             return Ok(None);
         };
@@ -619,7 +619,9 @@ mod tests {
             assert!(o.status.success());
         }
         ff::init().expect("ffmpeg init");
-        let mut t = Track::open(&f, None).expect("open").expect("audio");
+        let mut t = Track::open(&Source::at(&f), None)
+            .expect("open")
+            .expect("audio");
         let mut out = vec![0.0f32; 2 * 1024];
         for i in 0..150 {
             t.read(i * 1024, 48_000, &mut out).expect("read");

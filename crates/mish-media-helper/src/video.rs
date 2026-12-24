@@ -12,12 +12,14 @@
 
 use crate::canon::{self, Canonical};
 use crate::hw;
+use crate::source::Source;
 use ff::ffi;
 use ff::format::context::Input;
 use ffmpeg_next as ff;
 use mish_media::frame::ColorDesc;
 use mish_media::proto::{FieldOrder, VideoInfo};
 use std::collections::{HashMap, VecDeque};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -169,16 +171,6 @@ fn find_stream(input: &Input) -> Option<usize> {
             i64::from(p.width) * i64::from(p.height)
         })
         .map(|s| s.index())
-}
-
-fn open_input(path: &Path) -> Result<Input, Fail> {
-    if !path.is_file() {
-        return Err(Fail {
-            not_found: true,
-            message: format!("{} not found", path.display()),
-        });
-    }
-    ff::format::input(path).map_err(|e| Fail::new(format!("{}: {e}", path.display())))
 }
 
 /// Make the demuxer skip every stream but `keep`.
@@ -359,7 +351,7 @@ fn timing(pts: &[i64], tb: ff::Rational, guess: ff::Rational) -> ([u32; 2], Opti
 pub struct Movie {
     /// Key of this movie's frames in the shared cache.
     id: u32,
-    path: PathBuf,
+    source: Source,
     stream: usize,
     hardware: bool,
     index: Index,
@@ -375,8 +367,8 @@ pub struct Movie {
 
 impl Movie {
     /// `None` when the file has no video stream.
-    pub fn open(path: &Path, hardware: bool) -> Result<Option<Movie>, Fail> {
-        let mut input = open_input(path)?;
+    pub fn open(source: &Source, hardware: bool) -> Result<Option<Movie>, Fail> {
+        let mut input = source.input()?;
         let Some(stream) = find_stream(&input) else {
             return Ok(None);
         };
@@ -400,6 +392,12 @@ impl Movie {
         };
         if pts.is_empty() {
             return Err(Fail::new("the video stream has no pictures"));
+        }
+        // Phones put a second, smaller picture behind the photo. The file is the first.
+        let picture = container.ends_with("_pipe") || container == "image2";
+        if picture {
+            pts.truncate(1);
+            keys.retain(|k| *k <= pts[0]);
         }
         let guess = if guess.numerator() > 0 { guess } else { rguess };
         let info = VideoInfo {
@@ -435,7 +433,7 @@ impl Movie {
         let first_pts = pts[0];
         let mut m = Movie {
             id: next_movie_id(),
-            path: path.to_owned(),
+            source: source.clone(),
             stream,
             hardware,
             index: Index {
@@ -461,8 +459,7 @@ impl Movie {
             }
         }
         let (rate, times) = timing(&m.index.pts, tb, guess);
-        let still = m.index.pts.len() == 1
-            && (container.ends_with("_pipe") || container == "image2" || container == "gif");
+        let still = m.index.pts.len() == 1 && (picture || container == "gif");
         m.origin = m.index.pts[0] as f64 * f64::from(tb);
         m.info.frames = m.index.pts.len() as u64;
         m.info.rate = if still { [0, 0] } else { rate };
@@ -510,12 +507,12 @@ impl Movie {
         }
         Err(Fail::new(format!(
             "no picture of {} can be decoded",
-            self.path.display()
+            self.source.path().display()
         )))
     }
 
     fn new_dec(&mut self) -> Result<Dec, Fail> {
-        let mut input = open_input(&self.path)?;
+        let mut input = self.source.input()?;
         discard_others(&mut input, self.stream);
         let (decoder, hw) = new_decoder(&input, self.stream, self.hardware)?;
         Ok(Dec {
@@ -542,7 +539,7 @@ impl Movie {
             Err(e) if self.hardware => {
                 eprintln!(
                     "media helper: hardware decoding of {} failed ({}), using software",
-                    self.path.display(),
+                    self.source.path().display(),
                     e.message
                 );
                 self.hardware = false;
@@ -659,7 +656,7 @@ impl Movie {
         }
         Err(Fail::new(format!(
             "frame {n} could not be decoded from {}",
-            self.path.display()
+            self.source.path().display()
         )))
     }
 
@@ -905,8 +902,8 @@ pub fn codec_name(id: ff::codec::Id) -> String {
 }
 
 /// Decodes the single picture of an image file.
-pub fn decode_image(path: &Path) -> Result<Frame, Fail> {
-    let mut input = open_input(path)?;
+pub fn decode_image(source: &Source) -> Result<Frame, Fail> {
+    let mut input = source.input()?;
     let stream = find_stream(&input).ok_or_else(|| Fail::new("no picture in file"))?;
     let (mut dec, _) = new_decoder(&input, stream, false)?;
     let mut pkt = ff::Packet::empty();
@@ -936,7 +933,7 @@ pub fn decode_image(path: &Path) -> Result<Frame, Fail> {
     }
 }
 
-/// An image sequence: one file per frame.
+/// An image sequence: one file per frame, handed over with the request for it.
 pub struct Sequence {
     first_path: PathBuf,
     first: u32,
@@ -945,14 +942,14 @@ pub struct Sequence {
 }
 
 impl Sequence {
-    pub fn open(path: &Path, range: [u32; 2]) -> Result<Sequence, Fail> {
+    pub fn open(path: &Path, range: [u32; 2], file: Option<File>) -> Result<Sequence, Fail> {
         let [a, b] = range;
         if a > b {
             return Err(Fail::new("sequence range is reversed"));
         }
         let p0 = mish_media::source::sequence_frame_path(path, a)
             .ok_or_else(|| Fail::new("sequence file names have no frame number"))?;
-        let f0 = decode_image(&p0)?;
+        let f0 = decode_image(&Source::new(&p0, file)?)?;
         let mut info = still_info(&f0, "image");
         info.still = false;
         info.frames = u64::from(b - a) + 1;
@@ -967,7 +964,7 @@ impl Sequence {
         })
     }
 
-    pub fn frame(&mut self, n: u64) -> Result<Frame, Fail> {
+    pub fn frame(&mut self, n: u64, file: Option<File>) -> Result<Frame, Fail> {
         if n >= self.info.frames {
             return Err(Fail::new(format!("frame {n} is past the sequence end")));
         }
@@ -977,7 +974,7 @@ impl Sequence {
         let num = self.first + n as u32;
         let p = mish_media::source::sequence_frame_path(&self.first_path, num)
             .ok_or_else(|| Fail::new("bad sequence path"))?;
-        let mut f = decode_image(&p)?;
+        let mut f = decode_image(&Source::new(&p, file)?)?;
         if let Some(c) = Arc::get_mut(&mut f) {
             c.desc.index = n;
         }
@@ -1051,6 +1048,7 @@ mod tests {
             );
             return;
         }
+        let clip = Source::at(&clip);
         let open = || Movie::open(&clip, false).unwrap().expect("a movie");
         let (mut plays, mut jumps) = (open(), open());
         assert!(plays.index.keys.len() >= 5, "{:?}", plays.index.keys);

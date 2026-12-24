@@ -17,6 +17,7 @@ pub mod resample;
 pub mod sequences;
 pub mod shm;
 pub mod source;
+pub mod wire;
 
 pub use client::{Handle, HelperCommand, MediaClient, MediaError, OpenOptions};
 pub use frame::{FrameDesc, to_rgba};
