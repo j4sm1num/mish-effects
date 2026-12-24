@@ -23,7 +23,7 @@ Remove the note in the commit that settles it. A note does not replace the work:
 
 ## Branches
 
-- `dev/<login>`: every developer has one and pushes only there. A push runs CI on four systems; another push to the same branch replaces the run. When all of it passes, CI moves `main` to the same commit. What is red in one branch holds up nobody else.
+- `dev/<login>`: every developer has one and pushes only there. A push runs CI on four systems; another push to the same branch replaces the run. When all of it passes, CI moves `main` to the same commit. GitHub often has no machine for macOS ARM: `main` does not wait for that one, and it is tested when there is a machine. What is red in one branch holds up nobody else.
 - `main`: updated only by CI, so it only has commits that were tested as they are. Never commit to it directly.
 - When `main` has moved on, CI says so at once and does not take the branch. Take `main` in and push again: `git fetch && git merge origin/main && git push`. Do not rebase what is pushed already.
 - Do this also before starting something, and push often and little: what two people change in the same place shows only when one of them takes in the other's work.

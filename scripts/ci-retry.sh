@@ -15,12 +15,10 @@ if [ "$now" != "$SHA" ]; then
   echo "$BRANCH has moved on."
   exit 0
 fi
-count() { gh api --paginate "$repo/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --jq ".jobs[] | select($1) | .name"; }
-failed=$(count '.conclusion == "failure" or .conclusion == "timed_out"')
-stopped=$(count '.conclusion == "cancelled" and (.steps | length) > 0')
-# They wait for as long as GitHub looks for a machine; one that is stopped by hand does not.
-lost=$(count '.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0
-  and ((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)) >= 780')
+source "$(dirname "$0")/ci-jobs.sh"
+failed=$(failed)
+stopped=$(stopped)
+lost=$(lost)
 if [ -n "$failed" ]; then
   printf 'Failed by themselves:\n%s\n' "$failed"
 elif [ -n "$stopped" ]; then
