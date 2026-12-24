@@ -10,6 +10,7 @@
 
 pub mod blend;
 pub mod budget;
+pub mod effects;
 pub mod engine;
 pub mod footage;
 pub mod frames;
@@ -18,6 +19,7 @@ pub mod profile;
 pub mod vector;
 pub mod window;
 
+pub use engine::effects::{Reloaded, ShaderFolder, check_shader};
 pub use engine::{
     CancelToken, Channel, Engine, Frame, Image, Latest, Look, Media, NoMedia, Output, Pixels,
     Planes, RenderError, Stats, working_format,

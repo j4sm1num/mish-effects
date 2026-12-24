@@ -238,8 +238,6 @@ impl Engine {
         if width.max(height) <= settings.largest {
             return Ok((width, height, part(settings.region)?.1));
         }
-        // NOTE: an effect that reads around a pixel has to be given more than the part, or
-        // there will be seams.
         let side = piece_side(settings.largest);
         let row = width as usize * 4;
         let mut all = vec![T::default(); row * height as usize];

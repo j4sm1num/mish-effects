@@ -2790,6 +2790,7 @@ dependencies = [
  "mish-anim",
  "mish-color",
  "mish-core",
+ "mish-effects",
  "mish-gpu",
  "mish-media",
  "mish-project",

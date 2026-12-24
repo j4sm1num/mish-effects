@@ -49,6 +49,7 @@ mod queue_panel;
 mod region;
 mod session;
 mod settings;
+mod shaders;
 mod stretch;
 mod text_panel;
 mod theme;

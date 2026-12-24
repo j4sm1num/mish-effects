@@ -9,6 +9,7 @@
 
 mod cache;
 mod drawing;
+pub(crate) mod effects;
 mod large;
 mod picture;
 
@@ -106,6 +107,7 @@ impl Latest {
 pub struct Stats {
     pub layer_passes: u32,
     pub blend_passes: u32,
+    pub effect_passes: u32,
     pub comps_rendered: u32,
     pub cache_hits: u32,
     pub textures_created: u32,
@@ -358,6 +360,7 @@ pub struct Engine {
     cache: Cache,
     dummy: wgpu::Texture,
     vector: drawing::VectorPipes,
+    effects: effects::EffectPipes,
     /// Text masks by text, style and scale, most recently used last.
     texts: Vec<(u64, Arc<mish_text::Raster>)>,
     /// Keep every intermediate composite in the cache (on by default).
@@ -420,7 +423,13 @@ fn layouts(d: &wgpu::Device) -> Layouts {
         ),
         blend: make(
             "blend",
-            &[uniform_entry(0), tex_entry(1), tex_entry(2), tex_entry(3)],
+            &[
+                uniform_entry(0),
+                tex_entry(1),
+                tex_entry(2),
+                tex_entry(3),
+                tex_entry(4),
+            ],
         ),
         mip: make("mip", &[tex_entry(0)]),
         reduce: make("reduce", &large::layout()),
@@ -585,6 +594,7 @@ impl Engine {
             view_formats: &[],
         });
         let vector = drawing::VectorPipes::new(&gpu.device);
+        let effects = effects::EffectPipes::new(&gpu.device);
         Engine {
             largest: crate::window::LARGEST,
             gpu,
@@ -592,6 +602,7 @@ impl Engine {
             color,
             layouts,
             vector,
+            effects,
             pipes: HashMap::new(),
             converts: HashMap::new(),
             pool: Pool::default(),
@@ -1065,7 +1076,15 @@ impl Engine {
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Result<Held, RenderError> {
-        let l = self.layer_pass(op, below, w, h, format, run)?;
+        let adjusted = match &op.effects {
+            Some(e) => Some(self.adjusted(e, below, format, run)?),
+            None => None,
+        };
+        let under = adjusted.as_ref().map_or(below, Held::tex);
+        let l = self.layer_pass(op, under, false, [w, h], format, run)?;
+        if let Some(a) = adjusted {
+            self.release(a);
+        }
         let Some(m) = &op.matte else {
             return Ok(l);
         };
@@ -1076,7 +1095,7 @@ impl Engine {
             mode: crate::blend::BlendMode::Normal,
             ..op.blend
         };
-        let out = self.blend_pass(&params, &empty, l.tex(), Some(mt.tex()), format, run);
+        let out = self.blend_pass(&params, &empty, l.tex(), Some(mt.tex()), None, format, run);
         self.release(Held::Pooled(empty));
         self.release(l);
         self.release(mt);
@@ -1092,7 +1111,14 @@ impl Engine {
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Result<Held, RenderError> {
-        let l = self.layer_pass(op, below, w, h, format, run)?;
+        let adjusted = match &op.effects {
+            Some(e) => Some(self.adjusted(e, below, format, run)?),
+            None => None,
+        };
+        let under = adjusted.as_ref().map_or(below, Held::tex);
+        // Laid over what is below, half of it would add to it: it takes its place instead.
+        let replaces = op.adjustment && op.blend.mode == crate::blend::BlendMode::Normal;
+        let l = self.layer_pass(op, under, replaces, [w, h], format, run)?;
         let matte = match &op.matte {
             Some(m) => Some(self.layer_alone(m, below, w, h, format, run)?),
             None => None,
@@ -1102,22 +1128,26 @@ impl Engine {
             below,
             l.tex(),
             matte.as_ref().map(Held::tex),
+            replaces.then_some(under),
             format,
             run,
         );
         self.release(l);
-        if let Some(m) = matte {
-            self.release(m);
+        for t in matte.into_iter().chain(adjusted) {
+            self.release(t);
         }
         Ok(out)
     }
 
+    /// `instead`: what comes in place of `below` as far as `layer` covers it.
+    #[allow(clippy::too_many_arguments)]
     fn blend_pass(
         &mut self,
         p: &BlendParams,
         below: &wgpu::Texture,
         layer: &wgpu::Texture,
         matte: Option<&wgpu::Texture>,
+        instead: Option<&wgpu::Texture>,
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Held {
@@ -1130,7 +1160,8 @@ impl Engine {
             flags: u32::from(p.preserve_transparency)
                 | u32::from(p.clamp) << 1
                 | u32::from(p.quantize8) << 2
-                | u32::from(p.matte.is_some() && matte.is_some()) << 3,
+                | u32::from(p.matte.is_some() && matte.is_some()) << 3
+                | u32::from(instead.is_some()) << 4,
             matte_mode: p.matte.map_or(0, |m| m as u32),
             origin: p.origin,
             pad: [0; 2],
@@ -1145,6 +1176,7 @@ impl Engine {
             full_view(below),
             full_view(layer),
             full_view(matte.unwrap_or(&self.dummy)),
+            full_view(instead.unwrap_or(&self.dummy)),
         ];
         let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("blend"),
@@ -1166,6 +1198,10 @@ impl Engine {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&views[2]),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&views[3]),
+                },
             ],
         });
         let target = full_view(&out);
@@ -1180,13 +1216,13 @@ impl Engine {
         Held::Pooled(out)
     }
 
-    /// Draw a layer's source into composition space.
+    /// Draw a layer's source into composition space, or only how much of each pixel it covers.
     fn layer_pass(
         &mut self,
         op: &LayerPlan,
         below: &wgpu::Texture,
-        w: u32,
-        h: u32,
+        coverage: bool,
+        [w, h]: [u32; 2],
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Result<Held, RenderError> {
@@ -1240,6 +1276,11 @@ impl Engine {
                 let t = self.shape_source(s, format, run);
                 (1, Some(t), [0.0; 4], [0.0; 4])
             }
+            SourcePlan::Effects(e) => {
+                let mips = op.samples.iter().any(|s| s.lod > 0.0);
+                let t = self.effects_source(e, None, mips, format, run)?;
+                (1, Some(t), [0.0; 4], [0.0; 4])
+            }
             SourcePlan::Group(ops) => {
                 let depth = depth_of(format, op.blend);
                 let ops = ops.clone();
@@ -1255,7 +1296,7 @@ impl Engine {
         let u = LayerU {
             kind,
             n: n as u32,
-            flags: u32::from(op.adjustment),
+            flags: u32::from(op.adjustment) | u32::from(coverage) << 1,
             levels,
             solid,
             size,
@@ -1706,7 +1747,7 @@ impl Engine {
             waiting: 0,
             portions: Default::default(),
         };
-        let out = self.blend_pass(p, &b, &l, m.as_ref(), working_format(depth), &mut run);
+        let out = self.blend_pass(p, &b, &l, m.as_ref(), None, working_format(depth), &mut run);
         self.gpu.submit(run.enc.finish());
         let px = self.gpu.read_texture_rgba_f32(out.tex())?;
         self.release(out);

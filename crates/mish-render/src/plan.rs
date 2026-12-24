@@ -7,6 +7,7 @@
 //! rely on. Building a plan touches no GPU, so it is tested without one.
 
 use crate::blend::{BlendMode, BlendParams};
+use crate::effects::{self, Chain, EffectsPlan, Space};
 use crate::vector::{self, MaskPlan, Place, ShapePlan};
 use crate::window::{LARGEST, Piece, Window};
 use mish_anim::time::{is_active, layer_time, source_seconds};
@@ -197,6 +198,8 @@ pub enum SourcePlan {
     Text(TextPlan),
     /// The shapes of a shape layer.
     Shapes(Box<ShapePlan>),
+    /// A layer with its masks and effects.
+    Effects(Box<EffectsPlan>),
 }
 
 /// What a text layer draws: its text and style at this time, and the colour.
@@ -238,6 +241,8 @@ pub struct LayerPlan {
     pub masks: Option<Box<MaskPlan>>,
     /// Adjustment layer: the source decides coverage, the color comes from below.
     pub adjustment: bool,
+    /// What an adjustment layer does to the picture below it.
+    pub effects: Option<Box<EffectsPlan>>,
     pub blend: BlendParams,
     /// The track matte's own plan; its blending mode is ignored.
     pub matte: Option<Box<LayerPlan>>,
@@ -363,7 +368,9 @@ impl LayerPlan {
             SourcePlan::Group(ops) => ops.iter().map(|o| o.work(px)).sum(),
             SourcePlan::Text(_) => DRAWING * px,
             SourcePlan::Shapes(s) => DRAWING * px * s.items.len() as f64,
+            SourcePlan::Effects(e) => e.work(),
         };
+        let source = source + self.effects.as_ref().map_or(0.0, |e| e.work());
         let masks = self.masks.as_ref().map_or(0.0, |_| DRAWING * px);
         let matte = self.matte.as_ref().map_or(0.0, |m| m.work(px));
         // Every sample of motion blur is drawn, then all are blended.
@@ -494,6 +501,9 @@ struct Ctx<'a> {
     /// The deepest level reached since `nested_comp` last looked.
     deepest: Cell<usize>,
     layers: Cell<usize>,
+    /// How far around the composition that is planned its adjustment layers look, in render
+    /// pixels.
+    reach: Cell<f64>,
 }
 
 /// Build the plan of `comp` at composition time `t`.
@@ -514,6 +524,7 @@ pub fn plan(
         planned: RefCell::default(),
         deepest: Cell::new(0),
         layers: Cell::new(0),
+        reach: Cell::new(0.0),
     };
     plan_comp(&ctx, (comp, t, settings.region), true, 0)
 }
@@ -531,6 +542,28 @@ fn working_color(ctx: &Ctx<'_>, rgb: [f64; 3]) -> [f64; 3] {
 }
 
 impl Ctx<'_> {
+    fn comp(&self, id: Id, size: [u32; 2], background: [f64; 4], ops: Vec<LayerPlan>) -> CompPlan {
+        let mut k = Key::new();
+        k.u64(id.0);
+        k.u64(size[0].into());
+        k.u64(size[1].into());
+        k.f64s(&background);
+        k.u64(self.depth as u64);
+        for op in &ops {
+            k.u64(op.key);
+        }
+        CompPlan::new(k.finish(), id, size, background, ops, self.depth)
+    }
+
+    /// Normal blending into a picture whose corner is at `origin` of the frame.
+    fn plain(&self, origin: [u32; 2]) -> BlendParams {
+        let mut blend = BlendParams::new(BlendMode::Normal);
+        blend.clamp = self.depth != Depth::ThirtyTwo;
+        blend.quantize8 = self.depth == Depth::Eight;
+        blend.origin = origin;
+        blend
+    }
+
     /// Refuses what is nested too deep.
     fn enter(&self, depth: usize) -> Result<(), PlanError> {
         if depth > MAX_DEPTH {
@@ -566,12 +599,64 @@ fn plan_comp(
 ) -> Result<CompPlan, PlanError> {
     ctx.enter(depth)?;
     let comp = ctx.project.comp(id).ok_or(PlanError::NoComp(id))?;
+    let size = [comp.settings.width, comp.settings.height];
+    let rect = region_pixels(size, region, ctx.settings.downsample);
+    let outside = ctx.reach.replace(0.0);
+    let plan = plan_rect(ctx, (id, t), rect, root, depth);
+    let reach = ctx.reach.replace(outside).ceil();
+    let plan = plan?;
+    let [_, _, w, h] = region_pixels(size, None, ctx.settings.downsample);
+    let wider = with_margin(rect, reach, [w, h], ctx.settings.largest);
+    if wider == rect {
+        return Ok(plan);
+    }
+    // An adjustment layer looks at what is around the part: draw more, and take the part out.
+    let more = plan_rect(ctx, (id, t), wider, root, depth);
+    ctx.reach.set(outside);
+    let mut part = LayerPlan {
+        key: 0,
+        layer: id,
+        row: id,
+        source: SourcePlan::Comp(Arc::new(more?)),
+        samples: vec![Sample {
+            inv: moved([0, 1].map(|i| f64::from(rect[i]) - f64::from(wider[i]))),
+            opacity: 1.0,
+            lod: 0.0,
+        }],
+        masks: None,
+        adjustment: false,
+        effects: None,
+        blend: ctx.plain([rect[0], rect[1]]),
+        matte: None,
+    };
+    part.rekey();
+    Ok(ctx.comp(id, [rect[2], rect[3]], [0.0; 4], vec![part]))
+}
+
+/// `rect` with `reach` more on every side, as far as the frame goes and a texture allows.
+fn with_margin(rect: [u32; 4], reach: f64, frame: [u32; 2], largest: u32) -> [u32; 4] {
+    let mut out = rect;
+    for i in 0..2 {
+        let room = largest.saturating_sub(rect[i + 2]) / 2;
+        let more = (reach as u32).min(room);
+        let from = rect[i].saturating_sub(more);
+        let to = rect[i].saturating_add(rect[i + 2]).saturating_add(more);
+        out[i] = from;
+        out[i + 2] = to.min(frame[i]).max(rect[i] + rect[i + 2]) - from;
+    }
+    out
+}
+
+/// The part `rect` of a composition: left, top, width and height in render pixels.
+fn plan_rect(
+    ctx: &Ctx<'_>,
+    (id, t): (Id, Time),
+    [left, top, width, height]: [u32; 4],
+    root: bool,
+    depth: usize,
+) -> Result<CompPlan, PlanError> {
+    let comp = ctx.project.comp(id).ok_or(PlanError::NoComp(id))?;
     let f = f64::from(ctx.settings.downsample);
-    let [left, top, width, height] = region_pixels(
-        [comp.settings.width, comp.settings.height],
-        region,
-        ctx.settings.downsample,
-    );
     let to_render = [
         1.0 / f,
         0.0,
@@ -598,18 +683,7 @@ fn plan_comp(
         })
         .collect();
     let ops = plan_layers(ctx, comp, &outer, depth)?;
-    let mut k = Key::new();
-    k.u64(id.0);
-    k.u64(width.into());
-    k.u64(height.into());
-    k.f64s(&background);
-    k.u64(ctx.depth as u64);
-    for op in &ops {
-        k.u64(op.key);
-    }
-    let size = [width, height];
-    let key = k.finish();
-    Ok(CompPlan::new(key, id, size, background, ops, ctx.depth))
+    Ok(ctx.comp(id, [width, height], background, ops))
 }
 
 /// Sample times of the shutter around `t`; just `t` without motion blur.
@@ -776,6 +850,11 @@ fn samples_of(per: &[(Affine, f64, Time)], scale: [f64; 2]) -> Vec<Sample> {
                 &scale_affine_xy(1.0 / scale[0], 1.0 / scale[1]),
                 &invert(m)?,
             );
+            // Squeezed until nothing is left of it: numbers that the graphics card cannot
+            // count with.
+            if to_src.iter().any(|v| !v.is_finite() || v.abs() > 1e30) {
+                return None;
+            }
             let footprint = (to_src[0].hypot(to_src[3])).max(to_src[1].hypot(to_src[4]));
             Some(Sample {
                 inv: to_src,
@@ -820,8 +899,238 @@ fn plan_tiled(
     }))
 }
 
+/// A map that only moves.
+fn moved([x, y]: [f64; 2]) -> Affine {
+    [1.0, 0.0, x, 0.0, 1.0, y]
+}
+
+/// The corner of a picture in the whole frame. A picture that has more around it than the
+/// frame may begin before it.
+fn corner_of(blend: &BlendParams) -> [i64; 2] {
+    blend.origin.map(|v| i64::from(v as i32))
+}
+
+/// The samples of a picture that lies at `rect` of the frame, in a frame whose corner is
+/// `corner`.
+fn in_place(rect: effects::Pixels, corner: [i64; 2]) -> Vec<Sample> {
+    vec![Sample {
+        inv: moved([0, 1].map(|i| (corner[i] - rect[i]) as f64)),
+        opacity: 1.0,
+        lod: 0.0,
+    }]
+}
+
+/// How wide the pixels of a layer's source are in the composition.
+fn aspect_of(ctx: &Ctx<'_>, layer: &Layer, comp_par: f64) -> f64 {
+    let own = match &layer.kind {
+        LayerKind::Comp { item } => ctx.project.comp(*item).map(|c| c.settings.pixel_ratio()),
+        LayerKind::Footage { item } => match ctx.project.items.get(item).map(|i| &i.kind) {
+            Some(ItemKind::Footage(f)) => Some(f.pixel_ratio()),
+            _ => None,
+        },
+        _ => None,
+    };
+    own.map_or(1.0, |own| own / comp_par)
+}
+
+/// What a layer fills in its own pixels without its masks and effects, if that is known.
+fn area_of_layer(ctx: &Ctx<'_>, layer: &Layer, tau: Time, aspect: f64) -> Option<Rect> {
+    let wide = |w: u32, h: u32| Rect::new(0.0, 0.0, f64::from(w) * aspect, f64::from(h));
+    match &layer.kind {
+        LayerKind::Solid { width, height, .. } => Some(wide(*width, *height)),
+        LayerKind::Comp { item } => {
+            let s = &ctx.project.comp(*item)?.settings;
+            Some(wide(s.width, s.height))
+        }
+        LayerKind::Footage { item } => match &ctx.project.items.get(item)?.kind {
+            ItemKind::Footage(f) => f.meta.as_ref().map(|m| wide(m.width, m.height)),
+            _ => None,
+        },
+        LayerKind::Text { text } => {
+            let [l, t, r, b] = mish_text::bounds(text, &text_style(layer, tau))?;
+            Some(Rect::new(l, t, r, b).inflate(2.0, 2.0))
+        }
+        LayerKind::Shape => vector::shape_bounds(layer, tau).map(|b| b.inflate(2.0, 2.0)),
+        _ => None,
+    }
+}
+
+/// The effects of a layer that do something, with their values in pixels of the layer.
+fn effects_of(
+    ctx: &Ctx<'_>,
+    layer: &Layer,
+    tau: Time,
+    area: Option<Rect>,
+) -> Vec<mish_effects::Values> {
+    let size = area.map_or([0.0; 2], |a| [a.x1.max(0.0), a.y1.max(0.0)]);
+    effects::active(layer, tau, size, |c| working_color(ctx, c))
+}
+
+/// The plan of a layer with effects. `None` if none of them does anything.
+#[allow(clippy::too_many_arguments)]
+fn plan_with_effects(
+    ctx: &Ctx<'_>,
+    id: Id,
+    layer: &Layer,
+    per: &[(Affine, f64, Time)],
+    out: (BlendParams, &Option<Box<LayerPlan>>),
+    depth: usize,
+    (f, comp_par): (f64, f64),
+    view: [u32; 2],
+) -> Result<Option<Vec<LayerPlan>>, PlanError> {
+    if layer.effects.iter().all(|e| !e.enabled) || layer.switches.adjustment {
+        return Ok(None);
+    }
+    let (blend, matte) = out;
+    let (_, _, center) = per[per.len() / 2];
+    let tau = layer_time(layer, center);
+    let aspect = aspect_of(ctx, layer, comp_par);
+    let area = area_of_layer(ctx, layer, tau, aspect);
+    let values = effects_of(ctx, layer, tau, area);
+    if values.is_empty() {
+        return Ok(None);
+    }
+    let largest = ctx.settings.largest;
+    let corner = corner_of(&blend);
+    let place = Place {
+        to_render: per.iter().map(|(m, _, _)| map_of(m)).collect(),
+        view: view.map(f64::from),
+    };
+    let collapsed = layer.switches.collapse && matches!(layer.kind, LayerKind::Comp { .. });
+    let chain = if collapsed {
+        // Its layers are drawn at the size they have in the frame, and so are the effects.
+        let map = compose(&moved(corner.map(|v| v as f64)), &per[per.len() / 2].0);
+        let [x, y] = corner;
+        let seen = [x, y, x + i64::from(view[0]), y + i64::from(view[1])];
+        Chain::new(
+            &values,
+            Space::Frame(map),
+            None,
+            effects::area_of(seen),
+            largest,
+        )
+    } else {
+        let scale = match layer.kind {
+            LayerKind::Text { .. } | LayerKind::Shape => place.scale(),
+            _ => [1.0 / (f * aspect), 1.0 / f],
+        };
+        let Some(seen) = place.seen() else {
+            return Ok(Some(Vec::new()));
+        };
+        // And what the filter reads around it.
+        let samples = samples_of(per, scale.map(|s| 1.0 / s));
+        let coarsest = samples.iter().map(|s| s.lod).fold(0.0, f64::max);
+        let around = 4.0 * (coarsest.ceil() + 1.0).exp2();
+        let seen = seen.inflate(around / scale[0], around / scale[1]);
+        // Letters and shapes can be drawn as large as one likes, and with them all that the
+        // effects read around them. Far larger than the frame nobody sees the difference.
+        let largest = match layer.kind {
+            LayerKind::Text { .. } | LayerKind::Shape => {
+                largest.min((2 * view[0].max(view[1])).max(2048))
+            }
+            _ => largest,
+        };
+        let area = area.map(|a| [a.x0, a.y0, a.x1, a.y1]);
+        let seen = [seen.x0, seen.y0, seen.x1, seen.y1];
+        Chain::new(&values, Space::Own(scale), area, seen, largest)
+    };
+    let Some(chain) = chain else {
+        return Ok(Some(Vec::new()));
+    };
+    // The layer alone, on the picture for the first effect.
+    let (from, to) = (chain.from(), chain.to());
+    let start = [from[0], from[1]];
+    let inner: Vec<_> = if collapsed {
+        let m = moved([0, 1].map(|i| (corner[i] - start[i]) as f64));
+        per.iter()
+            .map(|(p, o, t)| (compose(&m, p), *o, *t))
+            .collect()
+    } else {
+        let m = moved(start.map(|v| -(v as f64)));
+        vec![(compose(&m, &chain.map), 1.0, center)]
+    };
+    let size = effects::size_of(from);
+    let plain = ctx.plain(start.map(|v| v as i32 as u32));
+    let ops = plan_layer_alone(
+        ctx, id, layer, &inner, plain, None, depth, f, comp_par, size,
+    )?;
+    let samples = if collapsed {
+        in_place(to, corner)
+    } else {
+        let [sx, _, _, _, sy, _] = chain.map;
+        let mut all = samples_of(per, [1.0 / sx, 1.0 / sy]);
+        for s in &mut all {
+            s.inv[2] -= to[0] as f64;
+            s.inv[5] -= to[1] as f64;
+        }
+        all
+    };
+    if samples.iter().all(|s| s.opacity <= 0.0) {
+        return Ok(Some(Vec::new()));
+    }
+    let input = Arc::new(ctx.comp(id, size, [0.0; 4], ops));
+    let mut p = LayerPlan {
+        key: 0,
+        layer: id,
+        row: id,
+        source: SourcePlan::Effects(Box::new(chain.plan(Some(input), from))),
+        samples,
+        masks: None,
+        adjustment: false,
+        effects: None,
+        blend,
+        matte: matte.clone(),
+    };
+    p.rekey();
+    Ok(Some(vec![p]))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn plan_layer_body(
+    ctx: &Ctx<'_>,
+    id: Id,
+    layer: &Layer,
+    per: &[(Affine, f64, Time)],
+    blend: BlendParams,
+    matte: Option<Box<LayerPlan>>,
+    depth: usize,
+    f: f64,
+    comp_par: f64,
+    view: [u32; 2],
+) -> Result<Vec<LayerPlan>, PlanError> {
+    let out = (blend, &matte);
+    if let Some(p) = plan_with_effects(ctx, id, layer, per, out, depth, (f, comp_par), view)? {
+        return Ok(p);
+    }
+    plan_layer_alone(ctx, id, layer, per, blend, matte, depth, f, comp_par, view)
+}
+
+/// What an adjustment layer does to the frame below it, if anything.
+fn plan_adjustment(
+    ctx: &Ctx<'_>,
+    layer: &Layer,
+    per: &[(Affine, f64, Time)],
+    corner: [i64; 2],
+    area: Option<Rect>,
+    view: [u32; 2],
+) -> Option<Box<EffectsPlan>> {
+    let (m, _, center) = &per[per.len() / 2];
+    let values = effects_of(ctx, layer, layer_time(layer, *center), area);
+    if values.is_empty() {
+        return None;
+    }
+    let map = compose(&moved(corner.map(|v| v as f64)), m);
+    let [x, y] = corner;
+    let frame = [x, y, x + i64::from(view[0]), y + i64::from(view[1])];
+    let seen = effects::area_of(frame);
+    let chain = Chain::new(&values, Space::Below(map), None, seen, ctx.settings.largest)?;
+    ctx.reach.set(ctx.reach.get() + chain.reach);
+    Some(Box::new(chain.plan(None, frame)))
+}
+
+/// The plan of a layer without its effects.
+#[allow(clippy::too_many_arguments)]
+fn plan_layer_alone(
     ctx: &Ctx<'_>,
     id: Id,
     layer: &Layer,
@@ -1032,6 +1341,11 @@ fn plan_layer_body(
     {
         return Ok(Vec::new());
     }
+    let effects = if layer.switches.adjustment {
+        plan_adjustment(ctx, layer, per, corner_of(&blend), area, view)
+    } else {
+        None
+    };
     let mut p = LayerPlan {
         key: 0,
         layer: id,
@@ -1040,6 +1354,7 @@ fn plan_layer_body(
         samples,
         masks,
         adjustment: layer.switches.adjustment,
+        effects,
         blend,
         matte,
     };
@@ -1062,6 +1377,7 @@ impl LayerPlan {
             }],
             masks: None,
             adjustment: false,
+            effects: None,
             blend: BlendParams {
                 mode: BlendMode::Normal,
                 matte: None,
@@ -1084,6 +1400,9 @@ impl LayerPlan {
         }
         k.u64(self.masks.as_ref().map_or(0, |m| m.full_key()));
         k.u64(u64::from(self.adjustment));
+        if let Some(e) = &self.effects {
+            k.u64(e.key);
+        }
         k.u64(self.blend.mode.index().into());
         k.u64(self.blend.seed.into());
         if matches!(
@@ -1152,6 +1471,10 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
         SourcePlan::Shapes(s) => {
             k.u64(6);
             k.u64(s.key);
+        }
+        SourcePlan::Effects(e) => {
+            k.u64(8);
+            k.u64(e.key);
         }
     }
 }

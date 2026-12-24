@@ -8,6 +8,8 @@ use mish_core::value::Value;
 /// hundredths of a pixel.
 const BRIGHTEST: f64 = 65504.0;
 const FARTHEST: f64 = 100_000.0;
+/// The same in a picture, which may show a layer much larger than it is.
+const OUT: f64 = 1e7;
 
 /// The picture an effect makes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,9 +96,13 @@ impl Values {
             ParamKind::Point { .. } => [a * v[0] + b * v[1] + c, d * v[0] + e * v[1] + f, 0.0, 0.0],
             _ => *v,
         };
+        // A layer may be placed anywhere and at any size. A shader has to be able to count
+        // with it, and to tell a part of a pixel near the picture.
+        let near = |v: [f64; 4]| v.map(|v| if v.is_nan() { 0.0 } else { v.clamp(-OUT, OUT) });
+        let all = self.of.params.iter().zip(&self.all);
         Values {
             of: self.of,
-            all: self.of.params.iter().zip(&self.all).map(one).collect(),
+            all: all.map(|(p, v)| near(one((p, v)))).collect(),
         }
     }
 
@@ -209,6 +215,16 @@ mod tests {
             assert!(v.number("angle").abs() <= 7.0);
             let small = |v: &f64| (*v as f32).is_finite() && v.abs() <= FARTHEST;
             assert!(v.all().iter().flatten().all(small), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn no_place_of_a_layer_gives_a_number_that_is_none() {
+        let v = Values::new(&ONE_OF_EACH, [200.0, 100.0], |_| None, |c| c);
+        for m in [1e300, -1e300, f64::INFINITY, f64::NAN, 0.0] {
+            let p = v.in_picture([m, 0.0, -m, m, -m, m]);
+            let small = |v: &f64| v.is_finite() && v.abs() <= OUT;
+            assert!(p.all().iter().flatten().all(small), "{m}: {p:?}");
         }
     }
 

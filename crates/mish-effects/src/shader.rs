@@ -24,7 +24,8 @@ pub struct FxU {
     pub scale: [f32; 2],
     pub numbers: [f32; 4],
     pub shrink: f32,
-    pub pad: [f32; 3],
+    pub pad: f32,
+    pub origin: [f32; 2],
     pub inputs: [InputU; INPUTS],
 }
 
@@ -39,10 +40,19 @@ struct Fx {
     numbers: vec4<f32>,
     // How many times smaller this pass is.
     shrink: f32,
+    // The corner of the layer: what is laid out over a layer counts from here, for the picture
+    // may be a part of it.
+    origin: vec2<f32>,
     // From the places of this picture to the pixels of each input: scale and offset.
     inputs: array<vec4<f32>, 4>,
 };
 @group(0) @binding(0) var<uniform> fx: Fx;
+
+// What a pass returns. After many effects a colour may be brighter than the picture can hold,
+// and from the infinity that would be kept the next one makes no number at all.
+fn finished(v: vec4<f32>) -> vec4<f32> {
+    return stored(clamp(v, vec4<f32>(-65504.0), vec4<f32>(65504.0)));
+}
 
 // The place of the pixel that is worked on.
 fn place(pos: vec4<f32>) -> vec2<f32> {
@@ -81,6 +91,11 @@ fn at{i}(p: vec2<f32>) -> vec4<f32> {{
 /// The whole shader of an effect. In front of it belongs what all passes of the renderer
 /// share, `common.wgsl` of `mish-render`.
 pub fn wgsl(d: &Description) -> String {
+    wgsl_with(d, &crate::shader_text(d))
+}
+
+/// The same with this text for the effect's own.
+pub fn wgsl_with(d: &Description, text: &str) -> String {
     let mut out = String::from(HEAD);
     out.push_str("struct Param {\n");
     for p in d.params {
@@ -102,7 +117,7 @@ pub fn wgsl(d: &Description) -> String {
     for i in 0..INPUTS {
         input(&mut out, i);
     }
-    out.push_str(d.shader);
+    out.push_str(text);
     out
 }
 
@@ -127,14 +142,14 @@ pub fn param_block(v: &Values) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ALL, Input, Picture};
+    use crate::{ALL, Input, PROBE, Picture};
     use wgpu::naga;
 
     const COMMON: &str = include_str!("../../mish-render/src/shaders/common.wgsl");
 
     #[test]
     fn every_shader_is_valid_and_has_its_passes() {
-        for d in ALL {
+        for d in ALL.iter().copied().chain([&PROBE]) {
             let text = format!("{COMMON}\n{}", wgsl(d));
             let module = match naga::front::wgsl::parse_str(&text) {
                 Ok(m) => m,
@@ -147,6 +162,7 @@ mod tests {
             if let Err(e) = check.validate(&module) {
                 panic!("{}: {}", d.id, e.emit_to_string(&text));
             }
+            assert!(!d.shader.contains("stored("), "{}: finished(..)", d.id);
             let v = Values::new(d, [1920.0, 1080.0], |_| None, |c| c);
             let picture = Picture {
                 size: [1920, 1080],
@@ -156,7 +172,8 @@ mod tests {
             for (i, p) in passes.iter().enumerate() {
                 let known = module.entry_points.iter().any(|e| e.name == p.entry);
                 assert!(known, "{}: no {}", d.id, p.entry);
-                assert!(p.inputs.len() <= INPUTS && p.shrink > 0, "{}", d.id);
+                assert!(p.inputs.len() <= INPUTS, "{}", d.id);
+                assert!([1, 2, 4, 8, 16].contains(&p.shrink), "{}", d.id);
                 let earlier = |n: &Input| !matches!(n, Input::Pass(n) if *n >= i);
                 assert!(p.inputs.iter().all(earlier), "{}: {p:?}", d.id);
             }
@@ -168,6 +185,7 @@ mod tests {
     fn the_shader_reads_what_is_written() {
         // Every size and offset as WGSL lays them out.
         assert_eq!(size_of::<FxU>(), 48 + 16 * INPUTS);
+        assert_eq!(std::mem::offset_of!(FxU, origin), 40);
         assert_eq!(std::mem::offset_of!(FxU, inputs), 48);
         for d in ALL {
             let v = Values::new(d, [8.0; 2], |_| None, |c| c);

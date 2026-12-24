@@ -560,6 +560,7 @@ impl Panels<'_> {
                 transparent,
                 look: view.look,
                 region: wanted,
+                shaders: v.shaders.edition,
             };
             v.base = base;
             v.request(s.doc.project(), key);

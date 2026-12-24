@@ -41,6 +41,8 @@ pub struct FrameKey {
     pub look: Look,
     /// The part of the composition rendered, all of it without one.
     pub region: Option<Region>,
+    /// The shaders of the effects, if they are being written.
+    pub shaders: u32,
 }
 
 struct Job {
@@ -135,6 +137,8 @@ struct Fetch {
 }
 
 pub struct Viewer {
+    /// Shaders that are being written.
+    pub shaders: crate::shaders::Shaders,
     /// None once the viewer is closing.
     jobs: Option<Sender<Ask>>,
     /// The render thread, waited for on closing.
@@ -298,6 +302,7 @@ impl Viewer {
             render_state,
             shown: None,
             snapshot: None,
+            shaders: crate::shaders::Shaders::from_env(),
             asked: None,
             fetch: None,
             pixel: None,
@@ -448,6 +453,7 @@ impl Viewer {
 
     /// Take finished frames; the newest replaces what is shown.
     pub fn poll(&mut self, ctx: &egui::Context) {
+        self.shaders.poll(ctx);
         self.poll_fetch();
         if self.keeper.is_busy() || self.timing > 0 {
             // Buffers are handed over only when the device is asked.

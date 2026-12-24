@@ -9,11 +9,17 @@
 //! `mish-app/i18n/{en,ru}/effects.ftl`, and a test against its formula or a reference image.
 #![forbid(unsafe_code)]
 
+mod live;
+#[cfg(any(test, feature = "probe"))]
+mod probe;
 mod shader;
 mod tint;
 mod values;
 
-pub use shader::{FxU, INPUTS, InputU, param_block, wgsl};
+pub use live::{replace_shader, shader_text, shader_version};
+#[cfg(any(test, feature = "probe"))]
+pub use probe::PROBE;
+pub use shader::{FxU, INPUTS, InputU, param_block, wgsl, wgsl_with};
 pub use values::{Picture, Values};
 
 use mish_core::property::{PropGroup, Property};
@@ -24,6 +30,10 @@ pub static ALL: &[&Description] = &[&tint::TINT];
 
 /// The description of the effect that a project calls `kind`.
 pub fn find(kind: &str) -> Option<&'static Description> {
+    #[cfg(any(test, feature = "probe"))]
+    if kind == PROBE.id {
+        return Some(&PROBE);
+    }
     ALL.iter().find(|d| d.id == kind).copied()
 }
 
@@ -165,7 +175,8 @@ pub struct Pass {
     pub entry: &'static str,
     /// What it reads, [`INPUTS`] at most: `texel0`, `at0` for the first and so on.
     pub inputs: Vec<Input>,
-    /// Its picture is this many times smaller each way. The last one must have 1.
+    /// Its picture is this many times smaller each way: 1, 2, 4, 8 or 16. The last one must
+    /// have 1.
     pub shrink: u32,
     /// Numbers for this pass alone, `fx.numbers`: a direction, a step.
     pub numbers: [f32; 4],
@@ -193,16 +204,18 @@ pub struct Description {
     pub id: &'static str,
     pub category: Category,
     pub params: &'static [Param],
-    /// WGSL. Around it comes what [`wgsl`] adds. Colours are premultiplied, and every pass
-    /// ends with `stored(..)`.
+    /// WGSL. A pass reads each pixel at most about a hundred times, whatever the values are:
+    /// a graphics card that takes seconds for one is reset by the system. Around it comes what [`wgsl`] adds. Colours are premultiplied, and every pass
+    /// ends with `finished(..)`.
     pub shader: &'static str,
-    /// The area the effect fills if its input fills this one, both in pixels of the layer: a
-    /// blur makes it larger. The values are in those pixels too.
+    /// The area the effect fills if its input fills this one: a blur makes it larger. Both
+    /// and the values are in the same pixels, those of the picture that is worked on, but
+    /// counted from the corner of the layer or of the frame.
     pub covers: fn(&Values, Area) -> Area,
     /// The part of the input that is needed to work this area out.
     pub reads: fn(&Values, Area) -> Area,
-    /// What to run, the last one giving the result; nothing if the effect changes nothing
-    /// with these values. The values are in pixels of the picture.
+    /// What to run, the last one giving the result. The values are in pixels of the picture.
+    /// Nothing if the effect changes nothing with these values, whatever the picture is.
     pub passes: fn(&Values, &Picture) -> Vec<Pass>,
 }
 

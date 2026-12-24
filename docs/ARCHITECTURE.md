@@ -84,6 +84,7 @@ Dependencies only point down: `core` knows nothing about the GPU, `render` knows
 - **Precision**: working textures are `rgba16float` or `rgba32float`, premultiplied alpha. 8-bit mode is emulated by rounding. Every pass rounds to the nearest half itself (`stored` in `common.wgsl`), since drivers differ: Apple's cut the rest off. `rgba32float` filtering and blending are not on every GPU, so there is a shader fallback.
 - **Two color modes**: classic gamma-space blending (what users of other tools expect) and linear blending with OCIO.
 - **Layer order**: source, masks, effects, transform, layer styles, matte, blending; with the known exceptions (continuous rasterize, collapse transformations, adjustment layers, 3D layers).
+- **Effects**: one description gives an effect its parameters, uniforms, bounds, passes, documentation and random tests ([ADR 022](adr/022-effects.md), [EFFECTS.md](EFFECTS.md)). A layer with effects is drawn on a picture of its own first, with its masks; lengths and places reach the shader in pixels of that picture, so every resolution looks the same.
 - **Memory**: a 4K `rgba16float` frame is 66 MB; caches are compressed and capped per level; preview supports 1/2, 1/4 and auto resolution; images larger than the texture limit are tiled.
 
 ## Tests

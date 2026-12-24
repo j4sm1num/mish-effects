@@ -557,6 +557,13 @@ impl Outside {
                 SourcePlan::Text(_) => self.text = true,
                 SourcePlan::Comp(c) if self.seen.insert(c.key) => self.look(&c.ops),
                 SourcePlan::Group(ops) => self.look(ops),
+                SourcePlan::Effects(e) => {
+                    if let Some(c) = &e.input
+                        && self.seen.insert(c.key)
+                    {
+                        self.look(&c.ops);
+                    }
+                }
                 SourcePlan::Tiled(t) => {
                     for (_, c) in &t.pieces {
                         if self.seen.insert(c.key) {
