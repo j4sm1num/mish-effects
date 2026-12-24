@@ -8,6 +8,7 @@
 
 use crate::blend::{BlendMode, BlendParams};
 use crate::vector::{self, MaskPlan, Place, ShapePlan};
+use crate::window::{LARGEST, Piece, Window};
 use mish_anim::time::{is_active, layer_time, source_seconds};
 use mish_anim::transform::{Mat4, transform_at, world_matrix};
 use mish_color::Conversion;
@@ -66,6 +67,9 @@ pub struct RenderSettings {
     /// Render only this part of the composition: left, top, width and height in
     /// composition pixels. The frame is then the size of [`region_pixels`].
     pub region: Option<[u32; 4]>,
+    /// Compositions with a longer side than this are drawn in parts. Anything but
+    /// [`LARGEST`] is for tests.
+    pub largest: u32,
 }
 
 /// The render pixels a region of a composition covers at 1/`downsample`: left, top, width
@@ -96,6 +100,7 @@ impl Default for RenderSettings {
             guides: false,
             transparent: false,
             region: None,
+            largest: LARGEST,
         }
     }
 }
@@ -176,6 +181,8 @@ pub enum SourcePlan {
     /// A nested composition rendered into its own texture. Shared by all the layers that
     /// show it at the same time.
     Comp(Arc<CompPlan>),
+    /// A nested composition too large for one texture: what the layer shows of it.
+    Tiled(Box<TiledPlan>),
     /// A footage frame supplied by the caller's media source.
     Footage(FootagePlan),
     /// A collapsed composition whose layers are drawn in this composition's space.
@@ -228,6 +235,20 @@ pub struct LayerPlan {
     pub blend: BlendParams,
     /// The track matte's own plan; its blending mode is ignored.
     pub matte: Option<Box<LayerPlan>>,
+}
+
+/// The part of a large nested composition that is in sight, in pieces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TiledPlan {
+    pub key: u64,
+    pub window: Window,
+    pub pieces: Vec<(Piece, Arc<CompPlan>)>,
+}
+
+impl TiledPlan {
+    pub fn work(&self) -> f64 {
+        self.pieces.iter().map(|(_, c)| c.work() + c.pixels()).sum()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -331,6 +352,7 @@ impl LayerPlan {
             SourcePlan::Solid { .. } => 0.0,
             // Its mip levels are a third more.
             SourcePlan::Comp(c) => c.work() + c.pixels() * 4.0 / 3.0,
+            SourcePlan::Tiled(t) => t.work(),
             SourcePlan::Footage(_) => DECODING * px,
             SourcePlan::Group(ops) => ops.iter().map(|o| o.work(px)).sum(),
             SourcePlan::Text(_) => DRAWING * px,
@@ -450,6 +472,9 @@ struct Outer {
     view: [u32; 2],
 }
 
+/// A composition at a time, and the part of it if not all is drawn.
+type Shown = (Id, Time, Option<[u32; 4]>);
+
 /// The plan of a nested composition, and how many levels are in it.
 type Planned = (Arc<CompPlan>, usize);
 
@@ -459,7 +484,7 @@ struct Ctx<'a> {
     color: WorkingColor,
     depth: Depth,
     /// Nested compositions planned so far by their time.
-    planned: RefCell<HashMap<(Id, Time), Planned>>,
+    planned: RefCell<HashMap<Shown, Planned>>,
     /// The deepest level reached since `nested_comp` last looked.
     deepest: Cell<usize>,
     layers: Cell<usize>,
@@ -484,7 +509,7 @@ pub fn plan(
         deepest: Cell::new(0),
         layers: Cell::new(0),
     };
-    plan_comp(&ctx, comp, t, true, 0)
+    plan_comp(&ctx, (comp, t, settings.region), true, 0)
 }
 
 fn time_from_seconds(s: f64) -> Time {
@@ -511,36 +536,34 @@ impl Ctx<'_> {
 }
 
 /// The plan of a composition in a layer, made once for each time it is shown at.
-fn nested_comp(ctx: &Ctx<'_>, id: Id, t: Time, depth: usize) -> Result<Arc<CompPlan>, PlanError> {
-    let known = ctx.planned.borrow().get(&(id, t)).cloned();
+fn nested_comp(ctx: &Ctx<'_>, of: Shown, depth: usize) -> Result<Arc<CompPlan>, PlanError> {
+    let known = ctx.planned.borrow().get(&of).cloned();
     if let Some((plan, levels)) = known {
         // Here it may lie deeper than where it was planned.
         ctx.enter(depth + levels)?;
         return Ok(plan);
     }
     let outside = ctx.deepest.replace(depth);
-    let plan = Arc::new(plan_comp(ctx, id, t, false, depth)?);
+    let plan = Arc::new(plan_comp(ctx, of, false, depth)?);
     let levels = ctx.deepest.get() - depth;
     ctx.deepest.set(outside.max(depth + levels));
     let entry = (plan.clone(), levels);
-    ctx.planned.borrow_mut().insert((id, t), entry);
+    ctx.planned.borrow_mut().insert(of, entry);
     Ok(plan)
 }
 
 fn plan_comp(
     ctx: &Ctx<'_>,
-    id: Id,
-    t: Time,
+    (id, t, region): Shown,
     root: bool,
     depth: usize,
 ) -> Result<CompPlan, PlanError> {
     ctx.enter(depth)?;
     let comp = ctx.project.comp(id).ok_or(PlanError::NoComp(id))?;
     let f = f64::from(ctx.settings.downsample);
-    // Nested compositions are rendered whole: the layer may show any part of them.
     let [left, top, width, height] = region_pixels(
         [comp.settings.width, comp.settings.height],
-        ctx.settings.region.filter(|_| root),
+        region,
         ctx.settings.downsample,
     );
     let to_render = [
@@ -738,6 +761,59 @@ fn plan_layer(
     )
 }
 
+/// The samples of a picture whose pixels are `scale` large in the layer.
+fn samples_of(per: &[(Affine, f64, Time)], scale: [f64; 2]) -> Vec<Sample> {
+    per.iter()
+        .filter_map(|(m, opacity, _)| {
+            // Render pixels to source texels.
+            let to_src = compose(
+                &scale_affine_xy(1.0 / scale[0], 1.0 / scale[1]),
+                &invert(m)?,
+            );
+            let footprint = (to_src[0].hypot(to_src[3])).max(to_src[1].hypot(to_src[4]));
+            Some(Sample {
+                inv: to_src,
+                opacity: *opacity,
+                lod: footprint.max(1e-9).log2().max(0.0),
+            })
+        })
+        .collect()
+}
+
+/// What `samples` show of a nested composition of `whole` render pixels, planned in
+/// pieces. `None` if it is out of sight.
+fn plan_tiled(
+    ctx: &Ctx<'_>,
+    (id, t): (Id, Time),
+    whole: [u32; 2],
+    samples: &[Sample],
+    view: [u32; 2],
+    depth: usize,
+) -> Result<Option<TiledPlan>, PlanError> {
+    let largest = ctx.settings.largest;
+    let Some(window) = Window::of(whole, samples, view, largest) else {
+        return Ok(None);
+    };
+    let mut k = Key::new();
+    k.str("tiled");
+    let sides = window.whole.iter().chain(&window.size).chain(&window.rect);
+    for v in sides {
+        k.u64((*v).into());
+    }
+    let mut pieces = Vec::new();
+    for p in window.pieces(crate::engine::piece_side(largest)) {
+        let part = p.from.map(|v| v * ctx.settings.downsample);
+        let plan = nested_comp(ctx, (id, t, Some(part)), depth)?;
+        k.u64(plan.key);
+        pieces.push((p, plan));
+    }
+    Ok(Some(TiledPlan {
+        key: k.finish(),
+        window,
+        pieces,
+    }))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn plan_layer_body(
     ctx: &Ctx<'_>,
@@ -807,12 +883,27 @@ fn plan_layer_body(
                 (SourcePlan::Group(children), 0.0)
             } else {
                 let t = time_from_seconds(source_seconds(layer, center));
-                let p = nested_comp(ctx, *item, t, depth + 1)?;
                 let s = &nested.settings;
                 aspect = stretch;
                 let wide = f64::from(s.width) * aspect;
                 area = Some(Rect::new(0.0, 0.0, wide, f64::from(s.height)));
-                (SourcePlan::Comp(p), f)
+                let [_, _, w, h] =
+                    region_pixels([s.width, s.height], None, ctx.settings.downsample);
+                let source = if w.max(h) <= ctx.settings.largest {
+                    SourcePlan::Comp(nested_comp(ctx, (*item, t, None), depth + 1)?)
+                } else {
+                    let samples = samples_of(per, [f * aspect, f]);
+                    match plan_tiled(ctx, (*item, t), [w, h], &samples, view, depth + 1)? {
+                        Some(p) => SourcePlan::Tiled(Box::new(p)),
+                        // Out of sight, but a matte or an adjustment still counts.
+                        None => SourcePlan::Solid {
+                            color: [0.0; 4],
+                            width: 0.0,
+                            height: 0.0,
+                        },
+                    }
+                };
+                (source, f)
             }
         }
         LayerKind::Footage { item } => {
@@ -929,21 +1020,7 @@ fn plan_layer_body(
             })
             .collect()
     } else {
-        per.iter()
-            .filter_map(|(m, opacity, _)| {
-                // Render pixels to source texels.
-                let to_src = compose(
-                    &scale_affine_xy(1.0 / (src_scale * aspect), 1.0 / src_scale),
-                    &invert(m)?,
-                );
-                let footprint = (to_src[0].hypot(to_src[3])).max(to_src[1].hypot(to_src[4]));
-                Some(Sample {
-                    inv: to_src,
-                    opacity: *opacity,
-                    lod: footprint.max(1e-9).log2().max(0.0),
-                })
-            })
-            .collect()
+        samples_of(per, [src_scale * aspect, src_scale])
     };
     if samples.is_empty() || samples.iter().all(|s| s.opacity <= 0.0) && !layer.switches.adjustment
     {
@@ -1035,6 +1112,10 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
         SourcePlan::Comp(c) => {
             k.u64(2);
             k.u64(c.key);
+        }
+        SourcePlan::Tiled(t) => {
+            k.u64(7);
+            k.u64(t.key);
         }
         SourcePlan::Footage(f) => {
             k.u64(3);

@@ -9,6 +9,7 @@
 
 mod cache;
 mod drawing;
+mod large;
 mod picture;
 
 pub use cache::DEFAULT_CACHE_BYTES;
@@ -18,6 +19,7 @@ use crate::blend::BlendParams;
 use crate::plan::{CompPlan, Depth, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
 use crate::profile::{Clock, Profile};
 use cache::Cache;
+pub(crate) use large::piece_side;
 use mish_color::{ColorEngine, Conversion, LutFormat};
 use mish_core::Id;
 use mish_gpu::{Gpu, GpuError};
@@ -110,6 +112,8 @@ pub struct Stats {
     /// Footage frames brought to the graphics card.
     pub uploads: u32,
     pub missing_media: u32,
+    /// Times a frame was handed to the graphics card before it was finished.
+    pub portions: u32,
     /// Times the engine rebuilt itself after the GPU device was lost.
     pub device_recoveries: u32,
 }
@@ -283,6 +287,15 @@ struct Pool {
     frame: [u32; 2],
 }
 
+/// Passes over a frame that are handed to the graphics card together. The memory of a list of
+/// commands is used again and never given back, so one list for all of a frame of a thousand
+/// passes would leave every list as large as that, a gigabyte and more.
+const PASSES_AT_ONCE: u32 = 64;
+
+/// Portions of a frame that the graphics card may be behind. Each has a list of its own, so a
+/// frame of thousands of portions would otherwise leave thousands of lists.
+const PORTIONS_AT_ONCE: usize = 8;
+
 const POOL_PER_KEY: usize = 8;
 /// Spare textures of more sizes than this are dropped: moving shapes and masks leave one of
 /// another size behind with every frame.
@@ -308,6 +321,7 @@ struct FormatPipes {
     layer: wgpu::RenderPipeline,
     blend: wgpu::RenderPipeline,
     mip: wgpu::RenderPipeline,
+    reduce: wgpu::RenderPipeline,
 }
 
 #[derive(Debug)]
@@ -322,6 +336,7 @@ struct Layouts {
     layer: wgpu::BindGroupLayout,
     blend: wgpu::BindGroupLayout,
     mip: wgpu::BindGroupLayout,
+    reduce: wgpu::BindGroupLayout,
     convert: wgpu::BindGroupLayout,
     planes: wgpu::BindGroupLayout,
 }
@@ -331,6 +346,8 @@ type GpuFactory = Box<dyn Fn() -> Result<Gpu, GpuError> + Send>;
 /// The GPU renderer. Owns the device-dependent state and rebuilds it if the device is lost;
 /// the project lives on the CPU and is never affected.
 pub struct Engine {
+    /// Pictures with a longer side are brought to the graphics card in parts.
+    largest: u32,
     gpu: Gpu,
     factory: GpuFactory,
     color: Arc<dyn ColorEngine>,
@@ -406,6 +423,7 @@ fn layouts(d: &wgpu::Device) -> Layouts {
             &[uniform_entry(0), tex_entry(1), tex_entry(2), tex_entry(3)],
         ),
         mip: make("mip", &[tex_entry(0)]),
+        reduce: make("reduce", &large::layout()),
         convert: make("convert", &[tex_entry(0), uniform_entry(1)]),
         planes: make("planes", &picture::layout()),
     }
@@ -532,6 +550,10 @@ struct Run<'a> {
     /// may have no room for them, and does not take incomplete ones; drawing them again for
     /// every layer would take for ever where they are nested.
     comps: HashMap<u64, wgpu::Texture>,
+    /// Passes over the frame that are recorded but not handed over.
+    waiting: u32,
+    /// Portions that are handed over, the oldest first.
+    portions: std::collections::VecDeque<wgpu::SubmissionIndex>,
 }
 
 impl Engine {
@@ -564,6 +586,7 @@ impl Engine {
         });
         let vector = drawing::VectorPipes::new(&gpu.device);
         Engine {
+            largest: crate::window::LARGEST,
             gpu,
             factory,
             color,
@@ -592,9 +615,21 @@ impl Engine {
         self.cache.set_budget(bytes);
     }
 
+    /// Bytes of memory that drawn text takes.
+    pub fn text_bytes(&self) -> usize {
+        self.texts.iter().map(|(_, r)| r.alpha.len()).sum()
+    }
+
     /// Bytes of GPU memory the cache takes.
     pub fn cache_bytes(&self) -> u64 {
         self.cache.bytes()
+    }
+
+    /// Take pictures in parts from this side on instead of [`crate::LARGEST`]: tests compare
+    /// small pictures drawn both ways.
+    pub fn set_largest(&mut self, side: u32) {
+        self.largest = side.max(1);
+        self.cache.clear();
     }
 
     pub fn clear_cache(&mut self) {
@@ -613,9 +648,11 @@ impl Engine {
         let factory = std::mem::replace(&mut self.factory, Box::new(|| Err(GpuError::Lost)));
         let cache_prefixes = self.cache_prefixes;
         let budget = self.cache.budget();
+        let largest = self.largest;
         *self = Engine::with_gpu(gpu, factory, self.color.clone());
         self.cache_prefixes = cache_prefixes;
         self.cache.set_budget(budget);
+        self.largest = largest;
         self.stats = stats;
         self.stats.device_recoveries += 1;
         Ok(())
@@ -628,6 +665,7 @@ impl Engine {
             layer: pipeline(d, LAYER, "fs_layer", &[&l.layer], format),
             blend: pipeline(d, BLEND, "fs_blend", &[&l.blend], format),
             mip: pipeline(d, MIP, "fs_mip", &[&l.mip], format),
+            reduce: large::pipeline(d, &l.reduce, format),
         })
     }
 
@@ -895,6 +933,8 @@ impl Engine {
             incomplete: false,
             clock,
             comps: HashMap::new(),
+            waiting: 0,
+            portions: Default::default(),
         };
         let held = self.render_comp(plan, &mut run);
         // Also after a cancellation or an error: the cache already has the composites
@@ -988,6 +1028,11 @@ impl Engine {
             };
             let old = std::mem::replace(&mut acc, next);
             self.release(old);
+            if run.waiting >= PASSES_AT_ONCE {
+                self.hand_over(run);
+                // Lists that are done can be used again.
+                let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+            }
             if (self.cache_prefixes || i + 1 == plan.ops.len())
                 && !run.incomplete
                 && let Held::Pooled(t) = &acc
@@ -1077,6 +1122,7 @@ impl Engine {
         run: &mut Run<'_>,
     ) -> Held {
         self.stats.blend_passes += 1;
+        run.waiting += 1;
         let out = self.acquire(below.width(), below.height(), format, 1);
         let u = BlendU {
             mode: p.mode.index(),
@@ -1144,9 +1190,10 @@ impl Engine {
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Result<Held, RenderError> {
-        // A text mask's place and scale: the samples map to layer pixels at the plan's
-        // scale and are moved onto the mask.
-        let mut text_fix: Option<([f64; 2], f64, f64)> = None;
+        // From the pixels the source was planned in to those of the picture there is of it:
+        // a scale each way, and what is taken away then. Text may be drawn smaller than
+        // planned, and of a large picture there is a part.
+        let mut fix: Option<([f64; 2], [f64; 2])> = None;
         let (kind, src, solid, size) = match &op.source {
             SourcePlan::Solid {
                 color,
@@ -1159,8 +1206,22 @@ impl Engine {
                 [*width as f32, *height as f32, 0.0, 0.0],
             ),
             SourcePlan::Comp(c) => (1, Some(self.comp_source(c, run)?), [0.0; 4], [0.0; 4]),
-            SourcePlan::Footage(f) => match self.footage_source(f, format, run)? {
-                Some(t) => (1, Some(t), [0.0; 4], [0.0; 4]),
+            SourcePlan::Tiled(t) => {
+                fix = Some(t.window.map());
+                (
+                    1,
+                    Some(self.large_comp(t, format, run)?),
+                    [0.0; 4],
+                    [0.0; 4],
+                )
+            }
+            SourcePlan::Footage(f) => match self.footage_source(f, op, [w, h], format, run)? {
+                Some(picture::Shown::Nothing) => (0, None, [0.0; 4], [0.0; 4]),
+                Some(picture::Shown::Whole(t)) => (1, Some(t), [0.0; 4], [0.0; 4]),
+                Some(picture::Shown::Part(t, window)) => {
+                    fix = Some(window.map());
+                    (1, Some(t), [0.0; 4], [0.0; 4])
+                }
                 None => {
                     self.stats.missing_media += 1;
                     run.incomplete = true;
@@ -1169,7 +1230,8 @@ impl Engine {
             },
             SourcePlan::Text(t) => match self.text_source(t, format, run)? {
                 Some((tex, raster)) => {
-                    text_fix = Some((raster.origin, raster.scale, t.scale));
+                    let k = raster.scale / t.scale;
+                    fix = Some(([k; 2], raster.origin.map(|o| o * raster.scale)));
                     (1, Some(tex), [0.0; 4], [0.0; 4])
                 }
                 None => (0, None, [0.0; 4], [0.0; 4]),
@@ -1187,6 +1249,7 @@ impl Engine {
         };
         let masks = op.masks.as_ref().map(|m| self.mask_picture(m, run));
         self.stats.layer_passes += 1;
+        run.waiting += 1;
         let n = op.samples.len().min(MAX_SAMPLES);
         let levels = src.as_ref().map_or(1, |s| s.tex().mip_level_count());
         let u = LayerU {
@@ -1209,11 +1272,11 @@ impl Engine {
                 }
                 crate::vector::Lookup::Source(map) => {
                     u.mask[0] = 2;
-                    // From the pixels of the text as it was drawn to those it was planned in.
-                    match text_fix {
-                        Some((o, actual, planned)) => {
-                            map * Affine::scale(planned / actual)
-                                * Affine::translate((o[0] * actual, o[1] * actual))
+                    // From the pixels of the picture back to those it was planned in.
+                    match fix {
+                        Some((k, corner)) => {
+                            map * Affine::scale_non_uniform(1.0 / k[0], 1.0 / k[1])
+                                * Affine::translate((corner[0], corner[1]))
                         }
                         None => map,
                     }
@@ -1228,15 +1291,14 @@ impl Engine {
         for (dst, s) in samples.iter_mut().zip(&op.samples) {
             let mut inv = s.inv;
             let mut lod = s.lod;
-            if let Some((origin, actual, planned)) = text_fix {
-                // A mask drawn at a lower scale than planned (huge text) has fewer texels.
-                let k = actual / planned;
-                for v in &mut inv {
-                    *v *= k;
+            if let Some((k, corner)) = fix {
+                for (i, v) in inv.iter_mut().enumerate() {
+                    *v *= k[i / 3];
                 }
-                inv[2] -= origin[0] * actual;
-                inv[5] -= origin[1] * actual;
-                lod = (lod + k.log2()).max(0.0);
+                inv[2] -= corner[0];
+                inv[5] -= corner[1];
+                // A smaller picture has fewer texels.
+                lod = (lod + k[0].max(k[1]).log2()).max(0.0);
             }
             let m = inv.map(|v| v as f32);
             dst.r0 = [m[0], m[1], m[2], s.opacity as f32];
@@ -1384,6 +1446,8 @@ impl Engine {
         run: &mut Run<'_>,
     ) -> Result<Option<(Held, Arc<mish_text::Raster>)>, RenderError> {
         const KEEP: usize = 64;
+        /// Of all of them together: a title over a whole wall is as much alone.
+        const KEEP_BYTES: usize = 64 << 20;
         let key = {
             let mut k = crate::plan::Key::new();
             k.str(&t.text);
@@ -1401,7 +1465,9 @@ impl Engine {
             None => {
                 let r = Arc::new(mish_text::rasterize(&t.text, &t.style, t.scale));
                 self.texts.push((key, r.clone()));
-                if self.texts.len() > KEEP {
+                while self.texts.len() > 1
+                    && (self.texts.len() > KEEP || self.text_bytes() > KEEP_BYTES)
+                {
                     self.texts.remove(0);
                 }
                 r
@@ -1528,6 +1594,8 @@ impl Engine {
             incomplete: false,
             clock: None,
             comps: HashMap::new(),
+            waiting: 0,
+            portions: Default::default(),
         };
         self.convert_into(
             &picture::Source::Picture(frame.texture.clone()),
@@ -1554,10 +1622,10 @@ impl Engine {
             .comp(comp)
             .ok_or(crate::plan::PlanError::NoComp(comp))?;
         let t = c.settings.frame_rate.frame_to_time(frame);
-        let f = self.render(project, comp, t, settings, media, &CancelToken::new())?;
         let out = Output::png(project, &*self.color)?;
-        let tex = self.output(&f, &out)?;
-        Ok((f.width, f.height, self.gpu.read_texture_rgba8(&tex)?))
+        self.read_frame(project, comp, t, settings, media, &out, |gpu, tex| {
+            gpu.read_texture_rgba8(tex)
+        })
     }
 
     /// Render one frame for a file: straight RGBA as `f32` in the output encoding (the
@@ -1574,10 +1642,10 @@ impl Engine {
             .comp(comp)
             .ok_or(crate::plan::PlanError::NoComp(comp))?;
         let t = c.settings.frame_rate.frame_to_time(frame);
-        let f = self.render(project, comp, t, settings, media, &CancelToken::new())?;
         let out = Output::for_project(project, &*self.color, wgpu::TextureFormat::Rgba32Float)?;
-        let tex = self.output(&f, &out)?;
-        Ok((f.width, f.height, self.gpu.read_texture_rgba_f32(&tex)?))
+        self.read_frame(project, comp, t, settings, media, &out, |gpu, tex| {
+            gpu.read_texture_rgba_f32(tex)
+        })
     }
 
     /// Read a frame's working pixels as f32 RGBA (tests, EXR export).
@@ -1633,6 +1701,8 @@ impl Engine {
             incomplete: false,
             clock: None,
             comps: HashMap::new(),
+            waiting: 0,
+            portions: Default::default(),
         };
         let out = self.blend_pass(p, &b, &l, m.as_ref(), working_format(depth), &mut run);
         self.gpu.submit(run.enc.finish());

@@ -544,6 +544,13 @@ fn footage_of(ops: &[LayerPlan], out: &mut Vec<Id>, seen: &mut HashSet<u64>) {
             SourcePlan::Footage(f) if !out.contains(&f.item) => out.push(f.item),
             SourcePlan::Comp(c) if seen.insert(c.key) => footage_of(&c.ops, out, seen),
             SourcePlan::Group(ops) => footage_of(ops, out, seen),
+            SourcePlan::Tiled(t) => {
+                for (_, c) in &t.pieces {
+                    if seen.insert(c.key) {
+                        footage_of(&c.ops, out, seen);
+                    }
+                }
+            }
             _ => {}
         }
         if let Some(m) = &op.matte {

@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex};
 
 /// Decoded frames kept for reuse (a few: a proxy scaled up takes 16 bytes a pixel).
 const KEEP: usize = 6;
+/// But not more than this together, besides the last one: a large photograph is a gigabyte.
+const KEEP_BYTES: u64 = 1 << 30;
 
 struct Entry {
     footage: Footage,
@@ -223,6 +225,8 @@ fn resize(px: &[f32], w: u32, h: u32, nw: u32, nh: u32) -> Vec<f32> {
 }
 
 /// A proxy as large as the file it stands in for.
+// TODO(TopNots): of a picture of 20 000 pixels a side this is 6 GB. The layer could scale the
+// proxy instead, if the plan knew its size.
 fn fitted(img: Image, target: Option<(u32, u32)>) -> Option<Image> {
     let Some((w, h)) = target.filter(|t| *t != (img.width, img.height)) else {
         return Some(img);
@@ -280,7 +284,11 @@ impl Media for FootageMedia {
             e.error = None;
         }
         inner.frames.push_back(((item, pick), img.clone()));
-        while inner.frames.len() > KEEP {
+        let bytes =
+            |all: &VecDeque<(_, Arc<Image>)>| all.iter().map(|(_, i)| i.bytes()).sum::<u64>();
+        while inner.frames.len() > KEEP
+            || inner.frames.len() > 1 && bytes(&inner.frames) > KEEP_BYTES
+        {
             inner.frames.pop_front();
         }
         Some(img)

@@ -16,6 +16,7 @@ pub mod frames;
 pub mod plan;
 pub mod profile;
 pub mod vector;
+pub mod window;
 
 pub use engine::{
     CancelToken, Channel, Engine, Frame, Image, Latest, Look, Media, NoMedia, Output, Pixels,
@@ -25,3 +26,4 @@ pub use footage::FootageMedia;
 pub use frames::{Frames, Picture, Place, Stamps, frame_key};
 pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan, region_pixels, text_style};
 pub use profile::{LayerTime, Profile};
+pub use window::LARGEST;

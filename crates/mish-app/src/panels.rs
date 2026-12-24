@@ -520,7 +520,8 @@ impl Panels<'_> {
             0 => viewer::auto_downsample(fine),
             d => d,
         };
-        let base = downsample;
+        let wanted = region::within(view.region, size);
+        let base = viewer::fitting_downsample(size, wanted, downsample);
         let now = (id, s.doc.revision(), if self.playing { 0 } else { frame });
         let down = self.preview.adaptive && ui.input(|i| i.pointer.any_down());
         let downsample = match self.viewer.as_deref_mut() {
@@ -540,7 +541,6 @@ impl Panels<'_> {
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, CornerRadius::ZERO, p.base);
         let transparent = viewport::transparent(view);
-        let wanted = region::within(view.region, size);
         if transparent && view.look.channel != mish_render::Channel::Alpha {
             let part = wanted.map_or(img, |r| region::on_screen(r, img, scale));
             viewport::checker(ui, &painter.with_clip_rect(part.intersect(area)), img);
