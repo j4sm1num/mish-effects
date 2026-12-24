@@ -397,6 +397,7 @@ pub(crate) mod tests {
         "button",
         "cache",
         "cmd",
+        "effects",
         "empty",
         "err",
         "footage",

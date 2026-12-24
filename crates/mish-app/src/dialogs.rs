@@ -40,6 +40,8 @@ pub enum Dialog {
     Update,
     /// A name for the workspace being saved.
     Workspace(String),
+    /// A name for the preset being saved.
+    Preset(PresetForm),
     Precompose(crate::precompose::Form),
     Stretch(crate::stretch::Form),
     /// Numbered pictures were found among the files to import.
@@ -237,6 +239,13 @@ impl Dialog {
     pub fn captures_keys(&self) -> bool {
         matches!(self, Dialog::Shortcuts(s) if s.recording.is_some())
     }
+}
+
+/// Effects that are to be kept, and what as.
+#[derive(Debug)]
+pub struct PresetForm {
+    pub name: String,
+    pub clip: mish_anim::drawing::DrawClip,
 }
 
 #[derive(Debug, Default)]
@@ -1331,14 +1340,21 @@ fn ago(t: SystemTime) -> String {
     trf(key, &[("n", (n as i64).into())])
 }
 
-/// Save the panels' layout under a name. `taken` says if a workspace has it already.
-pub fn workspace(ctx: &egui::Context, name: &mut String, taken: impl Fn(&str) -> bool) -> Outcome {
+/// Save something under a name. `heading` and `replaces` are the keys of the window's title
+/// and of what it says for a name that is `taken`.
+pub fn naming(
+    ctx: &egui::Context,
+    [heading, replaces]: [&str; 2],
+    name: &mut String,
+    taken: impl Fn(&str) -> bool,
+) -> Outcome {
+    let note = replaces;
     let mut out = Outcome::Stay;
     let resp = egui::Modal::new(egui::Id::unique("workspace"))
         .frame(frame(ctx))
         .show(ctx, |ui| {
             ui.set_width(360.0);
-            title(ui, tr("workspace-title"));
+            title(ui, tr(heading));
             section(ui, tr("workspace-name"));
             let field = ui.add(
                 egui::TextEdit::singleline(name)
@@ -1357,13 +1373,9 @@ pub fn workspace(ctx: &egui::Context, name: &mut String, taken: impl Fn(&str) ->
             let replaces = valid && taken(name.trim());
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(if replaces {
-                    tr("workspace-replaces")
-                } else {
-                    ""
-                })
-                .size(11.0)
-                .color(widgets::palette(ui).text_dim),
+                egui::RichText::new(if replaces { tr(note) } else { "" })
+                    .size(11.0)
+                    .color(widgets::palette(ui).text_dim),
             );
             ui.add_space(8.0);
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

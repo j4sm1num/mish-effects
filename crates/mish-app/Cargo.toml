@@ -18,6 +18,7 @@ mish-audio = { workspace = true }
 mish-text = { workspace = true }
 mish-export = { workspace = true }
 mish-project = { workspace = true }
+mish-effects = { workspace = true }
 mish-render = { workspace = true }
 mish-vector = { workspace = true }
 mish-gpu = { workspace = true }
@@ -43,7 +44,6 @@ semver = { workspace = true }
 winresource = { workspace = true }
 
 [dev-dependencies]
-mish-effects = { workspace = true }
 egui_kittest = { workspace = true, features = ["eframe", "wgpu"] }
 
 [lints]

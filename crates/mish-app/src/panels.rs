@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The dockable panels.
 
+use crate::effects;
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
 use crate::project_panel::{self, ProjectState};
@@ -23,6 +24,8 @@ pub enum Panel {
     Composition,
     Timeline,
     Properties,
+    EffectControls,
+    Effects,
     RenderQueue,
     Align,
     Character,
@@ -34,11 +37,13 @@ pub enum Panel {
 
 impl Panel {
     /// In the order of the Window menu.
-    pub const ALL: [Panel; 11] = [
+    pub const ALL: [Panel; 13] = [
         Panel::Project,
         Panel::Composition,
         Panel::Timeline,
         Panel::Properties,
+        Panel::EffectControls,
+        Panel::Effects,
         Panel::Align,
         Panel::Character,
         Panel::Paragraph,
@@ -55,6 +60,8 @@ impl Panel {
             Panel::Composition => "composition",
             Panel::Timeline => "timeline",
             Panel::Properties => "properties",
+            Panel::EffectControls => "effect-controls",
+            Panel::Effects => "effects",
             Panel::RenderQueue => "render-queue",
             Panel::Align => "align",
             Panel::Character => "character",
@@ -75,6 +82,8 @@ impl Panel {
             Panel::Composition => "panel-composition",
             Panel::Timeline => "panel-timeline",
             Panel::Properties => "panel-properties",
+            Panel::EffectControls => "panel-effect-controls",
+            Panel::Effects => "panel-effects",
             Panel::RenderQueue => "panel-render-queue",
             Panel::Align => "panel-align",
             Panel::Character => "panel-character",
@@ -113,6 +122,10 @@ pub struct Panels<'a> {
     pub waves: &'a mut crate::waveforms::Waveforms,
     /// The tool in the viewer.
     pub drawing: &'a mut crate::drawing::Drawing,
+    /// The Effects & Presets panel.
+    pub browser: &'a mut effects::browser::State,
+    /// Effects whose parameters are hidden in their panel.
+    pub closed_effects: &'a mut std::collections::HashSet<(Id, Id)>,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
 }
@@ -129,6 +142,10 @@ pub enum Request {
     HidePanel(Panel),
     /// Go to the texts whose fonts are not on this computer.
     ShowMissingFonts,
+    /// Put an effect or a preset there, or on the selected layers.
+    Effect(effects::What, Option<effects::Target>),
+    /// By its place in the list.
+    DeletePreset(usize),
 }
 
 pub fn kind_key(kind: &mish_core::LayerKind) -> &'static str {
@@ -296,6 +313,7 @@ impl TabViewer for Panels<'_> {
                         let st = self.timelines.entry(id).or_default();
                         let frame = self.times.entry(id).or_insert(0);
                         let mut run = None;
+                        let mut apply = None;
                         timeline::show(
                             ui,
                             st,
@@ -311,6 +329,7 @@ impl TabViewer for Panels<'_> {
                                 waves: self.waves,
                                 style: self.drawing.style,
                                 run: &mut run,
+                                apply: &mut apply,
                                 cached: self.viewer.as_deref().map_or(&[], |v| v.marks(id)),
                                 times: self
                                     .viewer
@@ -319,12 +338,56 @@ impl TabViewer for Panels<'_> {
                             },
                         );
                         self.requests.extend(run.map(Request::Run));
+                        let apply = apply.map(|(what, to)| Request::Effect(what, Some(to)));
+                        self.requests.extend(apply);
                     }
                     Some(_) => widgets::empty(ui, Icon::Layers, tr("empty-no-layers"), ""),
                     None => widgets::empty(ui, Icon::Layers, no_comp, pick_comp),
                 }
             }
             (Panel::Timeline, None) => widgets::empty(ui, Icon::Layers, tr("empty-no-project"), ""),
+            (Panel::Effects, s) => {
+                let ready = s.is_some_and(|s| {
+                    let p = s.doc.project();
+                    let open = self.active_comp.and_then(|id| {
+                        let selected = &self.timelines.get(&id)?.selected;
+                        Some((p.comp(id)?, selected))
+                    });
+                    open.is_some_and(|(c, selected)| {
+                        let mut layers = selected.iter().filter_map(|l| c.layers.get(l));
+                        layers.any(|l| !l.switches.lock && timeline::has_picture(p, l))
+                    })
+                });
+                effects::browser::show(ui, self.browser, ready, &mut self.requests);
+            }
+            (Panel::EffectControls, s) => {
+                let picked = s.and_then(|s| {
+                    let id = (*self.active_comp)?;
+                    let comp = s.doc.project().comp(id)?;
+                    let layer = self.timelines.get(&id)?.selected.first().copied()?;
+                    Some((s.doc.project(), id, comp, layer))
+                });
+                let Some((project, comp_id, comp, layer)) = picked else {
+                    widgets::empty(ui, Icon::Effect, tr("empty-no-layer-selected"), "");
+                    return;
+                };
+                let frame = self.times.get(&comp_id).copied().unwrap_or(0);
+                let mut cx = effects::controls::Ctx {
+                    project,
+                    comp_id,
+                    comp,
+                    layer,
+                    t: comp.settings.frame_rate.frame_to_time(frame),
+                    st: self.timelines.entry(comp_id).or_default(),
+                    closed: self.closed_effects,
+                    edits: &mut self.pending,
+                    requests: &mut self.requests,
+                    keymap: self.keymap,
+                    can_paste: self.can_paste,
+                    can_keep: self.browser.folder.is_some(),
+                };
+                effects::controls::show(ui, &mut cx);
+            }
             (Panel::RenderQueue, s) => {
                 let project = s.map(|s| s.doc.project());
                 crate::queue_panel::show(ui, self.queue, project);
@@ -620,21 +683,30 @@ impl Panels<'_> {
         }
         viewport::overlays(&ui.painter().with_clip_rect(img), view, img, size, scale);
         if let Some(c) = s.doc.project().comp(id) {
-            crate::handles::show(
-                ui,
-                &resp,
-                crate::handles::Handles {
-                    comp_id: id,
-                    project: s.doc.project(),
-                    comp: c,
-                    t: cs.frame_rate.frame_to_time(frame),
-                    img,
-                    scale,
-                    st: self.timelines.entry(id).or_default(),
-                    drawing: self.drawing,
-                    edits: &mut self.pending,
-                },
-            );
+            let dragged = effects::dragged_over(ui, area);
+            let handles = crate::handles::Handles {
+                comp_id: id,
+                project: s.doc.project(),
+                comp: c,
+                t: cs.frame_rate.frame_to_time(frame),
+                img,
+                scale,
+                st: self.timelines.entry(id).or_default(),
+                drawing: self.drawing,
+                edits: &mut self.pending,
+            };
+            // An effect held over the picture is for the layer under the pointer.
+            if let Some((what, q, dropped)) = dragged
+                && let Some((layer, quad)) = handles.under_pointer(q)
+            {
+                let line = egui::Shape::closed_line(quad.to_vec(), Stroke::new(2.0, p.accent));
+                ui.painter().with_clip_rect(area).add(line);
+                if dropped {
+                    let to = effects::Target { layer, index: None };
+                    self.requests.push(Request::Effect(what, Some(to)));
+                }
+            }
+            crate::handles::show(ui, &resp, handles);
         }
         if let Some(c) = s.doc.project().comp(id) {
             viewport::guides(

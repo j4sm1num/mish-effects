@@ -21,6 +21,7 @@ mod dialogs;
 mod drawing;
 #[cfg(test)]
 mod effect_docs;
+mod effects;
 mod fields;
 mod files;
 mod focus;
@@ -71,7 +72,7 @@ use theme::Theme;
 
 const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
-                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|times|character|paragraph|info|audio|preview|footage] \
+                     [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|times|character|paragraph|info|audio|preview|effects|effect-controls|footage] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";
 /// Window and Dock icon. On macOS the window icon is also the Dock icon of an unbundled app,
 /// so it follows the macOS icon grid; elsewhere the rounded tile.

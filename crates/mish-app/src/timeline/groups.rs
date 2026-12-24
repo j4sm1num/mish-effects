@@ -63,11 +63,15 @@ impl Group {
         })
     }
 
-    /// The masks, and the shapes of a shape layer: there is something to add to them, so
+    /// The masks, the effects, and the shapes of a shape layer: there is something to add to them, so
     /// they have a row of their own even when it is all there is.
     pub fn is_list(&self) -> bool {
-        matches!(self.name, "prop-masks" | "prop-contents")
+        is_list(self.name)
     }
+}
+
+pub(super) fn is_list(group: &str) -> bool {
+    matches!(group, "prop-masks" | "prop-contents" | "prop-effects")
 }
 
 /// The font and the alignment are chosen in the panels and do not change over time.
@@ -168,6 +172,12 @@ pub fn groups(l: &Layer) -> Vec<Group> {
     for s in &l.shapes {
         shape_lines(l, s, 0, &mut contents);
     }
+    let mut effects = Vec::new();
+    for e in &l.effects {
+        let known = crate::effects::find(&e.kind);
+        let names = known.iter().flat_map(|n| &n.params).map(|p| p.param.id);
+        item_lines(l, Item::Effect(e.id), 0, names, &mut effects);
+    }
     let levels = [("prop-audio-levels", props::AUDIO_LEVELS)];
     let all = [
         Group::of("prop-time-remap", remap.into_iter().collect()),
@@ -180,6 +190,10 @@ pub fn groups(l: &Layer) -> Vec<Group> {
             lines: contents,
         },
         Group::of("prop-text", there(props::TEXT, &TEXT)),
+        Group {
+            name: "prop-effects",
+            lines: effects,
+        },
         Group::of("prop-transform", transform_props(l)),
         Group::of("prop-audio", there(props::AUDIO, &levels)),
     ];
@@ -205,7 +219,7 @@ fn item_lines<'a>(
     let there = own.filter(|p| l.props.get(p).is_some());
     out.extend(there.map(|p| Line {
         depth: depth + 1,
-        what: What::Prop((key_name(&p), p)),
+        what: What::Prop((key_name(l, &p), p)),
     }));
 }
 
@@ -283,7 +297,7 @@ pub(super) fn found_rows(l: &Layer, mut hit: impl FnMut(&str) -> bool) -> Vec<(u
         above.retain(|(d, _, _)| *d < line.depth);
         let found = match &line.what {
             What::Item(item) => {
-                let found = mish_anim::drawing::name(l, *item).is_some_and(&mut hit);
+                let found = crate::items::name(l, *item).is_some_and(&mut hit);
                 above.push((line.depth, *item, false));
                 found.then_some(None)
             }
@@ -303,11 +317,17 @@ pub(super) fn found_rows(l: &Layer, mut hit: impl FnMut(&str) -> bool) -> Vec<(u
     out
 }
 
-/// The translation key of a property's name, from its path.
-pub(super) fn key_name(p: &[String]) -> &'static str {
+/// The translation key of a property's name, from its path in the layer.
+pub(super) fn key_name(l: &Layer, p: &[String]) -> &'static str {
     let [.., last] = p else {
         return "prop-transform";
     };
+    if let Some(Item::Effect(id)) = Item::of(p) {
+        let effect = mish_anim::drawing::effect(l, id);
+        let known = effect.and_then(|e| crate::effects::find(&e.kind));
+        let param = known.and_then(|n| n.params.iter().find(|p| p.param.id == last));
+        return param.map_or("prop-effects", |p| p.key);
+    }
     let is = |(_, n): &&(&'static str, &str)| n == last;
     let own = Item::of(p).and_then(|_| DRAWN.iter().find(is));
     if let Some((key, _)) = own.or_else(|| TEXT.iter().find(is)) {
@@ -364,7 +384,7 @@ mod tests {
         };
         assert_eq!(props[i].0, "prop-anchor");
         for (key, p) in &props {
-            assert_eq!(key_name(p), *key);
+            assert_eq!(key_name(&text, p), *key);
         }
     }
 
@@ -429,6 +449,42 @@ mod tests {
         for (key, p) in &props {
             assert_ne!((*key, p[0] == props::TRANSFORM), ("prop-transform", false));
         }
+    }
+
+    #[test]
+    fn effects_stand_between_masks_and_the_transform() {
+        use mish_core::effect::Effect;
+        let mut l = drawn();
+        // One of another program version has a name and no parameters here.
+        for (id, kind) in [(30, "tint"), (31, "org.example.glow")] {
+            l.effects.push_back(Effect::new(Id(id), kind));
+            let p = mish_core::property::Property::new(mish_core::Value::Scalar(1.0));
+            l.props.insert(&Effect::prop(Id(id), "amount"), p);
+        }
+        let all = groups(&l);
+        let names: Vec<_> = all.iter().map(|g| g.name).collect();
+        let wanted = [
+            "prop-masks",
+            "prop-contents",
+            "prop-effects",
+            "prop-transform",
+        ];
+        assert_eq!(names, wanted);
+        let own = |id: u64| {
+            let of = |p: &&Named| Item::of(&p.1) == Some(Item::Effect(Id(id)));
+            all_props(&l)
+                .iter()
+                .filter(of)
+                .map(|p| p.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(own(30), ["effect-tint-amount"]);
+        assert!(own(31).is_empty());
+        let unknown = Effect::prop(Id(31), "amount");
+        assert_eq!(key_name(&l, &unknown), "prop-effects");
+        // They are found by the name of their kind.
+        let rows = kinds(found_rows(&l, |name| name == tr("effect-tint")));
+        assert_eq!(rows, [RowKind::Item(Item::Effect(Id(30)))]);
     }
 
     #[test]

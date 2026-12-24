@@ -13,6 +13,7 @@
 pub mod collect;
 pub mod journal;
 pub mod paths;
+pub mod preset;
 pub mod relink;
 pub mod store;
 

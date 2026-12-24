@@ -9,11 +9,13 @@
 //! <data>/unsaved/<id>/lock                   held while the project is open
 //! <data>/unsaved/<id>/project.mish           what it was made from, if it is a copy
 //! <data>/unsaved/<id>/project.mish.journal   every change since
+//! <data>/presets/<name>-<key>.mishpreset     effects kept to be used again
 //! ```
 //!
 //! The locks are the operating system's: they end with the program, however it ends.
 
 use crate::journal;
+use crate::preset::Presets;
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
@@ -65,6 +67,11 @@ impl Lock {
 impl Store {
     pub fn new(root: PathBuf) -> Store {
         Store { root }
+    }
+
+    /// The presets of effects.
+    pub fn presets(&self) -> Presets {
+        Presets::new(self.root.join("presets"))
     }
 
     /// The folder of a project file. Two ways to write the same path give the same one.

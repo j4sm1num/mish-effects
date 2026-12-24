@@ -81,6 +81,8 @@ pub const SHOWABLE: &[&str] = &[
     "info",
     "audio",
     "preview",
+    "effects",
+    "effect-controls",
     "footage",
     "project_settings",
 ];
@@ -142,6 +144,10 @@ pub struct MishApp {
     waves: crate::waveforms::Waveforms,
     /// The tool in the viewer.
     drawing: crate::drawing::Drawing,
+    /// The Effects & Presets panel.
+    browser: crate::effects::browser::State,
+    /// Effects whose parameters are hidden in their panel.
+    closed_effects: std::collections::HashSet<(Id, Id)>,
     /// The unsaved changes are given up once the project is replaced or the window closes.
     abandon: bool,
     store: Option<Store>,
@@ -164,6 +170,9 @@ mod commands;
 mod drawing;
 #[cfg(test)]
 mod drawing_tests;
+#[cfg(test)]
+mod effect_tests;
+mod effects;
 #[cfg(test)]
 mod film_tests;
 #[cfg(test)]
@@ -399,6 +408,8 @@ impl MishApp {
             waves: crate::waveforms::Waveforms::new(cc.egui_ctx.clone()),
             drawing: Default::default(),
             abandon: false,
+            browser: crate::effects::browser::State::new(launch.store.as_ref().map(Store::presets)),
+            closed_effects: Default::default(),
             store: launch.store,
             after_save: None,
             left_behind: Vec::new(),
@@ -566,6 +577,8 @@ impl eframe::App for MishApp {
             waves: &mut self.waves,
             drawing: &mut self.drawing,
             tabs: &mut self.tabs,
+            browser: &mut self.browser,
+            closed_effects: &mut self.closed_effects,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)
@@ -589,6 +602,7 @@ impl eframe::App for MishApp {
         for r in requests {
             self.handle_request(r);
         }
+        crate::effects::browser::drag_label(&ctx, &self.browser);
         // Files held over the window: say what dropping them does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let screen = ctx.content_rect();

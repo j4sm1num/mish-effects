@@ -268,6 +268,8 @@ actions! {
     NewNull = "layer.new-null", Layer, "action-new-null";
     NewShape = "layer.new-shape", Layer, "action-new-shape";
     NewMask = "layer.new-mask", Layer, "action-new-mask";
+    FindEffect = "effect.find", Layer, "action-find-effect";
+    SavePreset = "effect.save-preset", Layer, "action-save-preset";
     GroupShapes = "layer.group-shapes", Layer, "action-group-shapes";
     UngroupShapes = "layer.ungroup-shapes", Layer, "action-ungroup-shapes";
     ShapesToPaths = "layer.shapes-to-paths", Layer, "action-shapes-to-paths";
@@ -442,6 +444,9 @@ impl Action {
             // A for adjustment, E for an empty one, F for a figure, M for a mask.
             Action::NewShape => keys![Chord::primary(F).alt()],
             Action::NewMask => keys![Chord::primary(M).alt()],
+            // F for finding; without Shift it is left for a search of everything.
+            Action::FindEffect => keys![Chord::primary(F).shift()],
+            Action::SavePreset => keys![],
             Action::GroupShapes => keys![Chord::primary(G)],
             Action::UngroupShapes => keys![Chord::primary(G).shift()],
             Action::ShapesToPaths => keys![Chord::primary(B).alt()],

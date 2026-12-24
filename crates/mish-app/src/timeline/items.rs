@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Masks and shapes in the list: their rows with what is chosen for them, their menu, and
+//! Masks, shapes and effects in the list: their rows with what is chosen for them, their menu, and
 //! dragging them to another place.
 
 use super::groups::Named;
 use super::*;
+use crate::effects::Target;
 use crate::items::{self, Choice, Set};
 use mish_anim::drawing::{self, Item};
 use mish_core::drawing::find;
@@ -62,6 +63,7 @@ impl TimelineState {
     pub(super) fn uncover(&mut self, layer: Id, l: &Layer, item: Item) {
         let group = match item {
             Item::Mask(_) => "prop-masks",
+            Item::Effect(_) => "prop-effects",
             Item::Shape(id) => {
                 let around = drawing::parents(l, id);
                 self.open
@@ -88,7 +90,7 @@ impl TimelineState {
 }
 
 /// Select a mask or a shape; Shift and the primary key add it or take it away.
-pub(super) fn pick(st: &mut TimelineState, layer: Id, item: Item, m: egui::Modifiers) {
+pub fn pick(st: &mut TimelineState, layer: Id, item: Item, m: egui::Modifiers) {
     let one = (layer, item);
     if m.shift || m.command {
         st.keys.clear();
@@ -205,7 +207,7 @@ pub(super) fn item_ui(
     item: Item,
 ) {
     let (id, l) = (row.layer, row.l);
-    let Some(name) = drawing::name(l, item) else {
+    let Some(name) = items::name(l, item) else {
         return;
     };
     let p = widgets::palette(ui);
@@ -235,12 +237,9 @@ pub(super) fn item_ui(
 
     let mask = match item {
         Item::Mask(m) => drawing::mask(l, m),
-        Item::Shape(_) => None,
+        Item::Shape(_) | Item::Effect(_) => None,
     };
-    let shown = match item {
-        Item::Mask(_) => true,
-        Item::Shape(s) => find(&l.shapes, s).is_some_and(|s| s.visible),
-    };
+    let shown = items::is_on(l, item);
     // In the columns that the switches of layers are in.
     if let Some(m) = mask {
         let (icon, r) = if m.locked {
@@ -264,10 +263,11 @@ pub(super) fn item_ui(
         }
     } else {
         let icon = if shown { Icon::Eye } else { Icon::EyeOff };
-        let label = named(tr("shape-visible"), name);
+        let what = tr(items::on_key(item));
+        let label = named(what, name);
         let r = row.column(0);
         let resp = icon_ui(ui, r, uid("eye"), icon, Some(shown), free, &label);
-        if resp.on_hover_text(tr("shape-visible")).clicked() {
+        if resp.on_hover_text(what).clicked() {
             change(cx, id, l, &about(st, id, l, item), Set::Visible(!shown));
         }
     }
@@ -445,9 +445,14 @@ fn menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &Layer
         let a = Action::ShapesToPaths;
         entry(ui, a, a.label_key(), figures && free);
     }
+    ui.separator();
+    if let Item::Effect(_) = item {
+        let a = Action::SavePreset;
+        entry(ui, a, a.label_key(), true);
+        return;
+    }
     let of = about(st, id, l, item);
     let mut set = None;
-    ui.separator();
     ui.add_enabled_ui(free, |ui| {
         if let Item::Shape(shape) = item {
             ui.menu_button(tr("part-add"), |ui| {
@@ -529,11 +534,26 @@ pub(super) fn add_ui(
     let (id, l) = (row.layer, row.l);
     let free = !l.switches.lock;
     let masks = name == "prop-masks";
-    let tip = tr(if masks { "mask-new" } else { "part-add" });
+    let effects = name == "prop-effects";
+    let tip = tr(match name {
+        "prop-masks" => "mask-new",
+        "prop-effects" => "effects-add",
+        _ => "part-add",
+    });
     let uid = egui::Id::unique(("tl_item_add", cx.comp_id, id, name));
     let label = named(tip, &l.name);
     let resp = icon_ui(ui, row.last(), uid, Icon::Plus, None, free, &label).on_hover_text(tip);
-    if !masks {
+    if effects {
+        egui::Popup::menu(&resp).show(|ui| {
+            if let Some(n) = crate::effects::menu(ui) {
+                let to = Target {
+                    layer: id,
+                    index: None,
+                };
+                *cx.apply = Some((crate::effects::What::Effect(n.of.id), to));
+            }
+        });
+    } else if !masks {
         egui::Popup::menu(&resp).show(|ui| {
             if let Some(kind) = items::add_menu(ui) {
                 add(st, cx, id, l, None, kind);
@@ -550,7 +570,7 @@ pub(super) fn add_ui(
 /// Keyframes of what is in a closed mask or shape, as small marks.
 pub(super) fn marks(ui: &Ui, geo: &Geo, cx: &Ctx<'_>, row: &Row<'_>, item: Item, time: Rect) {
     let inside: BTreeSet<Item> = match item {
-        Item::Mask(_) => [item].into(),
+        Item::Mask(_) | Item::Effect(_) => [item].into(),
         Item::Shape(id) => {
             let all = find(&row.l.shapes, id)
                 .map(|s| s.walk())
@@ -578,6 +598,7 @@ pub(super) fn marks(ui: &Ui, geo: &Geo, cx: &Ctx<'_>, row: &Row<'_>, item: Item,
 pub(super) enum Place {
     Mask(usize),
     Shape(Option<Id>, usize),
+    Effect(usize),
 }
 
 /// How that is shown: a line above a row, or a group that takes them in.
@@ -618,6 +639,10 @@ pub(super) fn place_at(
             let i = l.masks.iter().position(|x| x.id == m)?;
             Some((Place::Mask(i + usize::from(!above)), mark))
         }
+        (Item::Effect(_), Item::Effect(e)) => {
+            let i = l.effects.iter().position(|x| x.id == e)?;
+            Some((Place::Effect(i + usize::from(!above)), mark))
+        }
         (Item::Shape(_), Item::Shape(s)) => {
             let group = find(&l.shapes, s)?.items().is_some();
             if on_head && group && (0.3..0.7).contains(&part) {
@@ -634,6 +659,59 @@ pub(super) fn place_at(
             Some((Place::Shape(parent, i + usize::from(!above)), mark))
         }
         _ => None,
+    }
+}
+
+/// An effect dragged here from its panel: the layer under the pointer is marked and gets it,
+/// among its effects where they are shown.
+pub(super) fn effect_drop(
+    ui: &Ui,
+    st: &TimelineState,
+    geo: &Geo,
+    cx: &mut Ctx<'_>,
+    rows: &[RowItem],
+) {
+    let Some((what, q, dropped)) = crate::effects::dragged_over(ui, geo.body) else {
+        return;
+    };
+    let y = (q.y - geo.body.top() + st.scroll) / ROW;
+    let Some(row) = rows.get(y.max(0.0) as usize) else {
+        return;
+    };
+    let layer = row.layer;
+    let Some(l) = cx.comp.layers.get(&layer) else {
+        return;
+    };
+    if l.switches.lock || !columns::has_picture(cx.project, l) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+        return;
+    }
+    let props = all_props(l);
+    let near = l.effects.front().map(|e| Item::Effect(e.id));
+    let place = near.and_then(|item| place_at(rows, layer, l, &props, item, y));
+    let top = |row: usize| geo.body.top() + row as f32 * ROW - st.scroll;
+    let painter = ui.painter().with_clip_rect(geo.body);
+    let stroke = Stroke::new(2.0, widgets::palette(ui).accent);
+    let index = match place {
+        Some((Place::Effect(i), Mark::Line { row, depth })) => {
+            let left = geo.body.left() + inset(depth) - 8.0;
+            painter.hline(left..=geo.time.left() - 1.0, top(row), stroke);
+            Some(i)
+        }
+        _ => {
+            let own = |r: &RowItem| r.layer == layer;
+            let first = rows.iter().position(own).unwrap_or(0);
+            let r = Rect::from_min_max(
+                pos2(geo.body.left(), top(first)),
+                pos2(geo.time.left() - 1.0, top(first + 1)),
+            );
+            let kind = egui::StrokeKind::Inside;
+            painter.rect_stroke(r.shrink(1.0), CornerRadius::same(3), stroke, kind);
+            None
+        }
+    };
+    if dropped {
+        *cx.apply = Some((what, Target { layer, index }));
     }
 }
 
@@ -666,6 +744,10 @@ pub(super) fn items_drag(
         Place::Shape(parent, i) => {
             let moves = drawing::move_into(cx.at(layer), l, &chosen, parent, i);
             ("cmd-shape", moves)
+        }
+        Place::Effect(i) => {
+            let moves = drawing::move_effects(cx.at(layer), l, &chosen, i);
+            ("cmd-effect", moves)
         }
     };
     // Where they are already, or inside of one of them.

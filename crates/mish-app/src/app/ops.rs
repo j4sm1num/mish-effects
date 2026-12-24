@@ -410,6 +410,8 @@ impl MishApp {
             Request::DeleteItems => self.delete_items(),
             Request::HidePanel(p) => self.show_panel(p, false),
             Request::ShowMissingFonts => self.show_missing_fonts(),
+            Request::Effect(what, to) => self.apply_effect(what, to),
+            Request::DeletePreset(i) => self.delete_preset(i),
         }
     }
 

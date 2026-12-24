@@ -210,7 +210,7 @@ pub(super) fn row_ui(
         }
         RowKind::Group(name) => {
             // The whole name opens and closes the group.
-            let list_of_items = matches!(name, "prop-masks" | "prop-contents");
+            let list_of_items = groups::is_list(name);
             let room = if list_of_items { 32.0 } else { 0.0 };
             let area = Rect::from_min_max(
                 pos2(left - 16.0, r.top()),

@@ -18,6 +18,7 @@ impl MishApp {
         let p = self.theme().palette();
         let logo = self.logo(&ctx);
         let mut clicked = None;
+        let mut effect = None;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(20.0)));
@@ -105,6 +106,14 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::NewShape));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::NewMask));
+                    ui.menu_button(tr("prop-effects"), |ui| {
+                        clicked = clicked.or(self.menu_item(ui, Action::FindEffect));
+                        clicked = clicked.or(self.menu_item(ui, Action::SavePreset));
+                        ui.separator();
+                        ui.add_enabled_ui(self.can_have_effects(), |ui| {
+                            effect = effect.or(crate::effects::menu(ui));
+                        });
+                    });
                     clicked = clicked.or(self.menu_item(ui, Action::GroupShapes));
                     clicked = clicked.or(self.menu_item(ui, Action::UngroupShapes));
                     clicked = clicked.or(self.menu_item(ui, Action::ShapesToPaths));
@@ -253,6 +262,9 @@ impl MishApp {
         });
         if let Some(a) = clicked {
             self.run(a);
+        }
+        if let Some(n) = effect {
+            self.apply_effect(crate::effects::What::Effect(n.of.id), None);
         }
     }
 

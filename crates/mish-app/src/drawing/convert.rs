@@ -17,7 +17,7 @@ fn figures<'a>(l: &'a Layer, items: &BTreeSet<Item>) -> Vec<&'a Shape> {
     let tops = tops(l, items).into_iter();
     let shapes = tops.filter_map(|i| match i {
         Item::Shape(id) => find(&l.shapes, id),
-        Item::Mask(_) => None,
+        Item::Mask(_) | Item::Effect(_) => None,
     });
     let all = shapes.flat_map(Shape::walk);
     all.filter(|s| s.kind.is_path() && s.kind != ShapeKind::Path)

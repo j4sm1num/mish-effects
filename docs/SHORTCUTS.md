@@ -91,6 +91,8 @@ fails when it is out of date.
 | New Null Layer | `⌥⌘E` | `Ctrl+Alt+E` |
 | New Shape Layer | `⌥⌘F` | `Ctrl+Alt+F` |
 | New Mask | `⌥⌘M` | `Ctrl+Alt+M` |
+| Find Effect | `⇧⌘F` | `Ctrl+Shift+F` |
+| Save Effects as Preset |  |  |
 | Group Shapes | `⌘G` | `Ctrl+G` |
 | Ungroup Shapes | `⇧⌘G` | `Ctrl+Shift+G` |
 | Convert to Paths | `⌥⌘B` | `Ctrl+Alt+B` |

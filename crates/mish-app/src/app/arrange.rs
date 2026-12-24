@@ -184,13 +184,13 @@ impl MishApp {
         let items = st.chosen_items(c);
         let of_items = st.keys.is_empty() && !items.is_empty();
         let (label, commands): (&str, Vec<Command>) = if of_items {
-            let masks = items.iter().any(|(_, l, _)| l.shapes.is_empty());
+            let one = items.iter().find_map(|(_, _, i)| i.first());
             let free = items.iter().filter(|(id, _, _)| !locked(id));
             let remove = free.flat_map(|(id, l, i)| mish_anim::drawing::remove(at(*id), l, i));
-            let label = if masks {
-                "cmd-delete-mask"
-            } else {
-                "cmd-delete-shape"
+            let label = match one {
+                Some(Item::Mask(_)) => "cmd-delete-mask",
+                Some(Item::Effect(_)) => "cmd-delete-effect",
+                _ => "cmd-delete-shape",
             };
             (label, remove.collect())
         } else if st.keys.is_empty() {

@@ -1,25 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Masks and shapes as things to select, copy, move and delete: what the interface does with
+//! Masks, shapes and effects as things to select, copy, move and delete: what the interface does with
 //! them, as commands.
 
 use crate::arrange::free_name;
 use mish_core::drawing::{Mask, Shape, ShapeKind, find};
+use mish_core::effect::Effect;
 use mish_core::layer::props;
 use mish_core::property::{PropGroup, PropNode};
 use mish_core::{Command, Id, Layer, LayerKind, LayerRef, Project};
 use std::collections::BTreeSet;
 
-/// A mask or a shape of a layer.
+/// A mask, a shape or an effect of a layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Item {
     Mask(Id),
     Shape(Id),
+    Effect(Id),
 }
 
 impl Item {
     pub fn id(self) -> Id {
         match self {
-            Item::Mask(id) | Item::Shape(id) => id,
+            Item::Mask(id) | Item::Shape(id) | Item::Effect(id) => id,
         }
     }
 
@@ -28,6 +30,7 @@ impl Item {
         match self {
             Item::Mask(id) => Mask::prop(id, name),
             Item::Shape(id) => Shape::prop(id, name),
+            Item::Effect(id) => Effect::prop(id, name),
         }
     }
 
@@ -38,6 +41,7 @@ impl Item {
         match all.as_str() {
             props::MASKS => Some(Item::Mask(id)),
             props::SHAPES => Some(Item::Shape(id)),
+            props::EFFECTS => Some(Item::Effect(id)),
             _ => None,
         }
     }
@@ -47,11 +51,16 @@ pub fn mask(l: &Layer, id: Id) -> Option<&Mask> {
     l.masks.iter().find(|m| m.id == id)
 }
 
-/// Its name, if the layer has it.
+pub fn effect(l: &Layer, id: Id) -> Option<&Effect> {
+    l.effects.iter().find(|e| e.id == id)
+}
+
+/// Its name, if the layer has it. That of an effect is empty until the user gives it one.
 pub fn name(l: &Layer, item: Item) -> Option<&str> {
     match item {
         Item::Mask(id) => mask(l, id).map(|m| m.name.as_str()),
         Item::Shape(id) => find(&l.shapes, id).map(|s| s.name.as_str()),
+        Item::Effect(id) => effect(l, id).map(|e| e.name.as_str()),
     }
 }
 
@@ -60,6 +69,7 @@ pub fn is_free(l: &Layer, item: Item) -> bool {
     match item {
         Item::Mask(id) => mask(l, id).is_some_and(|m| !m.locked),
         Item::Shape(id) => find(&l.shapes, id).is_some(),
+        Item::Effect(id) => effect(l, id).is_some(),
     }
 }
 
@@ -74,6 +84,10 @@ pub fn rename(at: LayerRef, l: &Layer, item: Item, name: &str) -> Option<Command
         Item::Shape(id) => find(&l.shapes, id).map(|s| Command::SetShape {
             at,
             shape: Shape { name, ..s.clone() },
+        }),
+        Item::Effect(id) => effect(l, id).map(|e| Command::SetEffect {
+            at,
+            effect: Effect { name, ..e.clone() },
         }),
     }
 }
@@ -116,8 +130,8 @@ fn siblings(l: &Layer, parent: Option<Id>) -> Option<Vec<Id>> {
     Some(list.iter().map(|s| s.id).collect())
 }
 
-/// Those of `items` the layer has, masks first, in the order of its lists. Shapes in a group
-/// that is among them go with it and are left out.
+/// Those of `items` the layer has, masks and effects first, in the order of its lists. Shapes
+/// in a group that is among them go with it and are left out.
 pub fn tops(l: &Layer, items: &BTreeSet<Item>) -> Vec<Item> {
     fn shapes<'a>(
         list: impl Iterator<Item = &'a Shape>,
@@ -134,6 +148,8 @@ pub fn tops(l: &Layer, items: &BTreeSet<Item>) -> Vec<Item> {
     }
     let masks = l.masks.iter().map(|m| Item::Mask(m.id));
     let mut out: Vec<Item> = masks.filter(|m| items.contains(m)).collect();
+    let effects = l.effects.iter().map(|e| Item::Effect(e.id));
+    out.extend(effects.filter(|e| items.contains(e)));
     shapes(l.shapes.iter(), items, &mut out);
     out
 }
@@ -144,11 +160,12 @@ pub fn remove(at: LayerRef, l: &Layer, items: &BTreeSet<Item>) -> Vec<Command> {
     free.map(|item| match item {
         Item::Mask(mask) => Command::RemoveMask { at, mask },
         Item::Shape(shape) => Command::RemoveShape { at, shape },
+        Item::Effect(effect) => Command::RemoveEffect { at, effect },
     })
     .collect()
 }
 
-/// Where a mask or a shape goes in its list.
+/// Where a mask, a shape or an effect goes in its list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shift {
     Up,
@@ -185,17 +202,22 @@ fn shifted(list: &[Id], chosen: &[Id], how: Shift) -> Vec<Id> {
 
 /// Commands that move them within the lists they are in.
 pub fn shift(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, how: Shift) -> Vec<Command> {
-    let (mut masks, mut shapes) = (Vec::new(), Vec::new());
+    let (mut masks, mut shapes, mut effects) = (Vec::new(), Vec::new(), Vec::new());
     for item in tops(l, items).into_iter().filter(|i| is_free(l, *i)) {
         match item {
             Item::Mask(id) => masks.push(id),
             Item::Shape(id) => shapes.push(id),
+            Item::Effect(id) => effects.push(id),
         }
     }
     let mut out = Vec::new();
     let all: Vec<Id> = l.masks.iter().map(|m| m.id).collect();
     reorder(&all, &shifted(&all, &masks, how), |mask, index| {
         out.push(Command::MoveMask { at, mask, index });
+    });
+    let all: Vec<Id> = l.effects.iter().map(|e| e.id).collect();
+    reorder(&all, &shifted(&all, &effects, how), |effect, index| {
+        out.push(Command::MoveEffect { at, effect, index });
     });
     let groups: BTreeSet<Option<Id>> = shapes
         .iter()
@@ -242,7 +264,7 @@ pub fn move_into(
         .into_iter()
         .filter_map(|i| match i {
             Item::Shape(id) => Some(id),
-            Item::Mask(_) => None,
+            Item::Mask(_) | Item::Effect(_) => None,
         })
         .collect();
     let around = parent.map(|p| [parents(l, p), vec![p]].concat());
@@ -284,32 +306,67 @@ pub fn move_into(
 pub fn move_masks(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, index: usize) -> Vec<Command> {
     let all: Vec<Id> = l.masks.iter().map(|m| m.id).collect();
     let moves = |id: &Id| items.contains(&Item::Mask(*id)) && is_free(l, Item::Mask(*id));
-    let (above, below) = all.split_at(index.min(all.len()));
-    let stay = |list: &[Id]| list.iter().copied().filter(|id| !moves(id)).collect();
-    let (above, below): (Vec<Id>, Vec<Id>) = (stay(above), stay(below));
-    let moved = all.iter().copied().filter(moves).collect();
     let mut out = Vec::new();
-    reorder(&all, &[above, moved, below].concat(), |mask, index| {
+    reorder(&all, &together(&all, moves, index), |mask, index| {
         out.push(Command::MoveMask { at, mask, index });
     });
     out
 }
 
-/// Masks and shapes taken out of a layer with their properties and keyframes.
+/// The same for effects.
+pub fn move_effects(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, index: usize) -> Vec<Command> {
+    let all: Vec<Id> = l.effects.iter().map(|e| e.id).collect();
+    let moves = |id: &Id| items.contains(&Item::Effect(*id));
+    let mut out = Vec::new();
+    reorder(&all, &together(&all, moves, index), |effect, index| {
+        out.push(Command::MoveEffect { at, effect, index });
+    });
+    out
+}
+
+/// The list with those that move put together before the one that is at `index` now.
+fn together(all: &[Id], moves: impl Fn(&Id) -> bool, index: usize) -> Vec<Id> {
+    let (above, below) = all.split_at(index.min(all.len()));
+    let part = |list: &[Id], moved: bool| -> Vec<Id> {
+        let is = |id: &Id| moves(id) == moved;
+        list.iter().copied().filter(is).collect()
+    };
+    [part(above, false), part(all, true), part(below, false)].concat()
+}
+
+/// Masks, shapes and effects taken out of a layer with their properties and keyframes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawClip {
     masks: Vec<(Mask, PropGroup)>,
     shapes: Vec<(Shape, PropGroup)>,
+    effects: Vec<(Effect, PropGroup)>,
 }
 
 impl DrawClip {
+    /// Effects from elsewhere: new ones, or those of a preset.
+    pub fn of_effects(effects: Vec<(Effect, PropGroup)>) -> DrawClip {
+        DrawClip {
+            effects,
+            ..DrawClip::default()
+        }
+    }
+
+    pub fn effects(&self) -> &[(Effect, PropGroup)] {
+        &self.effects
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.masks.is_empty() && self.shapes.is_empty()
+        self.masks.is_empty() && self.shapes.is_empty() && self.effects.is_empty()
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
         let masks = self.masks.iter().map(|(m, _)| m.name.as_str());
-        masks.chain(self.shapes.iter().map(|(s, _)| s.name.as_str()))
+        let shapes = self.shapes.iter().map(|(s, _)| s.name.as_str());
+        let effects = self.effects.iter().map(|(e, _)| match e.name.as_str() {
+            "" => e.kind.as_str(),
+            name => name,
+        });
+        masks.chain(shapes).chain(effects)
     }
 
     fn of(l: &Layer, item: Item) -> DrawClip {
@@ -323,6 +380,10 @@ impl DrawClip {
                 if let Some(s) = find(&l.shapes, id) {
                     clip.shapes.push((s.clone(), tree_props(l, s)));
                 }
+            }
+            Item::Effect(id) => {
+                let own = own_props(l, props::EFFECTS, id);
+                clip.effects.extend(effect(l, id).map(|e| (e.clone(), own)));
             }
         }
         clip
@@ -347,8 +408,17 @@ impl DrawClip {
             let s = renumber(s, own, &mut id, &mut new);
             (s, new)
         });
+        let shapes = shapes.collect();
+        let effects = self.effects.iter().map(|(e, own)| {
+            let e = Effect {
+                id: id(),
+                ..e.clone()
+            };
+            (e, own.clone())
+        });
         DrawClip {
-            shapes: shapes.collect(),
+            effects: effects.collect(),
+            shapes,
             masks,
         }
     }
@@ -396,11 +466,12 @@ pub fn copy(l: &Layer, items: &BTreeSet<Item>) -> DrawClip {
         let one = DrawClip::of(l, item);
         clip.masks.extend(one.masks);
         clip.shapes.extend(one.shapes);
+        clip.effects.extend(one.effects);
     }
     clip
 }
 
-/// Commands, and the masks and shapes they add.
+/// Commands, and the masks, shapes and effects they add.
 pub type Added = (Vec<Command>, Vec<Item>);
 
 /// Puts what it is given into a layer, with new ids and names that are not taken.
@@ -416,6 +487,7 @@ impl Inserter<'_> {
     fn new<'a>(p: &Project, at: LayerRef, l: &'a Layer) -> Inserter<'a> {
         let shapes = l.shapes.iter().flat_map(Shape::walk);
         let names = l.masks.iter().map(|m| m.name.clone());
+        let names = names.chain(l.effects.iter().map(|e| e.name.clone()));
         Inserter {
             at,
             l,
@@ -431,9 +503,32 @@ impl Inserter<'_> {
         name
     }
 
-    fn put(&mut self, clip: &DrawClip, mask_at: usize, shape_at: (Option<Id>, usize)) {
+    fn put(
+        &mut self,
+        clip: &DrawClip,
+        mask_at: usize,
+        shape_at: (Option<Id>, usize),
+        effect_at: usize,
+    ) {
         let at = self.at;
-        let DrawClip { masks, shapes } = clip.fresh(&mut self.next);
+        let DrawClip {
+            masks,
+            shapes,
+            effects,
+        } = clip.fresh(&mut self.next);
+        for (n, (mut effect, props)) in effects.into_iter().enumerate() {
+            // Without a name of its own it is called what its kind is called.
+            if !effect.name.is_empty() {
+                effect.name = self.name(&effect.name);
+            }
+            self.out.1.push(Item::Effect(effect.id));
+            self.out.0.push(Command::AddEffect {
+                at,
+                index: effect_at + n,
+                effect,
+                props,
+            });
+        }
         for (n, (mut mask, props)) in masks.into_iter().enumerate() {
             mask.name = self.name(&mask.name);
             // It could not be placed otherwise.
@@ -466,7 +561,7 @@ impl Inserter<'_> {
 }
 
 /// Put copied masks after the last chosen one, or after all, and copied shapes above the
-/// topmost chosen one, or on top of all.
+/// topmost chosen one, or on top of all. Effects go after the last chosen one, or after all.
 pub fn paste(
     p: &Project,
     at: LayerRef,
@@ -481,18 +576,24 @@ pub fn paste(
         .rposition(|m| chosen.contains(&Item::Mask(m.id)));
     let above = chosen.iter().find_map(|i| match i {
         Item::Shape(id) => place(l, *id),
-        Item::Mask(_) => None,
+        Item::Mask(_) | Item::Effect(_) => None,
     });
+    let last = l
+        .effects
+        .iter()
+        .rposition(|e| chosen.contains(&Item::Effect(e.id)));
     let mut to = Inserter::new(p, at, l);
     to.put(
         clip,
         after.map_or(l.masks.len(), |i| i + 1),
         above.unwrap_or((None, 0)),
+        last.map_or(l.effects.len(), |i| i + 1),
     );
     to.out
 }
 
-/// A copy of each: masks right after it, as they work in turn, and shapes right above it.
+/// A copy of each: masks and effects right after it, as they work in turn, and shapes right
+/// above it.
 pub fn duplicate(p: &Project, at: LayerRef, l: &Layer, items: &BTreeSet<Item>) -> Added {
     let mut to = Inserter::new(p, at, l);
     // From the end, so that the places of the others stay what they are.
@@ -501,11 +602,15 @@ pub fn duplicate(p: &Project, at: LayerRef, l: &Layer, items: &BTreeSet<Item>) -
         match item {
             Item::Mask(id) => {
                 let i = l.masks.iter().position(|m| m.id == id).unwrap_or(0);
-                to.put(&clip, i + 1, (None, 0));
+                to.put(&clip, i + 1, (None, 0), 0);
             }
             Item::Shape(id) => {
                 let i = place(l, id).unwrap_or((None, 0));
-                to.put(&clip, 0, i);
+                to.put(&clip, 0, i, 0);
+            }
+            Item::Effect(id) => {
+                let i = l.effects.iter().position(|e| e.id == id).unwrap_or(0);
+                to.put(&clip, 0, (None, 0), i + 1);
             }
         }
     }
@@ -523,7 +628,7 @@ pub fn group(
 ) -> Option<(Vec<Command>, Item)> {
     let shapes = tops(l, items).into_iter().filter_map(|i| match i {
         Item::Shape(id) => Some(id),
-        Item::Mask(_) => None,
+        Item::Mask(_) | Item::Effect(_) => None,
     });
     let shapes: Vec<Id> = shapes.collect();
     let (parent, index) = place(l, *shapes.first()?)?;

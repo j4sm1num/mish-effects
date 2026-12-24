@@ -26,6 +26,9 @@ mod vertices;
 
 /// How each component of a property is shown and dragged.
 pub fn format_of(key: &str) -> Format {
+    if let Some(p) = crate::effects::param(key) {
+        return crate::effects::format(p.param);
+    }
     match key {
         "prop-scale" => Format::plain(0.5).suffix(" %"),
         "prop-rotation" => Format::plain(0.5).suffix("°"),
@@ -213,6 +216,11 @@ pub fn value_editor(
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
             None
         }
+        Value::Enum(now) => {
+            let p = crate::effects::param(key)?;
+            let v = crate::effects::choice(ui, id, p, *now, width)?;
+            Some((v, None))
+        }
         _ => value_fields(ui, id, key, value, animated, width),
     }
 }
@@ -290,8 +298,10 @@ pub fn panel(
         _ => {}
     }
     vertices::show(ui, st, edits, at, l, tau);
-    // The text has its own controls above.
-    for g in groups(l).into_iter().filter(|g| g.name != "prop-text") {
+    // The text has its own controls above, the effects a panel of their own.
+    let elsewhere = ["prop-text", "prop-effects"];
+    let here = groups(l).into_iter();
+    for g in here.filter(|g| !elsewhere.contains(&g.name)) {
         section(ui, g.name);
         let open = st.open.clone();
         for line in g.shown(|item| open.contains(&(layer, item))) {

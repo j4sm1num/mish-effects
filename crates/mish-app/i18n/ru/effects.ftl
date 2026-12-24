@@ -11,6 +11,30 @@ effects-category-noise = Шум и зерно
 effects-category-stylize = Стилизация
 effects-category-transition = Переходы
 
+effects-search = Поиск эффектов и пресетов
+effects-presets = Мои пресеты
+effects-apply = Применить к выделенным слоям
+effects-add = Добавить эффект
+effects-on = Эффект включён
+effects-reset = Сбросить
+effects-pick-layer = Выделите слой с изображением, чтобы наложить эффект
+effects-none = Эффектов нет
+effects-none-hint = Перетащите эффект сюда или добавьте кнопкой «плюс»
+effects-no-picture = У этого слоя нет изображения
+effects-locked = Слой заблокирован
+effects-unknown = В этой версии программы нет такого эффекта. В проекте он сохранится как есть
+effects-preset-title = Сохранить пресет
+effects-preset-replaces = Заменит пресет с этим названием
+effects-preset-saved = Пресет сохранён: { $name }
+effects-preset-failed = Не удалось изменить пресет: { $why }
+effects-delete-preset = Удалить пресет
+effects-delete-for-good = Удалить навсегда
+effects-broken-presets = { $n ->
+    [one] Не читается { $n } файл пресета
+    [few] Не читаются { $n } файла пресетов
+   *[other] Не читаются { $n } файлов пресетов
+}
+
 effect-tint = Тонирование
 effect-tint-black = Чёрный становится
 effect-tint-white = Белый становится

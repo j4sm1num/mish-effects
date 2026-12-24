@@ -41,6 +41,7 @@ pub fn picked(id: Id, l: &Layer, tau: Time, vertices: &BTreeSet<(Id, Item, usize
         let space = match item {
             Item::Mask(_) => Affine::IDENTITY,
             Item::Shape(s) => mish_render::vector::shape_space(l, s, tau)?,
+            Item::Effect(_) => return None,
         };
         let which = own().filter(|v| v.1 == item).map(|v| v.2);
         let which: BTreeSet<usize> = which.filter(|i| *i < path.vertices.len()).collect();
