@@ -536,36 +536,34 @@ impl Stamps {
     }
 }
 
-/// The footage a plan draws, compositions inside it included. `seen`: the keys of those
-/// that were looked into.
-fn footage_of(ops: &[LayerPlan], out: &mut Vec<Id>, seen: &mut HashSet<u64>) {
-    for op in ops {
-        match &op.source {
-            SourcePlan::Footage(f) if !out.contains(&f.item) => out.push(f.item),
-            SourcePlan::Comp(c) if seen.insert(c.key) => footage_of(&c.ops, out, seen),
-            SourcePlan::Group(ops) => footage_of(ops, out, seen),
-            _ => {}
-        }
-        if let Some(m) = &op.matte {
-            footage_of(std::slice::from_ref(m), out, seen);
-        }
-    }
+/// What a plan draws from outside the project, compositions inside it included.
+#[derive(Default)]
+struct Outside {
+    footage: Vec<Id>,
+    /// There is a text, which depends on the fonts.
+    text: bool,
+    /// The keys of the compositions that were looked into. One that is used many times is
+    /// looked into once: thirty that each use the next one twice would be a thousand million.
+    seen: HashSet<u64>,
 }
 
-/// Whether a plan draws a text, compositions inside it included.
-fn draws_text(ops: &[LayerPlan]) -> bool {
-    ops.iter().any(|op| {
-        let own = match &op.source {
-            SourcePlan::Text(_) => true,
-            SourcePlan::Comp(c) => draws_text(&c.ops),
-            SourcePlan::Group(ops) => draws_text(ops),
-            _ => false,
-        };
-        own || op
-            .matte
-            .as_ref()
-            .is_some_and(|m| draws_text(std::slice::from_ref(m)))
-    })
+impl Outside {
+    fn look(&mut self, ops: &[LayerPlan]) {
+        for op in ops {
+            match &op.source {
+                SourcePlan::Footage(f) if !self.footage.contains(&f.item) => {
+                    self.footage.push(f.item);
+                }
+                SourcePlan::Text(_) => self.text = true,
+                SourcePlan::Comp(c) if self.seen.insert(c.key) => self.look(&c.ops),
+                SourcePlan::Group(ops) => self.look(ops),
+                _ => {}
+            }
+            if let Some(m) = &op.matte {
+                self.look(std::slice::from_ref(m));
+            }
+        }
+    }
 }
 
 /// A hash of everything a finished frame depends on, the footage files, the fonts and the
@@ -583,16 +581,77 @@ pub fn frame_key(project: &Project, plan: &CompPlan, out: &Output, stamps: &Stam
     {
         k.u64(stamps.of(Path::new(&config), None)?);
     }
-    let mut footage = Vec::new();
-    footage_of(&plan.ops, &mut footage, &mut HashSet::new());
-    for id in footage {
+    let mut outside = Outside::default();
+    outside.look(&plan.ops);
+    for id in outside.footage {
         let ItemKind::Footage(f) = &project.items.get(&id)?.kind else {
             return None;
         };
         k.u64(stamps.footage(f)?);
     }
-    if draws_text(&plan.ops) {
+    if outside.text {
         k.u64(mish_text::stamp());
     }
     Some(k.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::{RenderSettings, plan};
+    use mish_core::layer::LayerKind;
+    use mish_core::project::{CompSettings, MotionBlur};
+    use mish_core::{Command, FrameRate, Layer, Time};
+
+    /// The fonts count for a text however deep it is.
+    #[test]
+    fn a_text_inside_other_compositions_is_found() {
+        let mut p = Project::default();
+        let end = Time::from_seconds(1);
+        for n in 1..=3 {
+            let add = Command::AddComp {
+                id: Id(n),
+                name: format!("{n}"),
+                parent: None,
+                settings: CompSettings {
+                    width: 64,
+                    height: 64,
+                    pixel_aspect: [1, 1],
+                    frame_rate: FrameRate::FPS_25,
+                    duration: end,
+                    start_time: Time::ZERO,
+                    background: [0.0; 3],
+                    motion_blur: MotionBlur::default(),
+                },
+            };
+            add.apply(&mut p).expect("a composition");
+        }
+        // The first is in the second, that is in the third.
+        for n in 1..=2 {
+            let kind = LayerKind::Comp { item: Id(n) };
+            let add = Command::AddLayer {
+                comp: Id(n + 1),
+                id: Id(10 + n),
+                index: 0,
+                layer: Box::new(Layer::new("inside", kind, Time::ZERO, end)),
+            };
+            add.apply(&mut p).expect("a layer");
+        }
+        let text = |p: &Project| {
+            let plan = plan(p, Id(3), Time::ZERO, &RenderSettings::default()).expect("a plan");
+            let mut outside = Outside::default();
+            outside.look(&plan.ops);
+            outside.text
+        };
+        assert!(!text(&p));
+        let font = mish_text::DEFAULT_FONT;
+        let add = Command::AddLayer {
+            comp: Id(1),
+            id: Id(20),
+            index: 0,
+            layer: Box::new(Layer::text("t", "Hi", font, 40.0, Time::ZERO, end)),
+        };
+        add.apply(&mut p).expect("a text");
+        assert!(text(&p));
+    }
 }
