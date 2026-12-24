@@ -5,6 +5,8 @@
 
 pub mod browser;
 pub mod controls;
+mod curve;
+pub mod table;
 
 use crate::fields::Format;
 use crate::i18n::tr;
@@ -13,7 +15,7 @@ use mish_anim::drawing::{self, DrawClip};
 use mish_core::effect::Effect;
 use mish_core::property::Property;
 use mish_core::value::Value;
-use mish_core::{Command, Id, Layer, LayerRef};
+use mish_core::{Command, Gesture, Id, Layer, LayerRef};
 use mish_effects::{Category, Description, Param, ParamKind, Unit};
 use std::sync::LazyLock;
 
@@ -26,6 +28,7 @@ pub struct Named {
 }
 
 pub struct NamedParam {
+    pub of: &'static Description,
     pub param: &'static Param,
     pub key: &'static str,
     /// Those of what a menu has.
@@ -45,6 +48,7 @@ fn named(of: &'static Description) -> Named {
             _ => &[],
         };
         NamedParam {
+            of,
             param,
             key,
             items: items.iter().map(|i| keep(format!("{key}-{i}"))).collect(),
@@ -92,6 +96,7 @@ pub fn format(p: &Param) -> Format {
             let suffix = match unit {
                 Unit::None => "",
                 Unit::Percent => " %",
+                Unit::Degrees => "°",
                 Unit::Pixels => " px",
             };
             let f = Format::plain((to - from) / 200.0).suffix(suffix);
@@ -126,6 +131,28 @@ pub fn choice(ui: &mut Ui, id: egui::Id, p: &NamedParam, now: u32, width: f32) -
         });
     crate::focus::name(&list.response, name);
     chosen
+}
+
+/// What a parameter that is neither a number nor a choice is edited with.
+pub fn special(
+    ui: &mut Ui,
+    id: egui::Id,
+    p: &NamedParam,
+    now: &Value,
+    width: f32,
+) -> Option<(Value, Option<Gesture>)> {
+    match (p.param.kind, now) {
+        (ParamKind::Curve, Value::Path(now)) => {
+            let own = (p.of, p.param.id);
+            let (v, g) = curve::button(ui, id, own.0, own.1, tr(p.key), now, width)?;
+            Some((Value::Path(v), Some(g)))
+        }
+        (ParamKind::File, Value::Text(now)) => {
+            let v = table::button(ui, tr(p.key), now, width)?;
+            Some((Value::Text(v), None))
+        }
+        _ => None,
+    }
 }
 
 /// A new effect for a layer whose picture fills `rect`.

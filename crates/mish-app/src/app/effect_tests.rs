@@ -7,6 +7,7 @@ use super::handle_tests::{BOX, Bench, COMP, OTHER, solid, the_box};
 use super::viewer_tests::gpu;
 use crate::actions::Action;
 use crate::effects::browser::State;
+use crate::i18n::{tr, trf};
 use crate::panels::Panel;
 use egui::{Key, Modifiers, Pos2, Vec2};
 use egui_kittest::kittest::Queryable as _;
@@ -244,4 +245,73 @@ fn presets_are_saved_applied_and_deleted() {
             .is_none()
     );
     std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+/// A table is chosen in the panel, and a file that is none is marked.
+#[test]
+fn a_table_is_chosen_in_the_panel() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(two());
+    b.select(&[BOX]);
+    b.keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
+    b.write("lut");
+    b.keys(Modifiers::NONE, Key::Enter);
+    let id = b.effects(BOX)[0].id;
+    let none = format!("File: {}", tr("table-choose"));
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let (good, bad) = (looks.join("luts/dusk.cube"), looks.join("effects.mish"));
+    let choose = |b: &mut Bench, label: &str, path: &std::path::Path| {
+        crate::files::CHOSEN.set(Some(path.to_owned()));
+        let at = b.h.get_by_label(label).rect().center();
+        b.click(at, Modifiers::NONE);
+        b.h.run_steps(3);
+        assert_eq!(
+            b.value(BOX, id, "file"),
+            Value::Text(path.to_string_lossy().into_owned())
+        );
+    };
+    choose(&mut b, &none, &good);
+    choose(&mut b, "File: dusk.cube", &bad);
+    // It is read in the background.
+    let said = trf("table-unreadable", &[("file", "effects.mish".into())]);
+    let said = format!("File: {said}");
+    for _ in 0..200 {
+        if b.h.query_by_label(&said).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        b.h.run_steps(1);
+    }
+    panic!("nothing is said about it");
+}
+
+/// A curve is bent in the window under its button, in one step that is undone.
+#[test]
+fn a_curve_is_bent_in_the_panel() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(two());
+    b.select(&[BOX]);
+    b.keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
+    b.write("curv");
+    b.keys(Modifiers::NONE, Key::Enter);
+    let id = b.effects(BOX)[0].id;
+    let before = b.value(BOX, id, "red");
+    // Captions have the same name.
+    let at = b.row(egui::Role::Button, tr("effect-curves-red"));
+    b.click(at, Modifiers::NONE);
+    b.h.run_steps(3);
+    let graph = b.row(egui::Role::Button, tr("curve-add"));
+    b.click(graph + Vec2::new(-40.0, -50.0), Modifiers::NONE);
+    b.h.run_steps(3);
+    let Value::Path(now) = b.value(BOX, id, "red") else {
+        panic!("not a curve");
+    };
+    assert_eq!(now.vertices.len(), 3);
+    b.keys(Modifiers::NONE, Key::Escape);
+    b.keys(Modifiers::COMMAND, Key::Z);
+    assert_eq!(b.value(BOX, id, "red"), before);
 }

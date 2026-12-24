@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// Built-in OCIO config with ACES 2.0 (the default for managed projects).
@@ -23,6 +23,8 @@ pub const ACES_1_3: &str = "studio-config-v2.2.0_aces-v1.3_ocio-v2.4";
 pub enum ColorError {
     #[error("unknown color config {0:?}")]
     UnknownConfig(String),
+    #[error("not a file of a color table: {0}")]
+    NoTable(PathBuf),
     #[error("color conversion failed: {0}")]
     Ocio(String),
 }
@@ -49,7 +51,7 @@ pub enum Conversion {
         display: String,
         view: String,
     },
-    /// A LUT file (`.cube`, `.3dl`, `.csp`, `.clf`, ...), applied forward or inverse.
+    /// A LUT file (one of [`TABLES`]), applied forward or inverse.
     Lut { path: PathBuf, inverse: bool },
 }
 
@@ -120,6 +122,23 @@ impl std::fmt::Debug for Ocio {
     }
 }
 
+/// The kinds of files with colour tables that are read, by the ends of their names.
+pub const TABLES: [&str; 9] = [
+    "cube", "3dl", "csp", "spi1d", "spi3d", "vf", "itx", "m3d", "mga",
+];
+
+/// The largest file with a table that is read. One of 129 colours a side has 60 MB.
+const LARGEST_TABLE: u64 = 128 << 20;
+
+/// Projects come from anywhere: no folders, no devices that never end, and no formats that
+/// name other files.
+fn is_table(path: &Path) -> bool {
+    let end = path.extension().and_then(|e| e.to_str());
+    let known = end.is_some_and(|e| TABLES.iter().any(|t| t.eq_ignore_ascii_case(e)));
+    let small = |m: std::fs::Metadata| m.is_file() && m.len() <= LARGEST_TABLE;
+    known && std::fs::metadata(path).is_ok_and(small)
+}
+
 /// Built-in configs this program offers.
 pub const BUILTIN_CONFIGS: [&str; 2] = [ACES_2_0, ACES_1_3];
 
@@ -164,6 +183,9 @@ impl Ocio {
                 ocio::TransformDirection::Forward,
             )?,
             Conversion::Lut { path, inverse } => {
+                if !is_table(path) {
+                    return Err(ColorError::NoTable(path.clone()));
+                }
                 let t = ocio::FileTransform {
                     src: path.to_string_lossy().into_owned(),
                     direction: if *inverse {

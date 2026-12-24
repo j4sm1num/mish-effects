@@ -193,6 +193,11 @@ pub fn value_editor(
     width: f32,
     encoded: bool,
 ) -> Option<(Value, Option<Gesture>)> {
+    if let Value::Path(_) | Value::Text(_) = value
+        && let Some(p) = crate::effects::param(key)
+    {
+        return crate::effects::special(ui, id, p, value, width);
+    }
     match value {
         Value::Color(c) => {
             let c = colour_button(ui, *c, encoded)?;

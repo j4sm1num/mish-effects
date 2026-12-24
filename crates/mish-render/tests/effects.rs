@@ -497,6 +497,12 @@ fn random_effects_break_nothing() {
         .copied()
         .chain([&mish_effects::PROBE])
         .collect();
+    // A table, a file that is none, one that is not there, and no file.
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let files = ["luts/dusk.cube", "hello.mish", "luts/none.cube"];
+    let files = files.map(|f| examples.join(f).to_string_lossy().into_owned());
+    let [table, broken, missing] = files;
+    let files = [table.clone(), table, broken, missing, String::new()];
     let depths = [BitDepth::Eight, BitDepth::Sixteen, BitDepth::ThirtyTwo];
     for run in 0..runs {
         let mut b = B::new();
@@ -545,7 +551,18 @@ fn random_effects_break_nothing() {
                         Value::Scalar(_) => Value::Scalar(num(&mut rng)),
                         Value::Vec2(_) => Value::Vec2([num(&mut rng), num(&mut rng)]),
                         Value::Color(_) => Value::Color([(); 4].map(|()| num(&mut rng))),
-                        Value::Enum(_) => Value::Enum(pick(&mut rng, 4) as u32),
+                        Value::Enum(_) => Value::Enum(pick(&mut rng, 8) as u32),
+                        Value::Path(_) => {
+                            let n = pick(&mut rng, 20);
+                            let to = |rng: &mut common::Rng| num(rng) / 100.0;
+                            Value::Path(BezierPath {
+                                vertices: (0..n).map(|_| [to(&mut rng), to(&mut rng)]).collect(),
+                                in_tangents: vec![[0.0; 2]; n],
+                                out_tangents: vec![[0.0; 2]; n],
+                                ..BezierPath::default()
+                            })
+                        }
+                        Value::Text(_) => Value::Text(files[pick(&mut rng, files.len())].clone()),
                         other => other,
                     };
                     if pick(&mut rng, 5) > 0 {
@@ -638,7 +655,27 @@ fn time_of_effects_in_4k() {
         let c = b.comp(3840, 2160, [0.1; 3]);
         let l = b.solid(c, [0.8, 0.4, 0.2, 1.0], 3840, 2160, [0.0, 0.0]);
         let mut took = Vec::new();
-        effect(&mut b, l, d.id, &[]);
+        // With its usual values an effect may have nothing to do.
+        let mut values = Vec::new();
+        for p in d.params {
+            let v = match p.default_value([3840.0, 2160.0]) {
+                Value::Scalar(v) => Value::Scalar(v + 1.0),
+                Value::Path(_) => Value::Path(BezierPath {
+                    vertices: vec![[0.0, 0.1], [0.4, 0.5], [1.0, 0.9]],
+                    in_tangents: vec![[0.0; 2]; 3],
+                    out_tangents: vec![[0.0; 2]; 3],
+                    ..BezierPath::default()
+                }),
+                Value::Text(_) => {
+                    let table = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../examples/luts/dusk.cube");
+                    Value::Text(table.to_string_lossy().into_owned())
+                }
+                other => other,
+            };
+            values.push((p.id, v));
+        }
+        effect(&mut b, l, d.id, &values);
         for frame in 0..60 {
             let color = [frame as f64 / 60.0, 0.4, 0.2, 1.0];
             b.ap(Command::SetLayerKind {

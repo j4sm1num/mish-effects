@@ -33,6 +33,7 @@ fn values(d: &Description, p: &Param) -> [String; 2] {
             let unit = match unit {
                 Unit::None => "",
                 Unit::Percent => " %",
+                Unit::Degrees => "°",
                 Unit::Pixels => " px",
             };
             [format!("{a} to {b}{unit}"), format!("{default}{unit}")]
@@ -42,6 +43,8 @@ fn values(d: &Description, p: &Param) -> [String; 2] {
             "a point".into(),
             format!("{} %, {} % of the layer", x * 100.0, y * 100.0),
         ],
+        ParamKind::Curve => ["a curve from 0 to 1".into(), "a straight line".into()],
+        ParamKind::File => ["a file".into(), "none".into()],
         ParamKind::Color { default } => ["a colour".into(), color(default)],
         ParamKind::Switch { default } => {
             ["on, off".into(), if default { "on" } else { "off" }.into()]

@@ -16,6 +16,10 @@ pub const MAX_EFFECTS: usize = 256;
 /// The longest name of a kind of effect, in bytes.
 pub const MAX_KIND: usize = 64;
 
+/// The parameter of an effect that has this name is the path of a file, if it is a text. In a
+/// project it is stored and collected like the paths of footage.
+pub const FILE: &str = "file";
+
 /// An effect of a layer. Its parameters are properties.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Effect {

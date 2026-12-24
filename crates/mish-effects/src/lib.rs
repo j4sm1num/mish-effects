@@ -9,6 +9,8 @@
 //! `mish-app/i18n/{en,ru}/effects.ftl`, and a test against its formula or a reference image.
 #![forbid(unsafe_code)]
 
+mod color;
+mod curve;
 mod live;
 #[cfg(any(test, feature = "probe"))]
 mod probe;
@@ -16,6 +18,7 @@ mod shader;
 mod tint;
 mod values;
 
+pub use curve::POINTS;
 pub use live::{replace_shader, shader_text, shader_version};
 #[cfg(any(test, feature = "probe"))]
 pub use probe::PROBE;
@@ -23,10 +26,20 @@ pub use shader::{FxU, INPUTS, InputU, param_block, wgsl, wgsl_with};
 pub use values::{Picture, Values};
 
 use mish_core::property::{PropGroup, Property};
-use mish_core::value::{Value, ValueKind};
+use mish_core::value::{BezierPath, Value, ValueKind};
 
 /// The effects there are, by category and name.
-pub static ALL: &[&Description] = &[&tint::TINT];
+pub static ALL: &[&Description] = &[
+    &color::COLOR_BALANCE,
+    &color::CURVES,
+    &color::EXPOSURE,
+    &color::HUE_SATURATION,
+    &color::LEVELS,
+    &color::LUT,
+    &color::PHOTO_FILTER,
+    &tint::TINT,
+    &color::TRITONE,
+];
 
 /// The description of the effect that a project calls `kind`.
 pub fn find(kind: &str) -> Option<&'static Description> {
@@ -75,6 +88,9 @@ pub enum Unit {
     None,
     /// Parts of the whole: 100 comes as an `f32` of 1.
     Percent,
+    /// Degrees that are no direction on the layer, for a hue: an `f32` in radians. Unlike
+    /// [`ParamKind::Angle`] they do not turn with it.
+    Degrees,
     /// Pixels of the layer. They come as a `vec2<f32>`, the pixels of the picture that is
     /// worked on across and down: it may be of half the size, or its pixels not square.
     Pixels,
@@ -106,6 +122,13 @@ pub enum ParamKind {
         default: u32,
         items: &'static [&'static str],
     },
+    /// What becomes of the numbers from 0 to 1: a smooth line through at most [`POINTS`]
+    /// points, a path whose tangents do not count. A new one changes nothing. The shader calls
+    /// `along_<id>(x)`.
+    Curve,
+    /// The path of a colour table that [`Pass::table`] applies. An effect has one at most, and
+    /// it is called [`FILE`](mish_core::effect::FILE). The shader does not see it.
+    File,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,12 +157,46 @@ impl Param {
         )
     }
 
+    /// A number without a unit: from `range[0]` to `range[1]`, and what a slider goes over.
+    pub const fn number(
+        id: &'static str,
+        default: f64,
+        range: [f64; 2],
+        slider: [f64; 2],
+    ) -> Param {
+        let unit = Unit::None;
+        Param::new(
+            id,
+            ParamKind::Number {
+                default,
+                range,
+                slider,
+                unit,
+            },
+        )
+    }
+
+    /// Percent, also below zero.
+    pub const fn signed(id: &'static str) -> Param {
+        Param::new(
+            id,
+            ParamKind::Number {
+                default: 0.0,
+                range: [-100.0, 100.0],
+                slider: [-100.0, 100.0],
+                unit: Unit::Percent,
+            },
+        )
+    }
+
     pub fn value_kind(&self) -> ValueKind {
         match self.kind {
             ParamKind::Number { .. } | ParamKind::Angle { .. } => ValueKind::Scalar,
             ParamKind::Point { .. } => ValueKind::Vec2,
             ParamKind::Color { .. } => ValueKind::Color,
             ParamKind::Switch { .. } | ParamKind::Menu { .. } => ValueKind::Enum,
+            ParamKind::Curve => ValueKind::Path,
+            ParamKind::File => ValueKind::Text,
         }
     }
 
@@ -155,6 +212,13 @@ impl Param {
             ParamKind::Color { default } => Value::Color(default),
             ParamKind::Switch { default } => Value::Enum(default.into()),
             ParamKind::Menu { default, .. } => Value::Enum(default),
+            ParamKind::Curve => Value::Path(BezierPath {
+                vertices: vec![[0.0, 0.0], [1.0, 1.0]],
+                in_tangents: vec![[0.0; 2]; 2],
+                out_tangents: vec![[0.0; 2]; 2],
+                ..BezierPath::default()
+            }),
+            ParamKind::File => Value::Text(String::new()),
         }
     }
 }
@@ -182,6 +246,9 @@ pub struct Pass {
     pub numbers: [f32; 4],
     /// About how much longer than copying the picture it takes, for what is worth keeping.
     pub work: f64,
+    /// Not the shader is run but the colour table of the effect's file, on its first input:
+    /// colours as a screen gets them, not premultiplied. It gives the same.
+    pub table: bool,
 }
 
 impl Pass {
@@ -193,6 +260,7 @@ impl Pass {
             shrink: 1,
             numbers: [0.0; 4],
             work: 1.0,
+            table: false,
         }
     }
 }
@@ -291,6 +359,7 @@ mod tests {
                         assert!(a.is_finite() && b.is_finite() && c < d, "{what}");
                         assert!(a <= c && d <= b && (a..=b).contains(&default), "{what}");
                     }
+                    ParamKind::File => assert_eq!(p.id, mish_core::effect::FILE, "{what}"),
                     ParamKind::Menu { default, items } => {
                         assert!((default as usize) < items.len(), "{what}");
                         let all: BTreeSet<_> = items.iter().collect();

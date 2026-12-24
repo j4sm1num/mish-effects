@@ -28,7 +28,10 @@ pub fn replace_shader(d: &'static Description, text: String) {
 pub fn shader_version(d: &Description) -> u64 {
     let changed = CHANGED.read().unwrap_or_else(PoisonError::into_inner);
     let text = changed.get(d.id).map_or(d.shader, String::as_str);
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    let shared = crate::shader::SHARED.iter().flat_map(|s| s.bytes());
+    shared
+        .chain(text.bytes())
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
 }

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The values that the parameters of an effect have at one moment.
 
-use crate::{Description, ParamKind, Unit};
+use crate::{Description, Param, ParamKind, Unit, curve};
 use mish_core::value::Value;
+use std::path::{Path, PathBuf};
 
 /// Colours are kept in what a half can hold, places in what an `f32` still counts by
 /// hundredths of a pixel.
@@ -24,8 +25,19 @@ pub struct Picture {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Values {
     of: &'static Description,
-    /// One for each parameter: numbers in the first, or the first two, or all.
+    /// One for each parameter: numbers in the first, or the first two, or all. For a curve
+    /// there are its points.
     all: Vec<[f64; 4]>,
+    file: Option<PathBuf>,
+    linear: bool,
+}
+
+/// How many places a parameter takes.
+fn places(p: &Param) -> usize {
+    match p.kind {
+        ParamKind::Curve => curve::POINTS,
+        _ => 1,
+    }
 }
 
 impl Values {
@@ -38,15 +50,18 @@ impl Values {
         get: impl Fn(&str) -> Option<Value>,
         color: impl Fn([f64; 3]) -> [f64; 3],
     ) -> Values {
-        let one = |p: &crate::Param| {
+        let mut all = Vec::new();
+        let mut file = None;
+        for p in of.params {
             let own = get(p.id).filter(|v| v.kind() == p.value_kind() && v.is_valid());
             let value = own.unwrap_or_else(|| p.default_value(size));
-            match (p.kind, value) {
+            all.push(match (p.kind, value) {
                 (ParamKind::Number { range, unit, .. }, Value::Scalar(v)) => {
                     let v = v.clamp(range[0], range[1]);
                     match unit {
                         Unit::None => [v, 0.0, 0.0, 0.0],
                         Unit::Percent => [v / 100.0, 0.0, 0.0, 0.0],
+                        Unit::Degrees => [(v % 360.0).to_radians(), 0.0, 0.0, 0.0],
                         Unit::Pixels => [v, v, 0.0, 0.0],
                     }
                 }
@@ -72,14 +87,52 @@ impl Values {
                     };
                     [f64::from(v), 0.0, 0.0, 0.0]
                 }
+                (ParamKind::Curve, Value::Path(line)) => {
+                    let usual = [[0.0; 2], [1.0; 2]];
+                    let own = curve::line(&line.vertices).or_else(|| curve::line(&usual));
+                    all.extend(own.unwrap_or_default());
+                    continue;
+                }
+                (ParamKind::File, Value::Text(path)) => {
+                    file = (!path.is_empty()).then(|| PathBuf::from(path));
+                    [0.0; 4]
+                }
                 // The kinds agree: this is not reached.
                 _ => [0.0; 4],
-            }
-        };
+            });
+        }
         Values {
             of,
-            all: of.params.iter().map(one).collect(),
+            all,
+            file,
+            linear: false,
         }
+    }
+
+    /// Says that the working space counts light, not what a screen gets for it.
+    #[must_use]
+    pub fn in_light(mut self, linear: bool) -> Values {
+        self.linear = linear;
+        self
+    }
+
+    pub fn is_linear(&self) -> bool {
+        self.linear
+    }
+
+    /// The colour table of the effect, if one was chosen.
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
+    /// Every parameter with what it has.
+    pub fn by_param(&self) -> impl Iterator<Item = (&'static Param, &[[f64; 4]])> {
+        let mut rest = &self.all[..];
+        self.of.params.iter().map(move |p| {
+            let (own, after) = rest.split_at(places(p).min(rest.len()));
+            rest = after;
+            (p, own)
+        })
     }
 
     /// The same for a picture of the layer. `map` leads from the layer to it, the rows of a
@@ -88,7 +141,7 @@ impl Values {
         let [a, b, c, d, e, f] = map;
         let scale = [a.hypot(b), d.hypot(e)];
         let turned = d.atan2(a);
-        let one = |(p, v): (&crate::Param, &[f64; 4])| match p.kind {
+        let one = |p: &Param, v: &[f64; 4]| match p.kind {
             ParamKind::Number {
                 unit: Unit::Pixels, ..
             } => [v[0] * scale[0], v[1] * scale[1], 0.0, 0.0],
@@ -99,10 +152,13 @@ impl Values {
         // A layer may be placed anywhere and at any size. A shader has to be able to count
         // with it, and to tell a part of a pixel near the picture.
         let near = |v: [f64; 4]| v.map(|v| if v.is_nan() { 0.0 } else { v.clamp(-OUT, OUT) });
-        let all = self.of.params.iter().zip(&self.all);
+        let one = &one;
+        let all = self
+            .by_param()
+            .flat_map(|(p, own)| own.iter().map(move |v| near(one(p, v))));
         Values {
-            of: self.of,
-            all: all.map(|(p, v)| near(one((p, v)))).collect(),
+            all: all.collect(),
+            ..self.clone()
         }
     }
 
@@ -116,9 +172,23 @@ impl Values {
     }
 
     fn get(&self, id: &str) -> [f64; 4] {
-        let i = self.of.params.iter().position(|p| p.id == id);
-        debug_assert!(i.is_some(), "{} has no {id}", self.of.id);
-        i.and_then(|i| self.all.get(i)).copied().unwrap_or_default()
+        self.places_of(id).first().copied().unwrap_or_default()
+    }
+
+    fn places_of(&self, id: &str) -> &[[f64; 4]] {
+        let own = self.by_param().find(|(p, _)| p.id == id);
+        debug_assert!(own.is_some(), "{} has no {id}", self.of.id);
+        own.map_or(&[], |(_, own)| own)
+    }
+
+    /// The curve changes nothing.
+    pub fn is_straight(&self, id: &str) -> bool {
+        curve::is_straight(self.places_of(id))
+    }
+
+    /// What the curve makes of `x`.
+    pub fn along(&self, id: &str, x: f64) -> f64 {
+        curve::along(self.places_of(id), x)
     }
 
     /// A number without a unit, a part of a whole, or an angle in radians.

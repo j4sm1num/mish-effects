@@ -2,9 +2,11 @@
 //! Runs the effects of a layer.
 
 use super::{
-    COMMON, Engine, Held, RenderError, Run, draw, full_view, mip_levels, tex_entry, uniform_entry,
+    COMMON, Engine, Held, Look, RenderError, Run, draw, full_view, mip_levels, picture, tex_entry,
+    uniform_entry,
 };
 use crate::effects::{EffectsPlan, Pixels, Step, size_of};
+use mish_color::Conversion;
 use mish_effects::{Description, FxU, INPUTS, Input, InputU, param_block, wgsl};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -131,6 +133,15 @@ impl Engine {
         let size = size_of(step.rect);
         let mut made: Vec<(Held, u32)> = Vec::new();
         for p in &step.passes {
+            if p.table {
+                let input = match p.inputs.first() {
+                    Some(Input::Pass(n)) => made.get(*n).map(|(t, _)| t.tex().clone()),
+                    _ => None,
+                };
+                let input = input.unwrap_or_else(|| self.dummy.clone());
+                made.push((self.table(step, input, format, run), 1));
+                continue;
+            }
             let shrink = p.shrink.max(1);
             let [w, h] = size.map(|n| n.div_ceil(shrink));
             let mut u = FxU {
@@ -138,7 +149,7 @@ impl Engine {
                 scale: step.picture.scale.map(|v| v as f32),
                 numbers: p.numbers,
                 shrink: shrink as f32,
-                pad: 0.0,
+                linear: f32::from(u8::from(step.values.is_linear())),
                 origin: step.origin.map(|v| v as f32),
                 inputs: [InputU::default(); INPUTS],
             };
@@ -209,6 +220,38 @@ impl Engine {
         last.map_or_else(|| Held::Shared(source.clone()), |(t, _)| t)
     }
 
+    /// The colour table of an effect on a picture. A file that is not there or cannot be read
+    /// leaves the colours as they are, and the frame is not worth keeping.
+    fn table(
+        &mut self,
+        step: &Step,
+        input: wgpu::Texture,
+        format: wgpu::TextureFormat,
+        run: &mut Run<'_>,
+    ) -> Held {
+        let [w, h] = [input.width(), input.height()];
+        let out = self.acquire(w, h, format, 1);
+        let target = full_view(&out);
+        let table = step.values.file().map(|path| Conversion::Lut {
+            path: path.to_owned(),
+            inverse: false,
+        });
+        self.stats.effect_passes += 1;
+        run.waiting += 1;
+        let source = picture::Source::Picture(input);
+        // Not premultiplied, neither before nor after.
+        let as_it_is = (1 | 1 << 4, Look::default());
+        if self
+            .convert_into(&source, &target, &table, as_it_is, format, run)
+            .is_err()
+        {
+            run.incomplete = true;
+            let done = self.convert_into(&source, &target, &None, as_it_is, format, run);
+            debug_assert!(done.is_ok(), "nothing is read for it");
+        }
+        Held::Pooled(out)
+    }
+
     fn uniform(&self, label: &str, bytes: &[u8]) -> wgpu::Buffer {
         let d = &self.gpu.device;
         d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -243,7 +286,7 @@ fn floats(u: &FxU) -> Vec<f32> {
     out.extend(u.size);
     out.extend(u.scale);
     out.extend(u.numbers);
-    out.extend([u.shrink, u.pad]);
+    out.extend([u.shrink, u.linear]);
     out.extend(u.origin);
     for i in &u.inputs {
         out.extend(i.scale);

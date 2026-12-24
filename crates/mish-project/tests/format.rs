@@ -157,6 +157,82 @@ fn journal_replays_after_a_crash() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The files of effects are stored like footage, animated ones too, and collected with it.
+#[test]
+fn files_of_effects_move_with_the_project() {
+    use mish_core::effect::{Effect, FILE};
+    use mish_core::layer::LayerKind;
+    use mish_core::project::{CompSettings, MotionBlur};
+    use mish_core::property::{Keyframe, PropGroup, Property};
+    use mish_core::{Command, FrameRate, Layer, LayerRef, Time, Value};
+    let dir = scratch("effect-files");
+    let looks = dir.join("looks");
+    std::fs::create_dir_all(&looks).expect("a folder");
+    let path = |name: &str| looks.join(name).to_string_lossy().into_owned();
+    std::fs::write(path("a.cube"), b"one").expect("write");
+    std::fs::write(path("b.cube"), b"three").expect("write");
+    let mut p = Project::new();
+    let (comp, end) = (p.peek_id(), Time::from_seconds(1));
+    let settings = CompSettings {
+        width: 64,
+        height: 64,
+        pixel_aspect: [1, 1],
+        frame_rate: FrameRate::FPS_25,
+        duration: end,
+        start_time: Time::ZERO,
+        background: [0.0; 3],
+        motion_blur: MotionBlur::default(),
+    };
+    let add = Command::AddComp {
+        id: comp,
+        name: "c".into(),
+        parent: None,
+        settings,
+    };
+    add.apply(&mut p).expect("a composition");
+    let mut animated = Property::new(Value::Text(path("a.cube")));
+    for (t, name) in [(0, "a.cube"), (9, "b.cube")] {
+        animated.set_key(Keyframe::linear(Time(t), Value::Text(path(name)), 1));
+    }
+    let still = |name: &str| Property::new(Value::Text(path(name)));
+    // The last one is missing, and one has none.
+    let none = Property::new(Value::Text(String::new()));
+    for own in [still("a.cube"), animated, still("gone.cube"), none] {
+        let layer = p.peek_id();
+        let add = Command::AddLayer {
+            comp,
+            id: layer,
+            index: 0,
+            layer: Box::new(Layer::new("l", LayerKind::Null, Time::ZERO, end)),
+        };
+        add.apply(&mut p).expect("a layer");
+        let mut props = PropGroup::default();
+        props.insert(&[FILE.to_owned()], own);
+        let add = Command::AddEffect {
+            at: LayerRef { comp, layer },
+            index: 0,
+            effect: Effect::new(p.peek_id(), "lut"),
+            props,
+        };
+        add.apply(&mut p).expect("an effect");
+    }
+    let file = dir.join("p.mish");
+    save(&p, &file).expect("save");
+    let text = std::fs::read_to_string(&file).expect("read");
+    assert!(text.contains("\"looks/b.cube\""), "{text}");
+    assert_eq!(load(&file).expect("load"), p);
+
+    let report = mish_project::collect::collect(&p, "show", &dir.join("out")).expect("collect");
+    assert_eq!((report.files_copied, report.bytes_copied), (2, 8));
+    assert_eq!(report.missing, [path("gone.cube")]);
+    std::fs::remove_dir_all(&looks).expect("mine");
+    let text = std::fs::read_to_string(&report.project_file).expect("read");
+    for stored in ["effects/1/a.cube", "effects/2/b.cube", "looks/gone.cube"] {
+        assert!(text.contains(stored), "{stored} in {text}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn collect_copies_media_and_rewrites_paths() {
     use mish_core::Command;

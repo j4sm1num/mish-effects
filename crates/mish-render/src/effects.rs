@@ -123,6 +123,7 @@ pub(crate) fn active(
     tau: Time,
     size: [f64; 2],
     color: impl Fn([f64; 3]) -> [f64; 3],
+    linear: bool,
 ) -> Vec<Values> {
     let mut out = Vec::new();
     for e in layer.effects.iter().filter(|e| e.enabled) {
@@ -134,7 +135,7 @@ pub(crate) fn active(
             let p = layer.props.get(&Effect::prop(e.id, name));
             p.map(|p| value_at(p, tau))
         };
-        let v = Values::new(d, size, get, &color);
+        let v = Values::new(d, size, get, &color).in_light(linear);
         let one = Picture {
             size: size.map(|n| n.clamp(1.0, f64::from(LARGEST)) as u32),
             scale: [1.0; 2],
@@ -324,11 +325,16 @@ impl Chain {
             k.u64(mish_effects::shader_version(v.of()));
             place(&mut k, *rect);
             k.f64s(&[origin[0], origin[1], picture.scale[0], picture.scale[1]]);
+            k.u64(values.is_linear().into());
+            if let Some(file) = values.file() {
+                k.str(&file.to_string_lossy());
+            }
             for own in values.all() {
                 k.f64s(own);
             }
             for p in &passes {
                 k.str(p.entry);
+                k.u64(p.table.into());
                 k.u64(p.shrink.into());
                 k.f64s(&p.numbers.map(f64::from));
                 for i in &p.inputs {
