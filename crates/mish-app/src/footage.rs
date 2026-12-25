@@ -321,7 +321,7 @@ fn proxy(ui: &mut egui::Ui, f: &mut Form, dim: Color32) {
     let name = file.as_deref().map(Path::new).and_then(Path::file_name);
     let name = name.map(|n| n.to_string_lossy().into_owned());
     let hint = tr("footage-proxy-none").to_owned();
-    ui.add(egui::Label::new(RichText::new(name.unwrap_or(hint)).color(dim)).truncate());
+    crate::widgets::label(ui, &name.unwrap_or(hint), 13.0, dim);
     ui.horizontal(|ui| {
         let has = file.is_some();
         let on = egui::Checkbox::new(&mut f.now.use_proxy, tr("action-use-proxy"));

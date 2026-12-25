@@ -106,8 +106,7 @@ pub fn show(ui: &mut Ui, l: &mut Limits, now: &Now) -> bool {
                         }
                     });
                 crate::focus::name(&combo.response, tr(name));
-                let note = egui::RichText::new(note).size(11.0).color(p.text_faint);
-                ui.add(egui::Label::new(note).truncate());
+                crate::widgets::label(ui, &note, 11.0, p.text_faint);
                 ui.end_row();
             }
         });

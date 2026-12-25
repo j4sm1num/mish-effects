@@ -710,7 +710,7 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
                                     egui::Layout::left_to_right(egui::Align::Center),
                                     |ui| {
                                         ui.set_min_width(220.0);
-                                        ui.add(egui::Label::new(tr(a.label_key())).truncate());
+                                        widgets::label(ui, tr(a.label_key()), 13.0, p.text);
                                     },
                                 );
                                 let mut remove = None;

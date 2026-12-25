@@ -226,6 +226,40 @@ fn dialogs_get_smaller_with_the_window() {
     }
 }
 
+/// A text that is read from right to left begins at the right: what is left out is at the
+/// left. egui cuts at the right, so it must not have to.
+#[test]
+fn texts_from_right_to_left_are_cut_at_their_end() {
+    let from_right = |c: char| (0x0590..=0x08FF).contains(&u32::from(c));
+    let mut dots = 0;
+    for show in [
+        "",
+        "effect-controls",
+        "effects",
+        "character",
+        "preview",
+        "shortcuts",
+    ] {
+        for letters in [1.0, crate::settings::TEXT_MAX] {
+            let mut h = window(SMALL, Lang::Ar, "text", None, show);
+            h.state_mut().settings.letters.size = letters;
+            h.run_steps(6);
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            for (_, t) in all {
+                let text = t.galley.text();
+                if text.contains(from_right) {
+                    assert!(!t.galley.elided, "{show} {letters}: {text:?}");
+                    dots += usize::from(text.starts_with('…'));
+                }
+            }
+        }
+    }
+    assert!(dots > 10, "{dots} texts are too long");
+}
+
 /// The menus, the name of the project, and the buttons at the end do not lie over each other,
 /// with the longest words and the largest letters.
 #[test]

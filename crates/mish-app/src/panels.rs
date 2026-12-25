@@ -259,7 +259,7 @@ impl TabViewer for Panels<'_> {
 
     fn on_tab_button(&mut self, tab: &mut Panel, response: &egui::Response) {
         self.tabs.insert(*tab, response.id);
-        if self.fitted.get(tab).is_some_and(|t| t.name.elided) {
+        if self.fitted.get(tab).is_some_and(|t| t.cut) {
             response.clone().on_hover_text(tr(tab.title_key()));
         }
     }

@@ -428,7 +428,7 @@ fn captioned(ui: &mut Ui, key: &str, width: f32, content: impl FnOnce(&mut Ui)) 
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
             let dim = widgets::palette(ui).text_dim;
-            ui.add(egui::Label::new(egui::RichText::new(tr(key)).size(11.0).color(dim)).truncate());
+            widgets::label(ui, tr(key), 11.0, dim);
             content(ui);
         },
     );
@@ -618,8 +618,9 @@ fn stroke(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
             let (now, mixed) = texts.choice(props::STROKE_JOIN).unwrap_or_default();
             let shown = CORNERS.get(now as usize).unwrap_or(&CORNERS[0]);
             let shown = if mixed { &"values-mixed" } else { shown };
+            let shown = widgets::chosen(ui, tr(shown), width - 8.0);
             let list = egui::ComboBox::from_id_salt(id(props::STROKE_JOIN))
-                .selected_text(tr(shown))
+                .selected_text(shown)
                 .width(width - 8.0)
                 .truncate()
                 .show_ui(ui, |ui| {

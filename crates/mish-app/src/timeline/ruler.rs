@@ -13,11 +13,10 @@ pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>,
     );
     let (r, _) = child.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
     icons::paint(&child, Icon::Search, r, p.text_faint);
-    let search = child.add(
-        egui::TextEdit::singleline(&mut st.search)
-            .hint_text(tr("timeline-search"))
-            .desired_width((rect.width() - 274.0).max(40.0)),
-    );
+    let width = (rect.width() - 274.0).max(40.0);
+    let hint = widgets::hint(&child, tr("timeline-search"), width);
+    let field = egui::TextEdit::singleline(&mut st.search).hint_text(hint);
+    let search = child.add(field.desired_width(width));
     child.spacing_mut().item_spacing.x = 2.0;
     crate::focus::name(&search, tr("timeline-search"));
     let t = cx.fr().frame_to_time(*cx.frame);
