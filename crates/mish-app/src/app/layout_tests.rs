@@ -95,7 +95,8 @@ fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -
         "text" => "Title",
         _ => "Shapes",
     };
-    let b = Harness::builder().with_size(size);
+    // Some dialogs take more frames than usual to come to rest, on Windows six.
+    let b = Harness::builder().with_size(size).with_max_steps(20);
     let light = look.is_some_and(|t| t.palette().light);
     let b = b.with_theme(if light {
         egui::Theme::Light
