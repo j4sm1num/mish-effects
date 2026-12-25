@@ -226,6 +226,68 @@ fn dialogs_get_smaller_with_the_window() {
     }
 }
 
+/// The menus, the name of the project, and the buttons at the end do not lie over each other,
+/// with the longest words and the largest letters.
+#[test]
+fn the_title_bar_has_room_for_its_buttons() {
+    let menus = [
+        "file", "edit", "comp", "layer", "anim", "view", "window", "help",
+    ];
+    let actions = ["action-undo", "action-redo", "action-save"];
+    for lang in Lang::ALL {
+        for letters in [1.0, crate::settings::TEXT_MAX] {
+            let mut h = window(SMALL, lang, "effects", None, "");
+            h.state_mut().settings.letters.size = letters;
+            h.run_steps(6);
+            let name = format!("{lang:?} {letters}");
+            let of = |key: &str| {
+                let text = crate::i18n::tr_in(lang, key);
+                let all = h.query_all_by_role_and_label(Role::Button, text);
+                let top = all.map(|b| b.rect()).find(|r| r.top() < 40.0);
+                top.unwrap_or_else(|| panic!("{name}: no {key}"))
+            };
+            let mut end = 0.0;
+            for key in menus {
+                let r = of(&format!("menu-{key}"));
+                assert!(r.left() >= end - 0.5, "{name}: {key} at {r}, after {end}");
+                end = r.right();
+            }
+            // The project between them, whole or cut or not at all.
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let title = |t: &TextShape| t.galley.text() == "effects" && t.pos.y < 40.0;
+            if let Some((_, t)) = all.iter().find(|(_, t)| title(t)) {
+                let r = t.visual_bounding_rect();
+                assert!(r.left() >= end, "{name}: the project at {r}, after {end}");
+                end = r.right();
+                let menu = of("menu-help");
+                assert!(off(r, menu) < 1.5, "{name}: {r} is not in line with {menu}");
+            } else {
+                // Only with no room for a few letters.
+                let room = of(actions[0]).left() - end;
+                assert!(letters > 1.0 && room < 80.0, "{name}: no project in {room}");
+            }
+            for key in actions {
+                let r = of(key);
+                assert!(r.left() >= end - 0.5, "{name}: {key} at {r}, after {end}");
+                end = r.right();
+            }
+            assert!(end <= SMALL.x, "{name}: {end}");
+
+            // The program's own name is there wherever there is room for it.
+            h.set_size(LARGE);
+            h.run_steps(4);
+            let own = crate::i18n::tr_in(lang, "app-name");
+            assert!(
+                h.query_by_role_and_label(Role::Label, own).is_some(),
+                "{name}"
+            );
+        }
+    }
+}
+
 /// A window that has come to rest is asked for controls without a name; see `Harness::run`.
 #[test]
 fn everything_in_dialogs_has_a_name() {
