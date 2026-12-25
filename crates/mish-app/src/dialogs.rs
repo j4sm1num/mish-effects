@@ -1463,7 +1463,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm, encoded: bool) -> Outcome {
                         .iter()
                         .find(|(_, w, h)| f64::from(*w) == f.width && f64::from(*h) == f.height)
                         .map_or(tr("size-custom"), |(k, _, _)| tr(k));
-                    egui::ComboBox::from_id_salt("comp_size_presets")
+                    let sizes = egui::ComboBox::from_id_salt("comp_size_presets")
                         .selected_text(current)
                         .show_ui(ui, |ui| {
                             for (k, w, h) in SIZES {
@@ -1480,6 +1480,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm, encoded: bool) -> Outcome {
                                 }
                             }
                         });
+                    crate::focus::name(&sizes.response, tr("comp-size"));
                 });
                 section(ui, tr("footage-pixels"));
                 crate::footage::pixels(ui, "comp_pixels", &mut f.pixels);
