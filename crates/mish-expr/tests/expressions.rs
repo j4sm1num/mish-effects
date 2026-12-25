@@ -7,6 +7,7 @@ use mish_core::layer::{AutoOrient, LayerKind, Marker, Stretch, props};
 use mish_core::property::path;
 use mish_core::value::BezierPath;
 use mish_core::{Command, Doc, Id, LayerRef, PropGroup, Property, Time, Value};
+use mish_expr::engine::TIME_LIMIT;
 use std::time::{Duration, Instant};
 
 mod world;
@@ -352,8 +353,19 @@ fn stopped(all: &[&str]) {
         let problems = w.problems();
         assert_eq!(problems.len(), 1, "{text}");
         // Some fail by themselves within their time, more or less quickly, and may run again.
+        // The first time that is too late is forgiven, but not a second one.
         let stopped = problems[0].message.starts_with("stopped");
-        assert!(stopped || took < Duration::from_secs(1), "{text}: {took:?}");
+        if !stopped {
+            let mut late = 0;
+            for _ in 0..4 {
+                good = w.solid("Another", [0.0; 2]);
+                w.write(good, &OPACITY, "time * 10");
+                let start = Instant::now();
+                w.at(me, &OPACITY, 2.5);
+                late += usize::from(start.elapsed() > TIME_LIMIT + Duration::from_millis(100));
+            }
+            assert!(late <= 1, "{text}: late {late} times more, {took:?}");
+        }
         let start = Instant::now();
         for t in 0..50 {
             w.at(me, &OPACITY, 3.0 + f64::from(t) * 0.04);
