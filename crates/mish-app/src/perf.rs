@@ -78,8 +78,7 @@ fn percentile(sorted: &[Duration], p: f64) -> Duration {
 
 #[test]
 fn a_timeline_of_500_layers_stays_within_the_frame_budget() {
-    let dir = std::env::temp_dir().join("mish-perf");
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = crate::app::scenario::Folder::new("mish-perf");
     let file = dir.join("500-layers.mish");
     mish_project::save(&project(500), &file).expect("save");
     let session = Session::open(&file, &crate::session::Access::default()).expect("open");

@@ -34,6 +34,34 @@ impl egui::DroppedFile for Dropped {
     }
 }
 
+/// A folder of one test in one run, gone when the test is over, also if it failed: tests may
+/// run twice at the same time, and must not find each other's files.
+pub(crate) struct Folder(PathBuf);
+
+impl Folder {
+    pub(crate) fn new(name: &str) -> Folder {
+        let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        // One of an earlier run with this number.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        Folder(dir)
+    }
+}
+
+impl std::ops::Deref for Folder {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub(super) fn ready() -> bool {
     let ff = std::process::Command::new("ffmpeg")
         .arg("-version")
@@ -78,8 +106,7 @@ fn import_title_animate_and_render() {
     if !ready() {
         return;
     }
-    let dir = std::env::temp_dir().join("mish-scenario");
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = Folder::new("mish-scenario");
     // A dark clip, so the white title stands out in the render.
     let clip = dir.join("clip.mp4");
     let o = std::process::Command::new("ffmpeg")

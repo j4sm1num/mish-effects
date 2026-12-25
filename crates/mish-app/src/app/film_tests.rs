@@ -90,8 +90,7 @@ fn a_first_film() {
     if !ready() {
         return;
     }
-    let dir = std::env::temp_dir().join("mish-first-film");
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = super::scenario::Folder::new("mish-first-film");
     let clip = dir.join("clip.mp4");
     // A dark blue shot with a tone, and numbered pictures: white on the right half for a
     // second, then on the left one.

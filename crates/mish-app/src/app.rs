@@ -223,7 +223,7 @@ mod safety_tests;
 #[cfg(test)]
 mod scale_tests;
 #[cfg(test)]
-mod scenario;
+pub(crate) mod scenario;
 mod screenshot;
 #[cfg(test)]
 mod settings_tests;
