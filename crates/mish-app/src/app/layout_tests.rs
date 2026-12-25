@@ -15,6 +15,7 @@ use egui_kittest::kittest::Queryable as _;
 
 type Window = Harness<'static, MishApp>;
 
+const LARGE: Vec2 = vec2(1440.0, 900.0);
 /// The least the program can be made.
 const SMALL: Vec2 = crate::scale::ROOM;
 /// Short words, long ones, and another alphabet.
@@ -193,6 +194,33 @@ fn the_render_queue_keeps_its_columns_apart() {
     };
     for width in [320.0, 480.0, 610.0, 1100.0, 2000.0] {
         assert_eq!(shown(width), [""; 0], "{width}");
+    }
+}
+
+/// The times of the ruler that are drawn.
+fn times(h: &Window) -> Vec<String> {
+    let mut all = Vec::new();
+    for s in &h.output().shapes {
+        texts(&s.shape, s.clip_rect, &mut all);
+    }
+    let size = |t: &TextShape| t.galley.job.sections[0].format.font_id.size;
+    let time = |t: &str| t.len() == 8 && t.split(':').all(|n| n.parse::<u32>().is_ok());
+    all.iter()
+        .filter(|(_, t)| size(t) == 10.0 && time(t.galley.text()))
+        .map(|(_, t)| t.galley.text().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_ruler_has_no_part_of_a_time() {
+    for size in [LARGE, SMALL] {
+        let h = window(size, Lang::En, "effects", None, "");
+        let cut = |f: &String| f.contains(":0");
+        let found: Vec<String> = faults_of(&h).into_iter().filter(cut).collect();
+        assert_eq!(found, [""; 0], "{size}");
+        // The ones that fit are there.
+        let times = times(&h);
+        assert!(times.len() >= 2 && times[0] == "00:00:00", "{times:?}");
     }
 }
 
