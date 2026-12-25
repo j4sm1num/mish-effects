@@ -27,6 +27,11 @@ pub struct FxU {
     pub linear: f32,
     pub origin: [f32; 2],
     pub inputs: [InputU; INPUTS],
+    /// See [`Values::layer`].
+    pub corner: [f32; 2],
+    pub across: [f32; 2],
+    pub down: [f32; 2],
+    pub rest: [f32; 2],
 }
 
 /// The same for all effects. Places are in pixels of the picture that the effect makes, from
@@ -47,6 +52,11 @@ struct Fx {
     origin: vec2<f32>,
     // From the places of this picture to the pixels of each input: scale and offset.
     inputs: array<vec4<f32>, 4>,
+    // The upper left corner of the layer, the way along its upper edge and down its left one.
+    corner: vec2<f32>,
+    across: vec2<f32>,
+    down: vec2<f32>,
+    rest: vec2<f32>,
 };
 @group(0) @binding(0) var<uniform> fx: Fx;
 
@@ -59,6 +69,23 @@ fn finished(v: vec4<f32>) -> vec4<f32> {
 // The place of the pixel that is worked on.
 fn place(pos: vec4<f32>) -> vec2<f32> {
     return pos.xy * fx.shrink;
+}
+
+// Where a place is on the layer: from 0 at its left edge to 1 at the right one, and from the
+// upper to the lower one.
+fn on_layer(p: vec2<f32>) -> vec2<f32> {
+    let d = p - fx.corner;
+    let whole = fx.across.x * fx.down.y - fx.across.y * fx.down.x;
+    if (abs(whole) < 1e-9) {
+        return vec2<f32>(0.5);
+    }
+    let to = vec2<f32>(d.x * fx.down.y - d.y * fx.down.x, fx.across.x * d.y - fx.across.y * d.x);
+    return to / whole;
+}
+
+// The way back.
+fn from_layer(q: vec2<f32>) -> vec2<f32> {
+    return fx.corner + fx.across * q.x + fx.down * q.y;
 }
 ";
 
@@ -247,6 +274,8 @@ mod tests {
                     out_tangents: vec![[0.0; 2]; 2],
                     ..BezierPath::default()
                 }),
+                // Not in the middle, where some have nothing to do.
+                ParamKind::Point { .. } => Value::Vec2([400.0, 700.0]),
                 _ => p.default_value([1920.0, 1080.0]),
             })
         };
@@ -296,9 +325,11 @@ mod tests {
     #[test]
     fn the_shader_reads_what_is_written() {
         // Every size and offset as WGSL lays them out.
-        assert_eq!(size_of::<FxU>(), 48 + 16 * INPUTS);
+        assert_eq!(size_of::<FxU>(), 80 + 16 * INPUTS);
         assert_eq!(std::mem::offset_of!(FxU, origin), 40);
         assert_eq!(std::mem::offset_of!(FxU, inputs), 48);
+        assert_eq!(std::mem::offset_of!(FxU, corner), 48 + 16 * INPUTS);
+        assert_eq!(std::mem::offset_of!(FxU, down), 64 + 16 * INPUTS);
         for d in ALL {
             let v = Values::new(d, [8.0; 2], |_| None, |c| c);
             let curves = d.params.iter().filter(|p| p.kind == ParamKind::Curve);

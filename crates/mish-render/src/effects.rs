@@ -117,14 +117,17 @@ pub(crate) fn in_sight(seen: Area) -> Area {
 }
 
 /// The effects of a layer that change something at layer time `tau`, with their values in
-/// pixels of the layer. `size` is the layer's.
+/// pixels of the layer. `area` is what the layer fills, if that is known.
 pub(crate) fn active(
     layer: &Layer,
     tau: Time,
-    size: [f64; 2],
+    area: Option<Area>,
     color: impl Fn([f64; 3]) -> [f64; 3],
     linear: bool,
 ) -> Vec<Values> {
+    // Places on a layer are counted from its origin.
+    let size = area.map_or([0.0; 2], |a| [a[2].max(0.0), a[3].max(0.0)]);
+    let area = area.unwrap_or_default();
     let mut out = Vec::new();
     for e in layer.effects.iter().filter(|e| e.enabled) {
         // What this build does not know stays in the project and leaves the layer as it is.
@@ -135,7 +138,7 @@ pub(crate) fn active(
             let p = layer.props.get(&Effect::prop(e.id, name));
             p.map(|p| value_at(p, tau))
         };
-        let v = Values::new(d, size, get, &color).in_light(linear);
+        let v = Values::new(d, size, get, &color).in_light(linear).on(area);
         let one = Picture {
             size: size.map(|n| n.clamp(1.0, f64::from(LARGEST)) as u32),
             scale: [1.0; 2],
@@ -326,6 +329,9 @@ impl Chain {
             place(&mut k, *rect);
             k.f64s(&[origin[0], origin[1], picture.scale[0], picture.scale[1]]);
             k.u64(values.is_linear().into());
+            for p in values.layer() {
+                k.f64s(&p);
+            }
             if let Some(file) = values.file() {
                 k.str(&file.to_string_lossy());
             }

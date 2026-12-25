@@ -207,3 +207,72 @@ effect-glow-mode = Наложение
 effect-glow-mode-add = Сложение
 effect-glow-mode-screen = Экран
 effect-glow-only = Только свечение
+
+effect-mirror = Зеркало
+effect-mirror-center = Центр
+effect-mirror-angle = Угол
+
+effect-offset = Смещение
+effect-offset-center = Сдвинуть центр в
+effect-offset-original = Смешать с исходным
+
+effect-gradient_wipe = Градиентная шторка
+effect-gradient_wipe-completion = Завершение
+effect-gradient_wipe-softness = Мягкость
+effect-gradient_wipe-invert = Сначала светлое
+
+effect-linear_wipe = Линейная шторка
+effect-linear_wipe-completion = Завершение
+effect-linear_wipe-angle = Направление
+effect-linear_wipe-feather = Растушёвка
+
+effect-radial_wipe = Радиальная шторка
+effect-radial_wipe-completion = Завершение
+effect-radial_wipe-start = Начальный угол
+effect-radial_wipe-center = Центр
+effect-radial_wipe-way = Ход
+effect-radial_wipe-way-clockwise = По часовой стрелке
+effect-radial_wipe-way-counterclockwise = Против часовой стрелки
+effect-radial_wipe-way-both = В обе стороны
+effect-radial_wipe-feather = Растушёвка
+
+effect-motion_tile = Плитка
+effect-motion_tile-center = Центр плитки
+effect-motion_tile-tile_width = Ширина плитки
+effect-motion_tile-tile_height = Высота плитки
+effect-motion_tile-output_width = Ширина вывода
+effect-motion_tile-output_height = Высота вывода
+effect-motion_tile-mirror = Отражать края
+effect-motion_tile-phase = Фаза
+effect-motion_tile-rows = Сдвигать ряды
+
+effect-transform = Трансформация
+effect-transform-anchor = Опорная точка
+effect-transform-position = Положение
+effect-transform-uniform = Пропорционально
+effect-transform-scale = Масштаб
+effect-transform-scale_width = Масштаб ширины
+effect-transform-skew = Наклон
+effect-transform-skew_axis = Ось наклона
+effect-transform-rotation = Поворот
+effect-transform-opacity = Непрозрачность
+
+effect-fractal_noise = Фрактальный шум
+effect-fractal_noise-kind = Тип
+effect-fractal_noise-kind-basic = Обычный
+effect-fractal_noise-kind-turbulent = Турбулентный
+effect-fractal_noise-kind-ridged = Гребни
+effect-fractal_noise-invert = Инвертировать
+effect-fractal_noise-contrast = Контраст
+effect-fractal_noise-brightness = Яркость
+effect-fractal_noise-size = Размер
+effect-fractal_noise-stretch = Растяжение
+effect-fractal_noise-rotation = Поворот
+effect-fractal_noise-offset = Сдвиг
+effect-fractal_noise-complexity = Сложность
+effect-fractal_noise-influence = Сила деталей
+effect-fractal_noise-detail = Размер деталей
+effect-fractal_noise-evolution = Развитие
+effect-fractal_noise-cycle = Повтор, оборотов
+effect-fractal_noise-seed = Случайное число
+effect-fractal_noise-amount = Сила

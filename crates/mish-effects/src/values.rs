@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The values that the parameters of an effect have at one moment.
 
-use crate::{Description, Param, ParamKind, Unit, curve};
+use crate::{Area, Description, Param, ParamKind, Unit, curve};
 use mish_core::value::Value;
 use std::path::{Path, PathBuf};
 
@@ -31,6 +31,9 @@ pub struct Values {
     file: Option<PathBuf>,
     linear: bool,
     scale: [f64; 2],
+    /// What the layer fills in its own pixels, and the way from there to the picture.
+    area: Area,
+    map: [f64; 6],
 }
 
 /// How many places a parameter takes.
@@ -108,7 +111,16 @@ impl Values {
             file,
             linear: false,
             scale: [1.0; 2],
+            area: [0.0, 0.0, size[0], size[1]],
+            map: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
         }
+    }
+
+    /// Says what the layer fills in its own pixels, if it does not begin at its origin.
+    #[must_use]
+    pub fn on(mut self, area: Area) -> Values {
+        self.area = area;
+        self
     }
 
     /// Says that the working space counts light, not what a screen gets for it.
@@ -125,6 +137,27 @@ impl Values {
     /// The pixels of the picture to one of the layer, across and down. Never nothing.
     pub fn scale(&self) -> [f64; 2] {
         self.scale
+    }
+
+    /// How lengths of the layer turn into those of the picture: the rows of a 2×2 matrix.
+    pub fn turned(&self) -> [f64; 4] {
+        let [a, b, _, d, e, _] = self.map;
+        [a, b, d, e]
+    }
+
+    /// The layer in the picture: its upper left corner, the way along its upper edge, and the
+    /// way down its left one. A layer that has no edges of its own counts as a point.
+    pub fn layer(&self) -> [[f64; 2]; 3] {
+        let [a, b, c, d, e, f] = self.map;
+        let [x0, y0, x1, y1] = self.area;
+        let (w, h) = (x1 - x0, y1 - y0);
+        let all = [
+            [a * x0 + b * y0 + c, d * x0 + e * y0 + f],
+            [a * w, d * w],
+            [b * h, e * h],
+        ];
+        let near = |v: f64| if v.is_nan() { 0.0 } else { v.clamp(-OUT, OUT) };
+        all.map(|p| p.map(near))
     }
 
     /// The colour table of the effect, if one was chosen.
@@ -163,8 +196,19 @@ impl Values {
         let all = self
             .by_param()
             .flat_map(|(p, own)| own.iter().map(move |v| near(one(p, v))));
+        // First the way there was, then this one.
+        let [p, q, r, s, t, u] = self.map;
+        let map = [
+            a * p + b * s,
+            a * q + b * t,
+            a * r + b * u + c,
+            d * p + e * s,
+            d * q + e * t,
+            d * r + e * u + f,
+        ];
         Values {
             all: all.collect(),
+            map,
             scale: [0, 1].map(|i| {
                 let s = self.scale[i] * scale[i];
                 if s.is_finite() {

@@ -177,6 +177,57 @@ In projects: `tritone`.
 | Highlights | `highlights` | a colour | 1, 1, 1, alpha 1 |
 | Amount | `amount` | 0 to 100 % | 100 % |
 
+## Distort
+
+### Mirror (Зеркало)
+
+In projects: `mirror`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Angle | `angle` | any angle | 0° |
+
+### Motion Tile (Плитка)
+
+In projects: `motion_tile`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Tile Centre | `center` | a point | 50 %, 50 % of the layer |
+| Tile Width | `tile_width` | 1 to 1000 % | 100 % |
+| Tile Height | `tile_height` | 1 to 1000 % | 100 % |
+| Output Width | `output_width` | 0 to 3000 % | 100 % |
+| Output Height | `output_height` | 0 to 3000 % | 100 % |
+| Mirror Edges | `mirror` | on, off | off |
+| Phase | `phase` | -360000 to 360000° | 0° |
+| Shift Rows, not Columns | `rows` | on, off | off |
+
+### Offset (Смещение)
+
+In projects: `offset`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Move the Centre to | `center` | a point | 50 %, 50 % of the layer |
+| Blend with the Original | `original` | 0 to 100 % | 0 % |
+
+### Transform (Трансформация)
+
+In projects: `transform`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Anchor Point | `anchor` | a point | 50 %, 50 % of the layer |
+| Position | `position` | a point | 50 %, 50 % of the layer |
+| Uniform Scale | `uniform` | on, off | on |
+| Scale | `scale` | -10000 to 10000 % | 100 % |
+| Scale Width | `scale_width` | -10000 to 10000 % | 100 % |
+| Skew | `skew` | -85 to 85° | 0° |
+| Skew Axis | `skew_axis` | -360000 to 360000° | 0° |
+| Rotation | `rotation` | -360000 to 360000° | 0° |
+| Opacity | `opacity` | 0 to 100 % | 100 % |
+
 ## Generate
 
 ### Fill (Заливка)
@@ -220,6 +271,30 @@ In projects: `gradient`.
 | Scatter | `scatter` | 0 to 100 % | 0 % |
 | Amount | `amount` | 0 to 100 % | 100 % |
 
+## Noise & Grain
+
+### Fractal Noise (Фрактальный шум)
+
+In projects: `fractal_noise`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Type | `kind` | Basic, Turbulent, Ridged | Basic |
+| Invert | `invert` | on, off | off |
+| Contrast | `contrast` | 0 to 10000 % | 100 % |
+| Brightness | `brightness` | -1000 to 1000 % | 0 % |
+| Size | `size` | 1 to 10000 | 100 |
+| Stretch | `stretch` | 1 to 10000 % | 100 % |
+| Rotation | `rotation` | -360000 to 360000° | 0° |
+| Offset | `offset` | a point | 0 %, 0 % of the layer |
+| Complexity | `complexity` | 1 to 10 | 6 |
+| Detail Strength | `influence` | 0 to 100 % | 60 % |
+| Detail Size | `detail` | 10 to 100 % | 50 % |
+| Evolution | `evolution` | -360000 to 360000 | 0 |
+| Loop After, Turns | `cycle` | 0 to 100 | 0 |
+| Random Seed | `seed` | 0 to 100000 | 0 |
+| Amount | `amount` | 0 to 100 % | 100 % |
+
 ## Stylize
 
 ### Drop Shadow (Тень)
@@ -248,5 +323,39 @@ In projects: `glow`.
 | Colour | `color` | a colour | 1, 0.72, 0.3, alpha 1 |
 | Mode | `mode` | Add, Screen | Add |
 | Glow Only | `only` | on, off | off |
+
+## Transitions
+
+### Gradient Wipe (Градиентная шторка)
+
+In projects: `gradient_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Softness | `softness` | 0 to 100 % | 0 % |
+| Bright Parts First | `invert` | on, off | off |
+
+### Linear Wipe (Линейная шторка)
+
+In projects: `linear_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Direction | `angle` | any angle | 90° |
+| Feather | `feather` | 0 to 10000 px | 0 px |
+
+### Radial Wipe (Радиальная шторка)
+
+In projects: `radial_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Start Angle | `start` | any angle | 0° |
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Way | `way` | Clockwise, Counterclockwise, Both Ways | Clockwise |
+| Feather | `feather` | 0 to 10000 px | 0 px |
 
 <!-- effects:end -->

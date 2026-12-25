@@ -206,3 +206,72 @@ effect-glow-mode = Mode
 effect-glow-mode-add = Add
 effect-glow-mode-screen = Screen
 effect-glow-only = Glow Only
+
+effect-mirror = Mirror
+effect-mirror-center = Centre
+effect-mirror-angle = Angle
+
+effect-offset = Offset
+effect-offset-center = Move the Centre to
+effect-offset-original = Blend with the Original
+
+effect-gradient_wipe = Gradient Wipe
+effect-gradient_wipe-completion = Completion
+effect-gradient_wipe-softness = Softness
+effect-gradient_wipe-invert = Bright Parts First
+
+effect-linear_wipe = Linear Wipe
+effect-linear_wipe-completion = Completion
+effect-linear_wipe-angle = Direction
+effect-linear_wipe-feather = Feather
+
+effect-radial_wipe = Radial Wipe
+effect-radial_wipe-completion = Completion
+effect-radial_wipe-start = Start Angle
+effect-radial_wipe-center = Centre
+effect-radial_wipe-way = Way
+effect-radial_wipe-way-clockwise = Clockwise
+effect-radial_wipe-way-counterclockwise = Counterclockwise
+effect-radial_wipe-way-both = Both Ways
+effect-radial_wipe-feather = Feather
+
+effect-motion_tile = Motion Tile
+effect-motion_tile-center = Tile Centre
+effect-motion_tile-tile_width = Tile Width
+effect-motion_tile-tile_height = Tile Height
+effect-motion_tile-output_width = Output Width
+effect-motion_tile-output_height = Output Height
+effect-motion_tile-mirror = Mirror Edges
+effect-motion_tile-phase = Phase
+effect-motion_tile-rows = Shift Rows, not Columns
+
+effect-transform = Transform
+effect-transform-anchor = Anchor Point
+effect-transform-position = Position
+effect-transform-uniform = Uniform Scale
+effect-transform-scale = Scale
+effect-transform-scale_width = Scale Width
+effect-transform-skew = Skew
+effect-transform-skew_axis = Skew Axis
+effect-transform-rotation = Rotation
+effect-transform-opacity = Opacity
+
+effect-fractal_noise = Fractal Noise
+effect-fractal_noise-kind = Type
+effect-fractal_noise-kind-basic = Basic
+effect-fractal_noise-kind-turbulent = Turbulent
+effect-fractal_noise-kind-ridged = Ridged
+effect-fractal_noise-invert = Invert
+effect-fractal_noise-contrast = Contrast
+effect-fractal_noise-brightness = Brightness
+effect-fractal_noise-size = Size
+effect-fractal_noise-stretch = Stretch
+effect-fractal_noise-rotation = Rotation
+effect-fractal_noise-offset = Offset
+effect-fractal_noise-complexity = Complexity
+effect-fractal_noise-influence = Detail Strength
+effect-fractal_noise-detail = Detail Size
+effect-fractal_noise-evolution = Evolution
+effect-fractal_noise-cycle = Loop After, Turns
+effect-fractal_noise-seed = Random Seed
+effect-fractal_noise-amount = Amount

@@ -144,6 +144,7 @@ impl Engine {
             }
             let shrink = p.shrink.max(1);
             let [w, h] = size.map(|n| n.div_ceil(shrink));
+            let [corner, across, down] = step.values.layer().map(|p| p.map(|v| v as f32));
             let mut u = FxU {
                 size: size.map(|n| n as f32),
                 scale: step.picture.scale.map(|v| v as f32),
@@ -152,6 +153,10 @@ impl Engine {
                 linear: f32::from(u8::from(step.values.is_linear())),
                 origin: step.origin.map(|v| v as f32),
                 inputs: [InputU::default(); INPUTS],
+                corner,
+                across,
+                down,
+                rest: [0.0; 2],
             };
             let mut views = Vec::new();
             for (at, input) in u.inputs.iter_mut().zip(&p.inputs) {
@@ -291,6 +296,9 @@ fn floats(u: &FxU) -> Vec<f32> {
     for i in &u.inputs {
         out.extend(i.scale);
         out.extend(i.offset);
+    }
+    for v in [u.corner, u.across, u.down, u.rest] {
+        out.extend(v);
     }
     out
 }

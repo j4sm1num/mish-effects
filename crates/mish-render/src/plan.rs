@@ -1317,10 +1317,10 @@ fn effects_of(
     tau: Time,
     area: Option<Rect>,
 ) -> Vec<mish_effects::Values> {
-    let size = area.map_or([0.0; 2], |a| [a.x1.max(0.0), a.y1.max(0.0)]);
+    let area = area.map(|a| [a.x0, a.y0, a.x1, a.y1]);
     // All spaces that can be chosen to work in count light.
     let linear = !matches!(ctx.color, WorkingColor::Unmanaged { linear: false });
-    effects::active(layer, tau, size, |c| working_color(ctx, c), linear)
+    effects::active(layer, tau, area, |c| working_color(ctx, c), linear)
 }
 
 /// The plan of a layer with effects. `None` if none of them does anything.
