@@ -2787,6 +2787,7 @@ dependencies = [
  "mish-core",
  "mish-media",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

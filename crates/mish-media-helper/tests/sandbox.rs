@@ -215,8 +215,40 @@ fn it_starts_no_program() {
     }
 }
 
-/// A helper that no container can read, and whose rights are not ours to change, works all the
-/// same, and what holds it says why it does not.
+/// Everybody may read and run `file`, which does not count for a container, and the list of who
+/// may is full, so nobody can add one. To take the right to change it away from us is not enough:
+/// an administrator may do it all the same.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn close_to_containers(file: &std::path::Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW as parse, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, SetFileSecurityW};
+    let name: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    // Of 64 KiB each entry takes 36 bytes, and the one for the helper needs more than that.
+    let filled = (1700..1820).rev().any(|count| {
+        let others = (0..count).map(|n| format!("(A;;FR;;;S-1-5-21-1-1-1-{})", 5000 + n));
+        let list = format!("D:P(A;;FA;;;WD){}\0", others.collect::<String>());
+        let list: Vec<u16> = list.encode_utf16().collect();
+        let mut rights = null_mut();
+        // SAFETY: both texts end with NUL and outlive the calls. `rights` is what the first
+        // call allocated, used only if it did, and freed once.
+        unsafe {
+            parse(list.as_ptr(), SDDL_REVISION_1, &mut rights, null_mut()) != 0 && {
+                let set = SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, rights);
+                LocalFree(rights);
+                set != 0
+            }
+        }
+    });
+    assert!(filled, "{}", std::io::Error::last_os_error());
+}
+
+/// A helper that stays closed to every container works all the same, and what holds it says why.
 #[cfg(windows)]
 #[test]
 fn without_a_container_it_works_and_says_why() {
@@ -227,13 +259,7 @@ fn without_a_container_it_works_and_says_why() {
     let program = dir.join("mish-media-helper.exe");
     let _ = std::fs::remove_file(&program);
     std::fs::copy(env!("CARGO_BIN_EXE_mish-media-helper"), &program).expect("copy");
-    // Everybody may run it, and its owner may no more than they.
-    let rights = ["/inheritance:r", "/grant", "*S-1-1-0:RX", "*S-1-3-4:RX"];
-    let done = std::process::Command::new("icacls")
-        .arg(&program)
-        .args(rights)
-        .output();
-    assert!(done.expect("icacls").status.success());
+    close_to_containers(&program);
 
     let film = dir.join("film.mp4");
     let mut a = s(&["-f", "lavfi", "-i", "testsrc2=s=64x48:r=30:d=1"]);
