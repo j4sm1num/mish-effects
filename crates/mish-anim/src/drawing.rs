@@ -7,6 +7,7 @@ use mish_core::drawing::{Mask, Shape, ShapeKind, find};
 use mish_core::effect::Effect;
 use mish_core::layer::props;
 use mish_core::property::{PropGroup, PropNode};
+use mish_core::value::ValueKind;
 use mish_core::{Command, Id, Layer, LayerKind, LayerRef, Project};
 use std::collections::BTreeSet;
 
@@ -355,6 +356,24 @@ impl DrawClip {
         &self.effects
     }
 
+    /// The same without the layers its effects name, but for those that are `there`: an id
+    /// means nothing in another composition or project.
+    #[must_use]
+    pub fn naming(mut self, there: impl Fn(Id) -> bool) -> DrawClip {
+        for (_, own) in &mut self.effects {
+            let all = own.walk().into_iter();
+            let named = all.filter(|(_, prop)| prop.kind == ValueKind::Layer);
+            let known = named.map(|(path, prop)| {
+                let to = |id| there(id).then_some(id);
+                (path, crate::arrange::pointing(prop, to))
+            });
+            for (path, prop) in known.collect::<Vec<_>>() {
+                own.insert(&path, prop);
+            }
+        }
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.masks.is_empty() && self.shapes.is_empty() && self.effects.is_empty()
     }
@@ -569,6 +588,9 @@ pub fn paste(
     clip: &DrawClip,
     chosen: &BTreeSet<Item>,
 ) -> Added {
+    let c = p.comp(at.comp);
+    let there = |id| c.is_some_and(|c| c.layers.contains_key(&id));
+    let clip = &clip.clone().naming(there);
     let chosen = tops(l, chosen);
     let after = l
         .masks
@@ -967,5 +989,27 @@ mod tests {
         let q = after(&q, commands);
         assert_eq!(tree(layer(&q)), "20(21 22(23) 24 31) 30");
         assert!(group(&p, AT, layer(&p), &mask_set(&[10]), "G".into()).is_none());
+    }
+
+    /// The layer an effect names is another one, or none, where the effect is pasted.
+    #[test]
+    fn a_pasted_effect_names_no_layer_that_is_not_there() {
+        let p = project();
+        let named = |to| {
+            let mut l = layer(&p).clone();
+            l.effects.push_back(Effect::new(Id(50), "layer_control"));
+            let prop = mish_core::Property::new(Value::Layer(Some(Id(to))));
+            l.props.insert(&Effect::prop(Id(50), "layer"), prop);
+            let clip = copy(&l, &[Item::Effect(Id(50))].into());
+            let (commands, new) = paste(&p, AT, layer(&p), &clip, &BTreeSet::new());
+            let q = after(&p, commands);
+            let Some(Item::Effect(id)) = new.first() else {
+                panic!("an effect");
+            };
+            let prop = layer(&q).props.get(&Effect::prop(*id, "layer"));
+            prop.expect("its layer").value.clone()
+        };
+        assert_eq!(named(AT.layer.0), Value::Layer(Some(AT.layer)));
+        assert_eq!(named(77), Value::Layer(None));
     }
 }

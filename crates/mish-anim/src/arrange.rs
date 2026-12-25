@@ -146,7 +146,7 @@ fn insert(
 }
 
 /// A layer property with every layer it names replaced.
-fn pointing(prop: &Property, to: impl Fn(Id) -> Option<Id>) -> Property {
+pub(crate) fn pointing(prop: &Property, to: impl Fn(Id) -> Option<Id>) -> Property {
     let map = |v: &Value| match v {
         Value::Layer(id) => Value::Layer(id.and_then(&to)),
         other => other.clone(),
