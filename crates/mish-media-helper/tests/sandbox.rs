@@ -185,21 +185,11 @@ fn apart(a: &[u8], b: &[u8]) -> (usize, u8) {
     far.fold((0, 0), |(n, most), d| (n + 1, most.max(d)))
 }
 
-/// A Mac that is a program on another one, as the runners of CI are. The way to the graphics card
-/// of its host stays closed, see ADR 020.
-fn is_virtual_mac() -> bool {
-    let ask = ["-n", "kern.hv_vmm_present"];
-    let out = Command::new("/usr/sbin/sysctl").args(ask).output();
-    cfg!(target_os = "macos") && out.is_ok_and(|o| o.stdout.starts_with(b"1"))
-}
-
-/// The sandbox leaves the way to the graphics card open. Where it does not, on a virtual Mac, the
-/// processor decodes, and its pictures are the ones a free helper gets from it.
-#[test]
-fn it_decodes_with_the_same_device() {
-    if !have_ffmpeg() || !locked_up() {
-        return;
-    }
+/// Three kinds of film through two free helpers and a locked up one: the same device, and the
+/// same pictures to the last bit. On a virtual Mac, as the runners of CI are, the locked one does
+/// without the graphics card whatever it is asked for, and gives what the processor gives the
+/// others.
+fn same_pictures(folder: &str, virtual_mac: bool) {
     let mut movies = vec![("h264.mp4", s(&["-c:v", "libx264", "-pix_fmt", "yuv420p"]))];
     movies.push(("hevc10.mp4", {
         s(&[
@@ -213,19 +203,22 @@ fn it_decodes_with_the_same_device() {
     }));
     movies.push(("prores.mov", s(&["-c:v", "prores_ks", "-profile:v", "2"])));
     for (name, how) in movies {
-        let file = dir("media-sandbox").join(name);
+        let file = dir(folder).join(name);
         let mut a = s(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2"]);
         a.extend(how);
         a.push(file.to_string_lossy().into_owned());
         ffmpeg(&a);
         let mut seen = Vec::new();
         // Two free ones, to know whether this device gives the same pictures every time.
-        let hardware = !is_virtual_mac();
         for free in [true, true, false] {
-            let mut c = MediaClient::with_command(helper(free));
+            let mut cmd = helper(free);
+            if virtual_mac {
+                let hook = "MISH_MEDIA_HELPER_VIRTUAL_MAC";
+                cmd.env.push((hook.into(), "1".into()));
+            }
+            let mut c = MediaClient::with_command(cmd);
             let how = OpenOptions {
-                // The locked one is asked for it all the same.
-                hardware: hardware || !free,
+                hardware: !(free && virtual_mac),
                 ..OpenOptions::default()
             };
             let (h, info) = c.open(&file, how).expect(name);
@@ -235,10 +228,31 @@ fn it_decodes_with_the_same_device() {
         }
         println!("{name}: {:?}", seen[0].0);
         assert_eq!(seen[0].0, seen[2].0, "{name}: another decoder");
+        assert!(
+            !virtual_mac || seen[2].0.is_none(),
+            "{name}: {:?}",
+            seen[2].0
+        );
         for (i, n) in [0, 59, 20].into_iter().enumerate() {
             let [free, again, held] = [0, 1, 2].map(|k: usize| &seen[k].1[i]);
             let (same, other) = (apart(free, again), apart(free, held));
             assert_eq!(other, (0, 0), "{name}, frame {n}; two free ones: {same:?}");
         }
+    }
+}
+
+/// The sandbox leaves the way to the graphics card open.
+#[test]
+fn it_decodes_with_the_same_device() {
+    if have_ffmpeg() && locked_up() {
+        same_pictures("media-sandbox", mish_media::sandbox::is_virtual_mac());
+    }
+}
+
+/// The same on a computer that is taken for a virtual Mac.
+#[test]
+fn on_a_virtual_mac_the_processor_decodes() {
+    if have_ffmpeg() && locked_up() {
+        same_pictures("media-virtual", true);
     }
 }

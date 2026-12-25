@@ -49,6 +49,32 @@ pub fn enter() -> Hold {
     imp::enter()
 }
 
+/// If this Mac is a program on another one. Its video decoder hands the pictures around through
+/// drivers of the host, and with the ones the sandbox leaves open other pictures came out.
+#[cfg(target_os = "macos")]
+pub fn is_virtual_mac() -> bool {
+    let mut there: std::ffi::c_int = 0;
+    let mut size = size_of_val(&there);
+    // SAFETY: the name is NUL-terminated. `there` and `size` live through the call, `size` says
+    // how much may be written to `there`, and nothing is to be set.
+    #[allow(unsafe_code)]
+    let done = unsafe {
+        libc::sysctlbyname(
+            c"kern.hv_vmm_present".as_ptr(),
+            (&raw mut there).cast(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    done == 0 && there != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_virtual_mac() -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::Hold;
@@ -57,8 +83,8 @@ mod imp {
     /// In the language of Seatbelt, the sandbox of macOS. The system decodes video in a process
     /// of its own; this one asks for it by name and gets the pictures in surfaces. A virtual Mac
     /// decodes through drivers of its host instead (AppleVideoToolboxParavirtualization and
-    /// others). They stay closed: with them the pictures came out wrong here, by up to 89 of
-    /// 255, and without them the processor decodes, exactly.
+    /// others). They stay closed, and the helper does without the graphics card there, see
+    /// [`super::is_virtual_mac`].
     const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow file-read* file-map-executable
@@ -438,6 +464,17 @@ pub fn attempt(what: &str, at: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_virtual_mac_is_known() {
+        let ask = ["-n", "kern.hv_vmm_present"];
+        let out = std::process::Command::new("/usr/sbin/sysctl")
+            .args(ask)
+            .output();
+        let said = out.expect("the system answers").stdout;
+        assert_eq!(is_virtual_mac(), said.starts_with(b"1"), "{said:?}");
+    }
 
     #[test]
     fn it_says_what_holds_the_helper() {

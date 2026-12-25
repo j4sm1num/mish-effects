@@ -386,6 +386,14 @@ fn main() -> ExitCode {
     } else {
         sandbox::enter()
     };
+    // Test hook: a helper that takes this Mac for a virtual one.
+    #[cfg(debug_assertions)]
+    let guest = std::env::var_os("MISH_MEDIA_HELPER_VIRTUAL_MAC").is_some();
+    #[cfg(not(debug_assertions))]
+    let guest = false;
+    if hold == Hold::Full && (guest || sandbox::is_virtual_mac()) {
+        hw::do_without();
+    }
     #[cfg(debug_assertions)]
     if let Some(code) = attempt(&hold) {
         return code;

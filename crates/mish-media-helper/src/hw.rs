@@ -10,6 +10,15 @@
 use ff::ffi;
 use ffmpeg_next as ff;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// No decoder gets a device any more.
+static WITHOUT: AtomicBool = AtomicBool::new(false);
+
+/// From now on the processor decodes everything.
+pub fn do_without() {
+    WITHOUT.store(true, Ordering::Relaxed);
+}
 
 /// Device types to try, best first, on this system.
 pub fn candidates() -> &'static [(ffi::AVHWDeviceType, &'static str)] {
@@ -85,6 +94,9 @@ unsafe extern "C" fn get_format(
 /// Attaches a hardware device to a decoder context that is not open yet. Returns the
 /// device name and its pixel format when a device was created.
 pub fn attach(ctx: &mut ff::codec::Context) -> Option<(&'static str, ffi::AVPixelFormat)> {
+    if WITHOUT.load(Ordering::Relaxed) {
+        return None;
+    }
     // SAFETY: the context is valid and not opened yet; we only read its codec id.
     #[allow(unsafe_code)]
     let id = unsafe { (*ctx.as_mut_ptr()).codec_id };
