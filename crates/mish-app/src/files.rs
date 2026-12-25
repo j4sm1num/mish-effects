@@ -336,6 +336,14 @@ pub enum Done {
     /// Files that were missing, where they are now, and how many were missing.
     Relinked(Vec<relink::Found>, usize),
     Collected(Result<CollectReport, NotCollected>),
+    Baked(Box<Baked>),
+}
+
+/// Keyframes in the place of expressions, or why there are none.
+pub struct Baked {
+    /// The project they were worked out from.
+    pub project: mish_core::Project,
+    pub made: Result<Vec<mish_core::Command>, Vec<String>>,
 }
 
 /// Why a project was not collected.
@@ -396,7 +404,7 @@ impl Jobs {
         self.running > 0
     }
 
-    fn spawn(&mut self, work: impl FnOnce() -> Done + Send + 'static) {
+    pub fn spawn(&mut self, work: impl FnOnce() -> Done + Send + 'static) {
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         self.running += 1;

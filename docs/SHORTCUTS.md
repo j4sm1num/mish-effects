@@ -141,6 +141,7 @@ fails when it is out of date.
 | Rove in Time |  |  |
 | Separate X and Y Position |  |  |
 | Orient Along Path |  |  |
+| Bake Expressions to Keyframes |  |  |
 | Previous Keyframe | `⌘←` | `Ctrl+←` |
 | Next Keyframe | `⌘→` | `Ctrl+→` |
 | Move Keyframes a Frame Earlier | `⌥←` | `Alt+←` |

@@ -63,6 +63,7 @@ action-key-path-auto = Smooth on the Path
 action-key-roving = Rove in Time
 action-separate-position = Separate X and Y Position
 action-auto-orient = Orient Along Path
+action-bake-expressions = Bake Expressions to Keyframes
 action-prev-key = Previous Keyframe
 action-next-key = Next Keyframe
 action-keys-earlier = Move Keyframes a Frame Earlier

@@ -168,6 +168,7 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::KeyRoving));
                     clicked = clicked.or(self.menu_item(ui, Action::SeparatePosition));
                     clicked = clicked.or(self.menu_item(ui, Action::AutoOrient));
+                    clicked = clicked.or(self.menu_item(ui, Action::BakeExpressions));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::PrevKey));
                     clicked = clicked.or(self.menu_item(ui, Action::NextKey));

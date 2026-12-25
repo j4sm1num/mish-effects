@@ -4,148 +4,14 @@
 use mish_core::drawing::Mask;
 use mish_core::effect::Effect;
 use mish_core::layer::{AutoOrient, LayerKind, Marker, Stretch, props};
-use mish_core::project::CompSettings;
 use mish_core::property::path;
-use mish_core::time::FLICKS_PER_SECOND;
 use mish_core::value::BezierPath;
-use mish_core::{
-    Command, Doc, Expression, FrameRate, Id, Keyframe, Layer, LayerRef, Project, PropGroup,
-    Property, Time, Value,
-};
-use mish_expr::{Evaluator, Host, Problem};
+use mish_core::{Command, Doc, Id, LayerRef, PropGroup, Property, Time, Value};
+use mish_expr::engine::TIME_LIMIT;
 use std::time::{Duration, Instant};
 
-const S: i64 = FLICKS_PER_SECOND;
-const OPACITY: [&str; 2] = [props::TRANSFORM, props::OPACITY];
-const POSITION: [&str; 2] = [props::TRANSFORM, props::POSITION];
-
-struct World {
-    doc: Doc,
-    comp: Id,
-}
-
-fn secs(t: f64) -> Time {
-    Time((t * S as f64).round() as i64)
-}
-
-fn host() -> Host {
-    Host {
-        params: Some(|kind| match kind {
-            "drop_shadow" => vec!["color", "opacity", "distance"],
-            _ => Vec::new(),
-        }),
-        rect: Some(|_, layer, _| {
-            matches!(layer.kind, LayerKind::Solid { .. }).then_some([1.0, 2.0, 30.0, 40.0])
-        }),
-    }
-}
-
-impl World {
-    fn new() -> World {
-        let mut doc = Doc::new(Project::new());
-        let comp = World::comp(&mut doc, "Main");
-        World { doc, comp }
-    }
-
-    fn comp(doc: &mut Doc, name: &str) -> Id {
-        let id = doc.project().peek_id();
-        let rate = FrameRate::new(25, 1).expect("rate");
-        doc.apply(Command::AddComp {
-            id,
-            name: name.into(),
-            parent: None,
-            settings: CompSettings {
-                width: 400,
-                height: 300,
-                pixel_aspect: [1, 1],
-                frame_rate: rate,
-                duration: secs(10.0),
-                start_time: Time::ZERO,
-                background: [0.0; 3],
-                motion_blur: Default::default(),
-            },
-        })
-        .expect("comp");
-        id
-    }
-
-    /// Below the others.
-    fn layer(&mut self, name: &str, kind: LayerKind, at: [f64; 2]) -> LayerRef {
-        let id = self.doc.project().peek_id();
-        let mut l = Layer::new(name, kind, Time::ZERO, secs(10.0));
-        let p = path(&POSITION);
-        l.props.get_mut(&p).expect("position").value = Value::Vec3([at[0], at[1], 0.0]);
-        let index = self
-            .doc
-            .project()
-            .comp(self.comp)
-            .expect("comp")
-            .order
-            .len();
-        self.run(Command::AddLayer {
-            comp: self.comp,
-            id,
-            index,
-            layer: Box::new(l),
-        });
-        LayerRef {
-            comp: self.comp,
-            layer: id,
-        }
-    }
-
-    fn solid(&mut self, name: &str, at: [f64; 2]) -> LayerRef {
-        let kind = LayerKind::Solid {
-            color: [1.0; 4],
-            width: 100,
-            height: 50,
-        };
-        self.layer(name, kind, at)
-    }
-
-    fn run(&mut self, c: Command) {
-        self.doc.apply(c).expect("applies");
-    }
-
-    fn write(&mut self, at: LayerRef, p: &[&str], text: &str) {
-        self.run(Command::SetExpression {
-            at,
-            path: path(p),
-            expression: Some(Expression::new(text)),
-        });
-    }
-
-    fn keys(&mut self, at: LayerRef, p: &[&str], keys: &[(f64, Value)]) {
-        for (t, v) in keys {
-            self.run(Command::SetKey {
-                at,
-                path: path(p),
-                key: Keyframe::linear(secs(*t), v.clone(), 1),
-            });
-        }
-    }
-
-    fn ask<R: Send + 'static>(
-        &self,
-        f: impl Fn(&Project, &mut Evaluator) -> R + Clone + Send + 'static,
-    ) -> R {
-        mish_expr::with(self.doc.project(), host(), f).expect("there are expressions")
-    }
-
-    fn at(&self, at: LayerRef, p: &[&str], t: f64) -> Value {
-        let p = path(p);
-        self.ask(move |_, e| e.value(at.comp, at.layer, &p, secs(t)).expect("value"))
-    }
-
-    fn problems(&self) -> Vec<Problem> {
-        self.ask(|_, e| e.problems())
-    }
-}
-
-fn round(v: Value) -> Vec<f64> {
-    let c = v.components();
-    c.iter().map(|v| (v * 1e4).round() / 1e4 + 0.0).collect()
-}
+mod world;
+use world::*;
 
 /// A layer with neighbours to ask, and every expression on its opacity.
 fn scene() -> (World, LayerRef) {
@@ -490,8 +356,19 @@ fn stopped(all: &[&str]) {
         let problems = w.problems();
         assert_eq!(problems.len(), 1, "{text}");
         // Some fail by themselves within their time, more or less quickly, and may run again.
+        // The first time that is too late is forgiven, but not a second one.
         let stopped = problems[0].message.starts_with("stopped");
-        assert!(stopped || took < Duration::from_secs(1), "{text}: {took:?}");
+        if !stopped {
+            let mut late = 0;
+            for _ in 0..4 {
+                good = w.solid("Another", [0.0; 2]);
+                w.write(good, &OPACITY, "time * 10");
+                let start = Instant::now();
+                w.at(me, &OPACITY, 2.5);
+                late += usize::from(start.elapsed() > TIME_LIMIT + Duration::from_millis(100));
+            }
+            assert!(late <= 1, "{text}: late {late} times more, {took:?}");
+        }
         let start = Instant::now();
         for t in 0..50 {
             w.at(me, &OPACITY, 3.0 + f64::from(t) * 0.04);
@@ -813,12 +690,22 @@ fn time_of_a_thousand() {
             w.ask(move |p, e| e.comp(id, p.comp(id).expect("comp"), secs(f64::from(f) * 0.04)));
             took.push(start.elapsed().as_secs_f64() * 1e3);
         }
+        // The same without the fast path, right after it: the computer is as busy.
+        w.ask(|_, e| e.set_fast(false));
+        let mut slow = Vec::new();
+        for f in 0..50 {
+            let start = Instant::now();
+            w.ask(move |p, e| e.comp(id, p.comp(id).expect("comp"), secs(f64::from(f) * 0.04)));
+            slow.push(start.elapsed().as_secs_f64() * 1e3);
+        }
+        w.ask(|_, e| e.set_fast(true));
+        slow.sort_by(f64::total_cmp);
         assert_eq!(w.problems(), []);
         let first = took.remove(0);
         took.sort_by(f64::total_cmp);
         println!(
-            "{what}: median {:.2} ms, p99 {:.2} ms, first {first:.1} ms",
-            took[49], took[97]
+            "{what}: median {:.2} ms, p99 {:.2} ms, first {first:.1} ms; by the engine {:.2} ms",
+            took[49], took[97], slow[25]
         );
     }
 }
@@ -881,6 +768,407 @@ fn arithmetic_is_that_of_javascript() {
         assert_eq!(w.problems(), [], "{text}");
         assert!(i < 0.0, "{}", part[i.max(0.0) as usize]);
     }
+}
+
+/// A value to the last bit, and what is said of it.
+type Told = (Vec<u64>, Vec<(String, Option<(usize, usize)>)>);
+
+/// The property at some times, by the fast path or without it, and how many values the fast
+/// path gave.
+fn told(w: &World, at: LayerRef, p: &[&str], fast: bool) -> (Vec<Told>, usize) {
+    let p = path(p);
+    w.ask(move |_, e| {
+        e.set_fast(fast);
+        let before = e.fast_count();
+        let all = [-1.0, 0.0, 0.37, 1.5, 2.04, 7.9].map(|t| {
+            let v = e.value(at.comp, at.layer, &p, secs(t)).expect("value");
+            let bits = v.components().iter().map(|v| v.to_bits()).collect();
+            let problems = e.problems().into_iter();
+            (bits, problems.map(|p| (p.message, p.place)).collect())
+        });
+        let count = e.fast_count() - before;
+        e.set_fast(true);
+        (all.to_vec(), count)
+    })
+}
+
+/// Something of everything a common expression asks for.
+fn busy_scene() -> (World, LayerRef) {
+    let (mut w, me) = scene();
+    let other = w.solid("Other", [30.0, 40.0]);
+    let v3 = |x, y| Value::Vec3([x, y, 0.0]);
+    w.keys(
+        other,
+        &POSITION,
+        &[(0.0, v3(0.0, 0.0)), (2.0, v3(100.0, -50.0))],
+    );
+    let moving = w.solid("Moving", [5.0, 6.0]);
+    w.write(
+        moving,
+        &POSITION,
+        "[Math.sin(time * 3) * 20, wiggle(3, 5)[1]]",
+    );
+    w.write(moving, &OPACITY, "thisComp.layer('Other').position[0] / 2");
+    let slow = w.solid("Slow", [7.0, 8.0]);
+    w.write(
+        slow,
+        &OPACITY,
+        "[1, 2, 3].map(v => v * time).reduce((a, b) => a + b)",
+    );
+    // One that turns where it goes, and one with a position in three parts.
+    let along = w.solid("Path", [1.0, 2.0]);
+    w.run(Command::SetAutoOrient {
+        at: along,
+        mode: AutoOrient::AlongPath,
+    });
+    w.write(along, &POSITION, "[time * 30, time * time * 9]");
+    let apart = w.solid("Apart", [1.0, 2.0]);
+    let part = |v| Property::new(Value::Scalar(v));
+    w.run(Command::SetPositionSeparated {
+        at: apart,
+        separated: true,
+        position: vec![part(3.0), part(4.0), part(0.0)],
+    });
+    w.write(apart, &[props::TRANSFORM, props::POSITION_X], "time * 7");
+    for (t, v) in [(0.5, 10.0), (1.0, 30.0), (1.5, 20.0)] {
+        w.keys(me, &OPACITY, &[(t, Value::Scalar(v))]);
+    }
+    (w, me)
+}
+
+#[test]
+fn common_forms_need_no_engine() {
+    let (mut w, me) = busy_scene();
+    for text in [
+        "wiggle(2, 30)",
+        "wiggle(2, 30, 3, 0.4, time / 2)",
+        "time * 10",
+        "value + Math.sin(time * Math.PI * 2) * 5;",
+        "loopOut()",
+        "loopOut('pingpong', 1) + loopIn(\"offset\")",
+        "loopOutDuration('cycle', 0.5)",
+        "linear(time, 0, 3, 100, 0)",
+        "ease(time, 0, 3, thisComp.width, 0) / 4",
+        "easeIn(time, 0, 100) + easeOut(time, 1, 2, 0, 1)",
+        "clamp(time * 50, 10, 90)",
+        "var amp = 20, freq = 2;\nvar w = 2 * Math.PI * freq;\namp * Math.cos(w * time) / Math.exp(3 * time)",
+        "freq = 3; amp = 40; // how much\nwiggle(freq, amp)",
+        "if (time > 1) { 50 } else { 20 }",
+        "if (index % 2 == 0) 5; else if (time < 1) { let x = 7; x * 2 } else value",
+        "thisComp.layer('Other').transform.position[1] + 60",
+        "thisComp.layer(index + 1).position.valueAtTime(time - 0.2)[0]",
+        "thisComp.layer(thisLayer, 1).opacity",
+        "comp('Main').layer('Moving').position[0]",
+        "thisComp.layer('Moving').opacity.value",
+        "length(thisComp.layer('Other').position, position)",
+        "seedRandom(5, true); random(10, 40)",
+        "seedRandom(index); random() * 9 + Math.random()",
+        "posterizeTime(4); wiggle(2, 10) + time",
+        "time > inPoint && time < outPoint ? 80 : 10",
+        "Math.round(time) % 2 === 0 ? 100 : 0",
+        "(time > 1) * 100",
+        "100 - (time - startTime) / thisComp.duration * 100",
+        "Math.max(0, 100 - Math.abs(time - 1) * 100)",
+        "noise(time) * 50 + noise([time, 2])",
+        "a = [1, 2] + [3, 4, 5]; a[2] * a[1]",
+        "timeStep = thisComp.frameDuration; valueAtTime(time - timeStep)",
+        "degreesToRadians(time) + radiansToDegrees(2)",
+        "normalize(position)[0] + mul(2, 3) - div(1, 4)",
+        "thisProperty.valueAtTime(0) + numKeys",
+        "value",
+        "7",
+        "toComp([10, 5])[0]",
+        "toComp(anchorPoint, 1.5)[1] + thisComp.layer('Moving').toComp([0, 0, 0])[2]",
+        "fromComp(thisComp.layer('Other').position)[0]",
+        "thisComp.layer('Path').toWorld([10, 0])[1]",
+        "thisComp.layer('Apart').toComp([1, 1])[0]",
+    ] {
+        w.write(me, &OPACITY, text);
+        let (ours, count) = told(&w, me, &OPACITY, true);
+        assert!(count > 0, "{text}");
+        let (engine, none) = told(&w, me, &OPACITY, false);
+        assert_eq!(none, 0);
+        assert_eq!(ours, engine, "{text}");
+        assert!(ours.iter().all(|t| t.1.is_empty()), "{text}: {ours:?}");
+    }
+    for text in [
+        "wiggle(2, 30)",
+        "wiggle(5, [10, 0])",
+        "value + [Math.sin(time * 3 + index) * 20, 0]",
+        "[value[0], value[1] + 10 * time]",
+        "thisComp.layer('Other').position + [index * 3, 0]",
+        "thisComp.layer('Other').position.wiggle(1, 5)",
+        "s = 3 * time; [s, -s]",
+        "linear(time, 1, 2, [0, 0], position)",
+        "[thisComp.width / 2, thisComp.height / 2]",
+        "random([5, 5], [10, 20])",
+        "-value * 2 % 7",
+    ] {
+        w.write(me, &POSITION, text);
+        let (ours, count) = told(&w, me, &POSITION, true);
+        assert!(count > 0, "{text}");
+        assert_eq!(ours, told(&w, me, &POSITION, false).0, "{text}");
+    }
+}
+
+/// The layers of the last frame are used again for the next one, and nothing of it is left.
+#[test]
+fn frames_do_not_see_each_other() {
+    let (mut w, me) = busy_scene();
+    w.write(me, &OPACITY, "time * 10");
+    w.run(Command::SetTiming {
+        at: me,
+        in_point: secs(1.0),
+        out_point: secs(3.0),
+        start_time: Time::ZERO,
+        stretch: Stretch { num: 1, den: 1 },
+    });
+    let project = w.doc.project();
+    let frame = |t: f64| {
+        let at = me.comp;
+        mish_expr::with(project, host(), move |p, e| {
+            e.comp(at, p.comp(at).expect("comp"), secs(t))
+        })
+        .expect("expressions")
+    };
+    let mut held = Vec::new();
+    for t in [2.0, 0.5, 2.5, 2.5, 11.0, 0.0, 1.0, 9.0, 1.7, -1.0, 2.9] {
+        let now = frame(t);
+        // Another thread has made none before.
+        let fresh = std::thread::scope(|s| s.spawn(|| frame(t)).join().expect("made"));
+        assert_eq!(now, fresh, "{t}");
+        // Every other one is still in use while the next is made.
+        if held.len() % 2 == 0 {
+            held.push((t, now, fresh));
+        } else {
+            held.push((t, None, None));
+        }
+    }
+    for (t, now, fresh) in held {
+        assert_eq!(now, fresh, "{t}");
+    }
+}
+
+#[test]
+fn expressions_become_keys() {
+    let (mut w, me) = busy_scene();
+    let backwards = w.solid("Backwards", [0.0; 2]);
+    w.run(Command::SetTiming {
+        at: backwards,
+        in_point: secs(0.0),
+        out_point: secs(4.0),
+        start_time: secs(4.0),
+        stretch: Stretch::REVERSED,
+    });
+    let steps = "time < 2 ? 5 : time < 4 ? 80 : 20";
+    for (at, p, text) in [
+        (me, POSITION, "wiggle(2, 30)"),
+        (me, OPACITY, steps),
+        (backwards, POSITION, "[time * 10, wiggle(1, 5)[1]]"),
+        (backwards, OPACITY, "[1, 2, 3].reduce((a, b) => a + b)"),
+    ] {
+        w.write(at, &p, text);
+    }
+    let all: Vec<_> = [me, backwards]
+        .iter()
+        .flat_map(|l| mish_expr::with_expressions(w.doc.project(), l.comp, l.layer))
+        .collect();
+    assert_eq!(all.len(), 4);
+    let frames = |w: &World| -> Vec<Vec<f64>> {
+        let mut out = Vec::new();
+        for f in 0..250 {
+            for at in [me, backwards] {
+                for p in [POSITION, OPACITY] {
+                    let layer = &w.doc.project().comp(at.comp).expect("comp").layers[&at.layer];
+                    let prop = layer.props.get(&path(&p)).expect("there");
+                    let t = secs(f64::from(f) * 0.04);
+                    out.push(round(if prop.live_expression().is_some() {
+                        w.at(at, &p, f64::from(f) * 0.04)
+                    } else {
+                        mish_anim::value_at(prop, mish_anim::time::layer_time(layer, t))
+                    }));
+                }
+            }
+        }
+        out
+    };
+    let before = frames(&w);
+    let commands = mish_expr::bake(w.doc.project(), host(), &all).expect("bakes");
+    w.run(Command::Batch {
+        label: "cmd-bake".into(),
+        commands,
+    });
+    assert_eq!(frames(&w), before);
+    let prop = |at: LayerRef, p: [&str; 2]| {
+        let layer = &w.doc.project().comp(at.comp).expect("comp").layers[&at.layer];
+        layer.props.get(&path(&p)).expect("there").clone()
+    };
+    assert_eq!(prop(me, POSITION).keys.len(), 250);
+    // What stays the same needs no keys but those at its ends.
+    assert_eq!(prop(me, OPACITY).keys.len(), 4);
+    assert!(!prop(backwards, OPACITY).is_animated());
+    let kept = prop(me, OPACITY).expression.expect("kept");
+    assert_eq!((kept.text.as_str(), kept.enabled), (steps, false));
+    assert!(mish_expr::with_expressions(w.doc.project(), me.comp, me.layer).is_empty());
+}
+
+#[test]
+fn what_fails_at_a_frame_is_not_baked() {
+    let (mut w, me) = scene();
+    w.write(me, &OPACITY, "time > 5 ? nothing : 1");
+    let all = mish_expr::with_expressions(w.doc.project(), me.comp, me.layer);
+    let wrong = mish_expr::bake(w.doc.project(), host(), &all).expect_err("fails");
+    assert_eq!(wrong.len(), 1);
+    assert!(wrong[0].contains("nothing is not defined"), "{wrong:?}");
+    // Nobody waits for one that never ends at every frame.
+    w.write(me, &OPACITY, "while (1);");
+    let start = Instant::now();
+    let wrong = mish_expr::bake(w.doc.project(), host(), &all).expect_err("fails");
+    assert!(wrong[0].contains("500 ms"), "{wrong:?}");
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+/// Whether an expression goes by the fast path or by the engine, it gives the same value to
+/// the last bit, and the same mistakes.
+#[test]
+fn both_ways_give_the_same() {
+    const WORDS: &[&str] = &[
+        "time",
+        "value",
+        "index",
+        "value[0]",
+        "position",
+        "opacity",
+        "scale[1]",
+        "width",
+        "inPoint",
+        "a",
+        "b",
+        "c",
+        "0",
+        "1",
+        "2.5",
+        "-3",
+        "1e3",
+        "true",
+        "Math.PI",
+        "thisComp.width",
+        "thisComp.layer('Other').position",
+        "thisComp.layer('Moving').opacity",
+        "thisComp.layer('Slow').opacity",
+        "thisComp.layer('Moving').position[1]",
+        "transform.rotation",
+        "effect('Drop Shadow')('distance')",
+        "random()",
+        "numKeys",
+    ];
+    // These are seldom right anywhere.
+    const ODD: &[&str] = &[
+        "010",
+        "0x10",
+        "'cycle'",
+        "'Other'",
+        "thisProperty",
+        "thisLayer",
+        "nothing",
+        "this",
+        "null",
+    ];
+    fn part(r: &mut Rng, depth: usize) -> String {
+        if depth == 0 {
+            let all = if r.below(25) == 0 { ODD } else { WORDS };
+            return r.pick(all).into();
+        }
+        let [x, y, z] = [0, 1, 2].map(|_| {
+            let d = r.below(depth);
+            part(r, d)
+        });
+        match r.below(16) {
+            0 => format!("({x})"),
+            1 => format!("{}({x})", r.pick(&["-", "+", "!"])),
+            2 => format!("({x} ? {y} : {z})"),
+            3 => format!("[{x}, {y}]"),
+            4 => format!("({x})[{}]", r.pick(&["0", "1", "2", "a", "0.5"])),
+            5 => {
+                let one = [
+                    "sin", "cos", "abs", "floor", "ceil", "round", "sqrt", "trunc",
+                ];
+                format!("Math.{}({x})", r.pick(&one))
+            }
+            6 => {
+                let two = ["min", "max", "pow", "atan2"];
+                format!("Math.{}({x}, {y})", r.pick(&two))
+            }
+            7 => {
+                let f = r.pick(&["linear", "ease", "easeIn", "easeOut", "clamp"]);
+                let lo = r.pick(&["0", "1", "-2"]);
+                match r.below(3) {
+                    0 => format!("{f}({x}, {lo}, 2, {y}, {z})"),
+                    _ => format!("{f}({x}, {y}, {z})"),
+                }
+            }
+            8 => format!("wiggle({x}, {y})"),
+            9 => format!("valueAtTime({x})"),
+            10 => {
+                let f = ["length", "normalize", "noise", "random", "degreesToRadians"];
+                format!("{}({x})", r.pick(&f))
+            }
+            11 => format!("random({x}, {y})"),
+            12 => {
+                let l = r.pick(&["", "thisComp.layer('Path').", "thisComp.layer('Moving')."]);
+                let f = r.pick(&["toComp", "fromComp", "toWorld"]);
+                format!("{l}{f}([{x}, {y}])[{}]", r.below(2))
+            }
+            _ => {
+                let sign = r.pick(&[
+                    "+", "-", "*", "/", "%", "+", "-", "*", "<", ">=", "==", "!==", "&&", "||",
+                    "**",
+                ]);
+                format!("({x} {sign} {y})")
+            }
+        }
+    }
+    fn text(r: &mut Rng) -> String {
+        let mut out = String::from(r.pick(&["", "a = 2; b = time; c = [1, 2]\n"]));
+        for _ in 0..r.below(3) {
+            let (d, name) = (r.below(3), r.pick(&["a", "b", "c", "width", "time"]));
+            let x = part(r, d);
+            out += &match r.below(10) {
+                0 => format!("{} {name} = {x}; ", r.pick(&["var", "let", "const"])),
+                1..=4 => format!("{name} = {x}\n"),
+                5 => format!("{name} {} {x}; ", r.pick(&["+=", "-=", "*=", "/="])),
+                6 => format!("if ({x}) {{ {name} = 2; }} "),
+                7 => format!("if ({x}) {name} = 1; else {{ let c = 5; c }} "),
+                8 => format!("posterizeTime({}); ", r.pick(&["3", "0", "a"])),
+                _ => format!("seedRandom({x}, {}); ", r.pick(&["true", "false"])),
+            };
+        }
+        let d = 1 + r.below(3);
+        out + &part(r, d)
+    }
+    let count: usize = std::thread::scope(|s| {
+        let all: Vec<_> = (0..4)
+            .map(|seed| {
+                s.spawn(move || {
+                    let (mut w, me) = busy_scene();
+                    let mut r = Rng(seed + 100);
+                    let mut quick = 0;
+                    for _ in 0..2500 {
+                        let text = text(&mut r);
+                        let p: &[&str] = if r.below(2) == 0 { &OPACITY } else { &POSITION };
+                        w.write(me, p, &text);
+                        let (ours, count) = told(&w, me, p, true);
+                        assert_eq!(ours, told(&w, me, p, false).0, "{text}");
+                        quick += usize::from(count > 0 && ours.iter().all(|t| t.1.is_empty()));
+                    }
+                    quick
+                })
+            })
+            .collect();
+        all.into_iter().map(|t| t.join().expect("the same")).sum()
+    });
+    // Else nothing was compared.
+    assert!(count > 1000, "{count}");
 }
 
 #[test]
@@ -982,4 +1270,21 @@ fn nonsense_does_no_harm() {
             });
         }
     });
+}
+
+#[test]
+fn a_value_given_up_is_told() {
+    // Each of them is stopped in a try of its own, more often than anything is tried.
+    let (mut w, me) = scene();
+    let mut text = String::new();
+    for i in 0..6 {
+        let name = format!("Slow {i}");
+        let slow = w.solid(&name, [0.0; 2]);
+        w.write(slow, &OPACITY, &format!("while (true) {{ {i}; }}"));
+        text += &format!("try {{ thisComp.layer(\"{name}\").opacity + 0 }} catch (e) {{}}\n");
+    }
+    w.write(me, &OPACITY, &(text + "7"));
+    let own = w.at(me, &OPACITY, 0.0);
+    let told = w.problems().iter().any(|p| p.layer == me.layer);
+    assert!(told, "{own:?}, {:?}", w.problems());
 }

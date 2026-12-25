@@ -6,22 +6,27 @@
 //! know nothing of expressions.
 #![forbid(unsafe_code)]
 
+mod bake;
 pub mod engine;
+mod fast;
 pub mod motion;
 pub mod rewrite;
 
+pub use bake::{bake, with_expressions};
 pub use engine::{Evaluator, Host, Problem};
 
+use imbl::OrdMap;
 use mish_anim::time::{is_active, layer_time};
 use mish_anim::transform::{IDENTITY, Mat4, mul, transform_at};
 use mish_core::layer::{AutoOrient, props};
 use mish_core::property::PropNode;
-use mish_core::{Comp, Id, Keyframe, Layer, Project, PropGroup, Property, Time};
+use mish_core::{Comp, Id, Keyframe, Layer, Project, PropGroup, Time, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use engine::Pulse;
 
@@ -84,10 +89,13 @@ struct Worker {
 /// Threads that were given up and still run.
 static LOST: AtomicUsize = AtomicUsize::new(0);
 const MAX_LOST: usize = 16;
-/// How often to look whether the thread still gets on, and how many times it may be found at
-/// the same value. In a row, so that a computer that was asleep does not count.
+/// How often to look whether the thread still gets on, and how long it may be found at the
+/// same value.
 const LOOK: Duration = Duration::from_millis(100);
-const PATIENCE: usize = 12;
+const PATIENCE: Duration = Duration::from_millis(1200);
+/// What counts between two looks at most, for the computer may have been asleep. On a busy one
+/// they are further apart than they should be, and that does count.
+const MOST: Duration = Duration::from_millis(400);
 
 impl Worker {
     fn start(host: Host) -> Option<Worker> {
@@ -183,7 +191,7 @@ fn ask<R: Send + 'static>(
     if w.jobs.send(job).is_err() {
         return Answer::Gone;
     }
-    let (mut at, mut same) = (None, 0);
+    let (mut at, mut same, mut last) = (None, Duration::ZERO, Instant::now());
     loop {
         match answer.recv_timeout(LOOK) {
             Ok(r) => return Answer::Here(r),
@@ -191,10 +199,12 @@ fn ask<R: Send + 'static>(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         let now = w.pulse.busy();
+        let passed = last.elapsed().min(MOST);
+        last = Instant::now();
         same = if now.is_some() && now == at {
-            same + 1
+            same + passed
         } else {
-            0
+            Duration::ZERO
         };
         at = now;
         if same < PATIENCE {
@@ -225,83 +235,146 @@ pub fn any(project: &Project) -> bool {
     KNOWN.with(|k| k.borrow_mut().follow(project))
 }
 
+/// The layers of a composition with plain values, as they were for the last frame.
+pub(crate) struct Filled {
+    from: OrdMap<Id, Layer>,
+    layers: OrdMap<Id, Layer>,
+    /// Those with values, in order.
+    changed: Vec<Id>,
+}
+
+/// Compositions whose layers are kept.
+const MAX_FILLED: usize = 64;
+
+/// What an expression gave.
+struct Out {
+    path: Rc<[String]>,
+    value: Value,
+    /// Its keys, where it matters how it moves.
+    around: Vec<(Time, Value)>,
+}
+
+/// Puts plain values in the place of expressions.
+fn put(layer: &mut Layer, all: Vec<Out>) {
+    for o in all {
+        let Some(p) = layer.props.get_mut(&o.path) else {
+            continue;
+        };
+        p.value = o.value;
+        p.keys = Default::default();
+        p.expression = None;
+        let dims = mish_core::property::temporal_dims(p.kind, p.spatial);
+        for (t, v) in o.around {
+            p.set_key(Keyframe::linear(t, v, dims));
+        }
+    }
+}
+
 fn is_transform(path: &[String]) -> bool {
     path.first().is_some_and(|p| p == props::TRANSFORM)
 }
 
 impl Evaluator {
-    /// The layer at composition time `t`, with plain values in the place of the expressions
-    /// `wanted`. `None` if it has none of them.
-    fn plain(
+    /// What the expressions `wanted` of a layer give at composition time `t`.
+    fn worked_out(
         &mut self,
         (comp, id): (Id, Id),
         layer: &Layer,
         t: Time,
         wanted: fn(&[String]) -> bool,
-    ) -> Option<Layer> {
-        if !any_live(&layer.props) {
-            return None;
-        }
-        let mut paths = Vec::new();
-        live(&layer.props, &mut Vec::new(), &mut paths);
-        let mut out = None;
-        for path in paths.into_iter().filter(|p| wanted(p)) {
-            let Some(old) = layer.props.get(&path) else {
+    ) -> Vec<Out> {
+        let lives = self.lives(comp, id, &layer.props, |props| {
+            let mut paths = Vec::new();
+            live(props, &mut Vec::new(), &mut paths);
+            paths
+        });
+        let mut out = Vec::with_capacity(lives.len());
+        for (h, path) in lives.iter().filter(|l| wanted(&l.1)) {
+            let Some(value) = self.value_in(*h, t) else {
                 continue;
-            };
-            let Some(v) = self.value(comp, id, &path, t) else {
-                continue;
-            };
-            let mut prop = Property {
-                value: v,
-                keys: Default::default(),
-                expression: None,
-                ..old.clone()
             };
             let place = path.last().is_some_and(|n| n.starts_with(props::POSITION));
-            if layer.auto_orient == AutoOrient::AlongPath && is_transform(&path) && place {
-                self.moving(&mut prop, (comp, id), &path, layer, t);
+            let mut around = Vec::new();
+            if layer.auto_orient == AutoOrient::AlongPath && is_transform(path) && place {
+                // Which way a position goes can only be seen a little before and after.
+                let step = mish_core::time::FLICKS_PER_SECOND / 1000;
+                around.push((layer_time(layer, t), value.clone()));
+                for by in [-step, step] {
+                    let t = Time(t.0.saturating_add(by));
+                    around.extend(self.value_in(*h, t).map(|v| (layer_time(layer, t), v)));
+                }
             }
-            let out: &mut Layer = out.get_or_insert_with(|| layer.clone());
-            if let Some(p) = out.props.get_mut(&path) {
-                *p = prop;
-            }
+            out.push(Out {
+                path: path.clone(),
+                value,
+                around,
+            });
         }
         out
     }
 
-    /// Which way a position goes can only be seen a little before and after.
-    fn moving(
+    /// The layer at composition time `t`, with plain values in the place of the expressions
+    /// `wanted`. `None` if it has none of them.
+    fn plain(
         &mut self,
-        prop: &mut Property,
-        (comp, id): (Id, Id),
-        path: &[String],
+        at: (Id, Id),
         layer: &Layer,
         t: Time,
-    ) {
-        let step = mish_core::time::FLICKS_PER_SECOND / 1000;
-        let dims = mish_core::property::temporal_dims(prop.kind, prop.spatial);
-        let mut all = vec![(t, prop.value.clone())];
-        for by in [-step, step] {
-            let t = Time(t.0.saturating_add(by));
-            all.extend(self.value(comp, id, path, t).map(|v| (t, v)));
+        wanted: fn(&[String]) -> bool,
+    ) -> Option<Layer> {
+        let all = self.worked_out(at, layer, t, wanted);
+        if all.is_empty() {
+            return None;
         }
-        for (t, v) in all {
-            prop.set_key(Keyframe::linear(layer_time(layer, t), v, dims));
-        }
+        let mut out = layer.clone();
+        put(&mut out, all);
+        Some(out)
     }
 
     /// The composition at a time of its own, with plain values in its layers that are there
     /// at that time. `None` if there is nothing to put in.
     pub fn comp(&mut self, id: Id, comp: &Comp, t: Time) -> Option<Comp> {
-        let mut out = None;
+        // The layers of the last frame are written over: once that frame is planned nobody
+        // else has them, and nothing is copied. Most of the time went there.
+        let last = self.filled.remove(&id);
+        let last = last.filter(|f| f.from.ptr_eq(&comp.layers));
+        let mut now = last.unwrap_or_else(|| Filled {
+            from: comp.layers.clone(),
+            layers: comp.layers.clone(),
+            changed: Vec::new(),
+        });
+        let before = std::mem::take(&mut now.changed);
         for (layer, l) in comp.layers.iter().filter(|(_, l)| is_active(l, t)) {
-            if let Some(now) = self.plain((id, *layer), l, t, |_| true) {
-                let out: &mut Comp = out.get_or_insert_with(|| comp.clone());
-                out.layers.insert(*layer, now);
+            let all = self.worked_out((id, *layer), l, t, |_| true);
+            if all.is_empty() {
+                continue;
+            }
+            if let Some(l) = now.layers.get_mut(layer) {
+                put(l, all);
+            }
+            now.changed.push(*layer);
+        }
+        // Those that are not there at this time are as they were written. Both lists are in
+        // the order of the layers.
+        for gone in before {
+            if now.changed.binary_search(&gone).is_err()
+                && let Some(l) = comp.layers.get(&gone)
+            {
+                now.layers.insert(gone, l.clone());
             }
         }
-        out
+        if now.changed.is_empty() {
+            return None;
+        }
+        let out = Comp {
+            layers: now.layers.clone(),
+            ..comp.clone()
+        };
+        if self.filled.len() >= MAX_FILLED {
+            self.filled.clear();
+        }
+        self.filled.insert(id, now);
+        Some(out)
     }
 
     /// A layer with plain values.
