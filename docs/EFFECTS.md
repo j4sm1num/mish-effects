@@ -7,6 +7,68 @@ Values outside the range count as its nearest end. All parameters can be animate
 
 <!-- effects:begin -->
 
+## Blur & Sharpen
+
+### Directional Blur (Направленное размытие)
+
+In projects: `directional_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Direction | `direction` | any angle | 90° |
+| Length | `length` | 0 to 2000 px | 40 px |
+
+### Gaussian Blur (Размытие по Гауссу)
+
+In projects: `gaussian_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Radius | `radius` | 0 to 2000 px | 20 px |
+| Directions | `directions` | Both, Horizontal, Vertical | Both |
+| Keep Outline | `keep_shape` | on, off | off |
+
+### Lens Blur (Размытие объектива)
+
+In projects: `lens_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Radius | `radius` | 0 to 500 px | 20 px |
+| Iris Shape | `shape` | Circle, 3 Blades, 4 Blades, 5 Blades, 6 Blades, 7 Blades, 8 Blades | Circle |
+| Rotation | `rotation` | any angle | 0° |
+| Roundness | `roundness` | 0 to 100 % | 0 % |
+| Highlight Gain | `highlights` | 0 to 2000 % | 0 % |
+| Highlight Threshold | `threshold` | 0 to 100 % | 85 % |
+
+### Sharpen (Резкость)
+
+In projects: `sharpen`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Amount | `amount` | 0 to 1000 % | 100 % |
+| Radius | `radius` | 0 to 500 px | 3 px |
+| Threshold | `threshold` | 0 to 100 % | 0 % |
+
+### Spin Blur (Круговое размытие)
+
+In projects: `spin_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Angle | `angle` | 0 to 359° | 15° |
+
+### Zoom Blur (Размытие от центра)
+
+In projects: `zoom_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Amount | `amount` | 0 to 200 % | 20 % |
+
 ## Colour
 
 ### Colour Balance (Цветовой баланс)

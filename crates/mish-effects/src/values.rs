@@ -30,6 +30,7 @@ pub struct Values {
     all: Vec<[f64; 4]>,
     file: Option<PathBuf>,
     linear: bool,
+    scale: [f64; 2],
 }
 
 /// How many places a parameter takes.
@@ -106,6 +107,7 @@ impl Values {
             all,
             file,
             linear: false,
+            scale: [1.0; 2],
         }
     }
 
@@ -118,6 +120,11 @@ impl Values {
 
     pub fn is_linear(&self) -> bool {
         self.linear
+    }
+
+    /// The pixels of the picture to one of the layer, across and down. Never nothing.
+    pub fn scale(&self) -> [f64; 2] {
+        self.scale
     }
 
     /// The colour table of the effect, if one was chosen.
@@ -158,6 +165,14 @@ impl Values {
             .flat_map(|(p, own)| own.iter().map(move |v| near(one(p, v))));
         Values {
             all: all.collect(),
+            scale: [0, 1].map(|i| {
+                let s = self.scale[i] * scale[i];
+                if s.is_finite() {
+                    s.clamp(1e-6, OUT)
+                } else {
+                    1.0
+                }
+            }),
             ..self.clone()
         }
     }

@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod blur;
+mod blurs;
 mod color;
 mod curve;
 mod generate;
@@ -33,6 +34,12 @@ use mish_core::value::{BezierPath, Value, ValueKind};
 
 /// The effects there are, by category and name.
 pub static ALL: &[&Description] = &[
+    &blurs::DIRECTIONAL,
+    &blurs::GAUSSIAN,
+    &blurs::LENS,
+    &blurs::SHARPEN,
+    &blurs::SPIN,
+    &blurs::ZOOM,
     &color::COLOR_BALANCE,
     &color::CURVES,
     &color::EXPOSURE,
