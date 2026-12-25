@@ -303,7 +303,7 @@ fn colour(ui: &mut egui::Ui, f: &mut Form) {
     section(ui, tr("footage-colour"));
     let none = tr("footage-colour-project");
     let now = f.now.color_space.clone();
-    egui::ComboBox::from_id_salt("footage_colour")
+    let combo = egui::ComboBox::from_id_salt("footage_colour")
         .width(340.0)
         .selected_text(now.as_deref().unwrap_or(none))
         .show_ui(ui, |ui| {
@@ -312,6 +312,7 @@ fn colour(ui: &mut egui::Ui, f: &mut Form) {
                 ui.selectable_value(&mut f.now.color_space, Some(s.clone()), s);
             }
         });
+    crate::focus::name(&combo.response, tr("footage-colour"));
 }
 
 fn proxy(ui: &mut egui::Ui, f: &mut Form, dim: Color32) {

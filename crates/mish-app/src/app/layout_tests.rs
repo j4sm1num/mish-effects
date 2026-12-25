@@ -147,22 +147,26 @@ fn versions() -> Dialog {
     })
 }
 
+fn dialogs() -> Vec<Dialog> {
+    let mut all = vec![
+        Dialog::Shortcuts(Default::default()),
+        versions(),
+        Dialog::Welcome,
+        Dialog::Palette(Default::default()),
+        Dialog::Unsaved(crate::dialogs::After::Quit),
+        Dialog::Comp(Box::new(crate::dialogs::CompForm::new("Main".into()))),
+        Dialog::Precompose(crate::precompose::Form::new("Main".into(), true)),
+        Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0)),
+    ];
+    all.extend(Page::ALL.map(|p| Dialog::Settings(State::at(p))));
+    all
+}
+
 #[test]
 fn dialogs_fit_into_the_smallest_window() {
     for lang in LANGS {
         let mut h = window(SMALL, lang, "effects", None, "");
-        let mut all = vec![
-            Dialog::Shortcuts(Default::default()),
-            versions(),
-            Dialog::Welcome,
-            Dialog::Palette(Default::default()),
-            Dialog::Unsaved(crate::dialogs::After::Quit),
-            Dialog::Comp(Box::new(crate::dialogs::CompForm::new("Main".into()))),
-            Dialog::Precompose(crate::precompose::Form::new("Main".into(), true)),
-            Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0)),
-        ];
-        all.extend(Page::ALL.map(|p| Dialog::Settings(State::at(p))));
-        for dialog in all {
+        for dialog in dialogs() {
             let name = format!("{lang:?} {dialog:?}");
             h.state_mut().dialog = dialog;
             // The first frames only measure it.
@@ -170,6 +174,34 @@ fn dialogs_fit_into_the_smallest_window() {
             assert_eq!(faults_of(&h), [""; 0], "{}", &name[..name.len().min(60)]);
         }
     }
+}
+
+/// A window that has come to rest is asked for controls without a name; see `Harness::run`.
+#[test]
+fn everything_in_dialogs_has_a_name() {
+    use mish_core::project::Footage;
+    let mut h = window(LARGE, Lang::En, "effects", None, "");
+    for dialog in dialogs() {
+        h.state_mut().dialog = dialog;
+        h.run();
+    }
+    let s = h.state_mut().session.as_mut().expect("open");
+    let id = s.doc.project().peek_id();
+    let (name, footage) = ("one.mov".into(), Footage::file("/nowhere/one.mov"));
+    let parent = None;
+    s.apply_in(
+        mish_core::Command::AddFootage {
+            id,
+            name,
+            parent,
+            footage,
+        },
+        None,
+    );
+    let spaces = vec!["ACEScg".to_owned()];
+    let form = crate::footage::Form::new(s.doc.project(), &[id], id, spaces);
+    h.state_mut().dialog = Dialog::Footage(Box::new(form.expect("footage")));
+    h.run();
 }
 
 #[test]
