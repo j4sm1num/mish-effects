@@ -21,7 +21,7 @@ fn shrink(radius: [f64; 2]) -> u32 {
 /// brought together first: only along one axis is a blur so wide on a picture so large.
 fn gap(wide: f64) -> Option<f64> {
     let gap = wide / 16.0;
-    (gap > 1.5).then_some(gap)
+    (gap > 1.5).then_some(gap.ceil())
 }
 
 /// The passes for an even blur of `long` pixels to either side along `dir`, which is one long.
@@ -35,7 +35,7 @@ pub fn line(dir: [f64; 2], long: f64) -> Vec<Pass> {
     if long <= 32.0 {
         return vec![pass(Input::Source, long, 1.0)];
     }
-    let gap = (2.0 * long).sqrt().max(2.0 * long / 90.0);
+    let gap = (2.0 * long).sqrt().max(2.0 * long / 90.0).ceil();
     vec![
         pass(Input::Source, gap / 2.0, 1.0),
         pass(Input::Pass(0), long, gap),
@@ -78,6 +78,8 @@ pub fn passes(input: Input, made: usize, radius: [f64; 2]) -> (Vec<Pass>, Input)
     for (dir, r) in [([1.0, 0.0], radius[0]), ([0.0, 1.0], radius[1])] {
         let wide = r.max(0.0) * DEVIATION;
         let mut wide = (wide * wide - known).max(0.0).sqrt() / s;
+        // Whole pixels are read faster.
+        let mut step = if wide <= 16.0 { 1.0 } else { 0.0 };
         if let Some(gap) = gap(wide) {
             let line = Pass {
                 shrink: small,
@@ -87,10 +89,11 @@ pub fn passes(input: Input, made: usize, radius: [f64; 2]) -> (Vec<Pass>, Input)
             };
             add(&mut all, line);
             wide = (wide * wide - gap * gap / 12.0).sqrt();
+            step = gap;
         }
         let bell = Pass {
             shrink: small,
-            numbers: [dir[0], dir[1], wide as f32, 0.0],
+            numbers: [dir[0], dir[1], wide as f32, step as f32],
             work: 2.0 * (6.0 * wide).min(96.0) + 1.0,
             ..Pass::new("fs_bell")
         };
