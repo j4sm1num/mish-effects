@@ -783,13 +783,31 @@ fn pictures_of_windows_and_dialogs() {
     let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
     let only = std::env::var("MISH_LOOK_LANG").expect("a language");
     let lang = Lang::from_key(&only).expect("a language");
+    // How large everything is drawn, and the letters alone, in percent.
+    let percent = |name: &str| {
+        let given = std::env::var(name).map_or(100.0, |v| v.parse().expect("a number"));
+        given / 100.0
+    };
+    let (scale, letters) = (percent("MISH_LOOK_SCALE"), percent("MISH_LOOK_LETTERS"));
     let save = |h: &mut Window, name: &str| {
+        // The window stays as large on the screen.
+        let size = h.ctx.content_rect().size() * h.ctx.zoom_factor();
+        let set = &mut h.state_mut().settings;
+        (set.scale, set.letters.size) = (scale, letters);
         for _ in 0..12 {
             std::thread::sleep(std::time::Duration::from_millis(12));
+            h.set_size(size / h.ctx.zoom_factor());
             h.step();
         }
         for f in faults_of(h) {
             println!("{only} {name}: {f}");
+        }
+        let mut all = Vec::new();
+        for s in in_front(h) {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        for (_, t) in all.iter().filter(|(_, t)| t.galley.elided) {
+            println!("{only} {name}: dots {:?}", t.galley.text());
         }
         let img = h.render().expect("a picture");
         let file = dir.join(format!("{only}-{name}.png"));
