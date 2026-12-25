@@ -782,7 +782,7 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
                     }
                 });
             ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 if ui.button(tr("button-close")).clicked() {
                     out = Outcome::Close;
                 }
@@ -824,7 +824,7 @@ pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle
                     .color(p.text_faint),
             );
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let start = egui::Button::new(
                     egui::RichText::new(tr("welcome-start")).color(Color32::BLACK),
                 )
@@ -905,7 +905,7 @@ pub fn update(ctx: &egui::Context, state: &State) -> Outcome {
                 }
             }
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 if let Some((text, then)) = main {
                     let b = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
                     if ui.add(b.fill(widgets::palette(ui).main)).clicked() {
@@ -957,7 +957,7 @@ pub fn unsaved(ctx: &egui::Context, project: &str) -> Outcome {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(tr("unsaved-body")).color(widgets::palette(ui).text_dim));
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let save = egui::Button::new(
                     egui::RichText::new(tr("unsaved-save")).color(Color32::BLACK),
                 )
@@ -995,7 +995,7 @@ pub fn in_use(ctx: &egui::Context, path: &Path) -> Outcome {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(tr("in-use-body")).color(widgets::palette(ui).text_dim));
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let copy =
                     egui::Button::new(egui::RichText::new(tr("in-use-copy")).color(Color32::BLACK));
                 if ui.add(copy.fill(widgets::palette(ui).main)).clicked() {
@@ -1062,7 +1062,7 @@ pub fn sequences(ctx: &egui::Context, f: &mut SequencesForm) -> Outcome {
                     .labelled_by(label.id);
             });
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let text = trf("project-sequences-join", &n(all.len()));
                 let join = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
                 if ui.add(join.fill(widgets::palette(ui).main)).clicked() {
@@ -1095,7 +1095,7 @@ pub fn delete_items(ctx: &egui::Context, d: &crate::project_panel::Deletion) -> 
             let body = trf("project-delete-body", &n(d.layers));
             ui.label(egui::RichText::new(body).color(widgets::palette(ui).text_dim));
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let text = egui::RichText::new(tr("project-delete-all")).color(Color32::BLACK);
                 if ui
                     .add(egui::Button::new(text).fill(widgets::palette(ui).main))
@@ -1173,7 +1173,7 @@ pub fn versions(ctx: &egui::Context, st: &mut VersionsState, left: &[Session]) -
                     }
                 });
             ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let close = match st.project {
                     Some(_) => "button-close",
                     None => "unsaved-found-later",
@@ -1294,7 +1294,7 @@ pub fn naming(
             );
             ui.add_space(8.0);
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let label = tr(if replaces {
                     "button-replace"
                 } else {
@@ -1349,10 +1349,18 @@ fn list_height(ui: &Ui, most: f32) -> f32 {
     room.min(most).max(80.0)
 }
 
+/// The buttons at the bottom of a window, from the right. As high as they are: a row in all the
+/// height that is left would keep a window as high as it once was, also in less room.
+pub(crate) fn last_row(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
+    let size = Vec2::new(ui.available_width(), 26.0);
+    let row = egui::Layout::right_to_left(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, row, buttons);
+}
+
 /// OK and Cancel at the bottom of a window.
 pub(crate) fn buttons(ui: &mut Ui, valid: bool, out: &mut Outcome) {
     ui.add_space(16.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    last_row(ui, |ui| {
         let text = egui::RichText::new(tr("button-ok")).color(Color32::BLACK);
         let ok = egui::Button::new(text)
             .fill(widgets::palette(ui).main)

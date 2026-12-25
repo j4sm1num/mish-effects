@@ -161,7 +161,7 @@ pub fn show(
                 });
             });
             ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::dialogs::last_row(ui, |ui| {
                 if ui.button(tr("button-close")).clicked() {
                     out = Outcome::Close;
                 }

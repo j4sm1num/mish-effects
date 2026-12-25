@@ -64,7 +64,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 ui.radio_value(&mut f.anchor, anchor, tr(key));
             }
             ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::dialogs::last_row(ui, |ui| {
                 let label = egui::RichText::new(tr("stretch-ok")).color(Color32::BLACK);
                 let ok = egui::Button::new(label)
                     .fill(widgets::palette(ui).main)

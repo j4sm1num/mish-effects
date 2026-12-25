@@ -178,6 +178,54 @@ fn dialogs_fit_into_the_smallest_window() {
     }
 }
 
+/// Everything that is written in the open dialog, and where.
+fn written(h: &Window) -> Vec<(String, Rect)> {
+    let mut all = Vec::new();
+    for s in in_front(h) {
+        texts(&s.shape, s.clip_rect, &mut all);
+    }
+    let one = |(_, t): &(Rect, &TextShape)| (t.galley.text().to_owned(), t.visual_bounding_rect());
+    all.iter().map(one).collect()
+}
+
+/// A dialog that is open while the window gets smaller, or everything in it larger, looks as if
+/// it had been opened then.
+#[test]
+fn dialogs_get_smaller_with_the_window() {
+    let steps = |h: &mut Window, size: Vec2| {
+        for _ in 0..20 {
+            h.set_size(size / h.ctx.zoom_factor());
+            h.step();
+        }
+    };
+    for (dialog, again) in dialogs().into_iter().zip(dialogs()) {
+        let name = format!("{dialog:?}");
+        let name = &name[..name.len().min(40)];
+        let mut h = window(LARGE, Lang::Ru, "effects", None, "");
+        h.state_mut().dialog = dialog;
+        steps(&mut h, LARGE);
+        // As with the slider in the settings.
+        h.state_mut().settings.scale = 2.0;
+        steps(&mut h, LARGE);
+        assert!(h.ctx.zoom_factor() > 1.5);
+        assert_eq!(faults_of(&h), [""; 0], "{name}");
+
+        let mut other = window(LARGE, Lang::Ru, "effects", None, "");
+        other.state_mut().settings.scale = 2.0;
+        steps(&mut other, LARGE);
+        other.state_mut().dialog = again;
+        steps(&mut other, LARGE);
+        let (now, then) = (written(&h), written(&other));
+        assert_eq!(now.len(), then.len(), "{name}");
+        for ((text, a), (_, b)) in now.iter().zip(&then) {
+            assert!(
+                (a.min - b.min).length() < 1.5,
+                "{name}: {text:?} at {a}, not {b}"
+            );
+        }
+    }
+}
+
 /// A window that has come to rest is asked for controls without a name; see `Harness::run`.
 #[test]
 fn everything_in_dialogs_has_a_name() {

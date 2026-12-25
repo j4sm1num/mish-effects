@@ -208,7 +208,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 proxy(ui, f, dim);
             }
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::dialogs::last_row(ui, |ui| {
                 let text = RichText::new(tr("button-ok")).color(Color32::BLACK);
                 let ok = egui::Button::new(text)
                     .fill(widgets::palette(ui).main)
