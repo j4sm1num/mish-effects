@@ -119,6 +119,8 @@ text-left-out = { $n ->
        *[other] { $n } Zeilen passen
     } nicht in den Rahmen
 prop-fill = Füllung
+prop-stroke-color = Konturfarbe
+text-stroke-above = Kontur über der Füllung
 prop-justify = Ausrichtung
 prop-solid = Farbfläche
 prop-color = Farbe

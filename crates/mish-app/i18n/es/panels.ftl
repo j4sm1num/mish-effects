@@ -119,6 +119,8 @@ text-left-out = { $n ->
        *[other] { $n } líneas no caben en el cuadro
     }
 prop-fill = Relleno
+prop-stroke-color = Color del trazo
+text-stroke-above = Trazo sobre el relleno
 prop-justify = Alineación
 prop-solid = Sólido
 prop-color = Color

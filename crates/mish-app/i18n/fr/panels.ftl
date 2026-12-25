@@ -119,6 +119,8 @@ text-left-out = { $n ->
        *[other] { $n } lignes ne tiennent pas dans le cadre
     }
 prop-fill = Fond
+prop-stroke-color = Couleur du contour
+text-stroke-above = Contour au-dessus du fond
 prop-justify = Alignement
 prop-solid = Uni
 prop-color = Couleur
