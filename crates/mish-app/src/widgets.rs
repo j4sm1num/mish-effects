@@ -68,6 +68,11 @@ pub fn icon_button_with(
 
 /// A 20 px icon button for rows in lists and dialogs.
 pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
+    icon_button_lit(ui, icon, false, tooltip)
+}
+
+/// The same in the accent colour if it is `lit`: behind it something is not as usual.
+pub fn icon_button_lit(ui: &mut Ui, icon: Icon, lit: bool, tooltip: &str) -> Response {
     let p = palette(ui);
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
     if ui.is_rect_visible(rect) {
@@ -79,7 +84,13 @@ pub fn icon_button_small(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
             Color32::TRANSPARENT
         };
         ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
-        let tint = if resp.hovered() { p.text } else { p.text_dim };
+        let tint = if lit {
+            p.accent
+        } else if resp.hovered() {
+            p.text
+        } else {
+            p.text_dim
+        };
         icons::paint(
             ui,
             icon,

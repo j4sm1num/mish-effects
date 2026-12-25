@@ -711,6 +711,88 @@ fn names_of_themes_keep_apart() {
     }
 }
 
+/// A picture that is made brighter in a viewer without room for the number that does it.
+/// Needs a GPU, as the viewer does.
+#[test]
+fn a_narrow_viewer_tells_what_changes_the_picture() {
+    use egui::Key;
+    let Some(_turn) = super::viewer_tests::gpu() else {
+        return;
+    };
+    let mut h = window(SMALL, Lang::En, "effects", Some(Theme::Graphite), "");
+    let comp = h.state().active_comp.expect("a composition");
+    let of = |h: &Window, role: Role, key: &str| {
+        let name = crate::i18n::tr_in(Lang::En, key);
+        h.query_by_role_and_label(role, name).map(|n| n.rect())
+    };
+    let accent = Theme::Graphite.palette().accent;
+    let lit = |h: &Window, r: Rect| {
+        let in_accent = |s: &Shape| match s {
+            Shape::Rect(s) => r.contains_rect(s.rect) && s.fill == accent,
+            Shape::Mesh(m) => {
+                r.contains_rect(m.calc_bounds()) && m.vertices.iter().any(|v| v.color == accent)
+            }
+            _ => false,
+        };
+        h.output().shapes.iter().any(|s| in_accent(&s.shape))
+    };
+    let press = |h: &mut Window, key: Key| {
+        h.key_press(key);
+        h.run_steps(4);
+    };
+    let plain = of(&h, Role::Button, "viewer-more").expect("the menu");
+    assert!(!lit(&h, plain));
+
+    h.state_mut().views.entry(comp).or_default().look.exposure = 1.0;
+    h.run_steps(4);
+    assert_eq!(of(&h, Role::Button, "viewer-more"), None);
+    let r = of(&h, Role::Button, "viewer-more-changed").expect("it says so");
+    assert!(lit(&h, r));
+
+    // With the keyboard: to the menu, over the number to the button that resets it.
+    let name = crate::i18n::tr_in(Lang::En, "viewer-more-changed");
+    h.get_by_role_and_label(Role::Button, name).focus();
+    h.run_steps(3);
+    press(&mut h, Key::Enter);
+    let number = crate::i18n::tr_in(Lang::En, "viewer-exposure");
+    assert!(h.query_by_role_and_label(Role::Slider, number).is_some());
+    press(&mut h, Key::ArrowDown);
+    assert!(h.get_by_role_and_label(Role::Slider, number).is_focused());
+    press(&mut h, Key::Tab);
+    let reset = crate::i18n::tr_in(Lang::En, "viewer-exposure-reset");
+    assert!(h.get_by_role_and_label(Role::Button, reset).is_focused());
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().views[&comp].look.exposure, 0.0);
+    press(&mut h, Key::Escape);
+    assert!(
+        of(&h, Role::Slider, "viewer-exposure").is_none(),
+        "it closes"
+    );
+    let r = of(&h, Role::Button, "viewer-more").expect("as before");
+    assert!(!lit(&h, r));
+
+    // The switches of the overlays are there too, and the channel.
+    h.hover_at(r.center());
+    h.drag_at(r.center());
+    h.drop_at(r.center());
+    h.run_steps(4);
+    let grid = crate::i18n::tr_in(Lang::En, "action-grid");
+    h.get_by_role_and_label(Role::CheckBox, grid).click();
+    h.run_steps(4);
+    assert!(h.state().views[&comp].grid);
+    let red = crate::i18n::tr_in(Lang::En, "viewer-ch-red");
+    h.get_by_role_and_label(Role::RadioButton, red).click();
+    h.run_steps(4);
+    assert!(of(&h, Role::Button, "viewer-more-changed").is_some());
+
+    // With room for everything there is no such menu.
+    h.set_size(LARGE);
+    h.run_steps(8);
+    for key in ["viewer-more", "viewer-more-changed"] {
+        assert_eq!(of(&h, Role::Button, key), None, "{key}");
+    }
+}
+
 /// Between the time, the transport and the zoom there is not always room for all the tools.
 /// Needs a GPU, as the viewer does.
 #[test]
@@ -736,10 +818,13 @@ fn tools_under_the_viewer_are_whole_or_not_there() {
             let role = [Role::CheckBox, Role::Button][i];
             seen[i] += usize::from(of(role, key).is_some());
         }
+        let mut all = true;
         for key in ["transparency", "grid", "safe-zones", "rulers", "region"] {
             let key = format!("action-{key}");
             if let Some(r) = of(Role::CheckBox, &key) {
                 assert!(r.right() <= left, "{size} {key}: {r}, up to {left}");
+            } else {
+                all = false;
             }
         }
         for (role, key) in [
@@ -748,7 +833,15 @@ fn tools_under_the_viewer_are_whole_or_not_there() {
         ] {
             if let Some(r) = of(role, key) {
                 assert!(r.left() >= right, "{size} {key}: {r}, from {right}");
+            } else {
+                all = false;
             }
+        }
+        // What is not there is in a menu.
+        let more = of(Role::Button, "viewer-more");
+        assert_eq!(more.is_none(), all, "{size}: {more:?}");
+        if let Some(r) = more {
+            assert!(r.left() >= right, "{size}: {r}, from {right}");
         }
     }
     // Both kinds of width were among them.

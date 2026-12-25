@@ -85,6 +85,7 @@ icons! {
     Mask => "mask",
     Matte => "matte",
     Model => "model",
+    More => "more",
     MotionBlur => "motion-blur",
     Null => "null",
     OpMerge => "op-merge",
