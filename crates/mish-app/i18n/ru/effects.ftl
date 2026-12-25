@@ -46,6 +46,46 @@ table-choose = Выбрать файл…
 table-missing = Файл { $file } не найден, эффект ничего не меняет
 table-unreadable = Не удалось прочитать { $file } как LUT, эффект ничего не меняет
 
+effect-directional_blur = Направленное размытие
+effect-directional_blur-direction = Направление
+effect-directional_blur-length = Длина
+
+effect-gaussian_blur = Размытие по Гауссу
+effect-gaussian_blur-radius = Радиус
+effect-gaussian_blur-directions = Направления
+effect-gaussian_blur-directions-both = По обеим осям
+effect-gaussian_blur-directions-across = По горизонтали
+effect-gaussian_blur-directions-down = По вертикали
+effect-gaussian_blur-keep_shape = Сохранить контур
+
+effect-lens_blur = Размытие объектива
+effect-lens_blur-radius = Радиус
+effect-lens_blur-shape = Форма диафрагмы
+effect-lens_blur-shape-circle = Круг
+effect-lens_blur-shape-three = 3 лепестка
+effect-lens_blur-shape-four = 4 лепестка
+effect-lens_blur-shape-five = 5 лепестков
+effect-lens_blur-shape-six = 6 лепестков
+effect-lens_blur-shape-seven = 7 лепестков
+effect-lens_blur-shape-eight = 8 лепестков
+effect-lens_blur-rotation = Поворот
+effect-lens_blur-roundness = Скруглённость
+effect-lens_blur-highlights = Яркость бликов
+effect-lens_blur-threshold = Порог бликов
+
+effect-sharpen = Резкость
+effect-sharpen-amount = Сила
+effect-sharpen-radius = Радиус
+effect-sharpen-threshold = Порог
+
+effect-spin_blur = Круговое размытие
+effect-spin_blur-center = Центр
+effect-spin_blur-angle = Угол
+
+effect-zoom_blur = Размытие от центра
+effect-zoom_blur-center = Центр
+effect-zoom_blur-amount = Сила
+
 effect-color_balance = Цветовой баланс
 effect-color_balance-shadow_red = Тени: красный
 effect-color_balance-shadow_green = Тени: зелёный

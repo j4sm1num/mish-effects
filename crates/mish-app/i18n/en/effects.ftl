@@ -45,6 +45,46 @@ table-choose = Choose a file…
 table-missing = { $file } was not found, the effect changes nothing
 table-unreadable = { $file } cannot be read as a LUT, the effect changes nothing
 
+effect-directional_blur = Directional Blur
+effect-directional_blur-direction = Direction
+effect-directional_blur-length = Length
+
+effect-gaussian_blur = Gaussian Blur
+effect-gaussian_blur-radius = Radius
+effect-gaussian_blur-directions = Directions
+effect-gaussian_blur-directions-both = Both
+effect-gaussian_blur-directions-across = Horizontal
+effect-gaussian_blur-directions-down = Vertical
+effect-gaussian_blur-keep_shape = Keep Outline
+
+effect-lens_blur = Lens Blur
+effect-lens_blur-radius = Radius
+effect-lens_blur-shape = Iris Shape
+effect-lens_blur-shape-circle = Circle
+effect-lens_blur-shape-three = 3 Blades
+effect-lens_blur-shape-four = 4 Blades
+effect-lens_blur-shape-five = 5 Blades
+effect-lens_blur-shape-six = 6 Blades
+effect-lens_blur-shape-seven = 7 Blades
+effect-lens_blur-shape-eight = 8 Blades
+effect-lens_blur-rotation = Rotation
+effect-lens_blur-roundness = Roundness
+effect-lens_blur-highlights = Highlight Gain
+effect-lens_blur-threshold = Highlight Threshold
+
+effect-sharpen = Sharpen
+effect-sharpen-amount = Amount
+effect-sharpen-radius = Radius
+effect-sharpen-threshold = Threshold
+
+effect-spin_blur = Spin Blur
+effect-spin_blur-center = Centre
+effect-spin_blur-angle = Angle
+
+effect-zoom_blur = Zoom Blur
+effect-zoom_blur-center = Centre
+effect-zoom_blur-amount = Amount
+
 effect-color_balance = Colour Balance
 effect-color_balance-shadow_red = Shadows: Red
 effect-color_balance-shadow_green = Shadows: Green
