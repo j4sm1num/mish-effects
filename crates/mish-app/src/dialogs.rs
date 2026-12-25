@@ -681,7 +681,7 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
             });
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
-                .max_height(420.0)
+                .max_height(list_height(ui, 420.0))
                 .show(ui, |ui| {
                     for g in Group::ALL {
                         let rows: Vec<Action> = Action::ALL
@@ -1138,7 +1138,7 @@ pub fn versions(ctx: &egui::Context, st: &mut VersionsState, left: &[Session]) -
             );
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
-                .max_height(420.0)
+                .max_height(list_height(ui, 420.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if !left.is_empty() {
@@ -1333,6 +1333,16 @@ pub(crate) fn body(ui: &mut Ui, fields: impl FnOnce(&mut Ui)) {
         .max_height(room.max(120.0))
         .auto_shrink([false, true])
         .show(ui, fields);
+}
+
+/// The height of a list between what is already in a window and the button under it: `most`,
+/// or less if the program is too low for that.
+fn list_height(ui: &Ui, most: f32) -> f32 {
+    let above = ui.min_rect().height();
+    // The button with the space over it, the window's margins, and a little around it.
+    let rest = 12.0 + ROW + 2.0 * ui.spacing().item_spacing.y + 2.0 * 16.0 + 2.0 * 12.0;
+    let room = ui.ctx().content_rect().height() - above - rest;
+    room.min(most).max(80.0)
 }
 
 /// OK and Cancel at the bottom of a window.

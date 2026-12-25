@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Texts and controls that have to fit: in small windows, and in languages with long words.
+
+use super::{Launch, MishApp};
+use crate::dialogs::Dialog;
+use crate::i18n::Lang;
+use crate::session::Session;
+use crate::settings_window::{Page, State};
+use crate::theme::Theme;
+use egui::epaint::{ClippedShape, Shape, TextShape};
+use egui::{Rect, Vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+
+type Window = Harness<'static, MishApp>;
+
+/// The least the program can be made.
+const SMALL: Vec2 = crate::scale::ROOM;
+/// Short words, long ones, and another alphabet.
+const LANGS: [Lang; 3] = [Lang::En, Lang::De, Lang::Ru];
+
+fn texts<'a>(s: &'a Shape, clip: Rect, out: &mut Vec<(Rect, &'a TextShape)>) {
+    match s {
+        Shape::Vec(all) => all.iter().for_each(|s| texts(s, clip, out)),
+        Shape::Text(t) if !t.galley.text().trim().is_empty() => out.push((clip, t)),
+        _ => {}
+    }
+}
+
+/// Texts that are cut without "…", lie over each other or are not on the screen.
+fn faults(shapes: &[ClippedShape], screen: Rect) -> Vec<String> {
+    let mut all = Vec::new();
+    for s in shapes {
+        texts(&s.shape, s.clip_rect, &mut all);
+    }
+    let mut out = Vec::new();
+    let mut seen: Vec<(Rect, &str)> = Vec::new();
+    for (clip, t) in all {
+        let r = t.visual_bounding_rect();
+        let text = t.galley.text();
+        // What a list has scrolled away is cut by the list.
+        if clip.contains_rect(screen) && !screen.expand(1.0).contains_rect(r) {
+            out.push(format!("off the screen {text:?} {r}"));
+        }
+        let there = r.intersect(clip);
+        if !there.is_positive() {
+            continue;
+        }
+        if r.right() > clip.right() + 1.0 || r.left() < clip.left() - 1.0 {
+            out.push(format!("cut {text:?} {r} by {clip}"));
+        }
+        for (other, name) in &seen {
+            let both = there.intersect(*other);
+            if both.width() > 2.0 && both.height() > 3.0 {
+                out.push(format!("over each other {text:?} and {name:?} at {both}"));
+            }
+        }
+        seen.push((there, text));
+    }
+    out
+}
+
+/// Of the window, or only of the dialog that is open over it.
+fn faults_of(h: &Window) -> Vec<String> {
+    let all = &h.output().shapes;
+    let screen = h.ctx.content_rect();
+    let dims = |s: &ClippedShape| match &s.shape {
+        Shape::Rect(r) => r.rect.contains_rect(screen) && (1..255).contains(&r.fill.a()),
+        _ => false,
+    };
+    let from = if h.state().dialog.is_open() {
+        all.iter().rposition(dims).expect("a dimmed window") + 1
+    } else {
+        0
+    };
+    faults(&all[from..], screen)
+}
+
+fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -> Window {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
+    let session = Session::open_saved(format!("{dir}{file}.mish").as_ref(), &Default::default());
+    let session = session.expect("the example");
+    let layer = match file {
+        "effects" => "Two colours",
+        "text" => "Title",
+        _ => "Shapes",
+    };
+    let b = Harness::builder().with_size(size);
+    let light = look.is_some_and(|t| t.palette().light);
+    let b = b.with_theme(if light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    });
+    let b = if look.is_some() { b.wgpu() } else { b };
+    let mut h = b.build_eframe(|cc| {
+        MishApp::new(
+            cc,
+            Launch {
+                session: Some(session),
+                adapter: "Apple M5 · Metal · IntegratedGpu".into(),
+                lang: Some(lang),
+                theme: look,
+                show: (!show.is_empty()).then(|| show.to_owned()),
+                layer: Some(layer.to_owned()),
+                ..Launch::default()
+            },
+        )
+    });
+    h.run_steps(8);
+    h
+}
+
+fn versions() -> Dialog {
+    let one = |n: u64| mish_project::store::Version {
+        path: format!("{n}.mish").into(),
+        at: std::time::SystemTime::now(),
+        bytes: 1024 * n,
+    };
+    Dialog::Versions(crate::dialogs::VersionsState {
+        project: Some("effects.mish".into()),
+        versions: (1..40).map(one).collect(),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn dialogs_fit_into_the_smallest_window() {
+    for lang in LANGS {
+        let mut h = window(SMALL, lang, "effects", None, "");
+        let mut all = vec![
+            Dialog::Shortcuts(Default::default()),
+            versions(),
+            Dialog::Welcome,
+            Dialog::Palette(Default::default()),
+            Dialog::Unsaved(crate::dialogs::After::Quit),
+            Dialog::Comp(Box::new(crate::dialogs::CompForm::new("Main".into()))),
+            Dialog::Precompose(crate::precompose::Form::new("Main".into(), true)),
+            Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0)),
+        ];
+        all.extend(Page::ALL.map(|p| Dialog::Settings(State::at(p))));
+        for dialog in all {
+            let name = format!("{lang:?} {dialog:?}");
+            h.state_mut().dialog = dialog;
+            // The first frames only measure it.
+            h.run_steps(6);
+            assert_eq!(faults_of(&h), [""; 0], "{}", &name[..name.len().min(60)]);
+        }
+    }
+}
+
+#[test]
+fn the_shortcuts_can_be_closed_and_reset_in_the_smallest_window() {
+    let mut h = window(SMALL, Lang::En, "effects", None, "shortcuts");
+    h.run_steps(4);
+    let screen = h.ctx.content_rect();
+    for name in ["Close", "Reset all"] {
+        let r = h.get_by_role_and_label(egui::Role::Button, name).rect();
+        assert!(screen.contains_rect(r), "{name} at {r}");
+    }
+    h.get_by_role_and_label(egui::Role::Button, "Close").click();
+    h.run_steps(3);
+    assert!(!h.state().dialog.is_open());
+}
