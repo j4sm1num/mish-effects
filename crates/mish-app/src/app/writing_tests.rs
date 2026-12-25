@@ -265,6 +265,9 @@ fn an_input_method_writes_too() {
         return;
     };
     let mut b = bench("ab", 0.0);
+    // A computer without a font for these letters shows boxes in the panel, as the program does.
+    let boxes = egui::epaint::text::MissingGlyphPolicy::Tofu;
+    b.h.ctx.set_missing_glyph_policy(boxes);
     b.click(letter(&b, 1), Modifiers::NONE);
     let ime = |b: &mut Bench, e| {
         b.h.event(Event::Ime(e));
