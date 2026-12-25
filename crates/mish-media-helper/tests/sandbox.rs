@@ -177,6 +177,14 @@ fn it_starts_no_program() {
     }
 }
 
+/// How many bytes of two pictures differ, and by how much at most.
+fn apart(a: &[u8], b: &[u8]) -> (usize, u8) {
+    assert_eq!(a.len(), b.len(), "pictures of one size");
+    let each = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
+    let far = each.filter(|d| *d > 0);
+    far.fold((0, 0), |(n, most), d| (n + 1, most.max(d)))
+}
+
 /// The sandbox leaves the way to the graphics card open.
 #[test]
 fn it_decodes_with_the_same_device() {
@@ -202,7 +210,8 @@ fn it_decodes_with_the_same_device() {
         a.push(file.to_string_lossy().into_owned());
         ffmpeg(&a);
         let mut seen = Vec::new();
-        for free in [true, false] {
+        // Two free ones, to know whether this device gives the same pictures every time.
+        for free in [true, true, false] {
             let mut c = MediaClient::with_command(helper(free));
             let (h, info) = c.open(&file, OpenOptions::default()).expect(name);
             // Large frames make the shared memory grow, which is handed over again.
@@ -210,7 +219,11 @@ fn it_decodes_with_the_same_device() {
             seen.push((info.video.expect(name).hardware, frames));
         }
         println!("{name}: {:?}", seen[0].0);
-        assert_eq!(seen[0].0, seen[1].0, "{name}: another decoder");
-        assert!(seen[0].1 == seen[1].1, "{name}: other pictures");
+        assert_eq!(seen[0].0, seen[2].0, "{name}: another decoder");
+        for (i, n) in [0, 59, 20].into_iter().enumerate() {
+            let [free, again, held] = [0, 1, 2].map(|k: usize| &seen[k].1[i]);
+            let (same, other) = (apart(free, again), apart(free, held));
+            assert_eq!(other, (0, 0), "{name}, frame {n}; two free ones: {same:?}");
+        }
     }
 }
