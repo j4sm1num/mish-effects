@@ -439,7 +439,7 @@ const GAP: f32 = 8.0;
 /// Three columns, or as many as leave room for a number with a button beside it, and how wide
 /// each is.
 fn columns(room: f32) -> (usize, f32) {
-    const LEAST: f32 = 78.0;
+    const LEAST: f32 = 74.0;
     let wide = |n: usize| (room - (n - 1) as f32 * GAP) / n as f32;
     let n = [3, 2].into_iter().find(|n| wide(*n) >= LEAST).unwrap_or(1);
     (n, wide(n).clamp(48.0, 110.0))
@@ -546,7 +546,12 @@ pub fn character(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edi
     let width = (ui.available_width() - 56.0).clamp(80.0, 220.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
-        if let Some((font, g)) = font_picker::family(ui, salt, &fonts, width) {
+        // A list is as wide as its text asks for, unless there is no more room than this.
+        let list = ui.scope(|ui| {
+            ui.set_max_width(width);
+            font_picker::family(ui, salt, &fonts, width)
+        });
+        if let Some((font, g)) = list.inner {
             texts.set(props::FONT, Value::Text(font), Some(g), edits);
         }
         colour(

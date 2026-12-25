@@ -395,13 +395,15 @@ pub use crate::colour::button as colour_button;
 /// A labelled row with content on the right.
 pub fn row<R>(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui) -> R) -> R {
     let p = widgets::palette(ui);
+    // In a narrow panel the content keeps its room, and the name ends with dots.
+    let name = (ui.available_width() - 100.0).clamp(40.0, 96.0);
     ui.horizontal(|ui| {
         ui.set_min_height(widgets::ROW);
         ui.allocate_ui_with_layout(
-            Vec2::new(96.0, widgets::ROW),
+            Vec2::new(name, widgets::ROW),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.set_min_width(96.0);
+                ui.set_min_width(name);
                 widgets::label(ui, tr(key), 12.0, p.text_dim);
             },
         );

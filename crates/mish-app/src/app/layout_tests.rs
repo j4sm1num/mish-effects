@@ -821,6 +821,26 @@ fn times_on_the_ruler_keep_off_the_band() {
     }
 }
 
+/// A list that is as wide as what is chosen in it pushed the colour next to it out of the
+/// panel, and the columns under it went by that width.
+#[test]
+fn the_character_of_a_text_fits_into_a_narrow_panel() {
+    for lang in LANGS {
+        for letters in [1.0, crate::settings::TEXT_MAX] {
+            let mut h = window(SMALL + vec2(0.0, 500.0), lang, "text", None, "character");
+            h.state_mut().settings.letters.size = letters;
+            h.run_steps(6);
+            let cut = |f: &String| f.starts_with("cut");
+            let found: Vec<String> = faults_of(&h).into_iter().filter(cut).collect();
+            assert_eq!(found, [""; 0], "{lang:?} {letters}");
+            for well in h.query_all_by_role(Role::ColorWell) {
+                let r = well.rect();
+                assert!(r.right() <= SMALL.x - 4.0, "{lang:?} {letters}: {r}");
+            }
+        }
+    }
+}
+
 /// Names of layers, effects and properties that are too long for their column.
 #[test]
 fn long_names_in_the_timeline_end_with_dots() {
@@ -852,11 +872,11 @@ fn long_names_in_the_timeline_end_with_dots() {
     assert!(h.query_by_role_and_label(Role::Label, name).is_some());
 }
 
-/// Two numbers side by side, as a scale has, with the largest letters in the least room.
+/// Two numbers side by side, as a scale has, with the largest letters in narrow panels.
 #[test]
 fn numbers_keep_to_their_fields() {
     for (file, show) in [("effects", ""), ("text", "character")] {
-        let mut h = window(SMALL, Lang::Ru, file, None, show);
+        let mut h = window(SMALL + vec2(0.0, 500.0), Lang::Ru, file, None, show);
         h.state_mut().settings.letters.size = crate::settings::TEXT_MAX;
         h.run_steps(6);
         let mut all = Vec::new();
@@ -868,13 +888,15 @@ fn numbers_keep_to_their_fields() {
             let field = field.rect();
             for (_, t) in &all {
                 let r = t.visual_bounding_rect();
-                if field.contains(r.left_center()) {
+                // A field that is scrolled away lies under the texts of another panel.
+                let own = (r.left() - field.left() - 4.0).abs() < 3.0;
+                if own && field.contains(r.left_center()) {
                     assert!(r.right() <= field.right() + 0.5, "{file}: {r} in {field}");
                     found += 1;
                 }
             }
         }
-        assert!(found > 2, "{file}: {found} numbers");
+        assert!(found > 5, "{file}: {found} numbers");
     }
 }
 
