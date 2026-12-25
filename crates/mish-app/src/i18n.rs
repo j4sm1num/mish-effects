@@ -266,12 +266,14 @@ pub fn cut_short(text: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
     if fits(text) {
         return None;
     }
-    let ends: Vec<usize> = read.char_indices().map(|(at, _)| at).collect();
-    let part = |n: usize| rtl::visual(&format!("{}…", read[..ends[n]].trim_end()), usize::MAX);
-    // The first number of letters that is too many; none at all always fits.
-    let over = (1..ends.len()).collect::<Vec<_>>();
-    let over = over.partition_point(|n| fits(&part(*n)));
-    Some(part(over))
+    Some(rtl::cut(&read, fits))
+}
+
+/// A message that is read from right to left in lines that `fits` finds short enough, `most` of
+/// them at the most. egui would break the lines of the message as it is given to it, turned
+/// around: its beginning would come last. None for other texts, which egui breaks well.
+pub fn in_lines(text: &str, most: usize, fits: impl Fn(&str) -> bool) -> Option<String> {
+    Some(rtl::lines(&as_read(text)?, most, fits))
 }
 
 /// The language the interface is shown in.

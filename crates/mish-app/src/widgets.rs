@@ -5,6 +5,7 @@
 use crate::actions::Chord;
 use crate::icons::{self, Icon};
 use crate::theme::{Palette, SEMIBOLD};
+use egui::text::LayoutJob;
 use egui::{
     Color32, CornerRadius, FontFamily, FontId, Galley, IntoAtoms, Rect, Response, Sense, Stroke,
     Ui, Vec2, pos2,
@@ -451,7 +452,7 @@ pub fn label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Response {
 pub fn text_in(ui: &Ui, room: Rect, text: &str, font: FontId, color: Color32) -> bool {
     let short = shortened(ui, text, &font, room.width());
     let turned = matches!(short, Cow::Owned(_));
-    let mut job = egui::text::LayoutJob::simple_singleline(short.into_owned(), font, color);
+    let mut job = LayoutJob::simple_singleline(short.into_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
     let text = ui.painter().layout_job(job);
     let cut = text.elided || turned;
@@ -472,10 +473,33 @@ pub fn note_in(ui: &Ui, room: Rect, text: &str) {
     ui.painter().with_clip_rect(room).galley(at, lines, color);
 }
 
+/// A message in lines of `width` points, `most` of them at the most, then with "…". All that is
+/// broken into lines to fit the room goes through here: egui does not do it right for languages
+/// that are read from right to left.
+pub fn lines(
+    ui: &Ui,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    width: f32,
+    most: usize,
+) -> LayoutJob {
+    let fits = |t: &str| {
+        let line = ui
+            .painter()
+            .layout_no_wrap(t.to_owned(), font.clone(), color);
+        line.size().x <= width
+    };
+    let text = crate::i18n::in_lines(text, most, fits).unwrap_or_else(|| text.to_owned());
+    let mut job = LayoutJob::simple(text, font, color, width);
+    job.wrap.max_rows = most;
+    job
+}
+
 /// Text in the middle, in as many lines as it needs.
 fn centred(ui: &Ui, text: &str, size: f32, color: Color32, width: f32) -> std::sync::Arc<Galley> {
     let font = FontId::proportional(size);
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, width);
+    let mut job = lines(ui, text, font, color, width, usize::MAX);
     job.halign = egui::Align::Center;
     ui.painter().layout_job(job)
 }
@@ -640,6 +664,31 @@ pub fn menu_item(ui: &mut Ui, text: &str, keys: Option<Chord>, enabled: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is read from left to right is broken into lines by egui, as it always was.
+    #[test]
+    fn lines_from_left_to_right_are_left_to_egui() {
+        use crate::i18n::{Lang, tr_in};
+        let ctx = egui::Context::default();
+        let letters = crate::settings::Settings::default().letters;
+        crate::theme::install_fonts(&ctx, Lang::En, &letters);
+        let mut seen = 0;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for lang in [Lang::En, Lang::Ru, Lang::Zh] {
+                for key in ["expression-none-hint", "effects-none-hint", "graph-empty"] {
+                    let text = tr_in(lang, key);
+                    let font = FontId::proportional(12.0);
+                    let color = Color32::WHITE;
+                    let mut wanted = LayoutJob::simple(text.into(), font.clone(), color, 90.0);
+                    wanted.wrap.max_rows = 2;
+                    assert_eq!(lines(ui, text, font, color, 90.0, 2), wanted, "{lang:?}");
+                    seen += 1;
+                }
+            }
+        });
+        out.textures_delta.clear();
+        assert!(seen >= 9);
+    }
 
     /// Check marks and choices as they are drawn in every theme: on a panel, on the bars and in
     /// a menu, with the pointer over them and without. The outline and the mark can be told
