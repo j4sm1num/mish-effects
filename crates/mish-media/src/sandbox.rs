@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The helper that reads files locks itself up before it reads the first one (ADR 020).
+//! The helper that reads files is locked up before it reads the first one (ADR 020): on macOS and
+//! Linux it does that itself, on Windows it is started so (`container`).
 //!
 //! From then on it has no network, writes nothing, starts no programs and opens no file of the
 //! user: what it reads it was handed open (`wire`). A file that takes over a decoder has got a
@@ -40,7 +41,7 @@ impl fmt::Display for Hold {
     }
 }
 
-/// Lock up this process for good. On Linux only the threads started later are locked up with
+/// Lock up this process for good, or on Windows see that it is. On Linux only the threads started later are locked up with
 /// the one that calls this, so it comes before all of them.
 pub fn enter() -> Hold {
     if std::env::var_os(SWITCH).is_some_and(|v| v == "off") {
@@ -416,10 +417,21 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
 mod imp {
-    // TODO(TopNots): a restricted token and a job object on Windows. The tests are there and
-    // skip it: `tests/sandbox.rs` of the helper.
+    use super::Hold;
+
+    pub fn enter() -> Hold {
+        if crate::container::is_inside() {
+            Hold::Full
+        } else {
+            Hold::Free("it was started without a container".into())
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+mod imp {
     pub fn enter() -> super::Hold {
         super::Hold::Free("there is none for this system yet".into())
     }
@@ -444,7 +456,12 @@ pub fn attempt(what: &str, at: &str) -> std::io::Result<()> {
             fs::set_permissions(at, rights)
         }
         "run" => std::process::Command::new(at).status().map(drop),
-        "tcp" => std::net::TcpStream::connect(at).map(drop),
+        // Windows drops what is sent and says nothing, which would take long.
+        "tcp" => {
+            let to = at.parse().map_err(Error::other)?;
+            let patience = std::time::Duration::from_secs(5);
+            std::net::TcpStream::connect_timeout(&to, patience).map(drop)
+        }
         "udp" => {
             let from = std::net::UdpSocket::bind("127.0.0.1:0")?;
             from.send_to(b"!", at).map(drop)
@@ -456,6 +473,24 @@ pub fn attempt(what: &str, at: &str) -> std::io::Result<()> {
             let pid = at.parse().ok().and_then(rustix::process::Pid::from_raw);
             let pid = pid.ok_or_else(|| Error::other("no process"))?;
             Ok(rustix::process::test_kill_process(pid)?)
+        }
+        // Another process of the user, to look into and to end.
+        #[cfg(windows)]
+        "signal" => {
+            use std::os::windows::io::{FromRawHandle, OwnedHandle};
+            use windows_sys::Win32::System::Threading as system;
+            let pid = at.parse().map_err(Error::other)?;
+            let rights = system::PROCESS_VM_READ | system::PROCESS_TERMINATE;
+            // SAFETY: takes numbers only. What it returns is open and ours, or null.
+            #[allow(unsafe_code)]
+            unsafe {
+                let handle = system::OpenProcess(rights, 0, pid);
+                if handle.is_null() {
+                    return Err(Error::last_os_error());
+                }
+                drop(OwnedHandle::from_raw_handle(handle));
+            }
+            Ok(())
         }
         _ => Err(Error::other(format!("nobody knows how to {what}"))),
     }

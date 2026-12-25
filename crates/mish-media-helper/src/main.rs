@@ -6,7 +6,7 @@
 //! process, not the project (docs/ARCHITECTURE.md). The helper exits when its stdin
 //! closes.
 //!
-//! One that reads locks itself up and opens nothing by name: the main process hands it the
+//! One that reads is locked up and opens nothing by name: the main process hands it the
 //! files (ADR 020). Movies are written by a helper of their own, started with `--write`, which
 //! gets nothing but pictures and sound of ours.
 // Unsafe is permitted in the media helper (docs/ARCHITECTURE.md): FFmpeg fields that
@@ -61,10 +61,6 @@ fn error(kind: ErrorKind, message: impl Into<String>) -> Response {
 
 /// The region a request came with.
 fn shared(name: &str, len: u64, file: Option<File>) -> io::Result<SharedMem> {
-    #[cfg(windows)]
-    if file.is_none() {
-        return SharedMem::open(name, len);
-    }
     let missing = || io::Error::other(format!("{name} came without its memory"));
     SharedMem::from_file(file.ok_or_else(missing)?, len)
 }

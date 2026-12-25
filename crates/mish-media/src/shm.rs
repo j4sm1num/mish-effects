@@ -2,7 +2,7 @@
 //! Shared memory between the main process and the helper (ADR 001).
 //!
 //! One side creates a region and hands it over with a message (`wire`); the other side maps
-//! it. On Windows it is found by its name. Access is strictly turn-based: a side touches the
+//! it. Access is strictly turn-based: a side touches the
 //! region only between receiving a message and sending its answer, so the two processes never
 //! access it at the same time. The control pipe's system calls order the memory accesses.
 //!
@@ -41,16 +41,6 @@ impl SharedMem {
         file.set_len(len)?;
         let map = map(&file, len)?;
         Ok(SharedMem { name, map, file })
-    }
-
-    /// Open a region another process created.
-    #[cfg(windows)]
-    pub fn open(name: &str, len: u64) -> io::Result<SharedMem> {
-        check_len(len)?;
-        imp::check_name(name)?;
-        let mut mem = SharedMem::from_file(imp::open(name)?, len)?;
-        mem.name = name.to_owned();
-        Ok(mem)
     }
 
     /// A region that came as an open file.
@@ -170,22 +160,6 @@ mod imp {
             .into_owned()
     }
 
-    pub fn check_name(name: &str) -> io::Result<()> {
-        let p = std::path::Path::new(name);
-        let ok = p.parent() == Some(std::env::temp_dir().as_path())
-            && p.file_name()
-                .and_then(|f| f.to_str())
-                .is_some_and(|f| f.starts_with("mish-shm-") && f.ends_with(".bin"));
-        if ok {
-            Ok(())
-        } else {
-            Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "bad shared memory name",
-            ))
-        }
-    }
-
     pub fn create(name: &str) -> io::Result<File> {
         OpenOptions::new()
             .read(true)
@@ -195,10 +169,6 @@ mod imp {
             .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
             .open(name)
     }
-
-    pub fn open(name: &str) -> io::Result<File> {
-        OpenOptions::new().read(true).write(true).open(name)
-    }
 }
 
 #[cfg(test)]
@@ -207,10 +177,7 @@ mod tests {
 
     /// The region as the other process gets it.
     fn other_side(a: &SharedMem, len: u64) -> io::Result<SharedMem> {
-        #[cfg(unix)]
-        return SharedMem::from_file(a.file().try_clone()?, len);
-        #[cfg(windows)]
-        SharedMem::open(a.name(), len)
+        SharedMem::from_file(a.file().try_clone()?, len)
     }
 
     #[test]
@@ -221,13 +188,6 @@ mod tests {
         assert_eq!(b.bytes()[12345], 77);
         b.bytes_mut()[0] = 9;
         assert_eq!(a.bytes()[0], 9);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn rejects_foreign_names() {
-        assert!(SharedMem::open("/etc/passwd", 16).is_err());
-        assert!(SharedMem::open("C:\\Windows\\win.ini", 16).is_err());
     }
 
     #[cfg(unix)]

@@ -83,7 +83,7 @@ cargo xtask ci                              # everything CI checks
 
 ## What does not work yet
 
-[docs/PARITY.md](docs/PARITY.md) lists 512 functions of After Effects and the state of each. Not one has been compared with a frame rendered by After Effects yet: the scenes and the script are ready ([docs/FIDELITY.md](docs/FIDELITY.md)) and wait for someone who has it. On Windows the decoding process does not run in a sandbox yet, so open only media you trust there.
+[docs/PARITY.md](docs/PARITY.md) lists 512 functions of After Effects and the state of each. Not one has been compared with a frame rendered by After Effects yet: the scenes and the script are ready ([docs/FIDELITY.md](docs/FIDELITY.md)) and wait for someone who has it.
 
 ## Contributing
 

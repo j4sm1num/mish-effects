@@ -117,7 +117,6 @@ fn what_is_not_there_is_said_and_the_rest_goes_on() {
 }
 
 /// The helper has the file and not its name.
-#[cfg(unix)]
 #[test]
 fn a_file_that_is_deleted_goes_on_playing() {
     if !have_ffmpeg() {

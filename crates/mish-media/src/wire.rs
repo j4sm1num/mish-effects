@@ -3,9 +3,8 @@
 //!
 //! The helper is confined (ADR 020) and cannot open anything by its name. The main process
 //! opens what is to be read and hands it over with the request. On Unix the helper's standard
-//! input is a socket for that, since a pipe carries bytes only.
-// TODO(TopNots): on Windows it is a pipe still, and the helper opens files by their names.
-// Handles can be put into it with `DuplicateHandle` once it runs with a restricted token.
+//! input is a socket for that, since a pipe carries bytes only. On Windows it is a pipe: the main
+//! process may put an open file into another process, and the request says under which number.
 
 use crate::proto::{Request, read_msg, write_msg};
 use std::fs::File;
@@ -138,11 +137,15 @@ mod imp {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 mod imp {
     use super::*;
-    use std::io::{BufReader, BufWriter, Stdin};
-    use std::process::ChildStdin;
+    use serde::{Deserialize, Serialize};
+    use std::io::{Stdin, Write};
+    use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{DuplicateHandle, GENERIC_READ, GENERIC_WRITE};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     pub fn channel() -> io::Result<(Stdio, Pending)> {
         Ok((Stdio::piped(), Pending()))
@@ -150,41 +153,140 @@ mod imp {
 
     pub fn sender(child: &mut Child) -> io::Result<Sender> {
         let pipe = child.stdin.take();
-        pipe.map(|p| Sender(BufWriter::new(p)))
-            .ok_or_else(|| io::Error::other("no pipe"))
+        let pipe = pipe.ok_or_else(|| io::Error::other("no pipe"))?;
+        Sender::new(pipe.into(), child)
+    }
+
+    /// A request and the number that its file has in the helper.
+    #[derive(Serialize)]
+    struct Outgoing<'a> {
+        #[serde(flatten)]
+        request: &'a Request,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        handle: Option<u64>,
+    }
+
+    #[derive(Deserialize)]
+    struct Incoming {
+        #[serde(flatten)]
+        request: Request,
+        #[serde(default)]
+        handle: Option<u64>,
     }
 
     #[derive(Debug)]
-    pub struct Sender(BufWriter<ChildStdin>);
+    pub struct Sender {
+        pipe: File,
+        helper: OwnedHandle,
+    }
 
     impl Sender {
-        /// Send a request. The file stays here: the helper opens it by its name.
-        pub fn send(&mut self, msg: &Request, _file: Option<&File>) -> io::Result<()> {
-            write_msg(&mut self.0, msg)
+        /// `pipe` is what the process `helper` reads from.
+        pub fn new(pipe: OwnedHandle, helper: &impl AsHandle) -> io::Result<Sender> {
+            Ok(Sender {
+                pipe: pipe.into(),
+                helper: helper.as_handle().try_clone_to_owned()?,
+            })
+        }
+
+        /// Send a request. The file arrives with it; it is the same open file, so neither side
+        /// may rely on where the other left its position.
+        pub fn send(&mut self, msg: &Request, file: Option<&File>) -> io::Result<()> {
+            // Pictures are written to shared memory. Whatever else there is, is read.
+            let writes = matches!(msg, Request::Attach { .. });
+            let handle = file.map(|f| self.put(f.as_handle(), writes)).transpose()?;
+            let mut bytes = Vec::new();
+            let request = msg;
+            write_msg(&mut bytes, &Outgoing { request, handle })?;
+            self.pipe.write_all(&bytes)
+        }
+
+        /// Open the file in the helper too. If the request does not reach it any more, the
+        /// helper is ended, and that closes it.
+        #[allow(unsafe_code)]
+        fn put(&self, file: BorrowedHandle<'_>, writes: bool) -> io::Result<u64> {
+            let rights = GENERIC_READ | if writes { GENERIC_WRITE } else { 0 };
+            let mut there = null_mut();
+            // SAFETY: both processes and the file are open, and `there` receives a number that
+            // means something only in the helper.
+            let ok = unsafe {
+                DuplicateHandle(
+                    GetCurrentProcess(),
+                    file.as_raw_handle(),
+                    self.helper.as_raw_handle(),
+                    &mut there,
+                    rights,
+                    0,
+                    0,
+                )
+            };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(there as usize as u64)
         }
     }
 
+    #[cfg(test)]
+    pub fn tests_only(from: io::PipeReader) -> Receiver<io::PipeReader> {
+        Receiver(from)
+    }
+
+    /// The helper's end.
     #[derive(Debug)]
-    pub struct Receiver(BufReader<Stdin>);
+    pub struct Receiver<R = Stdin>(R);
 
     impl Receiver {
+        /// What the helper was started with.
         pub fn from_stdin() -> io::Result<Receiver> {
-            Ok(Receiver(BufReader::new(io::stdin())))
+            Ok(Receiver(io::stdin()))
         }
+    }
 
+    impl<R: io::Read> Receiver<R> {
+        /// The next request with its file. `Ok(None)` when the main process has gone.
         pub fn recv(&mut self) -> io::Result<Option<(Request, Option<File>)>> {
-            Ok(read_msg::<Request>(&mut self.0)?.map(|m| (m, None)))
+            let msg = read_msg::<Incoming>(&mut self.0)?;
+            Ok(msg.map(|m| (m.request, m.handle.and_then(take))))
         }
+    }
+
+    /// The file that the main process has put here.
+    #[allow(unsafe_code)]
+    fn take(handle: u64) -> Option<File> {
+        let handle = usize::try_from(handle).ok().filter(|h| *h != 0)?;
+        // SAFETY: the main process, which is the only one to write to this pipe, opened it here
+        // for this request and forgot it. Nobody else in this process knows of it.
+        Some(File::from(unsafe {
+            OwnedHandle::from_raw_handle(handle as *mut _)
+        }))
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{Read, Seek, SeekFrom, Write};
-    use std::os::unix::net::UnixStream;
 
+    /// Both ends in this process.
+    #[cfg(windows)]
+    fn pair() -> (imp::Sender, imp::Receiver<io::PipeReader>) {
+        use std::os::windows::io::{AsRawHandle, BorrowedHandle};
+        let (from, to) = io::pipe().expect("a pipe");
+        // SAFETY: always this process, and never closed. The sender makes a copy of it.
+        #[allow(unsafe_code)]
+        let me = unsafe {
+            let me = windows_sys::Win32::System::Threading::GetCurrentProcess();
+            BorrowedHandle::borrow_raw(me)
+        };
+        assert!(!me.as_raw_handle().is_null());
+        let to = imp::Sender::new(to.into(), &me).expect("a sender");
+        (to, imp::tests_only(from))
+    }
+
+    #[cfg(unix)]
     fn pair() -> (imp::Sender, imp::Receiver) {
+        use std::os::unix::net::UnixStream;
         let (a, b) = UnixStream::pair().expect("sockets");
         imp::tests_only(a, b)
     }
