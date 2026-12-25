@@ -38,7 +38,7 @@ fn smooth_noise(p: vec3<f32>, seed: u32, cycle: i32) -> f32 {
         let c = vec3<i32>(i & 1, (i >> 1u) & 1, (i >> 2u) & 1);
         var own = k + c;
         if (cycle > 0) {
-            own.z = own.z - i32(floor(f32(own.z) / f32(cycle))) * cycle;
+            own.z = ((own.z % cycle) + cycle) % cycle;
         }
         let e = vec3<f32>(c);
         let share = mix(1.0 - u, u, e);

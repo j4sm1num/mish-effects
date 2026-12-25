@@ -3,9 +3,11 @@
 
 // The pixel of the layer with this number, counted over all copies.
 fn tile_pixel(k: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
-    let n = max(round(size), vec2<f32>(1.0));
-    let own = k - floor(k / n) * n;
-    return at0(from_layer((own + 0.5) / n));
+    // In whole numbers: some graphics cards divide a little beside the mark, and what should be
+    // the first pixel would be one behind the last.
+    let n = vec2<i32>(max(round(size), vec2<f32>(1.0)));
+    let own = ((vec2<i32>(k) % n) + n) % n;
+    return at0(from_layer((vec2<f32>(own) + 0.5) / vec2<f32>(n)));
 }
 
 // A place counted in layers: from 0 to 1 is the first one. Between two copies the last pixels
