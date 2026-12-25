@@ -695,6 +695,32 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     assert!(found >= 4, "{found} numbers");
 }
 
+/// Two numbers side by side, as a scale has, with the largest letters in the least room.
+#[test]
+fn numbers_keep_to_their_fields() {
+    for (file, show) in [("effects", ""), ("text", "character")] {
+        let mut h = window(SMALL, Lang::Ru, file, None, show);
+        h.state_mut().settings.letters.size = crate::settings::TEXT_MAX;
+        h.run_steps(6);
+        let mut all = Vec::new();
+        for s in &h.output().shapes {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        let mut found = 0;
+        for field in h.query_all_by_role(Role::Slider) {
+            let field = field.rect();
+            for (_, t) in &all {
+                let r = t.visual_bounding_rect();
+                if field.contains(r.left_center()) {
+                    assert!(r.right() <= field.right() + 0.5, "{file}: {r} in {field}");
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 2, "{file}: {found} numbers");
+    }
+}
+
 /// The dots under a number say that it can be dragged: in the Character and Properties panels,
 /// in Effect Controls and in the timeline.
 #[test]

@@ -8,7 +8,7 @@
 
 use crate::i18n::tr;
 use crate::widgets;
-use egui::{Align2, CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
+use egui::{CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
 use mish_core::history::Gesture;
 
 /// The value of an arithmetic expression, or why it has none.
@@ -239,6 +239,32 @@ struct State {
     step: Option<Gesture>,
 }
 
+/// A number in `width` points, and whether something had to go for that: first its unit, then
+/// the size of its figures. None of these is left out, for that would be another number.
+fn fitted(
+    ui: &Ui,
+    text: &str,
+    unit: &str,
+    width: f32,
+    color: egui::Color32,
+) -> (std::sync::Arc<egui::Galley>, bool) {
+    let line = |t: &str, size: f32| {
+        let font = FontId::monospace(size);
+        ui.painter().layout_no_wrap(t.to_owned(), font, color)
+    };
+    let whole = line(text, 12.0);
+    if whole.size().x <= width {
+        return (whole, false);
+    }
+    let figures = text.strip_suffix(unit).unwrap_or(text);
+    let short = line(figures, 12.0);
+    let wide = short.size().x;
+    if wide <= width {
+        return (short, true);
+    }
+    (line(figures, (12.0 * width / wide).max(5.0)), true)
+}
+
 /// A dotted line around `y`, with dots of a point and gaps of two, all on whole pixels. Lines
 /// as short as a dot would not do: their ends are rounded to pixels too, often to the same one,
 /// and nothing is left of them.
@@ -433,17 +459,18 @@ pub fn number(
                 egui::Color32::TRANSPARENT
             };
             ui.painter().rect_filled(rect, CornerRadius::same(3), bg);
-            ui.painter().text(
-                rect.left_center() + Vec2::new(4.0, 0.0),
-                Align2::LEFT_CENTER,
-                if fmt.mixed {
-                    "—".to_owned()
-                } else {
-                    fmt.text(value)
-                },
-                FontId::monospace(12.0),
-                if highlight { p.accent } else { p.text },
-            );
+            let text = if fmt.mixed {
+                "—".to_owned()
+            } else {
+                fmt.text(value)
+            };
+            let color = if highlight { p.accent } else { p.text };
+            let (line, short) = fitted(ui, &text, fmt.suffix, rect.width() - 4.0, color);
+            let at = egui::pos2(rect.left() + 4.0, rect.center().y - line.size().y / 2.0);
+            ui.painter().galley(at, line, color);
+            if short {
+                resp.clone().on_hover_text(text);
+            }
             // A dotted underline says "drag me".
             let left = rect.left() + 4.0;
             let right = (left + width * 0.6).min(rect.right() - 4.0);
@@ -548,6 +575,34 @@ mod ui_tests {
                     rect: Rect::NOTHING,
                 },
             )
+    }
+
+    /// In a narrow field the unit goes first, then the figures get smaller. All are there.
+    #[test]
+    fn a_number_stays_in_its_field() {
+        for (value, width, shown) in [
+            (100.0, 60.0, "100 %"),
+            (100.0, 30.0, "100"),
+            (-12345.5, 40.0, "-12345.5"),
+        ] {
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(300.0, 60.0))
+                .build_ui(move |ui| {
+                    let id = egui::Id::unique("f");
+                    let fmt = Format::plain(0.5).suffix(" %");
+                    number(ui, id, value, fmt, width, false, "n");
+                });
+            h.run_steps(2);
+            let field = h.get_by_role_and_label(egui::Role::Slider, "n").rect();
+            let text = h.output().shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t),
+                _ => None,
+            });
+            let text = text.expect("a number");
+            assert_eq!(text.galley.text(), shown);
+            let r = text.visual_bounding_rect();
+            assert!(r.right() <= field.right() + 0.5, "{shown}: {r} in {field}");
+        }
     }
 
     /// Wherever the field is and whatever the scale: the dots under it are there, each on whole
