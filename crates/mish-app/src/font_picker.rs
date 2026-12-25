@@ -24,19 +24,28 @@ struct Browse {
     gesture: Gesture,
 }
 
-/// The family of the font `now`. The font that was chosen instead, in the same style if the
-/// family has it.
-pub fn family(ui: &mut Ui, salt: &str, now: &str, width: f32) -> Option<(String, Gesture)> {
-    let (family, style) = mish_text::split(now);
+/// What all of these have; None if they differ.
+fn shared<T: PartialEq>(all: impl IntoIterator<Item = T>) -> Option<T> {
+    let mut all = all.into_iter();
+    let first = all.next()?;
+    all.all(|other| other == first).then_some(first)
+}
+
+/// The family of the fonts `now`, the first of which counts if there is more than one. The
+/// font that was chosen instead, in the same style if the family has it.
+pub fn family(ui: &mut Ui, salt: &str, now: &[String], width: f32) -> Option<(String, Gesture)> {
+    let (_, style) = mish_text::split(now.first()?);
+    let family = shared(now.iter().map(|f| mish_text::split(f).0));
     let key = ui.make_persistent_id((salt, "font-list"));
     let shown = ComboBox::from_id_salt((salt, "font"))
-        .selected_text(family.as_str())
+        .selected_text(family.as_deref().unwrap_or(tr("values-mixed")))
         .width(width)
         .truncate()
         .height(LIST + 60.0)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            list(ui, key, &family, width, mish_text::families())
+            let family = family.as_deref().unwrap_or_default();
+            list(ui, key, family, width, mish_text::families())
         });
     crate::focus::name(&shown.response, tr("prop-font"));
     let Some(chosen) = shown.inner else {
@@ -208,20 +217,28 @@ fn list(
     out
 }
 
-/// The style of the font `now`; there is nothing to choose if its family is not here.
-pub fn style(ui: &mut Ui, salt: &str, now: &str, width: f32) -> Option<String> {
-    let (family, style) = mish_text::split(now);
-    let all = mish_text::styles(&family);
+/// The style of the fonts `now`, and the one that was chosen instead: one that each of their
+/// families has. There is nothing to choose if none of these is here.
+pub fn style(ui: &mut Ui, salt: &str, now: &[String], width: f32) -> Option<String> {
+    let style = shared(now.iter().map(|f| mish_text::split(f).1));
+    let all = now
+        .iter()
+        .map(|f| mish_text::styles(&mish_text::split(f).0));
+    let all = all
+        .filter(|own| !own.is_empty())
+        .reduce(|a, b| a.into_iter().filter(|s| b.contains(s)).collect())
+        .unwrap_or_default();
     let mut chosen = None;
     ui.add_enabled_ui(!all.is_empty(), |ui| {
         let shown = ComboBox::from_id_salt((salt, "font-style"))
-            .selected_text(style.as_str())
+            .selected_text(style.as_deref().unwrap_or(tr("values-mixed")))
             .width(width)
             .truncate()
             .show_ui(ui, |ui| {
                 for s in &all {
-                    if ui.selectable_label(*s == style, s.as_str()).clicked() {
-                        chosen = Some(mish_text::join(&family, s));
+                    let on = style.as_ref() == Some(s);
+                    if ui.selectable_label(on, s.as_str()).clicked() {
+                        chosen = Some(s.clone());
                     }
                 }
             });

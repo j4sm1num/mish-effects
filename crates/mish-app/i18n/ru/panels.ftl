@@ -123,6 +123,7 @@ text-left-out = { $n ->
 prop-fill = Заливка
 prop-stroke-color = Цвет обводки
 text-stroke-above = Обводка поверх заливки
+values-mixed = Разные
 prop-justify = Выключка
 prop-solid = Сплошной
 prop-color = Цвет

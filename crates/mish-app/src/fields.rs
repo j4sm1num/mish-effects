@@ -6,6 +6,7 @@
 //! a leading `-` is a negative number, as people expect. Dragging sends one change per
 //! frame under one gesture, so a whole drag is one undo step.
 
+use crate::i18n::tr;
 use crate::widgets;
 use egui::{Align2, CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
 use mish_core::history::Gesture;
@@ -174,6 +175,9 @@ pub struct Format {
     pub speed: f64,
     pub min: f64,
     pub max: f64,
+    /// It stands for several numbers that are not the same: a dash is shown, and what is
+    /// typed is for all of them.
+    pub mixed: bool,
 }
 
 impl Format {
@@ -184,7 +188,13 @@ impl Format {
             speed,
             min: f64::NEG_INFINITY,
             max: f64::INFINITY,
+            mixed: false,
         }
+    }
+
+    pub const fn mixed(mut self, mixed: bool) -> Format {
+        self.mixed = mixed;
+        self
     }
 
     pub const fn suffix(mut self, s: &'static str) -> Format {
@@ -245,7 +255,14 @@ pub fn number(
     let mut st: State = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let size = Vec2::new(width, HEIGHT);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    resp.widget_info(|| egui::WidgetInfo::slider(true, value, label));
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::slider(true, value, label);
+        if fmt.mixed {
+            info.value = None;
+            info.current_text_value = Some(tr("values-mixed").to_owned());
+        }
+        info
+    });
     let mut out = None;
 
     if let Some(text) = st.editing.as_mut() {
@@ -279,11 +296,19 @@ pub fn number(
             st.editing = None;
             st.error = false;
             resp.request_focus();
+        } else if fmt.mixed && text.trim().is_empty() && (r.lost_focus() || enter) {
+            // Nothing was typed: they stay as they are.
+            st.editing = None;
+            st.error = false;
+            if enter {
+                resp.request_focus();
+            }
         } else if r.lost_focus() || enter {
             match eval_typed(text, value) {
                 Ok(v) => {
                     let v = v.clamp(fmt.min, fmt.max);
-                    if v != value {
+                    // The first of several may have it already, the others do not.
+                    if v != value || fmt.mixed {
                         out = Some(Change {
                             value: v,
                             gesture: None,
@@ -377,7 +402,9 @@ pub fn number(
             st.step = None;
         }
         if resp.clicked() {
-            st.editing = Some(fmt.text(value).trim_end_matches(fmt.suffix).to_owned());
+            let text = fmt.text(value);
+            let text = text.trim_end_matches(fmt.suffix);
+            st.editing = Some(if fmt.mixed { "" } else { text }.to_owned());
         }
         if ui.is_rect_visible(rect) {
             let bg = if resp.dragged() {
@@ -391,7 +418,11 @@ pub fn number(
             ui.painter().text(
                 rect.left_center() + Vec2::new(4.0, 0.0),
                 Align2::LEFT_CENTER,
-                fmt.text(value),
+                if fmt.mixed {
+                    "—".to_owned()
+                } else {
+                    fmt.text(value)
+                },
                 FontId::monospace(12.0),
                 if highlight { p.accent } else { p.text },
             );
@@ -476,16 +507,20 @@ mod ui_tests {
     }
 
     fn harness(value: f64) -> Harness<'static, W> {
+        harness_of(value, Format::plain(0.5))
+    }
+
+    fn harness_of(value: f64, fmt: Format) -> Harness<'static, W> {
         Harness::builder()
             .with_size(Vec2::new(300.0, 60.0))
             .build_ui_state(
-                |ui, w: &mut W| {
+                move |ui, w: &mut W| {
                     let before = ui.cursor().min;
                     if let Some(c) = number(
                         ui,
                         egui::Id::unique("f"),
                         w.value,
-                        Format::plain(0.5),
+                        fmt,
                         120.0,
                         false,
                         "value",
@@ -540,6 +575,25 @@ mod ui_tests {
         let w = h.state();
         assert_eq!(w.value, 301.0);
         assert_eq!(w.changes.last().map(|c| c.gesture), Some(None));
+    }
+
+    /// What is typed is for all that the dash stands for, also what the first one has.
+    #[test]
+    fn a_dash_stands_for_several_numbers() {
+        let mut h = harness_of(5.0, Format::plain(0.5).mixed(true));
+        h.run_steps(2);
+        let c = h.state().rect.center();
+        for (typed, changes) in [("", 0), ("5", 1)] {
+            click(&mut h, c);
+            h.run_steps(2);
+            h.event(egui::Event::Text(typed.into()));
+            h.step();
+            h.key_press(egui::Key::Enter);
+            h.run_steps(2);
+            assert_eq!(h.state().changes.len(), changes, "{typed:?}");
+        }
+        assert_eq!(h.state().value, 5.0);
+        assert_eq!(h.state().changes[0].value, 5.0);
     }
 
     #[test]

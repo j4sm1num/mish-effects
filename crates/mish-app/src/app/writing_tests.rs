@@ -17,7 +17,7 @@ use mish_core::time::FLICKS_PER_SECOND;
 use mish_core::{Id, Layer, LayerKind, Time, Value};
 
 /// The key that makes the arrows go by words in the system that the test window plays.
-const WORD: Modifiers = Modifiers::CTRL;
+pub(super) const WORD: Modifiers = Modifiers::CTRL;
 
 /// A text at (100, 100), turned by so many degrees around its first letter.
 fn line(text: &str, turned: f64) -> Layer {
@@ -32,7 +32,7 @@ fn line(text: &str, turned: f64) -> Layer {
     l
 }
 
-fn bench(text: &str, turned: f64) -> Bench {
+pub(super) fn bench(text: &str, turned: f64) -> Bench {
     let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, line(text, turned))]);
     let dock = &mut b.h.state_mut().dock;
     let tab = dock.find_tab(&Panel::Character).expect("the panel");
@@ -48,7 +48,7 @@ fn layer(b: &Bench, id: Id) -> Layer {
     c.layers.get(&id).expect("the layer").clone()
 }
 
-fn written(b: &Bench, id: Id) -> (String, Letters) {
+pub(super) fn written(b: &Bench, id: Id) -> (String, Letters) {
     match layer(b, id).kind {
         LayerKind::Text { text, letters } => (text, letters),
         other => panic!("{other:?}"),
@@ -60,7 +60,7 @@ fn text(b: &Bench) -> String {
 }
 
 /// Where a letter of the text begins on the screen, in the middle of its height.
-fn letter(b: &Bench, byte: usize) -> Pos2 {
+pub(super) fn letter(b: &Bench, byte: usize) -> Pos2 {
     let l = layer(b, OTHER);
     let (text, _) = written(b, OTHER);
     let laid = mish_text::layout(&text, &mish_render::text_style(&l, Time::ZERO));
@@ -74,12 +74,12 @@ fn letter(b: &Bench, byte: usize) -> Pos2 {
     b.screen(100.0 + x * cos - y * sin, 100.0 + x * sin + y * cos)
 }
 
-fn write(b: &mut Bench, text: &str) {
+pub(super) fn write(b: &mut Bench, text: &str) {
     b.h.event(Event::Text(text.into()));
     b.h.run_steps(2);
 }
 
-fn press(b: &mut Bench, m: Modifiers, key: Key) {
+pub(super) fn press(b: &mut Bench, m: Modifiers, key: Key) {
     b.h.key_press_modifiers(m, key);
     b.h.run_steps(2);
 }
@@ -93,7 +93,7 @@ fn control(b: &Bench, role: Role, label: &str) -> Pos2 {
 }
 
 /// Type a value into a field of the panel, then Enter.
-fn enter(b: &mut Bench, role: Role, label: &str, value: &str) {
+pub(super) fn enter(b: &mut Bench, role: Role, label: &str, value: &str) {
     let at = control(b, role, label);
     b.click(at, Modifiers::NONE);
     press(b, Modifiers::COMMAND, Key::A);
