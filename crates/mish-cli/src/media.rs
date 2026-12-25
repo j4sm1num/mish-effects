@@ -26,6 +26,9 @@ pub fn probe(file: &Path, sequence: Option<[u32; 2]>) -> Result<MediaInfo, Strin
         t.truncate(8);
     }
     eprintln!("helper: {}", c.ffmpeg_version().unwrap_or("?"));
+    if let Some(hold) = c.hold() {
+        eprintln!("helper runs {hold}");
+    }
     for w in &info.warnings {
         eprintln!("warning: {}: {w}", file.display());
     }

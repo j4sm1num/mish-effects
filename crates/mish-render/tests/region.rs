@@ -72,6 +72,7 @@ fn scene(b: &mut B) -> Id {
         c,
         LayerKind::Text {
             text: "Region".into(),
+            letters: Default::default(),
         },
         [30.0, 60.0],
     );

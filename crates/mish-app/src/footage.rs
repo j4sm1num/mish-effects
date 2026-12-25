@@ -208,7 +208,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 proxy(ui, f, dim);
             }
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::dialogs::last_row(ui, |ui| {
                 let text = RichText::new(tr("button-ok")).color(Color32::BLACK);
                 let ok = egui::Button::new(text)
                     .fill(widgets::palette(ui).main)
@@ -303,7 +303,7 @@ fn colour(ui: &mut egui::Ui, f: &mut Form) {
     section(ui, tr("footage-colour"));
     let none = tr("footage-colour-project");
     let now = f.now.color_space.clone();
-    egui::ComboBox::from_id_salt("footage_colour")
+    let combo = egui::ComboBox::from_id_salt("footage_colour")
         .width(340.0)
         .selected_text(now.as_deref().unwrap_or(none))
         .show_ui(ui, |ui| {
@@ -312,6 +312,7 @@ fn colour(ui: &mut egui::Ui, f: &mut Form) {
                 ui.selectable_value(&mut f.now.color_space, Some(s.clone()), s);
             }
         });
+    crate::focus::name(&combo.response, tr("footage-colour"));
 }
 
 fn proxy(ui: &mut egui::Ui, f: &mut Form, dim: Color32) {
@@ -320,7 +321,7 @@ fn proxy(ui: &mut egui::Ui, f: &mut Form, dim: Color32) {
     let name = file.as_deref().map(Path::new).and_then(Path::file_name);
     let name = name.map(|n| n.to_string_lossy().into_owned());
     let hint = tr("footage-proxy-none").to_owned();
-    ui.add(egui::Label::new(RichText::new(name.unwrap_or(hint)).color(dim)).truncate());
+    crate::widgets::label(ui, &name.unwrap_or(hint), 13.0, dim);
     ui.horizontal(|ui| {
         let has = file.is_some();
         let on = egui::Checkbox::new(&mut f.now.use_proxy, tr("action-use-proxy"));

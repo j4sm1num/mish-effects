@@ -594,7 +594,10 @@ fn motion_blur_of_things_that_stand_still() {
                 l
             }
             2 => {
-                let text = LayerKind::Text { text: "MM".into() };
+                let text = LayerKind::Text {
+                    text: "MM".into(),
+                    letters: Default::default(),
+                };
                 let l = b.layer(c, text, [8.0, 36.0]);
                 let size = Property::new(Value::Scalar(30.0));
                 let path = mish_core::property::path(&[props::TEXT, props::FONT_SIZE]);

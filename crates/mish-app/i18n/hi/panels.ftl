@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = पैनल छिपाएँ
+panel-divider = पैनल विभाजक
 panel-project = प्रोजेक्ट
 panel-composition = कंपोज़िशन
 panel-timeline = टाइमलाइन
@@ -116,10 +117,14 @@ text-in-box = बॉक्स में
 text-in-box-tip = पंक्तियाँ बॉक्स के किनारों पर टूटती हैं। टेक्स्ट टूल से इसके हैंडल आकार बदलते हैं।
 text-left-out = { $n } पंक्तियाँ बॉक्स में नहीं समातीं
 prop-fill = भराव
+prop-stroke-color = रेखा का रंग
+text-stroke-above = भराव के ऊपर रेखा
+values-mixed = मिश्रित
 prop-justify = संरेखण
 prop-solid = ठोस
 prop-color = रंग
 prop-masks = मास्क
+prop-effects = प्रभाव
 prop-contents = सामग्री
 prop-path = पथ
 prop-path-vertices = { $n } शीर्ष

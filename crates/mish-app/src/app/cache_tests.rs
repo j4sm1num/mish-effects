@@ -219,7 +219,8 @@ fn frames_are_marked_kept_through_a_restart_and_cleared() {
     h.state_mut().session.as_mut().expect("session").doc.undo();
     assert!(wait(&mut h, LIMIT, there), "{:?}", marks(h.state()));
 
-    h.state_mut().dialog = crate::dialogs::Dialog::Settings;
+    let page = crate::settings_window::State::at(crate::settings_window::Page::Cache);
+    h.state_mut().dialog = crate::dialogs::Dialog::Settings(page);
     h.run_steps(3);
     // It may be below what fits into the window.
     h.get_by_label("Clear the Cache").scroll_to_me();
@@ -385,8 +386,9 @@ fn a_slow_picture_is_coarser_in_a_drag_unless_the_fine_one_is_kept() {
     }
     let two = [mark(0..1, Place::Memory), mark(5..7, Place::Memory)].concat();
     assert!(wait(&mut h, LIMIT, |a| marks(a) == two));
-    let coarse = |a: &MishApp| shown_key(a).is_some_and(|k| k.downsample == 2);
-    // As if frames took 120 ms, whatever this machine needs.
+    // Half as fine, or less where the frames of this test take even longer than that.
+    let coarse = |a: &MishApp| shown_key(a).is_some_and(|k| k.downsample > 1);
+    // As if frames took 120 ms, however fast this machine is.
     let slow = |h: &mut Harness<'_, MishApp>| {
         let v = h.state_mut().viewer.as_mut().expect("viewer");
         for _ in 0..3 {

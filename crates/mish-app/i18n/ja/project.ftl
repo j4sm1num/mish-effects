@@ -66,6 +66,7 @@ project-open-comp = 開く
 project-add-to-comp = コンポジションに追加
 project-comp-from-footage = フッテージから新規コンポジション
 project-rename = 名前を変更
+project-add = プロジェクトに追加
 project-search = 検索
 project-search-clear = 検索を消去
 project-nothing-found = 見つかりません

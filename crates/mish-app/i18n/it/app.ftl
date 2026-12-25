@@ -29,6 +29,7 @@ a11y-handle-in = Maniglia in entrata di { $name } al fotogramma { $frame }
 a11y-handle-out = Maniglia in uscita di { $name } al fotogramma { $frame }
 a11y-resize = Ridimensiona { $name } ({ $where })
 a11y-resize-box = Riquadro di testo di { $name } ({ $where })
+a11y-write-text = Testo nel visore
 a11y-rotate = Ruota { $name } ({ $where })
 a11y-path-key = Fotogramma chiave della traiettoria di { $name } al fotogramma { $frame }
 a11y-tangent-in = Tangente in entrata di { $name } al fotogramma { $frame }
@@ -65,6 +66,9 @@ status-open-failed = Impossibile aprire { $path }: { $why }
 status-nothing-to-paste = Questi fotogrammi chiave non sono adatti: seleziona un livello non bloccato con la stessa proprietà
 status-all-locked = Nessuna modifica: i livelli selezionati sono bloccati
 status-nothing-to-split = Seleziona un livello che attraversa il fotogramma corrente, poi dividilo
+status-baking = Calcolo dei fotogrammi chiave…
+status-bake-changed = Nel frattempo il progetto è cambiato e non sono stati creati fotogrammi chiave: riprova
+status-bake-failed = Nessun fotogramma chiave creato: { $why }
 status-looking = Ricerca di file da importare…
 status-nothing-to-import = Niente da importare: nessun file video, immagine o audio
 status-items-deleted = { $n ->
@@ -126,6 +130,8 @@ size-gb = { $n } GB
 
 dialog-replace-title = Scegli un file
 dialog-find-title = Dove cercare i file mancanti
+dialog-table-title = Scegli una LUT
+dialog-filter-table = File LUT
 dialog-collect-title = Dove mettere la cartella con il progetto
 
 status-replaced = File sostituito
@@ -142,3 +148,23 @@ status-collect-missing = { $n ->
     }
 status-collect-stopped = Copia interrotta, la nuova cartella è stata rimossa
 status-collect-failed = Il progetto non è stato raccolto: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = file o cartella non trovati
+why-denied = accesso negato
+why-disk-full = non c’è più spazio sul disco
+why-read-only = il disco è di sola lettura
+why-damaged = non è un progetto MISH oppure è danneggiato ({ $detail })
+why-newer = è stato salvato con una versione più recente di MISH Effects
+why-too-large = il file è troppo grande
+why-no-device = nessun dispositivo di uscita audio
+why-device-rate = il dispositivo audio funziona a { $rate } Hz, frequenza non supportata
+why-helper-missing = manca la parte del programma che legge i file multimediali; reinstalla il programma
+why-helper-other = la parte del programma che legge i file multimediali è di un’altra versione; reinstalla il programma
+why-helper-stopped = la lettura dei file multimediali si è interrotta inaspettatamente
+why-file-crashes = il decodificatore si blocca su questo file, che viene ignorato
+why-too-slow = la lettura ha richiesto più di { $secs } s
+why-unsupported = il formato non è supportato oppure il file è danneggiato
+why-picture-too-large = { $w } × { $h } è più di quanto la scheda grafica possa disegnare
+why-too-deep = le composizioni sono annidate troppo in profondità
+why-too-many-layers = ci sono troppi livelli nel fotogramma

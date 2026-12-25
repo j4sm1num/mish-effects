@@ -14,7 +14,7 @@ use crate::viewer::{self, FrameKey, View, Viewer};
 use crate::viewport;
 use crate::widgets::{self, Lead};
 use egui::{Align2, CornerRadius, FontFamily, FontId, Rect, Stroke, Vec2};
-use egui_dock::TabViewer;
+use egui_dock::{TabStyle, TabViewer};
 use mish_core::Id;
 use std::collections::HashMap;
 
@@ -118,6 +118,7 @@ pub struct Panels<'a> {
     pub playing: bool,
     pub queue: &'a mut crate::queue::Queue,
     pub preview: &'a mut crate::settings::Preview,
+    pub surround: crate::settings::Surround,
     pub probe: &'a mut crate::info::Probe,
     pub meter: &'a crate::audio_panel::Meter,
     pub keymap: &'a crate::actions::Keymap,
@@ -135,6 +136,8 @@ pub struct Panels<'a> {
     pub expression: &'a mut crate::expressions::Editor,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
+    /// Their names in the room there is.
+    pub fitted: &'a HashMap<Panel, crate::tabs::Tab>,
 }
 
 /// Work a panel asks the window to do.
@@ -241,6 +244,9 @@ impl TabViewer for Panels<'_> {
     }
 
     fn title(&mut self, tab: &mut Panel) -> egui::WidgetText {
+        if let Some(t) = self.fitted.get(tab) {
+            return t.name.clone().into();
+        }
         egui::RichText::new(tr(tab.title_key()))
             .font(FontId::new(12.0, FontFamily::Name(theme::MEDIUM.into())))
             .into()
@@ -250,8 +256,19 @@ impl TabViewer for Panels<'_> {
         false
     }
 
+    fn tab_style_override(&self, tab: &Panel, usual: &TabStyle) -> Option<TabStyle> {
+        let minimum_width = Some(self.fitted.get(tab)?.width);
+        Some(TabStyle {
+            minimum_width,
+            ..usual.clone()
+        })
+    }
+
     fn on_tab_button(&mut self, tab: &mut Panel, response: &egui::Response) {
         self.tabs.insert(*tab, response.id);
+        if self.fitted.get(tab).is_some_and(|t| t.cut) {
+            response.clone().on_hover_text(tr(tab.title_key()));
+        }
     }
 
     fn context_menu(&mut self, ui: &mut egui::Ui, tab: &mut Panel, _path: egui_dock::NodePath) {
@@ -436,6 +453,7 @@ impl TabViewer for Panels<'_> {
                 });
                 match texts {
                     Some(t) => {
+                        let t = t.marking(ui.ctx());
                         text_panel::show(ui, *tab == Panel::Paragraph, &t, &mut self.pending)
                     }
                     None => widgets::empty(ui, Icon::Text, tr("empty-no-text-layer"), ""),
@@ -616,7 +634,7 @@ impl Panels<'_> {
             });
 
         let painter = ui.painter().with_clip_rect(area);
-        painter.rect_filled(area, CornerRadius::ZERO, p.around_image());
+        painter.rect_filled(area, CornerRadius::ZERO, p.around_image(self.surround));
         let transparent = viewport::transparent(view);
         if transparent && view.look.channel != mish_render::Channel::Alpha {
             let part = wanted.map_or(img, |r| region::on_screen(r, img, scale));
@@ -756,25 +774,34 @@ impl Panels<'_> {
         painter.line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, p.line));
         let cy = bar.center().y;
         let rate = cs.frame_rate.as_f64();
-        painter.text(
+        // The font and its size can be chosen, so what comes next goes by where this ends.
+        let time = painter.text(
             egui::pos2(bar.left() + 8.0, cy),
             Align2::LEFT_CENTER,
             signed_timecode(frame + cs.first_frame(), rate),
             FontId::monospace(12.0),
             p.text,
         );
-        painter.text(
-            egui::pos2(bar.left() + 96.0, cy),
-            Align2::LEFT_CENTER,
-            trf("viewer-frame", &[("n", frame.into())]),
-            FontId::proportional(11.0),
-            p.text_dim,
-        );
         // Transport, in the middle of the bar.
         let r = Rect::from_center_size(
             bar.center(),
             Vec2::new(crate::preview_panel::TRANSPORT, 22.0),
         );
+        let label = painter.layout_no_wrap(
+            trf("viewer-frame", &[("n", frame.into())]),
+            FontId::proportional(11.0),
+            p.text_dim,
+        );
+        let from = (time.right() + 12.0).max(bar.left() + 96.0);
+        let mut used = from;
+        if from + label.size().x + 4.0 <= r.left() {
+            used += label.size().x + 12.0;
+            painter.galley(
+                egui::pos2(from, cy - label.size().y / 2.0),
+                label,
+                p.text_dim,
+            );
+        }
         if let Some(a) = crate::preview_panel::transport(ui, r, self.playing) {
             self.requests.push(Request::Run(a));
         }
@@ -782,29 +809,33 @@ impl Panels<'_> {
         // transport and the resolution.
         let view = self.views.entry(id).or_default();
         let left = Rect::from_min_max(
-            egui::pos2(bar.left() + 168.0, bar.top() + 1.0),
+            egui::pos2(used.max(bar.left() + 168.0), bar.top() + 1.0),
             egui::pos2(bar.center().x - 68.0, bar.bottom() - 1.0),
         );
-        if left.width() > 20.0 {
-            viewport::overlay_tools(ui, view, left);
-        }
-        let right = Rect::from_min_max(
-            egui::pos2(bar.center().x + 68.0, bar.top() + 1.0),
-            egui::pos2(bar.right() - 112.0, bar.bottom() - 1.0),
-        );
-        if right.width() > 20.0
-            && let Some(a) = viewport::tools(ui, view, right, has_snapshot)
-        {
-            self.requests.push(Request::Run(a));
-        }
+        // There may be none.
+        let left = left.with_max_x(left.max.x.max(left.min.x));
         let res = crate::preview_panel::resolution_name(downsample);
-        painter.text(
-            egui::pos2(bar.right() - 8.0, cy),
-            Align2::RIGHT_CENTER,
+        let end = painter.layout_no_wrap(
             format!("{res}   {:.0} %", zoom * 100.0),
             FontId::proportional(11.0),
             p.text_dim,
         );
+        let at = egui::pos2(bar.right() - 8.0 - end.size().x, cy - end.size().y / 2.0);
+        let mut right = Rect::from_min_max(
+            egui::pos2(bar.center().x + 68.0, bar.top() + 1.0),
+            egui::pos2((at.x - 12.0).min(bar.right() - 112.0), bar.bottom() - 1.0),
+        );
+        // The tools say why the picture looks as it does, which matters more than its size.
+        if right.width() >= viewport::LEAST {
+            painter.galley(at, end, p.text_dim);
+        } else {
+            right.max.x = bar.right() - 8.0;
+        }
+        if right.width() >= viewport::LEAST
+            && let Some(a) = viewport::tools(ui, view, [left, right], has_snapshot)
+        {
+            self.requests.push(Request::Run(a));
+        }
         if busy {
             // Over the corner of the panel: the bar has no room left for it.
             let text = painter.layout_no_wrap(

@@ -1018,3 +1018,148 @@ fn the_graph_shows_selected_properties_or_animated_ones() {
     st.selected.clear();
     assert!(names(&st).is_empty());
 }
+
+/// Where the first frame of the composition and its end are, from the edges of the time
+/// area: a margin of 12 points when all of it is in view.
+fn gaps(w: &World) -> [f32; 2] {
+    let [first, end] = [0.0, 100.0].map(|f| aim(w, f, 0).x);
+    let left = w.area.left() + columns::layout(w.area.width(), &w.columns).width + 1.0;
+    [first - left, w.area.right() - end]
+}
+
+/// The wheel with the primary key, which zooms at the pointer.
+fn wheel(h: &mut Harness<'_, World>, at: egui::Pos2, turns: f32) {
+    h.hover_at(at);
+    h.step();
+    let modifiers = egui::Modifiers::COMMAND;
+    h.event(egui::Event::ModifiersChanged(modifiers));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, turns),
+        source: egui::MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+        modifiers,
+    });
+    h.run_steps(40);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
+}
+
+fn pan(h: &mut Harness<'_, World>, at: egui::Pos2, points: f32) {
+    h.hover_at(at);
+    h.step();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: Vec2::new(points, 0.0),
+        source: egui::MouseWheelSource::Trackpad,
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(60);
+}
+
+/// Where the bar in the first row ends, and where the ruler has this time, as drawn.
+fn bar_and_ruler(h: &Harness<'_, World>, time: &str) -> [f32; 2] {
+    let row = aim(h.state(), 0.0, 0).y;
+    let (mut bar, mut said) = (None, None);
+    for s in &h.output().shapes {
+        match &s.shape {
+            egui::Shape::Rect(r) if r.rect.height() == ROW - 8.0 && r.rect.center().y == row => {
+                bar = Some(r.rect.right());
+            }
+            // The times stand three points after their lines.
+            egui::Shape::Text(t) if t.galley.text() == time => said = Some(t.pos.x - 3.0),
+            _ => {}
+        }
+    }
+    [bar.expect("the bar"), said.expect("the time")]
+}
+
+#[test]
+fn zooming_keeps_the_composition_in_view() {
+    let mut h = harness(world(3));
+    h.run_steps(2);
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.5 && (a[1] - b[1]).abs() < 0.5;
+    assert!(near(gaps(h.state()), [12.0, 12.0]), "{:?}", gaps(h.state()));
+    let fit = h.state().st.px_per_frame;
+
+    // At the pointer: what is under it stays there.
+    let at = aim(h.state(), 40.0, 0);
+    wheel(&mut h, at, 8.0);
+    assert!(h.state().st.px_per_frame > 1.5 * fit, "it zooms in");
+    let moved = aim(h.state(), 40.0, 0).x - at.x;
+    assert!(moved.abs() < 0.5, "{moved}");
+    // The bar of the layer, which is two seconds long, ends where the ruler says so.
+    let [bar, said] = bar_and_ruler(&h, "00:02:00");
+    assert!((bar - said).abs() < 0.5, "{bar} and {said}");
+    let end = aim(h.state(), 50.0, 0).x;
+    assert!((bar - end).abs() < 0.5, "{bar} and {end}");
+
+    // In at one end and out at the other is the whole composition again.
+    let last = aim(h.state(), 60.0, 0);
+    wheel(&mut h, last, 10.0);
+    let first = pos2(at.x - 200.0, at.y);
+    wheel(&mut h, first, -60.0);
+    assert!(near(gaps(h.state()), [12.0, 12.0]), "{:?}", gaps(h.state()));
+
+    // Over the names of the layers the beginning does not run away from the edge.
+    let name = name_at(h.state(), 0);
+    wheel(&mut h, name, 20.0);
+    assert!(h.state().st.px_per_frame > 4.0 * fit);
+    let left = gaps(h.state())[0];
+    assert!((left - 12.0).abs() < 0.5, "{left}");
+}
+
+#[test]
+fn the_view_goes_as_far_as_there_is_something() {
+    let mut h = harness(world(1));
+    h.run_steps(2);
+    let mid = aim(h.state(), 40.0, 0);
+    wheel(&mut h, mid, 8.0);
+    pan(&mut h, mid, 90_000.0);
+    assert!(
+        (gaps(h.state())[0] - 12.0).abs() < 0.5,
+        "{:?}",
+        gaps(h.state())
+    );
+    pan(&mut h, mid, -90_000.0);
+    assert!(
+        (gaps(h.state())[1] - 12.0).abs() < 0.5,
+        "{:?}",
+        gaps(h.state())
+    );
+
+    // The end of a layer that is longer than the composition can be got at.
+    let c = Command::SetTiming {
+        at: at(1),
+        in_point: Time::ZERO,
+        out_point: Time(12 * FLICKS_PER_SECOND),
+        start_time: Time::ZERO,
+        stretch: layer(&h, 1).stretch,
+    };
+    h.state_mut().doc.apply(c).expect("longer");
+    h.run_steps(2);
+    pan(&mut h, mid, -90_000.0);
+    let end = aim(h.state(), 300.0, 0).x;
+    let right = h.state().area.right();
+    assert!((right - end - 12.0).abs() < 0.5, "{right} {end}");
+    // And out of there all of the composition is one turn of the wheel away.
+    wheel(&mut h, mid, -60.0);
+    assert!(
+        (gaps(h.state())[0] - 12.0).abs() < 0.5,
+        "{:?}",
+        gaps(h.state())
+    );
+
+    // The current time comes into view without the empty room before the first frame.
+    wheel(&mut h, mid, 20.0);
+    pan(&mut h, mid, -90_000.0);
+    h.state_mut().frame = 0;
+    h.state_mut().st.reveal_time = true;
+    h.run_steps(2);
+    assert!(
+        (gaps(h.state())[0] - 12.0).abs() < 0.5,
+        "{:?}",
+        gaps(h.state())
+    );
+}

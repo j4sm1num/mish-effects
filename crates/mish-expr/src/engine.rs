@@ -1121,7 +1121,7 @@ fn layer_info<'js>(s: &Shared, ctx: Ctx<'js>, l: usize, what: String) -> rquickj
             _ => (-1.0).into_js(&ctx),
         },
         "text" => match &layer.kind {
-            LayerKind::Text { text } => text.as_str().into_js(&ctx),
+            LayerKind::Text { text, .. } => text.as_str().into_js(&ctx),
             _ => Ok(Js::new_null(ctx)),
         },
         _ => Ok(Js::new_undefined(ctx)),

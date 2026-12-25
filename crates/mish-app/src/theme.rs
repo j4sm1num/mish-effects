@@ -13,8 +13,10 @@ use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
 use egui::{TextStyle, Vec2};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::i18n::Lang;
+use crate::settings::{Letters, Settings, Surround};
 
 mod schemes;
 
@@ -245,10 +247,17 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// What the image lies on: as light as the ground of the theme, but without its colour.
-    pub fn around_image(&self) -> Color32 {
-        let [r, g, b] = [self.base.r(), self.base.g(), self.base.b()].map(f32::from);
-        gray((0.2126 * r + 0.7152 * g + 0.0722 * b).round() as u8)
+    /// What the image lies on, never tinted: by itself as light as the ground of the theme.
+    pub fn around_image(&self, wanted: Surround) -> Color32 {
+        match wanted {
+            Surround::Theme => {
+                let [r, g, b] = [self.base.r(), self.base.g(), self.base.b()].map(f32::from);
+                gray((0.2126 * r + 0.7152 * g + 0.0722 * b).round() as u8)
+            }
+            Surround::Black => Color32::BLACK,
+            Surround::Grey => gray(0x77),
+            Surround::White => Color32::WHITE,
+        }
     }
 
     /// A colour chosen for thin lines on dark panels, made dark enough for light ones.
@@ -259,6 +268,12 @@ impl Palette {
         let f = |v: u8| (f32::from(v) * 0.6).round() as u8;
         Color32::from_rgb(f(c.r()), f(c.g()), f(c.b()))
     }
+}
+
+/// False in tests with `MISH_NO_SYSTEM_FONTS`: they run as on a computer that has none, as the
+/// Linux runner is. `MISH_NO_SYSTEM_FONTS=1 cargo test -p mish-app`.
+pub fn has_system_fonts() -> bool {
+    !(cfg!(test) && std::env::var_os("MISH_NO_SYSTEM_FONTS").is_some())
 }
 
 /// The fonts for the languages that Plex has no letters for, those of macOS, Windows and Linux
@@ -312,28 +327,72 @@ fn system_font(file: mish_text::FontFile) -> FontData {
     FontData::from_blob(Arc::new(file), index)
 }
 
+/// Lines farther apart than this, in parts of the size, do not fit the rows: a font that has
+/// them is made smaller.
+const HIGHEST: f32 = 1.4;
+
+/// A family that was chosen for the interface, in one weight. None if it is not here.
+fn chosen_font(family: &str, weight: f32, size: f32) -> Option<(String, FontData)> {
+    let w = mish_text::weighted(family, weight)?;
+    let name = format!("chosen-{}-{weight}", w.file.name());
+    let mut font = system_font(w.file);
+    font.tweak.scale = size * (HIGHEST / w.line.max(0.1)).min(1.0);
+    if let Some(weight) = w.axis {
+        font.tweak.coords.push(b"wght", weight);
+    }
+    Some((name, font))
+}
+
+/// If the interface can be set in the family: it has the letters of the language, and they are
+/// letters. Others are taken from the program's own font.
+pub fn can_be_read(family: &str, lang: Lang) -> bool {
+    let own = if fonts_of(lang).is_empty() {
+        lang.native_name()
+    } else {
+        ""
+    };
+    mish_text::writes(family, "Aaz09") && mish_text::writes(family, own)
+}
+
+/// How large the text is, for the fonts of the system that are looked for later.
+fn text_size(ctx: &egui::Context) -> Arc<AtomicU32> {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_insert_with(egui::Id::unique("mish-text-size"), || {
+            Arc::new(AtomicU32::new(1f32.to_bits()))
+        })
+        .clone()
+    })
+}
+
 /// Letters that none of the interface fonts has, in the name of a file or of a layer, come
 /// from the fonts of the system. Once for each window.
 pub fn add_system_fonts(ctx: &egui::Context) {
-    let find = |r: &egui::FallbackRequest<'_>| {
+    if !has_system_fonts() {
+        return;
+    }
+    let size = text_size(ctx);
+    let find = move |r: &egui::FallbackRequest<'_>| {
         let file = mish_text::file_for(r.cluster, &[])?;
         let family = egui::epaint::text::InsertFontFamily {
             family: r.family.clone(),
             priority: egui::FontPriority::Lowest,
         };
         let name = file.name();
-        Some(egui::FontInsert::new(
-            &name,
-            system_font(file),
-            vec![family],
-        ))
+        let mut font = system_font(file);
+        font.tweak.scale = f32::from_bits(size.load(Ordering::Relaxed));
+        Some(egui::FontInsert::new(&name, font, vec![family]))
     };
     ctx.add_font_provider(Arc::new(find));
 }
 
-/// Load the interface fonts for a language. Plex covers Latin, Cyrillic and Greek; behind it
-/// comes the font for the language, if that needs another one, then the default fonts of egui.
-pub fn install_fonts(ctx: &egui::Context, lang: Lang) {
+/// Load the interface fonts for a language: first the ones that were chosen. Plex covers Latin,
+/// Cyrillic and Greek; behind it comes the font for the language, if that needs another one,
+/// then the default fonts of egui.
+///
+/// The size of the text is a property of the fonts here, so everything that is written follows
+/// it, in whatever size it asks for, and nothing else does.
+pub fn install_fonts(ctx: &egui::Context, lang: Lang, letters: &Letters) {
+    text_size(ctx).store(letters.size.to_bits(), Ordering::Relaxed);
     let mut fonts = FontDefinitions::default();
     let face = |bytes: &'static [u8]| Arc::new(FontData::from_static(bytes));
     fonts.font_data.insert(
@@ -374,6 +433,7 @@ pub fn install_fonts(ctx: &egui::Context, lang: Lang) {
     ] {
         let names: Vec<String> = fonts_of(lang)
             .iter()
+            .filter(|_| has_system_fonts())
             .map(|f| format!("{f}{style}"))
             .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -385,9 +445,28 @@ pub fn install_fonts(ctx: &egui::Context, lang: Lang) {
             fonts.font_data.insert(name, Arc::new(system_font(file)));
         }
     }
+    for font in fonts.font_data.values_mut() {
+        Arc::make_mut(font).tweak.scale *= letters.size;
+    }
+    let mut chosen = HashMap::new();
+    for (face, family, weight) in [
+        ("plex-sans", &letters.font, 400.0),
+        ("plex-sans-medium", &letters.font, 500.0),
+        ("plex-sans-semibold", &letters.font, 600.0),
+        ("plex-mono", &letters.numbers, 400.0),
+    ] {
+        let font = family
+            .as_ref()
+            .and_then(|f| chosen_font(f, weight, letters.size));
+        if let Some((name, font)) = font {
+            chosen.insert(face, name.clone());
+            fonts.font_data.insert(name, Arc::new(font));
+        }
+    }
     // Hack (egui's monospace face) carries the key symbols ⌘ ⇧ ⌥ that Plex lacks.
     let family = |first: &str| {
-        let mut v = vec![first.to_owned()];
+        let mut v: Vec<String> = chosen.get(first).cloned().into_iter().collect();
+        v.push(first.to_owned());
         v.extend(own.get(first).cloned());
         v.extend(fallback.iter().cloned());
         v.push("Hack".to_owned());
@@ -409,7 +488,7 @@ pub fn install_fonts(ctx: &egui::Context, lang: Lang) {
     ctx.set_fonts(fonts);
 }
 
-pub fn apply(ctx: &egui::Context, theme: Theme) {
+pub fn apply(ctx: &egui::Context, theme: Theme, settings: &Settings) {
     let p = theme.palette();
     let (slot, mut v) = if p.light {
         (egui::Theme::Light, egui::Visuals::light())
@@ -502,6 +581,16 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
         sp.menu_spacing = 2.0;
         sp.scroll.bar_width = 6.0;
         sp.scroll.floating = true;
+        // They lie over the content either way, so nothing moves when this is changed.
+        let usual = egui::style::ScrollStyle::floating();
+        if settings.scroll_bars {
+            sp.scroll.floating_width = sp.scroll.bar_width;
+            sp.scroll.dormant_handle_opacity = usual.active_handle_opacity;
+        } else {
+            sp.scroll.floating_width = usual.floating_width;
+            sp.scroll.dormant_handle_opacity = usual.dormant_handle_opacity;
+        }
+        s.interaction.tooltip_delay = settings.tips.seconds();
     });
     ctx.set_theme(slot);
 }
@@ -525,7 +614,7 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.tab_bar.height = 30.0;
     s.tab_bar.hline_color = p.base;
     s.tab_bar.corner_radius = CornerRadius::ZERO;
-    s.tab_bar.inner_margin = Margin::symmetric(4, 0);
+    s.tab_bar.inner_margin = Margin::symmetric(crate::tabs::ROW_ENDS, 0);
 
     let tab = |bg: Color32, text: Color32| egui_dock::TabInteractionStyle {
         outline_color: Color32::TRANSPARENT,
@@ -550,7 +639,7 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.tab.tab_body.corner_radius = CornerRadius::ZERO;
     s.tab.tab_body.inner_margin = Margin::symmetric(8, 8);
     s.tab.hline_below_active_tab_name = true;
-    s.tab.minimum_width = Some(96.0);
+    s.tab.minimum_width = Some(crate::tabs::USUAL);
     s.overlay.selection_color = p.accent.gamma_multiply(0.25);
     s
 }
@@ -607,7 +696,7 @@ mod tests {
             );
             assert!(ratio(p.text_faint, p.panel) >= 3.0, "{t:?} faint");
             assert!(ratio(Color32::BLACK, p.main) >= 7.0, "{t:?} main button");
-            let ground = p.around_image();
+            let ground = p.around_image(Surround::Theme);
             assert!(ground.r() == ground.g() && ground.g() == ground.b());
             assert!(ratio(ground, p.base) < 1.05, "{t:?} around the image");
         }

@@ -42,7 +42,7 @@ graph-value = Значение
 graph-speed = Скорость
 graph-fit = Вписать
 graph-fit-tip = Вписать выделенные ключи или все ключи
-graph-auto-height = Авто высота
+graph-auto-height = Автовысота
 graph-auto-height-tip = Держать все кривые на виду (прокрутка двигает значения, с Alt масштабирует их)
 graph-empty = Выберите свойство или слой с ключами, чтобы увидеть кривые
 

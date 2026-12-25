@@ -9,12 +9,16 @@
 
 use crate::frame::FrameDesc;
 use crate::proto::{
-    EncodeSettings, ErrorKind, MediaInfo, PROTOCOL, Request, Response, read_msg, write_msg,
+    EncodeSettings, ErrorKind, MediaInfo, PROTOCOL, Request, Response, WRITES, read_msg,
 };
+use crate::sandbox::Hold;
 use crate::shm::{self, SharedMem};
-use std::io::{self, BufReader, BufWriter};
+use crate::source::sequence_frame_path;
+use crate::wire;
+use std::fs::File;
+use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
@@ -41,9 +45,14 @@ pub enum MediaError {
     Spawn(io::Error),
     /// It ended before it said a word, so no file is to blame.
     #[error(
-        "the media helper cannot run ({0}); are the libraries of FFmpeg beside it or in the folder FFMPEG_DIR names?"
+        "the media helper cannot run ({0}); was it built together with this program, and are the libraries of FFmpeg beside it or in the folder FFMPEG_DIR names?"
     )]
     NoStart(String),
+    /// Programs that were built at different times, or of two installations.
+    #[error(
+        "the media helper is of another version (it speaks protocol {helper}, this program {PROTOCOL}); build or install both together"
+    )]
+    OtherVersion { helper: u32 },
     #[error("media helper stopped: {0}")]
     HelperDied(String),
     /// The helper did not answer in time. It is stopped, but the file and hardware
@@ -137,7 +146,7 @@ impl Default for OpenOptions {
 pub struct Handle(u32);
 
 struct FileSlot {
-    path: String,
+    path: PathBuf,
     opts: OpenOptions,
     /// The helper's id for this file in the current helper process.
     remote: Option<u32>,
@@ -146,12 +155,42 @@ struct FileSlot {
     open: bool,
 }
 
+impl FileSlot {
+    /// What the helper needs to read frame `index`, opened here since it may open nothing
+    /// itself (ADR 020). A movie goes with `Open` and stays with the helper, a sequence is a
+    /// file for every frame.
+    fn frame_file(&self, index: u64) -> Result<Option<File>, MediaError> {
+        let path = match self.opts.sequence {
+            Some([first, _]) => u32::try_from(index)
+                .ok()
+                .and_then(|i| first.checked_add(i))
+                .and_then(|n| sequence_frame_path(&self.path, n)),
+            None => Some(self.path.clone()),
+        };
+        // It says what is missing. Neither may a pipe be opened: it would wait for a writer.
+        let Some(path) = path.filter(|p| p.is_file()) else {
+            return Ok(None);
+        };
+        File::open(&path).map(Some).map_err(|e| MediaError::Helper {
+            kind: ErrorKind::NotFound,
+            message: format!("{}: {e}", path.display()),
+        })
+    }
+
+    fn broken(&self) -> MediaError {
+        MediaError::Broken {
+            path: self.path.display().to_string(),
+        }
+    }
+}
+
 struct Proc {
     child: Child,
-    stdin: BufWriter<ChildStdin>,
+    stdin: wire::Sender,
     rx: Receiver<io::Result<Option<Response>>>,
     pid: u32,
     ffmpeg: String,
+    hold: Option<Hold>,
 }
 
 impl Drop for Proc {
@@ -207,6 +246,13 @@ impl MediaClient {
         Ok(MediaClient::with_command(HelperCommand::locate()?))
     }
 
+    /// A client that writes movies, which only a helper started for it does.
+    pub fn for_writing() -> Result<MediaClient, MediaError> {
+        let mut cmd = HelperCommand::locate()?;
+        cmd.args.push(WRITES.into());
+        Ok(MediaClient::with_command(cmd))
+    }
+
     pub fn with_command(cmd: HelperCommand) -> MediaClient {
         MediaClient {
             cmd,
@@ -227,6 +273,11 @@ impl MediaClient {
     /// FFmpeg versions reported by the helper.
     pub fn ffmpeg_version(&self) -> Option<&str> {
         self.proc.as_ref().map(|p| p.ffmpeg.as_str())
+    }
+
+    /// Whether the running helper is in a sandbox.
+    pub fn hold(&self) -> Option<&Hold> {
+        self.proc.as_ref().and_then(|p| p.hold.as_ref())
     }
 
     /// True once hardware decoding crashed the helper and was turned off.
@@ -253,11 +304,12 @@ impl MediaClient {
                 self.cmd.program.display().to_string(),
             ));
         }
+        let (stdin, pending) = wire::channel().map_err(MediaError::Spawn)?;
         let mut command = Command::new(&self.cmd.program);
         command
             .args(&self.cmd.args)
             .envs(self.cmd.env.iter().map(|(k, v)| (k, v)))
-            .stdin(Stdio::piped())
+            .stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         #[cfg(windows)]
@@ -280,7 +332,9 @@ impl MediaClient {
             command.env("LIBVA_DRIVERS_PATH", VA_DRIVERS);
         }
         let mut child = command.spawn().map_err(MediaError::Spawn)?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        // It holds the helper's end, which must close when the helper is gone.
+        drop(command);
+        let (Ok(stdin), Some(stdout)) = (pending.sender(&mut child), child.stdout.take()) else {
             let _ = child.kill();
             return Err(MediaError::Spawn(io::Error::other("no pipes")));
         };
@@ -301,13 +355,14 @@ impl MediaClient {
         let pid = child.id();
         self.proc = Some(Proc {
             child,
-            stdin: BufWriter::new(stdin),
+            stdin,
             rx,
             pid,
             ffmpeg: String::new(),
+            hold: None,
         });
         let t = self.timeouts.start;
-        let hello = self.exchange(&Request::Hello { protocol: PROTOCOL }, t);
+        let hello = self.exchange(&Request::Hello { protocol: PROTOCOL }, None, t);
         match hello.map_err(|e| match e {
             MediaError::HelperDied(why) | MediaError::Protocol(why) => MediaError::NoStart(why),
             e => e,
@@ -315,17 +370,17 @@ impl MediaClient {
             Response::Hello {
                 protocol: PROTOCOL,
                 ffmpeg,
+                hold,
                 ..
             } => {
                 if let Some(p) = self.proc.as_mut() {
                     p.ffmpeg = ffmpeg;
+                    p.hold = Some(hold);
                 }
             }
             Response::Hello { protocol, .. } => {
                 self.proc = None;
-                return Err(MediaError::Protocol(format!(
-                    "helper speaks protocol {protocol}, expected {PROTOCOL}"
-                )));
+                return Err(MediaError::OtherVersion { helper: protocol });
             }
             other => return Err(self.unexpected(other)),
         }
@@ -339,15 +394,14 @@ impl MediaClient {
 
     /// Create a region of `len` bytes and hand it to the helper.
     fn attach(&mut self, len: u64) -> Result<(), MediaError> {
-        let mut mem = SharedMem::create(len).map_err(|e| MediaError::Protocol(e.to_string()))?;
+        let mem = SharedMem::create(len).map_err(|e| MediaError::Protocol(e.to_string()))?;
         let req = Request::Attach {
             name: mem.name().to_owned(),
             len,
         };
         let t = self.timeouts.start;
-        match self.exchange(&req, t)? {
+        match self.exchange(&req, Some(mem.file()), t)? {
             Response::Done => {
-                mem.unlink();
                 self.shm = Some(mem);
                 Ok(())
             }
@@ -365,12 +419,18 @@ impl MediaClient {
         }
     }
 
-    /// One request and its answer. Any failure of the channel kills the helper.
-    fn exchange(&mut self, req: &Request, timeout: Duration) -> Result<Response, MediaError> {
+    /// One request, with the file that goes with it, and its answer. Any failure of the channel
+    /// kills the helper.
+    fn exchange(
+        &mut self,
+        req: &Request,
+        file: Option<&File>,
+        timeout: Duration,
+    ) -> Result<Response, MediaError> {
         let Some(p) = self.proc.as_mut() else {
             return Err(MediaError::HelperDied("not running".into()));
         };
-        let res = match write_msg(&mut p.stdin, req) {
+        let res = match p.stdin.send(req, file) {
             Err(e) => Err(MediaError::HelperDied(e.to_string())),
             Ok(()) => match p.rx.recv_timeout(timeout) {
                 Ok(Ok(Some(r))) => Ok(r),
@@ -404,13 +464,14 @@ impl MediaClient {
         if !slot.open {
             return Err(MediaError::BadHandle);
         }
+        let file = slot.frame_file(0)?;
         let req = Request::Open {
-            path: slot.path.clone(),
+            path: slot.path.to_string_lossy().into_owned(),
             sequence: slot.opts.sequence,
             hardware: slot.opts.hardware,
         };
-        let t = self.open_timeout(Path::new(&slot.path));
-        match self.exchange(&req, t)? {
+        let t = self.open_timeout(&slot.path);
+        match self.exchange(&req, file.as_ref(), t)? {
             Response::Opened { file, info } => {
                 self.files[h.0 as usize].remote = Some(file);
                 Ok((file, info))
@@ -435,9 +496,7 @@ impl MediaClient {
         if let Some(h) = h {
             let slot = self.files.get(h.0 as usize).ok_or(MediaError::BadHandle)?;
             if slot.crashes >= 2 {
-                return Err(MediaError::Broken {
-                    path: slot.path.clone(),
-                });
+                return Err(slot.broken());
             }
         }
         let mut last = None;
@@ -492,9 +551,7 @@ impl MediaClient {
         if let Some(h) = h
             && self.files[h.0 as usize].crashes >= 2
         {
-            return Err(MediaError::Broken {
-                path: self.files[h.0 as usize].path.clone(),
-            });
+            return Err(self.files[h.0 as usize].broken());
         }
         Err(last.unwrap_or_else(|| MediaError::HelperDied("unknown".into())))
     }
@@ -511,7 +568,7 @@ impl MediaClient {
             ..opts
         };
         self.files.push(FileSlot {
-            path: path.to_string_lossy().into_owned(),
+            path: path.to_owned(),
             opts,
             remote: None,
             crashes: 0,
@@ -536,7 +593,7 @@ impl MediaClient {
             && self.proc.is_some()
         {
             let t = self.timeouts.start;
-            let _ = self.exchange(&Request::Close { file }, t);
+            let _ = self.exchange(&Request::Close { file }, None, t);
         }
     }
 
@@ -553,10 +610,14 @@ impl MediaClient {
     }
 
     /// Sends a request whose answer has a payload; grows shared memory when asked to.
-    fn payload_request(&mut self, req: &Request) -> Result<Response, MediaError> {
+    fn payload_request(
+        &mut self,
+        req: &Request,
+        file: Option<&File>,
+    ) -> Result<Response, MediaError> {
         for _ in 0..3 {
             let t = self.timeouts.decode;
-            match self.exchange(req, t)? {
+            match self.exchange(req, file, t)? {
                 Response::NeedSpace { len } => {
                     let len = len
                         .checked_add(len / 4)
@@ -580,7 +641,13 @@ impl MediaClient {
     ) -> Result<T, MediaError> {
         let desc = self.with_retry(Some(h), |c| {
             let file = c.remote_id(h)?;
-            match c.payload_request(&Request::Video { file, frame: index })? {
+            let slot = &c.files[h.0 as usize];
+            let picture = match slot.opts.sequence {
+                Some(_) => slot.frame_file(index)?,
+                None => None,
+            };
+            let req = Request::Video { file, frame: index };
+            match c.payload_request(&req, picture.as_ref())? {
                 Response::Frame { desc } => Ok(desc),
                 other => Err(c.unexpected(other)),
             }
@@ -605,12 +672,13 @@ impl MediaClient {
         let count = u32::try_from(out.len() / 2).map_err(|_| MediaError::BadHandle)?;
         let got = self.with_retry(Some(h), |c| {
             let file = c.remote_id(h)?;
-            match c.payload_request(&Request::Audio {
+            let req = Request::Audio {
                 file,
                 start,
                 count,
                 rate,
-            })? {
+            };
+            match c.payload_request(&req, None)? {
                 Response::Audio { count } => Ok(count),
                 other => Err(c.unexpected(other)),
             }
@@ -629,7 +697,8 @@ impl MediaClient {
         Ok(())
     }
 
-    /// Start writing a movie. Encoding is not retried: a helper crash fails the export.
+    /// Start writing a movie; for a client made by [`MediaClient::for_writing`]. Encoding is not
+    /// retried: a helper crash fails the export.
     pub fn encode_start(
         &mut self,
         path: &Path,
@@ -641,7 +710,7 @@ impl MediaClient {
             settings,
         };
         let t = self.timeouts.open;
-        match self.exchange(&req, t)? {
+        match self.exchange(&req, None, t)? {
             Response::EncodeStarted { id, video, audio } => Ok(Encoder {
                 id,
                 pid: self.pid(),
@@ -690,14 +759,12 @@ impl MediaClient {
             d.copy_from_slice(&s.to_le_bytes());
         }
         let t = self.timeouts.decode;
-        match self.exchange(
-            &Request::EncodeVideo {
-                id: e.id,
-                width,
-                height,
-            },
-            t,
-        )? {
+        let req = Request::EncodeVideo {
+            id: e.id,
+            width,
+            height,
+        };
+        match self.exchange(&req, None, t)? {
             Response::Done => Ok(()),
             other => Err(self.unexpected(other)),
         }
@@ -712,7 +779,7 @@ impl MediaClient {
             d.copy_from_slice(&s.to_le_bytes());
         }
         let t = self.timeouts.decode;
-        match self.exchange(&Request::EncodeAudio { id: e.id, count }, t)? {
+        match self.exchange(&Request::EncodeAudio { id: e.id, count }, None, t)? {
             Response::Done => Ok(()),
             other => Err(self.unexpected(other)),
         }
@@ -721,7 +788,7 @@ impl MediaClient {
     pub fn encode_finish(&mut self, e: Encoder) -> Result<(), MediaError> {
         self.encoder_alive(&e)?;
         let t = self.timeouts.open;
-        match self.exchange(&Request::EncodeFinish { id: e.id }, t)? {
+        match self.exchange(&Request::EncodeFinish { id: e.id }, None, t)? {
             Response::Done => Ok(()),
             other => Err(self.unexpected(other)),
         }

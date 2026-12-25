@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Сховати панель
+panel-divider = Межа панелей
 panel-project = Проєкт
 panel-composition = Композиція
 panel-timeline = Таймлайн
@@ -116,10 +117,14 @@ text-in-box = У рамці
 text-in-box-tip = Рядки переносяться біля краю рамки. Інструментом «Текст» її розмір змінюють за маніпулятори.
 text-left-out = Рядків не вміщується в рамку: { $n }
 prop-fill = Заливка
+prop-stroke-color = Колір обведення
+text-stroke-above = Обведення поверх заливки
+values-mixed = Різні
 prop-justify = Вирівнювання
 prop-solid = Суцільний
 prop-color = Колір
 prop-masks = Маски
+prop-effects = Ефекти
 prop-contents = Вміст
 prop-path = Контур
 prop-path-vertices = { $n ->

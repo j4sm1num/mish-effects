@@ -7,16 +7,18 @@
 //! restarts a crashed helper, frame conversion to RGBA, and the footage timing rules that
 //! turn a source time into a frame number or a sample position.
 // Unsafe is permitted here (docs/ARCHITECTURE.md) but every block needs a `// SAFETY:`
-// comment and a test. Only `shm` uses it.
+// comment and a test. Only `shm` and `sandbox` use it.
 #![deny(unsafe_code)]
 
 pub mod client;
 pub mod frame;
 pub mod proto;
 pub mod resample;
+pub mod sandbox;
 pub mod sequences;
 pub mod shm;
 pub mod source;
+pub mod wire;
 
 pub use client::{Handle, HelperCommand, MediaClient, MediaError, OpenOptions};
 pub use frame::{FrameDesc, to_rgba};

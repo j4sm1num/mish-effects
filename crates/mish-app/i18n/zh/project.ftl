@@ -66,6 +66,7 @@ project-open-comp = 打开
 project-add-to-comp = 添加到合成
 project-comp-from-footage = 从素材新建合成
 project-rename = 重命名
+project-add = 添加到项目
 project-search = 搜索
 project-search-clear = 清除搜索
 project-nothing-found = 未找到任何内容

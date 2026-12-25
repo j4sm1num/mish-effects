@@ -2,20 +2,30 @@
 //! Exact coverage: for every pixel the area of it that lies inside a path.
 //!
 //! The curves become lines that are nowhere further than [`FLATNESS`] from them. Each row of
-//! pixels is cut into bands at every end and every crossing of those lines. Inside a band
-//! the lines keep their order, so what is inside follows from the winding numbers, and its
-//! area from the lines that bound it. Paths that cross or cover themselves come out right,
-//! which adding up signed areas alone does not give.
+//! pixels falls into clusters of lines that have nothing between them, and each is cut into
+//! bands at every end and every crossing of its lines. Inside a band the lines keep their
+//! order, so what is inside follows from the winding numbers, and its area from the lines that
+//! bound it. Paths that cross or cover themselves come out right, which adding up signed areas
+//! alone does not give.
 
 use kurbo::{Affine, BezPath, PathEl, Point};
 use mish_core::drawing::FillRule;
+use std::ops::Range;
+use std::sync::Mutex;
 
 /// How far a line may be from the curve it stands for, in pixels. Another machine may cut a
 /// curve elsewhere, so this has to be well within what a pixel may be off, 1/1024.
 pub const FLATNESS: f64 = 0.0002;
 
-/// Larger areas than this many pixels are shared among threads.
+/// Larger areas than this many pixels are shared among threads, and paths of more parts.
 const SHARE: usize = 1 << 19;
+const SHARE_PARTS: usize = 1 << 10;
+
+/// So many crossings are looked up in a band; what is left of it is cut into as many slices.
+const MOST: usize = 64;
+
+/// A line that goes through more rows than this is looked up by each of them.
+const TALL: i64 = 16;
 
 /// A path that takes part in an area, with its own winding rule.
 #[derive(Clone, Copy, Debug)]
@@ -35,7 +45,8 @@ pub struct Coverage {
     pub data: Vec<f32>,
 }
 
-/// A line going down, from `a` to `b`, and how it counts in the winding number.
+/// A line going down, from `a` to `b`, and how it counts in the winding number. A level one
+/// does not count, but what is above it may be another area than what is below.
 #[derive(Clone, Copy, Debug)]
 struct Line {
     a: Point,
@@ -48,6 +59,26 @@ impl Line {
     fn x_at(&self, y: f64) -> f64 {
         let t = (y - self.a.y) / (self.b.y - self.a.y);
         self.a.x + (self.b.x - self.a.x) * t.clamp(0.0, 1.0)
+    }
+
+    fn is_level(&self) -> bool {
+        self.a.y == self.b.y
+    }
+
+    /// How far to the left and to the right it goes between two heights. An end in there is
+    /// where it is to the last bit, so that the line that goes on from it touches this one.
+    fn reach(&self, top: f64, bottom: f64) -> (f64, f64) {
+        let from = if self.a.y >= top {
+            self.a.x
+        } else {
+            self.x_at(top)
+        };
+        let to = if self.b.y <= bottom {
+            self.b.x
+        } else {
+            self.x_at(bottom)
+        };
+        (from.min(to), from.max(to))
     }
 }
 
@@ -62,64 +93,68 @@ pub fn coverage(
     clip: [i32; 4],
     inside: impl Fn(&[bool]) -> bool + Sync,
 ) -> Option<Coverage> {
-    let mut lines = Vec::new();
-    for (i, p) in parts.iter().enumerate() {
-        flatten(&(to_px * p.path), i, &mut lines)?;
+    let mut paths = Vec::new();
+    for p in parts {
+        let path = to_px * p.path;
+        // None if it is not made of numbers.
+        paths.push(path.is_finite().then_some(path)?);
     }
-    let bound = |f: fn(&Line) -> [f64; 2]| {
-        let all = lines.iter().flat_map(f);
-        all.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], v| {
-            [a.min(v), b.max(v)]
-        })
-    };
-    let [left, right] = bound(|l| [l.a.x, l.b.x]);
-    let [top, bottom] = bound(|l| [l.a.y, l.b.y]);
+    let many = paths.iter().map(|p| p.elements().len()).sum::<usize>() > SHARE_PARTS;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
     let near = |v: f64, lo: i32, hi: i32| v.clamp(f64::from(lo), f64::from(hi)) as i32;
+    // The rows there can be anything in.
+    let boxes = paths.iter().map(|p| p.control_box());
+    let all = boxes.reduce(|a, b| a.union(b))?;
+    let rows = [
+        near(all.y0.floor(), clip[1], clip[3]),
+        near(all.y1.ceil(), clip[1], clip[3]),
+    ];
+    let pieces = pieces(&paths, if many { threads * 2 } else { 1 });
+    let sorted: Vec<Sorted> = side_by_side(pieces, if many { threads } else { 1 }, |piece| {
+        Sorted::new(&paths, &piece, rows)
+    });
+    let bound = |i: usize, f: fn(f64, f64) -> f64, none: f64| {
+        sorted.iter().map(|s| s.bounds[i]).fold(none, f)
+    };
+    let left = bound(0, f64::min, f64::INFINITY);
+    let top = bound(1, f64::min, f64::INFINITY);
+    let right = bound(2, f64::max, f64::NEG_INFINITY);
+    let bottom = bound(3, f64::max, f64::NEG_INFINITY);
     let (x0, x1) = (
         near(left.floor(), clip[0], clip[2]),
         near(right.ceil(), clip[0], clip[2]),
     );
+    // A point on a curve can be out of the box around it by the last bit of its number.
     let (y0, y1) = (
-        near(top.floor(), clip[1], clip[3]),
-        near(bottom.ceil(), clip[1], clip[3]),
+        near(top.floor(), rows[0], rows[1]),
+        near(bottom.ceil(), rows[0], rows[1]),
     );
     if x0 >= x1 || y0 >= y1 {
         return None;
     }
     let (width, height) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    lines.retain(|l| l.b.y > f64::from(y0) && l.a.y < f64::from(y1));
-    lines.sort_by(|a, b| a.a.y.total_cmp(&b.a.y));
     let rules: Vec<FillRule> = parts.iter().map(|p| p.rule).collect();
     let mut data = vec![0f32; width * height];
-    let draw = |first: usize, rows: &mut [f32]| {
-        let mut row = Row::new(&rules, x0, width);
-        let top = f64::from(y0) + first as f64;
-        // Lines that begin above the first of these rows, and are not over yet.
-        let mut next = lines.partition_point(|l| l.a.y < top);
-        let above = lines[..next].iter().filter(|l| l.b.y > top);
-        let mut active: Vec<Line> = above.copied().collect();
-        for (i, out) in rows.chunks_exact_mut(width).enumerate() {
-            let y = top + i as f64;
-            while let Some(l) = lines.get(next).filter(|l| l.a.y < y + 1.0) {
-                active.push(*l);
-                next += 1;
-            }
-            active.retain(|l| l.b.y > y);
-            row.draw(&active, y, &inside, out);
-        }
-    };
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
-    if width * height <= SHARE || threads == 1 {
-        draw(0, &mut data);
+    let share = many || width * height > SHARE;
+    // In more pieces than there are threads: some rows have far more in them than others.
+    let some = if share {
+        height.div_ceil(threads * 4)
     } else {
-        let share = height.div_ceil(threads);
-        std::thread::scope(|s| {
-            for (i, rows) in data.chunks_mut(share * width).enumerate() {
-                let draw = &draw;
-                s.spawn(move || draw(i * share, rows));
-            }
-        });
-    }
+        height
+    };
+    let pieces = data.chunks_mut(some * width).enumerate().collect();
+    side_by_side(pieces, if share { threads } else { 1 }, |(i, out)| {
+        let mut row = Row::new(&rules, x0, width);
+        for (j, out) in out.chunks_exact_mut(width).enumerate() {
+            let y = y0 + (i * some + j) as i32;
+            row.draw(
+                sorted.iter().flat_map(|s| s.row(y)),
+                f64::from(y),
+                &inside,
+                out,
+            );
+        }
+    });
     Some(Coverage {
         x: x0,
         y: y0,
@@ -129,16 +164,160 @@ pub fn coverage(
     })
 }
 
-/// The lines of a path, every part of it closed. None if it is not made of numbers.
-fn flatten(path: &BezPath, part: usize, out: &mut Vec<Line>) -> Option<()> {
-    if !path.is_finite() {
-        return None;
+/// What `work` makes of each of the `tasks`, in their order, by so many threads.
+fn side_by_side<T: Send, R: Send>(
+    tasks: Vec<T>,
+    threads: usize,
+    work: impl Fn(T) -> R + Sync,
+) -> Vec<R> {
+    if threads <= 1 || tasks.len() <= 1 {
+        return tasks.into_iter().map(work).collect();
     }
+    let n = threads.min(tasks.len());
+    let tasks = Mutex::new(tasks.into_iter().enumerate());
+    let run = || {
+        let mut done = Vec::new();
+        loop {
+            // Nothing panics while it is locked.
+            let task = tasks.lock().ok().and_then(|mut t| t.next());
+            let Some((i, task)) = task else { return done };
+            done.push((i, work(task)));
+        }
+    };
+    let mut all: Vec<(usize, R)> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..n).map(|_| s.spawn(run)).collect();
+        let each = threads.into_iter().flat_map(|t| match t.join() {
+            Ok(done) => done,
+            Err(panic) => std::panic::resume_unwind(panic),
+        });
+        each.collect()
+    });
+    all.sort_unstable_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, r)| r).collect()
+}
+
+/// Some of the closed shapes of the paths: which path, and which of its elements.
+type Piece = Vec<(usize, Range<usize>)>;
+
+/// All of the paths in about `n` pieces of the same size.
+fn pieces(paths: &[BezPath], n: usize) -> Vec<Piece> {
+    let all: usize = paths.iter().map(|p| p.elements().len()).sum();
+    let enough = all.div_ceil(n.max(1)).max(1);
+    let (mut out, mut last, mut size) = (Vec::new(), Vec::new(), 0);
+    for (i, p) in paths.iter().enumerate() {
+        let els = p.elements();
+        let mut from = 0;
+        for to in 1..=els.len() {
+            let ends = to == els.len() || matches!(els[to], PathEl::MoveTo(_));
+            if ends && (size + to - from >= enough || to == els.len()) {
+                last.push((i, from..to));
+                size += to - from;
+                from = to;
+            }
+            if size >= enough {
+                out.push(std::mem::take(&mut last));
+                size = 0;
+            }
+        }
+    }
+    out.push(last);
+    out
+}
+
+/// The lines of a piece by the rows of pixels they go through.
+struct Sorted {
+    /// The first row there is.
+    first: i32,
+    /// Where the lines of each row begin; one more than there are rows.
+    starts: Vec<usize>,
+    lines: Vec<Line>,
+    tall: Vec<Line>,
+    /// Left, top, right and bottom of all that are not level.
+    bounds: [f64; 4],
+}
+
+impl Sorted {
+    fn new(paths: &[BezPath], piece: &Piece, [first, end]: [i32; 2]) -> Sorted {
+        let mut all = Vec::new();
+        for (part, elements) in piece {
+            flatten(&paths[*part], elements.clone(), *part, &mut all);
+        }
+        let mut bounds = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for l in all.iter().filter(|l| !l.is_level()) {
+            bounds[0] = bounds[0].min(l.a.x.min(l.b.x));
+            bounds[1] = bounds[1].min(l.a.y);
+            bounds[2] = bounds[2].max(l.a.x.max(l.b.x));
+            bounds[3] = bounds[3].max(l.b.y);
+        }
+        // The rows that a line goes through, none if it only touches them.
+        let through = |l: &Line| {
+            let from = l.a.y.floor().max(f64::from(first)) as i64;
+            let to = l.b.y.ceil().min(f64::from(end)) as i64;
+            from - i64::from(first)..to - i64::from(first)
+        };
+        let rows = (end - first).max(0) as usize;
+        let mut starts = vec![0; rows + 1];
+        let mut tall = Vec::new();
+        for l in &all {
+            let r = through(l);
+            if r.end - r.start > TALL {
+                tall.push(*l);
+            } else {
+                r.for_each(|y| starts[y as usize + 1] += 1);
+            }
+        }
+        for y in 0..rows {
+            starts[y + 1] += starts[y];
+        }
+        let mut next = starts.clone();
+        let nothing = Line {
+            a: Point::ZERO,
+            b: Point::ZERO,
+            winding: 0,
+            part: 0,
+        };
+        let mut lines = vec![nothing; starts[rows]];
+        for l in &all {
+            let r = through(l);
+            if r.end - r.start <= TALL {
+                for y in r {
+                    lines[next[y as usize]] = *l;
+                    next[y as usize] += 1;
+                }
+            }
+        }
+        Sorted {
+            first,
+            starts,
+            lines,
+            tall,
+            bounds,
+        }
+    }
+
+    /// All lines that go through a row.
+    fn row(&self, y: i32) -> impl Iterator<Item = &Line> {
+        let i = (y - self.first) as usize;
+        let (top, bottom) = (f64::from(y), f64::from(y) + 1.0);
+        let tall = self.tall.iter();
+        let tall = tall.filter(move |l| l.a.y < bottom && l.b.y > top);
+        self.lines[self.starts[i]..self.starts[i + 1]]
+            .iter()
+            .chain(tall)
+    }
+}
+
+/// The lines of some of the shapes of a path, every one of them closed.
+fn flatten(path: &BezPath, elements: Range<usize>, part: usize, out: &mut Vec<Line>) {
     let (mut start, mut at) = (Point::ZERO, Point::ZERO);
     let mut line = |a: Point, b: Point| {
         let (a, b, winding) = if a.y <= b.y { (a, b, 1) } else { (b, a, -1) };
-        // Level lines bound no area.
-        if a.y < b.y {
+        if a != b {
             out.push(Line {
                 a,
                 b,
@@ -150,7 +329,8 @@ fn flatten(path: &BezPath, part: usize, out: &mut Vec<Line>) -> Option<()> {
     // Curves far larger than any frame get coarser lines, or there would be no end of them.
     let size = path.control_box().size();
     let flatness = FLATNESS.max(size.width.max(size.height) / 1e7);
-    kurbo::flatten(path.iter(), flatness, |el| match el {
+    let elements = path.elements()[elements].iter().copied();
+    kurbo::flatten(elements, flatness, |el| match el {
         PathEl::MoveTo(p) => {
             line(at, start);
             (start, at) = (p, p);
@@ -167,7 +347,6 @@ fn flatten(path: &BezPath, part: usize, out: &mut Vec<Line>) -> Option<()> {
         PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
     });
     line(at, start);
-    Some(())
 }
 
 /// Working memory for one row of pixels after another.
@@ -176,8 +355,16 @@ struct Row<'a> {
     left: f64,
     /// Changes of the coverage from pixel to pixel.
     change: Vec<f64>,
+    /// Left of the cluster that is drawn.
+    before: Vec<i32>,
     winding: Vec<i32>,
     is_in: Vec<bool>,
+    /// The lines of the row with their reach, from the left.
+    spans: Vec<(f64, f64, Line)>,
+    /// Those of a cluster, from the top.
+    falling: Vec<Line>,
+    /// Those in the band.
+    live: Vec<Line>,
     cuts: Vec<f64>,
     order: Vec<(f64, f64, Line)>,
 }
@@ -188,27 +375,56 @@ impl<'a> Row<'a> {
             rules,
             left: f64::from(left),
             change: vec![0.0; width + 1],
+            before: vec![0; rules.len()],
             winding: vec![0; rules.len()],
             is_in: vec![false; rules.len()],
+            spans: Vec::new(),
+            falling: Vec::new(),
+            live: Vec::new(),
             cuts: Vec::new(),
             order: Vec::new(),
         }
     }
 
-    fn draw(&mut self, lines: &[Line], y: f64, inside: &impl Fn(&[bool]) -> bool, out: &mut [f32]) {
-        if lines.is_empty() {
+    /// Draw the row of pixels below height `y`, given the lines that go through it.
+    fn draw<'l>(
+        &mut self,
+        lines: impl Iterator<Item = &'l Line>,
+        y: f64,
+        inside: &impl Fn(&[bool]) -> bool,
+        out: &mut [f32],
+    ) {
+        let mut spans = std::mem::take(&mut self.spans);
+        spans.clear();
+        spans.extend(lines.map(|l| {
+            let (left, right) = l.reach(y, y + 1.0);
+            (left, right, *l)
+        }));
+        if spans.is_empty() {
+            self.spans = spans;
             return;
         }
-        let ends = lines.iter().flat_map(|l| [l.a.y, l.b.y]);
-        self.cuts.clear();
-        self.cuts.extend(ends.filter(|e| *e > y && *e < y + 1.0));
-        self.cuts.extend([y, y + 1.0]);
-        self.cuts.sort_by(f64::total_cmp);
-        self.cuts.dedup();
         self.change.fill(0.0);
-        for i in 1..self.cuts.len() {
-            self.band(lines, self.cuts[i - 1], self.cuts[i], inside, 0);
+        self.before.fill(0);
+        // They come shape by shape, so many are in order already.
+        spans.sort_by(|p, q| p.0.total_cmp(&q.0));
+        // Lines that reach over each other are drawn together. Between two clusters there is
+        // no line at any height of the row, so the winding number there is one all the way.
+        let end = self.left + out.len() as f64;
+        let mut rest = &spans[..];
+        while let Some((left, right, _)) = rest.first().filter(|s| s.0 < end) {
+            debug_assert!(left <= right);
+            let mut right = *right;
+            let mut n = 1;
+            while let Some(next) = rest.get(n).filter(|s| s.0 <= right) {
+                right = right.max(next.1);
+                n += 1;
+            }
+            let (cluster, others) = rest.split_at(n);
+            self.cluster(cluster, y, inside);
+            rest = others;
         }
+        self.spans = spans;
         let mut sum = 0.0;
         for (o, c) in out.iter_mut().zip(&self.change) {
             sum += c;
@@ -216,7 +432,39 @@ impl<'a> Row<'a> {
         }
     }
 
-    /// Between heights `from` and `to`, where no line begins or ends.
+    /// Lines that no other of the row comes near, between heights `y` and `y + 1`.
+    fn cluster(&mut self, lines: &[(f64, f64, Line)], y: f64, inside: &impl Fn(&[bool]) -> bool) {
+        let mut falling = std::mem::take(&mut self.falling);
+        let mut live = std::mem::take(&mut self.live);
+        falling.clear();
+        live.clear();
+        falling.extend(lines.iter().map(|s| s.2).filter(|l| !l.is_level()));
+        falling.sort_unstable_by(|p, q| p.a.y.total_cmp(&q.a.y));
+        self.cuts.clear();
+        let ends = falling.iter().flat_map(|l| [l.a.y, l.b.y]);
+        self.cuts.extend(ends.filter(|e| *e > y && *e < y + 1.0));
+        self.cuts.extend([y, y + 1.0]);
+        self.cuts.sort_unstable_by(f64::total_cmp);
+        self.cuts.dedup();
+        let mut next = 0;
+        for i in 1..self.cuts.len() {
+            let (from, to) = (self.cuts[i - 1], self.cuts[i]);
+            live.retain(|l| l.b.y > from);
+            while let Some(l) = falling.get(next).filter(|l| l.a.y <= from) {
+                live.push(*l);
+                next += 1;
+            }
+            self.band(&live, from, to, inside, 0);
+        }
+        // The same at any height, so also at the last.
+        for l in &live {
+            self.before[l.part] += l.winding;
+        }
+        self.falling = falling;
+        self.live = live;
+    }
+
+    /// Between heights `from` and `to`, where no line begins or ends: all go through.
     fn band(
         &mut self,
         lines: &[Line],
@@ -225,15 +473,9 @@ impl<'a> Row<'a> {
         inside: &impl Fn(&[bool]) -> bool,
         depth: usize,
     ) {
-        let whole = |l: &&Line| l.a.y <= from && l.b.y >= to;
         let mut order = std::mem::take(&mut self.order);
         order.clear();
-        order.extend(
-            lines
-                .iter()
-                .filter(whole)
-                .map(|l| (l.x_at(from), l.x_at(to), *l)),
-        );
+        order.extend(lines.iter().map(|l| (l.x_at(from), l.x_at(to), *l)));
         order.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
         // Lines in another order at the bottom have crossed: cut where the first two did.
         let mut cross = to;
@@ -245,7 +487,17 @@ impl<'a> Row<'a> {
         }
         // Closer than this to an end, what is lost is less than a float can tell.
         let least = 1e-9;
-        if cross < to - least && depth < 64 {
+        if cross < to - least && depth >= MOST {
+            // Where so many cross, one after the other takes too long. In thin slices the order
+            // is wrong only for a moment.
+            self.order = order;
+            let at = |i: usize| from + (to - from) * i as f64 / MOST as f64;
+            for i in 0..MOST {
+                self.band_uncrossed(lines, at(i), at(i + 1), inside);
+            }
+            return;
+        }
+        if cross < to - least {
             self.order = order;
             // Right at the crossing both are at one place, in either order.
             let cross = cross.max(from + least);
@@ -266,26 +518,31 @@ impl<'a> Row<'a> {
     ) {
         let mut order = std::mem::take(&mut self.order);
         order.clear();
-        let whole = lines.iter().filter(|l| l.a.y <= from && l.b.y >= to);
-        order.extend(whole.map(|l| (l.x_at(from), l.x_at(to), *l)));
+        order.extend(lines.iter().map(|l| (l.x_at(from), l.x_at(to), *l)));
         // By the middle: at the crossing itself two are the same.
         order.sort_by(|p, q| (p.0 + p.1).total_cmp(&(q.0 + q.1)));
         self.sum(&order, to - from, inside);
         self.order = order;
     }
 
+    /// Whether a part is inside where its winding number is this.
+    fn is_inside(&self, part: usize) -> bool {
+        match self.rules[part] {
+            FillRule::NonZero => self.winding[part] != 0,
+            FillRule::EvenOdd => self.winding[part] & 1 != 0,
+        }
+    }
+
     /// Walk over the lines from the left; those where inside begins or ends bound the area.
     fn sum(&mut self, order: &[(f64, f64, Line)], height: f64, inside: &impl Fn(&[bool]) -> bool) {
-        self.winding.fill(0);
-        self.is_in.fill(false);
-        let mut was = false;
+        self.winding.copy_from_slice(&self.before);
+        for part in 0..self.rules.len() {
+            self.is_in[part] = self.is_inside(part);
+        }
+        let mut was = inside(&self.is_in);
         for (x0, x1, l) in order {
-            let w = &mut self.winding[l.part];
-            *w += l.winding;
-            self.is_in[l.part] = match self.rules[l.part] {
-                FillRule::NonZero => *w != 0,
-                FillRule::EvenOdd => *w & 1 != 0,
-            };
+            self.winding[l.part] += l.winding;
+            self.is_in[l.part] = self.is_inside(l.part);
             let is = inside(&self.is_in);
             if is != was {
                 let sign = if is { height } else { -height };
@@ -526,6 +783,27 @@ mod tests {
                 assert_eq!(at(&whole, x, y), at(&strip, x, y), "{x} {y}");
             }
         }
+    }
+
+    /// Points of this curve are lower than its end by the last bit, and that one is where a
+    /// row of pixels ends.
+    #[test]
+    fn a_curve_may_leave_its_box_by_the_last_bit() {
+        let mut level = BezPath::new();
+        level.move_to((0.0, 10.0));
+        level.curve_to((-15.0, 10.0), (0.0, 10.0), (0.0, 10.0));
+        level.close_path();
+        let mut lines = Vec::new();
+        flatten(&level, 0..level.elements().len(), 0, &mut lines);
+        assert!(lines.iter().any(|l| l.b.y > 10.0), "{lines:?}");
+        assert!(one(&level, FillRule::NonZero).map_or(0.0, |c| area(&c)) < 1e-9);
+        let square = polygon(&[[2.0, 4.0], [9.0, 4.0], [9.0, 10.0], [2.0, 10.0]]);
+        let parts = [&square, &level].map(|path| Part {
+            path,
+            rule: FillRule::NonZero,
+        });
+        let c = coverage(&parts, Affine::IDENTITY, ALL, |i| i[0] || i[1]).expect("a square");
+        assert!((area(&c) - 42.0).abs() < 1e-6);
     }
 
     #[test]

@@ -74,10 +74,13 @@ pub(super) fn is_list(group: &str) -> bool {
     matches!(group, "prop-masks" | "prop-contents" | "prop-effects")
 }
 
-/// The font and the alignment are chosen in the panels and do not change over time.
-const TEXT: [(&str, &str); 14] = [
+/// The font, the alignment and what the stroke is like at its corners are chosen in the panels
+/// and do not change over time.
+const TEXT: [(&str, &str); 16] = [
     ("prop-font-size", props::FONT_SIZE),
     ("prop-fill", props::FILL_COLOR),
+    ("prop-stroke-color", props::STROKE_COLOR),
+    ("prop-stroke-width", props::STROKE_WIDTH),
     ("prop-leading", props::LEADING),
     ("prop-tracking", props::TRACKING),
     ("prop-baseline-shift", props::BASELINE_SHIFT),

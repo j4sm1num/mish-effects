@@ -5,10 +5,11 @@
 
 use super::handle_tests::{BOX, Bench, COMP, OTHER, the_box};
 use super::viewer_tests::gpu;
+use super::writing_tests as writing;
 use crate::panels::Panel;
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
 use mish_core::layer::props;
 use mish_core::property::path;
 use mish_core::time::FLICKS_PER_SECOND;
@@ -105,6 +106,35 @@ fn a_change_goes_to_every_selected_text_in_one_undo_step() {
     assert_eq!(value(&b, OTHER, props::CHAR_WIDTH), None);
 }
 
+/// Width, corners and order of the stroke, for all texts that are selected.
+#[test]
+fn letters_get_a_stroke() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    // The panel is higher than it has room for here.
+    b.h.get_by_label("Stroke above the fill").scroll_to_me();
+    b.h.run_steps(5);
+    assert_eq!(value(&b, OTHER, props::STROKE_WIDTH), None);
+    enter(&mut b, "Stroke Width", "6");
+    for id in [OTHER, THIRD] {
+        assert_eq!(value(&b, id, props::STROKE_WIDTH), Some(Value::Scalar(6.0)));
+    }
+    assert_eq!(value(&b, LOCKED, props::STROKE_WIDTH), None);
+    press(&mut b, "Stroke above the fill");
+    assert_eq!(value(&b, OTHER, props::STROKE_ORDER), Some(Value::Enum(1)));
+    b.h.get_by_role_and_label(Role::ComboBox, "Corners").click();
+    b.h.run_steps(3);
+    b.h.get_by_label("Bevel").click();
+    b.h.run_steps(3);
+    assert_eq!(value(&b, THIRD, props::STROKE_JOIN), Some(Value::Enum(2)));
+    b.undo();
+    b.undo();
+    b.undo();
+    assert_eq!(value(&b, OTHER, props::STROKE_WIDTH), None);
+}
+
 #[test]
 fn the_leading_is_a_number_or_follows_the_size() {
     let Some(_turn) = gpu() else {
@@ -148,7 +178,7 @@ fn layer(b: &Bench, id: Id) -> Layer {
 
 fn written(b: &Bench, id: Id) -> String {
     match layer(b, id).kind {
-        LayerKind::Text { text } => text,
+        LayerKind::Text { text, .. } => text,
         other => panic!("{other:?}"),
     }
 }
@@ -177,7 +207,7 @@ fn font_of(b: &Bench, id: Id) -> String {
 
 /// The letters of a text in its composition: which, and where, without a parent.
 fn letters(l: &Layer) -> Vec<(u32, [f64; 2])> {
-    let LayerKind::Text { text } = &l.kind else {
+    let LayerKind::Text { text, .. } = &l.kind else {
         panic!("not a text");
     };
     let m = mish_anim::transform::transform_at(l, Time::ZERO);
@@ -387,7 +417,10 @@ fn a_text_goes_into_a_box_and_out_without_moving() {
         comp: COMP,
         layer: OTHER,
     };
-    let kind = LayerKind::Text { text: text.into() };
+    let kind = LayerKind::Text {
+        text: text.into(),
+        letters: Default::default(),
+    };
     let s = b.h.state_mut().session.as_mut().expect("session");
     assert!(s.apply_in(mish_core::Command::SetLayerKind { at, kind }, None));
     b.h.run_steps(2);
@@ -409,4 +442,159 @@ fn a_text_goes_into_a_box_and_out_without_moving() {
     assert_eq!(told(&b), 1);
     press(&mut b, "Auto");
     assert_eq!(told(&b), 0);
+}
+
+/// What a control of the panels at the left says it has.
+fn said(b: &Bench, role: Role, label: &str) -> String {
+    b.h.get_all_by_role_and_label(role, label)
+        .find(|n| n.rect().center().x < 400.0)
+        .unwrap_or_else(|| panic!("no {label} in the panel"))
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+#[test]
+fn numbers_that_differ_are_a_dash_until_one_is_set() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    let size = |b: &Bench, id| value(b, id, props::FONT_SIZE);
+    let both = |b: &Bench| [size(b, OTHER), size(b, THIRD)];
+    let of = |a: f64, b: f64| [Some(Value::Scalar(a)), Some(Value::Scalar(b))];
+    assert_eq!(said(&b, Role::Slider, "Size"), "Mixed");
+    assert_ne!(said(&b, Role::Slider, "Tracking"), "Mixed");
+    // The leading follows the size.
+    assert_eq!(said(&b, Role::Slider, "Leading"), "Mixed");
+
+    // What the first one has already is for the others too.
+    enter(&mut b, "Size", "50");
+    assert_eq!(both(&b), of(50.0, 50.0));
+    assert_ne!(said(&b, Role::Slider, "Size"), "Mixed");
+    b.undo();
+    assert_eq!(both(&b), of(50.0, 80.0));
+    assert_eq!(said(&b, Role::Slider, "Size"), "Mixed");
+
+    // A drag begins at the first one: 20 points at a half each.
+    let at = control(&b, Role::Slider, "Size");
+    b.drag(at, at + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    assert_eq!(both(&b), of(60.0, 60.0));
+    b.undo();
+    assert_eq!(both(&b), of(50.0, 80.0), "one step to undo");
+
+    b.select(&[THIRD]);
+    assert_ne!(said(&b, Role::Slider, "Size"), "Mixed");
+}
+
+#[test]
+fn fonts_that_differ_keep_their_families_with_another_style() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    b.select(&[THIRD]);
+    b.click(control(&b, Role::ComboBox, "Font"), Modifiers::NONE);
+    b.h.event(Event::Text("plex mo".into()));
+    b.h.run_steps(3);
+    b.h.key_press(Key::Enter);
+    b.h.run_steps(3);
+    b.select(&[OTHER, THIRD]);
+    assert_eq!(said(&b, Role::ComboBox, "Font"), "Mixed");
+    let style = said(&b, Role::ComboBox, "Font style");
+    assert_eq!(style, "Regular", "that is the same");
+
+    // Only styles that both have are offered.
+    let [sans, mono] = ["IBM Plex Sans", "IBM Plex Mono"].map(mish_text::styles);
+    let another = sans.iter().find(|s| **s != style && mono.contains(s));
+    if let Some(another) = another {
+        b.click(control(&b, Role::ComboBox, "Font style"), Modifiers::NONE);
+        for s in sans.iter().filter(|s| !mono.contains(s)) {
+            assert!(b.h.query_by_label(s).is_none(), "{s}");
+        }
+        b.h.get_by_label(another).click();
+        b.h.run_steps(3);
+        assert_eq!(font_of(&b, OTHER), format!("IBM Plex Sans {another}"));
+        assert_eq!(font_of(&b, THIRD), format!("IBM Plex Mono {another}"));
+        b.undo();
+    }
+
+    // A family is for all of them.
+    b.click(control(&b, Role::ComboBox, "Font"), Modifiers::NONE);
+    b.h.event(Event::Text("plex sans".into()));
+    b.h.run_steps(3);
+    b.h.key_press(Key::Enter);
+    b.h.run_steps(3);
+    assert_eq!(
+        [OTHER, THIRD].map(|id| font_of(&b, id)),
+        [mish_text::DEFAULT_FONT; 2]
+    );
+    assert_eq!(said(&b, Role::ComboBox, "Font"), "IBM Plex Sans");
+}
+
+/// Without letters that are marked the panel is about all of them.
+#[test]
+fn letters_of_one_text_differ_too() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut one = text("One two", 50.0);
+    let LayerKind::Text { letters, .. } = &mut one.kind else {
+        panic!("a text");
+    };
+    let red = Value::Color([1.0, 0.0, 0.0, 1.0]);
+    letters.set(4..7, props::FONT_SIZE, Some(&Value::Scalar(90.0)));
+    letters.set(4..7, props::FILL_COLOR, Some(&red));
+    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, one)]);
+    let dock = &mut b.h.state_mut().dock;
+    let tab = dock.find_tab(&Panel::Character).expect("the panel");
+    let _ = dock.set_active_tab(tab);
+    b.select(&[OTHER]);
+    assert_eq!(said(&b, Role::Slider, "Size"), "Mixed");
+    let colours = said(&b, Role::ColorWell, "Colour");
+    let [first, second] = colours
+        .strip_prefix("Mixed: ")
+        .and_then(|c| c.split_once(", "))
+        .map(|(a, b)| [a, b])
+        .expect("two colours");
+    assert_eq!(second, "#FF0000");
+    assert_ne!(first, second);
+    // The Properties panel says it as well.
+    let all = b.h.get_all_by_role_and_label(Role::Slider, "Size");
+    let mixed = all.filter(|n| n.accesskit_node().value().as_deref() == Some("Mixed"));
+    assert_eq!(mixed.count(), 2);
+
+    enter(&mut b, "Size", "40");
+    assert_eq!(
+        value(&b, OTHER, props::FONT_SIZE),
+        Some(Value::Scalar(40.0))
+    );
+    assert_ne!(said(&b, Role::Slider, "Size"), "Mixed");
+    let (_, letters) = writing::written(&b, OTHER);
+    let own = letters.at(4).expect("the colour stays");
+    assert_eq!((own.len(), own.get(props::FILL_COLOR)), (1, Some(&red)));
+}
+
+/// Some letters are marked in the viewer: then it is about these.
+#[test]
+fn letters_that_are_marked_differ_or_not() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = writing::bench("Big word", 0.0);
+    b.click(writing::letter(&b, 8), Modifiers::NONE);
+    let word = writing::WORD | Modifiers::SHIFT;
+    writing::press(&mut b, word, Key::ArrowLeft);
+    writing::enter(&mut b, Role::Slider, "Size", "90");
+    assert_ne!(said(&b, Role::Slider, "Size"), "Mixed", "only the word");
+    // The keyboard is with the field now.
+    let [first, last] = [0, 8].map(|byte| writing::letter(&b, byte));
+    b.drag(last, first, Modifiers::NONE);
+    assert_eq!(said(&b, Role::Slider, "Size"), "Mixed", "both words");
+    assert_ne!(said(&b, Role::Slider, "Tracking"), "Mixed");
+    writing::enter(&mut b, Role::Slider, "Size", "30");
+    let (text, letters) = writing::written(&b, OTHER);
+    assert_eq!(text, "Big word");
+    let size = |byte| letters.at(byte).and_then(|own| own.get(props::FONT_SIZE));
+    assert_eq!([size(0), size(7)], [Some(&Value::Scalar(30.0)); 2]);
 }

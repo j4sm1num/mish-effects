@@ -5,6 +5,10 @@
 //! and stdout. FFmpeg runs only here, so a file that crashes a decoder takes down this
 //! process, not the project (docs/ARCHITECTURE.md). The helper exits when its stdin
 //! closes.
+//!
+//! One that reads locks itself up and opens nothing by name: the main process hands it the
+//! files (ADR 020). Movies are written by a helper of their own, started with `--write`, which
+//! gets nothing but pictures and sound of ours.
 // Unsafe is permitted in the media helper (docs/ARCHITECTURE.md): FFmpeg fields that
 // ffmpeg-next does not wrap. Every block is marked and explained.
 #![deny(unsafe_code)]
@@ -13,13 +17,18 @@ mod audio;
 mod canon;
 mod encode;
 mod hw;
+mod source;
 mod video;
 
 use ffmpeg_next as ff;
-use mish_media::proto::{ErrorKind, MediaInfo, PROTOCOL, Request, Response, read_msg, write_msg};
+use mish_media::proto::{ErrorKind, MediaInfo, PROTOCOL, Request, Response, WRITES, write_msg};
+use mish_media::sandbox::{self, Hold};
 use mish_media::shm::SharedMem;
+use mish_media::wire::Receiver;
+use source::Source;
 use std::collections::HashMap;
-use std::io::{self, BufReader, BufWriter};
+use std::fs::File;
+use std::io::{self, BufWriter};
 use std::path::Path;
 use std::process::ExitCode;
 use video::Fail;
@@ -34,6 +43,9 @@ struct OpenFile {
 }
 
 struct State {
+    /// It writes movies and reads no files, or the other way round.
+    writes: bool,
+    hold: Hold,
     shm: Option<SharedMem>,
     files: HashMap<u32, OpenFile>,
     encoders: HashMap<u32, encode::Movie>,
@@ -47,6 +59,16 @@ fn error(kind: ErrorKind, message: impl Into<String>) -> Response {
     }
 }
 
+/// The region a request came with.
+fn shared(name: &str, len: u64, file: Option<File>) -> io::Result<SharedMem> {
+    #[cfg(windows)]
+    if file.is_none() {
+        return SharedMem::open(name, len);
+    }
+    let missing = || io::Error::other(format!("{name} came without its memory"));
+    SharedMem::from_file(file.ok_or_else(missing)?, len)
+}
+
 fn fail(kind: ErrorKind, f: Fail) -> Response {
     if f.not_found {
         error(ErrorKind::NotFound, f.message)
@@ -56,14 +78,21 @@ fn fail(kind: ErrorKind, f: Fail) -> Response {
 }
 
 impl State {
-    fn handle(&mut self, req: Request) -> Response {
+    fn handle(&mut self, req: Request, file: Option<File>) -> Response {
         match req {
+            Request::Open { .. } if self.writes => {
+                error(ErrorKind::BadRequest, "this helper only writes")
+            }
+            Request::EncodeStart { .. } if !self.writes => {
+                error(ErrorKind::BadRequest, "this helper only reads")
+            }
             Request::Hello { .. } => Response::Hello {
                 protocol: PROTOCOL,
                 pid: std::process::id(),
                 ffmpeg: versions(),
+                hold: self.hold.clone(),
             },
-            Request::Attach { name, len } => match SharedMem::open(&name, len) {
+            Request::Attach { name, len } => match shared(&name, len, file) {
                 Ok(m) => {
                     self.shm = Some(m);
                     Response::Done
@@ -74,7 +103,7 @@ impl State {
                 path,
                 sequence,
                 hardware,
-            } => match self.open(Path::new(&path), sequence, hardware) {
+            } => match self.open(Path::new(&path), file, sequence, hardware) {
                 Ok((file, info)) => Response::Opened { file, info },
                 Err(f) => fail(ErrorKind::Unsupported, f),
             },
@@ -82,7 +111,7 @@ impl State {
                 self.files.remove(&file);
                 Response::Done
             }
-            Request::Video { file, frame } => self.video(file, frame),
+            Request::Video { file: id, frame } => self.video(id, frame, file),
             Request::Audio {
                 file,
                 start,
@@ -152,6 +181,7 @@ impl State {
     fn open(
         &mut self,
         path: &Path,
+        file: Option<File>,
         sequence: Option<[u32; 2]>,
         hardware: bool,
     ) -> Result<(u32, MediaInfo), Fail> {
@@ -175,7 +205,7 @@ impl State {
             std::process::abort();
         }
         let (file, info) = if let Some(range) = sequence {
-            let seq = video::Sequence::open(path, range)?;
+            let seq = video::Sequence::open(path, range, file)?;
             let v = seq.info.clone();
             let info = MediaInfo {
                 container: "image sequence".into(),
@@ -193,11 +223,12 @@ impl State {
                 info,
             )
         } else {
-            let movie = video::Movie::open(path, hardware)?;
+            let source = Source::new(path, file)?;
+            let movie = video::Movie::open(&source, hardware)?;
             let origin = movie.as_ref().map(|m| m.origin);
             let mut warnings = Vec::new();
             // A sound track that cannot be decoded does not take the pictures with it.
-            let audio = match audio::Track::open(path, origin) {
+            let audio = match audio::Track::open(&source, origin) {
                 Ok(a) => a,
                 Err(e) if movie.is_some() => {
                     warnings.push(format!("the sound cannot be decoded: {}", e.message));
@@ -214,7 +245,8 @@ impl State {
             if movie.is_none() && audio.is_none() {
                 return Err(Fail::new("the file has no pictures and no sound"));
             }
-            let container = ff::format::input(path)
+            let container = source
+                .input()
                 .map(|i| i.format().name().to_owned())
                 .unwrap_or_default();
             let vdur = movie.as_ref().map_or(0.0, |m| {
@@ -252,13 +284,13 @@ impl State {
         Ok((id, info))
     }
 
-    fn video(&mut self, file: u32, frame: u64) -> Response {
-        let Some(f) = self.files.get_mut(&file) else {
+    fn video(&mut self, id: u32, frame: u64, file: Option<File>) -> Response {
+        let Some(f) = self.files.get_mut(&id) else {
             return error(ErrorKind::BadRequest, "unknown file");
         };
         let r = match (&mut f.movie, &mut f.sequence) {
             (Some(m), _) => m.frame(frame),
-            (None, Some(s)) => s.frame(frame),
+            (None, Some(s)) => s.frame(frame, file),
             (None, None) => return error(ErrorKind::BadRequest, "the file has no pictures"),
         };
         let c = match r {
@@ -314,22 +346,76 @@ fn versions() -> String {
     )
 }
 
+/// Test hook: `--try <what> <path or address>` does what a taken over decoder might, and tells
+/// what came of it.
+#[cfg(debug_assertions)]
+fn attempt(hold: &Hold) -> Option<ExitCode> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [flag, what, at] = args.as_slice() else {
+        return None;
+    };
+    if flag != "--try" {
+        return None;
+    }
+    println!("{hold}");
+    // From a thread, as decoders work.
+    let (what, at) = (what.clone(), at.clone());
+    let done = std::thread::spawn(move || sandbox::attempt(&what, &at)).join();
+    Some(match done {
+        Ok(Ok(())) => {
+            println!("done");
+            ExitCode::SUCCESS
+        }
+        Ok(Err(e)) => {
+            println!("{:?}: {e}", e.kind());
+            ExitCode::FAILURE
+        }
+        Err(_) => ExitCode::from(101),
+    })
+}
+
 fn main() -> ExitCode {
     if ff::init().is_err() {
         eprintln!("mish-media-helper: FFmpeg failed to initialise");
         return ExitCode::FAILURE;
     }
     ff::log::set_level(ff::log::Level::Error);
-    let mut input = BufReader::new(io::stdin().lock());
+    let writes = std::env::args().any(|a| a == WRITES);
+    let hold = if writes {
+        Hold::Free("it only writes".into())
+    } else {
+        sandbox::enter()
+    };
+    // Test hook: a helper that takes this Mac for a virtual one.
+    #[cfg(debug_assertions)]
+    let guest = std::env::var_os("MISH_MEDIA_HELPER_VIRTUAL_MAC").is_some();
+    #[cfg(not(debug_assertions))]
+    let guest = false;
+    if hold == Hold::Full && (guest || sandbox::is_virtual_mac()) {
+        hw::do_without();
+    }
+    #[cfg(debug_assertions)]
+    if let Some(code) = attempt(&hold) {
+        return code;
+    }
+    let mut input = match Receiver::from_stdin() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("mish-media-helper: nothing to read from: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let mut output = BufWriter::new(io::stdout().lock());
     let mut state = State {
+        writes,
+        hold,
         shm: None,
         files: HashMap::new(),
         encoders: HashMap::new(),
         next: 0,
     };
     loop {
-        let req = match read_msg::<Request>(&mut input) {
+        let (req, file) = match input.recv() {
             Ok(Some(r)) => r,
             Ok(None) => return ExitCode::SUCCESS,
             Err(e) => {
@@ -337,7 +423,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let resp = state.handle(req);
+        let resp = state.handle(req, file);
         if write_msg(&mut output, &resp).is_err() {
             return ExitCode::FAILURE;
         }

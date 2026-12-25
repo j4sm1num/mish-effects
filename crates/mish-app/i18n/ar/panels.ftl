@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = إخفاء اللوحة
+panel-divider = فاصل اللوحات
 panel-project = المشروع
 panel-composition = التركيب
 panel-timeline = الخط الزمني
@@ -116,10 +117,14 @@ text-in-box = داخل مربع
 text-in-box-tip = تنكسر الأسطر عند جانبي المربع. وبأداة النص تغيّر المقابض حجمه.
 text-left-out = الأسطر التي لا يتسع لها المربع: { $n }
 prop-fill = التعبئة
+prop-stroke-color = لون الحد
+text-stroke-above = الحد فوق التعبئة
+values-mixed = متعددة
 prop-justify = المحاذاة
 prop-solid = لون
 prop-color = اللون
 prop-masks = الأقنعة
+prop-effects = التأثيرات
 prop-contents = المحتويات
 prop-path = المسار
 prop-path-vertices = الرؤوس: { $n }

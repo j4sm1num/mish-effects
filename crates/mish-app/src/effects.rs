@@ -118,6 +118,7 @@ pub fn choice(ui: &mut Ui, id: egui::Id, p: &NamedParam, now: u32, width: f32) -
     }
     let mut chosen = None;
     let text = p.items.get(now as usize).map_or("", |key| tr(key));
+    let text = crate::widgets::chosen(ui, text, width - 8.0);
     let list = egui::ComboBox::from_id_salt(id)
         .selected_text(text)
         .width(width - 8.0)

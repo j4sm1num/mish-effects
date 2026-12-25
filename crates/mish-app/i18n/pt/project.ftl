@@ -32,7 +32,10 @@ comp-width = Largura
 comp-height = Altura
 comp-rate = Taxa de quadros
 comp-duration = Duração
-comp-frames = { $n } quadros
+comp-frames = { $n ->
+        [one] { $n } quadro
+       *[other] { $n } quadros
+    }
 comp-background = Plano de fundo
 comp-start = Primeiro quadro
 comp-start-hint = horas:minutos:segundos:quadros
@@ -66,6 +69,7 @@ project-open-comp = Abrir
 project-add-to-comp = Adicionar à composição
 project-comp-from-footage = Nova composição a partir da gravação
 project-rename = Renomear
+project-add = Adicionar ao projeto
 project-search = Buscar
 project-search-clear = Limpar a busca
 project-nothing-found = Nada encontrado

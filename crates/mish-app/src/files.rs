@@ -5,6 +5,7 @@
 
 use crate::i18n::tr;
 use crate::session::{Access, OpenError, Session};
+use crate::why::why;
 use mish_core::frames::{frame_number, is_picture, sequence_frame_path};
 use mish_core::project::Footage;
 use mish_core::{FrameRate, Id, Project};
@@ -214,7 +215,7 @@ impl Plan {
         let list = match std::fs::read_dir(dir) {
             Ok(l) => l,
             Err(e) => {
-                self.failed.push((dir.to_owned(), e.to_string()));
+                self.failed.push((dir.to_owned(), why(&e)));
                 return;
             }
         };
@@ -495,7 +496,7 @@ impl Jobs {
                 if copying.stop.load(Ordering::Relaxed) {
                     NotCollected::Stopped
                 } else {
-                    NotCollected::Failed(e.to_string())
+                    NotCollected::Failed(why(&e))
                 }
             }))
         });
@@ -510,7 +511,7 @@ impl Jobs {
     /// colour tags are used. `rate` is how fast sequences play.
     pub fn import(&mut self, plan: Plan, managed: bool, rate: FrameRate) {
         self.spawn(move || {
-            let mut client = MediaClient::new().map_err(|e| e.to_string());
+            let mut client = MediaClient::new().map_err(|e| why(&e));
             let mut files: Vec<Imported> = Vec::new();
             for e in plan.entries {
                 let (path, sequence) = match e.found {
@@ -558,7 +559,7 @@ fn read(
     sequence: Option<([u32; 2], FrameRate)>,
     managed: bool,
 ) -> Result<(String, Footage), String> {
-    let abs = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let abs = std::fs::canonicalize(path).map_err(|e| why(&e))?;
     let range = sequence.map(|(r, _)| r);
     let (h, info) = client
         .open(
@@ -568,7 +569,7 @@ fn read(
                 hardware: false,
             },
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| why(&e))?;
     client.close(h);
     let file = abs.to_string_lossy();
     let mut footage = mish_media::source::footage_for(&file, range, &info, managed);

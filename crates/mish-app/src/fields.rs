@@ -6,8 +6,9 @@
 //! a leading `-` is a negative number, as people expect. Dragging sends one change per
 //! frame under one gesture, so a whole drag is one undo step.
 
+use crate::i18n::tr;
 use crate::widgets;
-use egui::{Align2, CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
+use egui::{CornerRadius, FontId, Sense, Stroke, Ui, Vec2};
 use mish_core::history::Gesture;
 
 /// The value of an arithmetic expression, or why it has none.
@@ -162,6 +163,9 @@ impl Parser<'_> {
     }
 }
 
+/// Height of a field: what stands next to one is as high.
+pub const HEIGHT: f32 = 20.0;
+
 /// How a field shows its number.
 #[derive(Clone, Copy, Debug)]
 pub struct Format {
@@ -171,6 +175,9 @@ pub struct Format {
     pub speed: f64,
     pub min: f64,
     pub max: f64,
+    /// It stands for several numbers that are not the same: a dash is shown, and what is
+    /// typed is for all of them.
+    pub mixed: bool,
 }
 
 impl Format {
@@ -181,7 +188,13 @@ impl Format {
             speed,
             min: f64::NEG_INFINITY,
             max: f64::INFINITY,
+            mixed: false,
         }
+    }
+
+    pub const fn mixed(mut self, mixed: bool) -> Format {
+        self.mixed = mixed;
+        self
     }
 
     pub const fn suffix(mut self, s: &'static str) -> Format {
@@ -226,6 +239,50 @@ struct State {
     step: Option<Gesture>,
 }
 
+/// A number in `width` points, and whether something had to go for that: first its unit, then
+/// the size of its figures. None of these is left out, for that would be another number.
+fn fitted(
+    ui: &Ui,
+    text: &str,
+    unit: &str,
+    width: f32,
+    color: egui::Color32,
+) -> (std::sync::Arc<egui::Galley>, bool) {
+    let line = |t: &str, size: f32| {
+        let font = FontId::monospace(size);
+        ui.painter().layout_no_wrap(t.to_owned(), font, color)
+    };
+    let whole = line(text, 12.0);
+    if whole.size().x <= width {
+        return (whole, false);
+    }
+    let figures = text.strip_suffix(unit).unwrap_or(text);
+    let short = line(figures, 12.0);
+    let wide = short.size().x;
+    if wide <= width {
+        return (short, true);
+    }
+    (line(figures, (12.0 * width / wide).max(5.0)), true)
+}
+
+/// A dotted line around `y`, with dots of a point and gaps of two, all on whole pixels. Lines
+/// as short as a dot would not do: their ends are rounded to pixels too, often to the same one,
+/// and nothing is left of them.
+fn dots(ui: &Ui, [left, right]: [f32; 2], y: f32, color: egui::Color32) {
+    let scale = ui.pixels_per_point();
+    let pixels = |points: f32| (points * scale).round();
+    let (dot, step) = (pixels(1.0).max(1.0), pixels(3.0).max(2.0));
+    let top = pixels(y - 0.5);
+    let mut line = egui::Mesh::default();
+    let mut x = pixels(left);
+    while x + dot <= pixels(right) {
+        let place = egui::Rect::from_min_size(egui::pos2(x, top), Vec2::splat(dot));
+        line.add_colored_rect(place / scale, color);
+        x += step;
+    }
+    ui.painter().add(line);
+}
+
 /// A number field of `width` points, named `label` for screen readers. Returns the
 /// value to set, if it changed.
 pub fn number(
@@ -240,8 +297,16 @@ pub fn number(
     let p = widgets::palette(ui);
     let key = id.with("number-field");
     let mut st: State = ui.data(|d| d.get_temp(key)).unwrap_or_default();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click_and_drag());
-    resp.widget_info(|| egui::WidgetInfo::slider(true, value, label));
+    let size = Vec2::new(width, HEIGHT);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::slider(true, value, label);
+        if fmt.mixed {
+            info.value = None;
+            info.current_text_value = Some(tr("values-mixed").to_owned());
+        }
+        info
+    });
     let mut out = None;
 
     if let Some(text) = st.editing.as_mut() {
@@ -275,11 +340,19 @@ pub fn number(
             st.editing = None;
             st.error = false;
             resp.request_focus();
+        } else if fmt.mixed && text.trim().is_empty() && (r.lost_focus() || enter) {
+            // Nothing was typed: they stay as they are.
+            st.editing = None;
+            st.error = false;
+            if enter {
+                resp.request_focus();
+            }
         } else if r.lost_focus() || enter {
             match eval_typed(text, value) {
                 Ok(v) => {
                     let v = v.clamp(fmt.min, fmt.max);
-                    if v != value {
+                    // The first of several may have it already, the others do not.
+                    if v != value || fmt.mixed {
                         out = Some(Change {
                             value: v,
                             gesture: None,
@@ -373,7 +446,9 @@ pub fn number(
             st.step = None;
         }
         if resp.clicked() {
-            st.editing = Some(fmt.text(value).trim_end_matches(fmt.suffix).to_owned());
+            let text = fmt.text(value);
+            let text = text.trim_end_matches(fmt.suffix);
+            st.editing = Some(if fmt.mixed { "" } else { text }.to_owned());
         }
         if ui.is_rect_visible(rect) {
             let bg = if resp.dragged() {
@@ -384,24 +459,22 @@ pub fn number(
                 egui::Color32::TRANSPARENT
             };
             ui.painter().rect_filled(rect, CornerRadius::same(3), bg);
-            ui.painter().text(
-                rect.left_center() + Vec2::new(4.0, 0.0),
-                Align2::LEFT_CENTER,
-                fmt.text(value),
-                FontId::monospace(12.0),
-                if highlight { p.accent } else { p.text },
-            );
-            // A dotted underline says "drag me".
-            let y = rect.bottom() - 2.0;
-            let mut x = rect.left() + 4.0;
-            let end = (rect.left() + 4.0 + width * 0.6).min(rect.right() - 4.0);
-            while x < end {
-                ui.painter().line_segment(
-                    [egui::pos2(x, y), egui::pos2((x + 1.0).min(end), y)],
-                    Stroke::new(1.0, p.text_faint),
-                );
-                x += 3.0;
+            let text = if fmt.mixed {
+                "—".to_owned()
+            } else {
+                fmt.text(value)
+            };
+            let color = if highlight { p.accent } else { p.text };
+            let (line, short) = fitted(ui, &text, fmt.suffix, rect.width() - 4.0, color);
+            let at = egui::pos2(rect.left() + 4.0, rect.center().y - line.size().y / 2.0);
+            ui.painter().galley(at, line, color);
+            if short {
+                resp.clone().on_hover_text(text);
             }
+            // A dotted underline says "drag me".
+            let left = rect.left() + 4.0;
+            let right = (left + width * 0.6).min(rect.right() - 4.0);
+            dots(ui, [left, right], rect.bottom() - 2.0, p.text_faint);
         }
     }
     ui.data_mut(|d| d.insert_temp(key, st));
@@ -455,6 +528,7 @@ mod ui_tests {
     use super::*;
     use egui::Rect;
     use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable as _;
 
     struct W {
         value: f64,
@@ -472,16 +546,20 @@ mod ui_tests {
     }
 
     fn harness(value: f64) -> Harness<'static, W> {
+        harness_of(value, Format::plain(0.5))
+    }
+
+    fn harness_of(value: f64, fmt: Format) -> Harness<'static, W> {
         Harness::builder()
             .with_size(Vec2::new(300.0, 60.0))
             .build_ui_state(
-                |ui, w: &mut W| {
+                move |ui, w: &mut W| {
                     let before = ui.cursor().min;
                     if let Some(c) = number(
                         ui,
                         egui::Id::unique("f"),
                         w.value,
-                        Format::plain(0.5),
+                        fmt,
                         120.0,
                         false,
                         "value",
@@ -497,6 +575,81 @@ mod ui_tests {
                     rect: Rect::NOTHING,
                 },
             )
+    }
+
+    /// In a narrow field the unit goes first, then the figures get smaller. All are there.
+    #[test]
+    fn a_number_stays_in_its_field() {
+        for (value, width, shown) in [
+            (100.0, 60.0, "100 %"),
+            (100.0, 30.0, "100"),
+            (-12345.5, 40.0, "-12345.5"),
+        ] {
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(300.0, 60.0))
+                .build_ui(move |ui| {
+                    let id = egui::Id::unique("f");
+                    let fmt = Format::plain(0.5).suffix(" %");
+                    number(ui, id, value, fmt, width, false, "n");
+                });
+            h.run_steps(2);
+            let field = h.get_by_role_and_label(egui::Role::Slider, "n").rect();
+            let text = h.output().shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t),
+                _ => None,
+            });
+            let text = text.expect("a number");
+            assert_eq!(text.galley.text(), shown);
+            let r = text.visual_bounding_rect();
+            assert!(r.right() <= field.right() + 0.5, "{shown}: {r} in {field}");
+        }
+    }
+
+    /// Wherever the field is and whatever the scale: the dots under it are there, each on whole
+    /// pixels. Looked for in the triangles, as short lines have got lost on the way to them.
+    #[test]
+    fn the_dots_are_on_whole_pixels_at_every_scale() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for shift in [0.0, 0.3, 0.5, 0.84] {
+                let mut h = Harness::builder()
+                    .with_size(Vec2::new(300.0, 60.0))
+                    .with_pixels_per_point(scale)
+                    .build_ui(move |ui| {
+                        let at = egui::pos2(10.0 + shift, 10.0 + shift);
+                        let room = Rect::from_min_size(at, Vec2::new(200.0, HEIGHT));
+                        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(room));
+                        let id = egui::Id::unique("f");
+                        number(&mut ui, id, 5.0, Format::plain(0.5), 120.0, false, "n");
+                    });
+                h.run_steps(2);
+                let field = h.get_by_role_and_label(egui::Role::Slider, "n").rect();
+                let faint = widgets::palette_of(&h.ctx).text_faint;
+                let mut dots = Vec::new();
+                for part in h.ctx.tessellate(h.output().shapes.clone(), scale) {
+                    let egui::epaint::Primitive::Mesh(mesh) = part.primitive else {
+                        continue;
+                    };
+                    for t in mesh.indices.chunks(3) {
+                        let v = [0, 1, 2].map(|k| mesh.vertices[t[k] as usize]);
+                        let r = Rect::from_points(&v.map(|v| v.pos));
+                        // The number has the colour of other texts.
+                        if v.iter().all(|v| v.color == faint) && r.is_positive() {
+                            dots.push(r);
+                        }
+                    }
+                }
+                let what = format!("scale {scale}, shifted by {shift}");
+                // Two triangles each, one dot in three points of 72.
+                assert!((40..=52).contains(&dots.len()), "{what}: {}", dots.len());
+                for d in dots {
+                    assert!(field.contains_rect(d), "{what}: {d} in {field}");
+                    for v in [d.min.x, d.min.y, d.max.x, d.max.y] {
+                        let pixels = v * scale;
+                        assert!((pixels - pixels.round()).abs() < 1e-2, "{what}: {d}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -536,6 +689,25 @@ mod ui_tests {
         let w = h.state();
         assert_eq!(w.value, 301.0);
         assert_eq!(w.changes.last().map(|c| c.gesture), Some(None));
+    }
+
+    /// What is typed is for all that the dash stands for, also what the first one has.
+    #[test]
+    fn a_dash_stands_for_several_numbers() {
+        let mut h = harness_of(5.0, Format::plain(0.5).mixed(true));
+        h.run_steps(2);
+        let c = h.state().rect.center();
+        for (typed, changes) in [("", 0), ("5", 1)] {
+            click(&mut h, c);
+            h.run_steps(2);
+            h.event(egui::Event::Text(typed.into()));
+            h.step();
+            h.key_press(egui::Key::Enter);
+            h.run_steps(2);
+            assert_eq!(h.state().changes.len(), changes, "{typed:?}");
+        }
+        assert_eq!(h.state().value, 5.0);
+        assert_eq!(h.state().changes[0].value, 5.0);
     }
 
     #[test]

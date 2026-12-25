@@ -165,6 +165,9 @@ fails when it is out of date.
 | Zoom Out | `⌘−` | `Ctrl+−` |
 | Fit in View | `⌘0` | `Ctrl+0` |
 | Actual Pixels | `⌘1` | `Ctrl+1` |
+| Larger Interface | `⇧⌘=` | `Ctrl+Shift+=` |
+| Smaller Interface | `⇧⌘−` | `Ctrl+Shift+−` |
+| Interface at 100 % | `⇧⌘0` | `Ctrl+Shift+0` |
 
 ### Time
 

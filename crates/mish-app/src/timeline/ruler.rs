@@ -13,11 +13,10 @@ pub(super) fn header_list(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>,
     );
     let (r, _) = child.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
     icons::paint(&child, Icon::Search, r, p.text_faint);
-    let search = child.add(
-        egui::TextEdit::singleline(&mut st.search)
-            .hint_text(tr("timeline-search"))
-            .desired_width((rect.width() - 274.0).max(40.0)),
-    );
+    let width = (rect.width() - 274.0).max(40.0);
+    let hint = widgets::hint(&child, tr("timeline-search"), width);
+    let field = egui::TextEdit::singleline(&mut st.search).hint_text(hint);
+    let search = child.add(field.desired_width(width));
     child.spacing_mut().item_spacing.x = 2.0;
     crate::focus::name(&search, tr("timeline-search"));
     let t = cx.fr().frame_to_time(*cx.frame);
@@ -104,8 +103,18 @@ pub(super) fn short_time(frame: i64, fr: FrameRate) -> String {
     }
 }
 
+/// The room a label takes, in points.
+pub(super) fn label_room(ui: &Ui) -> f32 {
+    let longest = ui.painter().layout_no_wrap(
+        "0:00:00:00".to_owned(),
+        FontId::monospace(10.0),
+        egui::Color32::WHITE,
+    );
+    (longest.size().x + 4.0).max(64.0)
+}
+
 /// Distance between ruler labels, in frames, so that they do not crowd.
-pub fn tick_step(px_per_frame: f32, fps: i64) -> i64 {
+pub fn tick_step(px_per_frame: f32, fps: i64, room: f32) -> i64 {
     let fps = fps.max(1);
     [
         1,
@@ -123,7 +132,7 @@ pub fn tick_step(px_per_frame: f32, fps: i64) -> i64 {
         1800 * fps,
     ]
     .into_iter()
-    .find(|s| *s as f32 * px_per_frame >= 64.0)
+    .find(|s| *s as f32 * px_per_frame >= room)
     .unwrap_or(3600 * fps)
 }
 
@@ -132,7 +141,7 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
     let fr = cx.fr();
     let ruler = geo.ruler;
     let painter = ui.painter().with_clip_rect(ruler);
-    let step = tick_step(geo.ppf, fr.as_f64().round() as i64);
+    let step = tick_step(geo.ppf, fr.as_f64().round() as i64, label_room(ui));
     let minor = [step / 10, step / 5, step / 2]
         .into_iter()
         .find(|m| *m > 0 && *m as f32 * geo.ppf >= 6.0);
@@ -146,13 +155,16 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
             [pos2(x, ruler.bottom() - 10.0), pos2(x, ruler.bottom())],
             Stroke::new(1.0, p.text_faint),
         );
-        painter.text(
-            pos2(x + 3.0, ruler.top() + 16.0),
-            Align2::LEFT_TOP,
-            short_time(f + start, fr),
-            FontId::monospace(10.0),
-            p.text_dim,
-        );
+        let font = FontId::monospace(10.0);
+        let time = painter.layout_no_wrap(short_time(f + start, fr), font, p.text_dim);
+        let left = x + 3.0;
+        // Whole or not at all: a part of a time reads as another time.
+        if left >= ruler.left() && left + time.size().x <= ruler.right() {
+            // Off the band at the bottom, also with large letters.
+            let lowest = ruler.bottom() - 6.0 - time.size().y;
+            let top = (ruler.top() + 16.0).min(lowest);
+            painter.galley(pos2(left, top), time, p.text_dim);
+        }
         if let Some(m) = minor {
             let mut k = f + m;
             while k < f + step && k <= last {
@@ -281,5 +293,6 @@ pub(super) fn navigator(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, comp: &C
     {
         let span = f64::from((b - a) / k);
         st.start = f64::from(q.x - nav.left()) / f64::from(k) - span * 0.5;
+        st.hold(geo.time.width(), extent(comp, len));
     }
 }

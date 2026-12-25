@@ -4,6 +4,7 @@
 use crate::Id;
 use crate::drawing::{Mask, Shape};
 use crate::effect::Effect;
+use crate::letters::Letters;
 use crate::property::{PropGroup, Property, path};
 use crate::time::Time;
 use crate::value::Value;
@@ -38,6 +39,9 @@ pub enum LayerKind {
     Shape,
     Text {
         text: String,
+        /// What parts of it have for themselves. Added in schema 12.
+        #[serde(default, skip_serializing_if = "Letters::is_empty")]
+        letters: Letters,
     },
     Camera {
         two_node: bool,
@@ -400,6 +404,13 @@ pub mod props {
     pub const LEADING: &str = "leading";
     /// How far characters are raised, in pixels.
     pub const BASELINE_SHIFT: &str = "baseline_shift";
+    /// A line along the edges of the characters, half of it on each side. There is none without
+    /// a width, whose name is the one it has for shapes.
+    pub const STROKE_COLOR: &str = "stroke_color";
+    /// Its corners: 0 pointed, 1 round, 2 cut off.
+    pub const STROKE_JOIN: &str = "stroke_join";
+    /// 0 below the fill, 1 above it.
+    pub const STROKE_ORDER: &str = "stroke_order";
     /// Width and height of the characters, percent.
     pub const CHAR_WIDTH: &str = "character_width";
     pub const CHAR_HEIGHT: &str = "character_height";
@@ -421,11 +432,13 @@ pub fn text_default(name: &str) -> Option<Value> {
     Some(match name {
         props::FONT_SIZE => Value::Scalar(96.0),
         props::FILL_COLOR => Value::Color([1.0; 4]),
-        props::JUSTIFY => Value::Enum(0),
+        props::STROKE_COLOR => Value::Color([0.0, 0.0, 0.0, 1.0]),
+        props::JUSTIFY | props::STROKE_JOIN | props::STROKE_ORDER => Value::Enum(0),
         props::CHAR_WIDTH | props::CHAR_HEIGHT => Value::Scalar(100.0),
         props::TRACKING
         | props::LEADING
         | props::BASELINE_SHIFT
+        | props::STROKE_WIDTH
         | props::INDENT_LEFT
         | props::INDENT_RIGHT
         | props::INDENT_FIRST
@@ -491,6 +504,7 @@ impl Layer {
             name,
             LayerKind::Text {
                 text: text.to_owned(),
+                letters: Letters::default(),
             },
             in_point,
             out_point,

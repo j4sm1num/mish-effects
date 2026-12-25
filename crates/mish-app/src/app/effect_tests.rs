@@ -53,6 +53,10 @@ impl Bench {
     }
 
     fn drop_effect(&mut self, to: Pos2) {
+        // It may be below what the panel shows.
+        let tint = self.h.get_by_role_and_label(egui::Role::ListItem, "Tint");
+        tint.scroll_to_me();
+        self.h.run_steps(20);
         let from = self.row(egui::Role::ListItem, "Tint");
         self.drag(from, to, Modifiers::NONE);
         self.h.run_steps(3);

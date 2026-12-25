@@ -116,12 +116,16 @@ pub struct MishApp {
     media_problem: Option<String>,
     /// Screen pixels per point, as of the last frame.
     ppp: f32,
+    /// The largest interface scale the window has room for.
+    most_scale: f32,
     /// Opening and importing in the background.
     jobs: Jobs,
     /// A message about files for the status bar (opening, import results).
     notice: Option<String>,
     /// The window may close: unsaved changes were dealt with.
     allow_close: bool,
+    /// What the window was last given as its title.
+    titled: String,
     /// Counts projects opened in this window, so their frames are never mixed up.
     generation: u64,
     /// The item selected in the Project panel.
@@ -198,6 +202,8 @@ mod handle_tests;
 mod items;
 #[cfg(test)]
 mod items_tests;
+#[cfg(test)]
+mod layout_tests;
 mod menus;
 mod navigate;
 mod nesting;
@@ -212,11 +218,15 @@ mod project_tests;
 mod reach_tests;
 #[cfg(test)]
 mod region_tests;
+#[cfg(test)]
+mod rest_tests;
 mod retime;
 #[cfg(test)]
 mod retime_tests;
 #[cfg(test)]
 mod safety_tests;
+#[cfg(test)]
+mod scale_tests;
 #[cfg(test)]
 mod scenario;
 mod screenshot;
@@ -235,10 +245,14 @@ mod viewer_tests;
 mod windows;
 #[cfg(test)]
 mod workspace_tests;
+#[cfg(test)]
+mod writing_tests;
 
 impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
+        let nothing_asked = launch.session.is_none() && launch.in_use.is_none();
         theme::add_system_fonts(&cc.egui_ctx);
+        cc.egui_ctx.add_plugin(crate::focus::Dividers);
         // Interface scale is a setting with its own control; egui's built-in Cmd+Plus zoom
         // would change it behind the settings' back.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -257,7 +271,7 @@ impl MishApp {
         };
         // The language first: windows opened from the command line use it.
         i18n::set_lang(launch.lang.unwrap_or_else(|| settings.effective_language()));
-        theme::install_fonts(&cc.egui_ctx, i18n::lang());
+        theme::install_fonts(&cc.egui_ctx, i18n::lang(), &settings.letters);
         let keymap = Keymap::with_overrides(&settings.shortcuts);
         let active_comp = launch.session.as_ref().and_then(|s| {
             let p = s.doc.project();
@@ -326,7 +340,7 @@ impl MishApp {
         let dock = layout.to_dock();
         let dialog = match launch.show.as_deref() {
             Some("palette") => Dialog::Palette(Default::default()),
-            Some("settings") => Dialog::Settings,
+            Some("settings") => Dialog::Settings(Default::default()),
             Some("shortcuts") => Dialog::Shortcuts(Default::default()),
             Some("welcome") => Dialog::Welcome,
             Some("project_settings") => launch.session.as_ref().map_or(Dialog::None, |s| {
@@ -357,7 +371,7 @@ impl MishApp {
             let media = match mish_media::client::MediaClient::new() {
                 Ok(c) => Some(mish_render::FootageMedia::new(c)),
                 Err(e) => {
-                    media_problem = Some(e.to_string());
+                    media_problem = Some(crate::why::why(&e));
                     None
                 }
             };
@@ -396,8 +410,10 @@ impl MishApp {
             timelines,
             media_problem,
             ppp: cc.egui_ctx.pixels_per_point(),
+            most_scale: crate::settings::SCALE_MAX,
             jobs: Jobs::new(cc.egui_ctx.clone()),
             notice: None,
+            titled: String::new(),
             allow_close: false,
             generation: 0,
             project: ProjectState::default(),
@@ -431,6 +447,9 @@ impl MishApp {
         if let Some(store) = app.store.clone() {
             app.jobs.look_for_unsaved(store);
         }
+        if nothing_asked {
+            app.open_last();
+        }
         // Asked for by the user on the first run or in the settings.
         if app.settings.answered() && app.settings.updates == Some(Mode::AtStart) {
             app.updates.check();
@@ -446,6 +465,16 @@ impl MishApp {
             self.timelines.get(&id)?.scroll,
             self.times.get(&id).copied().unwrap_or(0),
         ))
+    }
+
+    /// Go on with the project of the last time, if that was asked for and it is still there.
+    fn open_last(&mut self) {
+        let last = self.settings.last_project.as_ref().map(PathBuf::from);
+        if self.settings.reopen
+            && let Some(last) = last.filter(|p| p.is_file())
+        {
+            self.go(After::Open(last));
+        }
     }
 
     fn theme(&self) -> Theme {
@@ -468,13 +497,20 @@ impl MishApp {
             self.lang_override.unwrap_or_else(|| s.effective_language()),
         );
         i18n::set_lang(lang);
-        if theme::fonts_of(was) != theme::fonts_of(lang) {
-            theme::install_fonts(ctx, lang);
+        if theme::fonts_of(was) != theme::fonts_of(lang)
+            || old.as_ref().is_some_and(|o| o.letters != s.letters)
+        {
+            theme::install_fonts(ctx, lang, &s.letters);
         }
-        theme::apply(ctx, self.theme_override.unwrap_or(s.theme));
-        if old.as_ref().is_none_or(|o| o.scale != s.scale) {
-            ctx.set_zoom_factor(s.scale);
-        }
+        theme::apply(ctx, self.theme_override.unwrap_or(s.theme), s);
+        // A picture of the window shows it at rest.
+        let still = !s.motion || self.screenshot.is_some();
+        let time = if still {
+            0.0
+        } else {
+            egui::Style::default().animation_time
+        };
+        ctx.all_styles_mut(|s| s.animation_time = time);
         if old.as_ref().is_some_and(|o| o.shortcuts != s.shortcuts) {
             self.keymap = Keymap::with_overrides(&s.shortcuts);
         }
@@ -509,6 +545,7 @@ impl MishApp {
 impl eframe::App for MishApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.most_scale = crate::scale::fit(&ctx, self.settings.scale);
         self.ppp = ctx.pixels_per_point();
         if let Some(v) = &mut self.viewer {
             v.poll(&ctx);
@@ -520,8 +557,11 @@ impl eframe::App for MishApp {
         self.follow_playback(&ctx);
         self.handle_drops(&ctx);
         self.handle_close(&ctx);
-        if self.screenshot.is_none() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
+        // Only when it changes: every command to the window asks for another frame.
+        let title = self.window_title();
+        if self.screenshot.is_none() && title != self.titled {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.titled = title;
         }
         let free = self.dialog.is_open() || egui::Popup::is_any_open(&ctx);
         crate::focus::begin(&ctx, !free);
@@ -568,6 +608,8 @@ impl eframe::App for MishApp {
         let peak = self.playback.as_ref().and_then(Playback::peak_db);
         self.meter.feed(peak, now, dt);
         let can_paste = self.can_paste();
+        let rooms = crate::tabs::rooms(&self.dock);
+        let fitted = crate::tabs::fitted(&ctx, &self.dock);
         let mut viewer = Panels {
             session: self.session.as_ref(),
             active_comp: &mut self.active_comp,
@@ -582,6 +624,7 @@ impl eframe::App for MishApp {
             requests: Vec::new(),
             playing: self.playback.is_some(),
             queue: &mut self.queue,
+            surround: self.settings.surround,
             preview: &mut self.settings.preview,
             probe: &mut self.probe,
             meter: &self.meter,
@@ -591,6 +634,7 @@ impl eframe::App for MishApp {
             waves: &mut self.waves,
             drawing: &mut self.drawing,
             tabs: &mut self.tabs,
+            fitted: &fitted,
             browser: &mut self.browser,
             closed_effects: &mut self.closed_effects,
             expression: &mut self.expressions.editor,
@@ -603,6 +647,10 @@ impl eframe::App for MishApp {
             .show_inside(ui, &mut viewer);
         let pending = std::mem::take(&mut viewer.pending);
         let requests = std::mem::take(&mut viewer.requests);
+        if crate::tabs::rooms(&self.dock) != rooms {
+            // The names were fitted into what there was before.
+            ctx.request_repaint();
+        }
         if let Some(s) = &mut self.session {
             for (cmd, gesture) in pending {
                 s.apply_in(cmd, gesture);
@@ -660,6 +708,11 @@ impl eframe::App for MishApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         if self.screenshot.is_none() {
             self.settings.workspaces.keep(Workspace::of(&self.dock));
+            self.settings.drawn_scale = self.ctx.zoom_factor();
+            let open = self.session.as_ref().and_then(|s| s.path.as_ref());
+            if let Some(path) = open.and_then(|p| p.to_str()) {
+                self.settings.last_project = Some(path.to_owned());
+            }
             self.settings.store(storage);
         }
     }

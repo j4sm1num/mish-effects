@@ -319,7 +319,7 @@ pub fn export(
             };
             // Dropped after the client, whose helper holds the file.
             let part = Part::new(out);
-            let mut client = MediaClient::new().map_err(|e| e.to_string())?;
+            let mut client = MediaClient::for_writing().map_err(|e| e.to_string())?;
             let settings_enc = EncodeSettings {
                 video: Some(VideoEncode {
                     codec,

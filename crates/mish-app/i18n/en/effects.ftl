@@ -18,7 +18,7 @@ effects-apply = Apply to Selected Layers
 effects-add = Add an effect
 effects-on = Effect is on
 effects-reset = Reset
-effects-pick-layer = Select a layer with a picture to put effects on it
+effects-pick-layer = Select a layer with a picture
 effects-none = No effects
 effects-none-hint = Drag one here or add it with the plus
 effects-no-picture = This layer has no picture to change, but it can have controls for expressions
@@ -45,6 +45,46 @@ curve-straight = Straighten
 table-choose = Choose a file…
 table-missing = { $file } was not found, the effect changes nothing
 table-unreadable = { $file } cannot be read as a LUT, the effect changes nothing
+
+effect-directional_blur = Directional Blur
+effect-directional_blur-direction = Direction
+effect-directional_blur-length = Length
+
+effect-gaussian_blur = Gaussian Blur
+effect-gaussian_blur-radius = Radius
+effect-gaussian_blur-directions = Directions
+effect-gaussian_blur-directions-both = Both
+effect-gaussian_blur-directions-across = Horizontal
+effect-gaussian_blur-directions-down = Vertical
+effect-gaussian_blur-keep_shape = Keep Outline
+
+effect-lens_blur = Lens Blur
+effect-lens_blur-radius = Radius
+effect-lens_blur-shape = Iris Shape
+effect-lens_blur-shape-circle = Circle
+effect-lens_blur-shape-three = 3 Blades
+effect-lens_blur-shape-four = 4 Blades
+effect-lens_blur-shape-five = 5 Blades
+effect-lens_blur-shape-six = 6 Blades
+effect-lens_blur-shape-seven = 7 Blades
+effect-lens_blur-shape-eight = 8 Blades
+effect-lens_blur-rotation = Rotation
+effect-lens_blur-roundness = Roundness
+effect-lens_blur-highlights = Highlight Gain
+effect-lens_blur-threshold = Highlight Threshold
+
+effect-sharpen = Sharpen
+effect-sharpen-amount = Amount
+effect-sharpen-radius = Radius
+effect-sharpen-threshold = Threshold
+
+effect-spin_blur = Spin Blur
+effect-spin_blur-center = Centre
+effect-spin_blur-angle = Angle
+
+effect-zoom_blur = Zoom Blur
+effect-zoom_blur-center = Centre
+effect-zoom_blur-amount = Amount
 
 effect-color_balance = Colour Balance
 effect-color_balance-shadow_red = Shadows: Red
@@ -194,3 +234,72 @@ effect-point_control-point = Point
 
 effect-slider_control = Slider Control
 effect-slider_control-slider = Slider
+
+effect-mirror = Mirror
+effect-mirror-center = Centre
+effect-mirror-angle = Angle
+
+effect-offset = Offset
+effect-offset-center = New Centre
+effect-offset-original = Original
+
+effect-gradient_wipe = Gradient Wipe
+effect-gradient_wipe-completion = Completion
+effect-gradient_wipe-softness = Softness
+effect-gradient_wipe-invert = Bright First
+
+effect-linear_wipe = Linear Wipe
+effect-linear_wipe-completion = Completion
+effect-linear_wipe-angle = Direction
+effect-linear_wipe-feather = Feather
+
+effect-radial_wipe = Radial Wipe
+effect-radial_wipe-completion = Completion
+effect-radial_wipe-start = Start Angle
+effect-radial_wipe-center = Centre
+effect-radial_wipe-way = Way
+effect-radial_wipe-way-clockwise = Clockwise
+effect-radial_wipe-way-counterclockwise = Counterclockwise
+effect-radial_wipe-way-both = Both Ways
+effect-radial_wipe-feather = Feather
+
+effect-motion_tile = Motion Tile
+effect-motion_tile-center = Tile Centre
+effect-motion_tile-tile_width = Tile Width
+effect-motion_tile-tile_height = Tile Height
+effect-motion_tile-output_width = Output Width
+effect-motion_tile-output_height = Output Height
+effect-motion_tile-mirror = Mirror Edges
+effect-motion_tile-phase = Phase
+effect-motion_tile-rows = Shift Rows
+
+effect-transform = Transform
+effect-transform-anchor = Anchor Point
+effect-transform-position = Position
+effect-transform-uniform = Uniform Scale
+effect-transform-scale = Scale
+effect-transform-scale_width = Scale Width
+effect-transform-skew = Skew
+effect-transform-skew_axis = Skew Axis
+effect-transform-rotation = Rotation
+effect-transform-opacity = Opacity
+
+effect-fractal_noise = Fractal Noise
+effect-fractal_noise-kind = Type
+effect-fractal_noise-kind-basic = Basic
+effect-fractal_noise-kind-turbulent = Turbulent
+effect-fractal_noise-kind-ridged = Ridged
+effect-fractal_noise-invert = Invert
+effect-fractal_noise-contrast = Contrast
+effect-fractal_noise-brightness = Brightness
+effect-fractal_noise-size = Size
+effect-fractal_noise-stretch = Stretch
+effect-fractal_noise-rotation = Rotation
+effect-fractal_noise-offset = Offset
+effect-fractal_noise-complexity = Complexity
+effect-fractal_noise-influence = Detail Strength
+effect-fractal_noise-detail = Detail Size
+effect-fractal_noise-evolution = Evolution
+effect-fractal_noise-cycle = Loop, Turns
+effect-fractal_noise-seed = Random Seed
+effect-fractal_noise-amount = Amount

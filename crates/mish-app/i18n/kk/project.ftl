@@ -66,6 +66,7 @@ project-open-comp = Ашу
 project-add-to-comp = Композицияға қосу
 project-comp-from-footage = Футаждан жаңа композиция
 project-rename = Атын өзгерту
+project-add = Жобаға қосу
 project-search = Іздеу
 project-search-clear = Іздеуді тазалау
 project-nothing-found = Ештеңе табылмады

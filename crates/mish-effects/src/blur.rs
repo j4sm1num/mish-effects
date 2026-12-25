@@ -17,6 +17,31 @@ fn shrink(radius: [f64; 2]) -> u32 {
     fits.unwrap_or(1)
 }
 
+/// The steps that `fs_bell` makes, if they are so large that what lies between them has to be
+/// brought together first: only along one axis is a blur so wide on a picture so large.
+fn gap(wide: f64) -> Option<f64> {
+    let gap = wide / 16.0;
+    (gap > 1.5).then_some(gap.ceil())
+}
+
+/// The passes for an even blur of `long` pixels to either side along `dir`, which is one long.
+pub fn line(dir: [f64; 2], long: f64) -> Vec<Pass> {
+    let pass = |input, long: f64, gap: f64| Pass {
+        inputs: vec![input],
+        numbers: [dir[0] as f32, dir[1] as f32, long as f32, gap as f32],
+        work: 2.0 * long / gap + 2.0,
+        ..Pass::new("fs_line")
+    };
+    if long <= 32.0 {
+        return vec![pass(Input::Source, long, 1.0)];
+    }
+    let gap = (2.0 * long).sqrt().max(2.0 * long / 90.0).ceil();
+    vec![
+        pass(Input::Source, gap / 2.0, 1.0),
+        pass(Input::Pass(0), long, gap),
+    ]
+}
+
 /// The passes that blur `input`, and what the last of them made. `made` is how many passes
 /// the effect has before them. The result is to be read with `soft..`, for it may be smaller.
 /// The radius is how far a pixel reaches across and down.
@@ -52,10 +77,23 @@ pub fn passes(input: Input, made: usize, radius: [f64; 2]) -> (Vec<Pass>, Input)
     };
     for (dir, r) in [([1.0, 0.0], radius[0]), ([0.0, 1.0], radius[1])] {
         let wide = r.max(0.0) * DEVIATION;
-        let wide = (wide * wide - known).max(0.0).sqrt() / s;
+        let mut wide = (wide * wide - known).max(0.0).sqrt() / s;
+        // Whole pixels are read faster.
+        let mut step = if wide <= 16.0 { 1.0 } else { 0.0 };
+        if let Some(gap) = gap(wide) {
+            let line = Pass {
+                shrink: small,
+                numbers: [dir[0], dir[1], (gap / 2.0) as f32, 1.0],
+                work: gap + 2.0,
+                ..Pass::new("fs_line")
+            };
+            add(&mut all, line);
+            wide = (wide * wide - gap * gap / 12.0).sqrt();
+            step = gap;
+        }
         let bell = Pass {
             shrink: small,
-            numbers: [dir[0], dir[1], wide as f32, 0.0],
+            numbers: [dir[0], dir[1], wide as f32, step as f32],
             work: 2.0 * (6.0 * wide).min(96.0) + 1.0,
             ..Pass::new("fs_bell")
         };
@@ -68,8 +106,9 @@ pub fn passes(input: Input, made: usize, radius: [f64; 2]) -> (Vec<Pass>, Input)
 /// `area`.
 pub fn around(area: Area, radius: [f64; 2]) -> Area {
     // The filter that makes it large again reads two pixels farther.
-    let more = 3.0 * f64::from(shrink(radius));
-    grown(area, radius.map(|r| r.max(0.0) + more))
+    let small = f64::from(shrink(radius));
+    let more = |r: f64| 3.0 * small + gap(r * DEVIATION / small).map_or(0.0, |g| g * small);
+    grown(area, radius.map(|r| r.max(0.0) + more(r)))
 }
 
 #[cfg(test)]

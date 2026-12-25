@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Text layers on the GPU against the text engine's own coverage mask.
+//! Text layers on the GPU against the areas that their letters cover.
 
 mod common;
 
 use common::*;
-use mish_core::layer::props;
+use mish_core::layer::{LayerKind, props};
+use mish_core::letters::Letters;
 use mish_core::property::path;
-use mish_core::{Command, Layer, Time, Value};
+use mish_core::{Command, Keyframe, Layer, Time, Value};
+use mish_render::plan::{RenderSettings, SourcePlan, plan};
+use mish_vector::kurbo::{self, Affine, BezPath, PathEl, Point};
 
 fn add_text(
     b: &mut B,
@@ -30,56 +33,92 @@ fn add_text(
     mish_core::LayerRef { comp, layer: id }
 }
 
-/// A 400×200 frame shows `mask` in white for a layer at (40, 120), and nothing else.
-#[track_caller]
-fn assert_mask(px: &[f32], w: u32, mask: &mish_text::Raster) {
-    let (ox, oy) = (40 + mask.origin[0] as i64, 120 + mask.origin[1] as i64);
-    let mut worst = 0.0f32;
-    let mut lit = 0;
-    for y in 0..200i64 {
-        for x in 0..400i64 {
-            let (mx, my) = (x - ox, y - oy);
-            let want = if mx >= 0
-                && my >= 0
-                && mx < i64::from(mask.width)
-                && my < i64::from(mask.height)
-            {
-                f32::from(mask.alpha[(my as u32 * mask.width + mx as u32) as usize]) / 255.0
-            } else {
-                0.0
-            };
-            let got = at(px, w, x as u32, y as u32);
-            worst = worst.max((got[0] - want).abs()).max((got[3] - 1.0).abs());
-            if got[0] > 0.5 {
-                lit += 1;
+/// How much of each pixel of a 400×200 frame `path` covers when its origin is at (40, 120).
+/// Worked out without the renderer: along many lines across each row of pixels it is known
+/// exactly where the path is entered and left.
+fn covered(path: &BezPath) -> Vec<f32> {
+    const LINES: usize = 128;
+    let mut edges = Vec::new();
+    let (mut start, mut at) = (Point::ZERO, Point::ZERO);
+    let moved = Affine::translate((40.0, 120.0)) * path;
+    kurbo::flatten(moved.iter(), 1e-3, |el| {
+        let to = match el {
+            PathEl::MoveTo(p) => {
+                (start, at) = (p, p);
+                return;
+            }
+            PathEl::LineTo(p) => p,
+            _ => start,
+        };
+        edges.push((at, to));
+        at = to;
+    });
+    let mut out = vec![0.0; 400 * 200];
+    for (y, row) in out.chunks_exact_mut(400).enumerate() {
+        let near =
+            |(a, b): &&(Point, Point)| a.y.min(b.y) < y as f64 + 1.0 && a.y.max(b.y) > y as f64;
+        let near: Vec<_> = edges.iter().filter(near).collect();
+        for i in 0..LINES {
+            let h = y as f64 + (i as f64 + 0.5) / LINES as f64;
+            let mut ends: Vec<(f64, i32)> = near
+                .iter()
+                .filter(|(a, b)| (a.y <= h) != (b.y <= h))
+                .map(|(a, b)| {
+                    let x = a.x + (h - a.y) / (b.y - a.y) * (b.x - a.x);
+                    (x, if b.y > a.y { 1 } else { -1 })
+                })
+                .collect();
+            ends.sort_by(|p, q| p.0.total_cmp(&q.0));
+            let mut winding = 0;
+            for pair in ends.windows(2) {
+                winding += pair[0].1;
+                if winding == 0 {
+                    continue;
+                }
+                let (from, to) = (pair[0].0.max(0.0), pair[1].0.min(400.0));
+                let last = to.ceil().max(0.0) as usize;
+                let cells = row.iter_mut().enumerate().take(last);
+                for (x, cell) in cells.skip(from as usize) {
+                    let part = to.min(x as f64 + 1.0) - from.max(x as f64);
+                    *cell += (part.max(0.0) / LINES as f64) as f32;
+                }
             }
         }
     }
-    assert!(lit > 1500, "text drawn: {lit} pixels");
-    assert!(worst <= 1.0 / 255.0 + 1e-4, "worst difference {worst}");
+    out
 }
 
-/// White text on black at 100 %: the mask's texels sit on the pixel grid, so every pixel
-/// is the mask's coverage.
+/// A 400×200 frame shows the letters in white for a layer at (40, 120), and nothing else.
+#[track_caller]
+fn assert_letters(px: &[f32], text: &str, style: &mish_text::Style) {
+    let o = &mish_text::outlines(text, style, &[], 1.0)[0];
+    let want = covered(&o.letters.as_ref().expect("letters").path);
+    let mut worst = 0.0f32;
+    for (got, want) in px.chunks_exact(4).zip(&want) {
+        worst = worst.max((got[0] - want).abs()).max((got[3] - 1.0).abs());
+    }
+    let lit = want.iter().filter(|w| **w > 0.5).count();
+    assert!(lit > 1500, "text drawn: {lit} pixels");
+    // An edge that lies level may be off by half of the distance between two lines.
+    assert!(worst <= 1.0 / 256.0 + 1e-3, "worst difference {worst}");
+}
+
+/// White text on black: every pixel is as bright as the part of it that is covered.
 #[test]
 fn text_draws_its_mask_where_the_layer_is() {
     let Some(mut e) = engine() else { return };
     let mut b = B::new();
     let comp = b.comp(400, 200, [0.0; 3]);
     add_text(&mut b, comp, "Hi there", 64.0, [40.0, 120.0]);
-    let (w, px) = render(&mut e, b.p(), comp, 0);
-    let mask = mish_text::rasterize(
-        "Hi there",
-        &mish_text::Style {
-            size: 64.0,
-            ..mish_text::Style::default()
-        },
-        1.0,
-    );
-    assert_mask(&px, w, &mask);
+    let (_, px) = render(&mut e, b.p(), comp, 0);
+    let style = mish_text::Style {
+        size: 64.0,
+        ..mish_text::Style::default()
+    };
+    assert_letters(&px, "Hi there", &style);
 }
 
-/// Every character and paragraph property reaches the mask, and changing one draws the
+/// Every character and paragraph property reaches the picture, and changing one draws the
 /// text again instead of taking it from a cache.
 #[test]
 fn character_and_paragraph_settings_are_drawn() {
@@ -110,8 +149,8 @@ fn character_and_paragraph_settings_are_drawn() {
             prop: mish_core::Property::new(Value::Scalar(value)),
         });
         change(&mut style);
-        let (w, px) = render(&mut e, b.p(), comp, 0);
-        assert_mask(&px, w, &mish_text::rasterize("Hi\nthere", &style, 1.0));
+        let (_, px) = render(&mut e, b.p(), comp, 0);
+        assert_letters(&px, "Hi\nthere", &style);
     }
 }
 
@@ -135,14 +174,14 @@ fn a_text_in_a_box_is_drawn() {
             props::JUSTIFY => Command::SetProperty { at, path, prop },
             _ => Command::InsertProperty { at, path, prop },
         });
-        let (w, px) = render(&mut e, b.p(), comp, 0);
+        let (_, px) = render(&mut e, b.p(), comp, 0);
         match name {
             props::BOX_POSITION => {}
             props::BOX_SIZE => style.frame = Some([-20.0, -90.0, 300.0, 130.0]),
             _ => style.justify = mish_text::Justify::All,
         }
         // The place of a box means nothing before it has a size.
-        assert_mask(&px, w, &mish_text::rasterize(text, &style, 1.0));
+        assert_letters(&px, text, &style);
     };
     set(&mut b, props::BOX_POSITION, Value::Vec2([-20.0, -90.0]));
     set(&mut b, props::BOX_SIZE, Value::Vec2([300.0, 130.0]));
@@ -195,20 +234,215 @@ fn colour_and_scale_apply() {
     assert!(same as f64 / lit as f64 > 0.97, "{same} of {lit}");
 }
 
-/// Drawn text is kept to be used again, but large titles do not fill the memory: 20 MB each.
+/// However large a title is, no more of it is drawn than the frame shows.
 #[test]
 fn large_titles_do_not_pile_up() {
     let Some(mut e) = engine() else {
         return;
     };
-    let mut largest = 0;
+    e.set_cache_budget(1 << 20);
     for i in 0..6 {
         let mut b = B::new();
         let c = b.comp(64, 64, [0.0; 3]);
         add_text(&mut b, c, &format!("TITLE {i}"), 2600.0, [0.0, 60.0]);
+        let plan = plan(b.p(), c, Time::ZERO, &RenderSettings::default()).expect("a plan");
+        let SourcePlan::Shapes(s) = &plan.ops[0].source else {
+            panic!("letters are shapes");
+        };
+        assert!(
+            s.text && s.grid.width <= 64 && s.grid.height <= 64,
+            "{:?}",
+            s.grid
+        );
         render(&mut e, b.p(), c, 0);
-        largest = largest.max(e.text_bytes());
     }
-    assert!(largest > 40 << 20, "several fit: {largest}");
-    assert!(largest <= 64 << 20, "{largest}");
+    assert!(e.cache_bytes() <= 1 << 20, "{}", e.cache_bytes());
+}
+
+/// What a text property is set to, stored or not.
+fn set(b: &mut B, at: mish_core::LayerRef, name: &str, value: Value) {
+    let path = path(&[props::TEXT, name]);
+    let stored = b.p().comp(at.comp).and_then(|c| c.layers.get(&at.layer));
+    let stored = stored.is_some_and(|l| l.props.get(&path).is_some());
+    let prop = mish_core::Property::new(value);
+    b.ap(if stored {
+        Command::SetProperty { at, path, prop }
+    } else {
+        Command::InsertProperty { at, path, prop }
+    });
+}
+
+/// The stroke lies on both sides of the edge of a letter, below the fill or above it, and is
+/// seen alone without a fill.
+#[test]
+fn a_stroke_goes_around_the_letters() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let t = add_text(&mut b, comp, "Hi", 150.0, [40.0, 120.0]);
+    let style = mish_text::Style {
+        size: 150.0,
+        ..mish_text::Style::default()
+    };
+    set(
+        &mut b,
+        t,
+        props::STROKE_COLOR,
+        Value::Color([1.0, 0.0, 0.0, 1.0]),
+    );
+    let (_, px) = render(&mut e, b.p(), comp, 0);
+    assert_letters(&px, "Hi", &style);
+
+    set(&mut b, t, props::STROKE_WIDTH, Value::Scalar(8.0));
+    let line = mish_vector::geometry::Line {
+        width: 8.0,
+        ..Default::default()
+    };
+    let o = &mish_text::outlines("Hi", &style, &[Some(line)], 1.0)[0];
+    let letters = covered(&o.letters.as_ref().expect("letters").path);
+    let around = covered(&o.line.as_ref().expect("a line").path);
+    let mut check = |b: &B, what: &str, want: &dyn Fn(f32, f32) -> [f32; 2]| {
+        let (_, px) = render(&mut e, b.p(), comp, 0);
+        let mut worst = 0.0f32;
+        for (i, got) in px.chunks_exact(4).enumerate() {
+            let [red, green] = want(letters[i], around[i]);
+            worst = worst.max((got[0] - red).abs()).max((got[1] - green).abs());
+        }
+        assert!(worst <= 1.0 / 128.0 + 2e-3, "{what}: {worst}");
+    };
+    // White over red, and red over white.
+    check(&b, "below", &|l, s| [l + (1.0 - l) * s, l]);
+    set(&mut b, t, props::STROKE_ORDER, Value::Enum(1));
+    check(&b, "above", &|l, s| [s + (1.0 - s) * l, (1.0 - s) * l]);
+    set(
+        &mut b,
+        t,
+        props::FILL_COLOR,
+        Value::Color([1.0, 1.0, 1.0, 0.0]),
+    );
+    check(&b, "alone", &|_, s| [s, 0.0]);
+    // Its corners reach the picture.
+    let (_, pointed) = render(&mut e, b.p(), comp, 0);
+    set(&mut b, t, props::STROKE_JOIN, Value::Enum(1));
+    let (_, round) = render(&mut e, b.p(), comp, 0);
+    assert_ne!(pointed, round);
+}
+
+/// Its width has keyframes like all else.
+#[test]
+fn a_stroke_grows_over_time() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let t = add_text(&mut b, comp, "Hi", 100.0, [40.0, 120.0]);
+    set(
+        &mut b,
+        t,
+        props::STROKE_COLOR,
+        Value::Color([1.0, 0.0, 0.0, 1.0]),
+    );
+    set(&mut b, t, props::STROKE_WIDTH, Value::Scalar(0.0));
+    for (at, v) in [(0, 0.0), (S, 10.0)] {
+        b.ap(Command::SetKey {
+            at: t,
+            path: path(&[props::TEXT, props::STROKE_WIDTH]),
+            key: Keyframe::linear(Time(at), Value::Scalar(v), 1),
+        });
+    }
+    let mut lit = |frame: i64| {
+        let (_, px) = render(&mut e, b.p(), comp, frame);
+        px.chunks_exact(4).map(|p| p[0]).sum::<f32>()
+    };
+    let [none, half, all] = [0, 15, 30].map(&mut lit);
+    assert!(none < half && half < all, "{none} {half} {all}");
+    let steps = (half - none) / (all - none);
+    assert!((0.45..0.55).contains(&steps), "even: {steps}");
+}
+
+/// Letters with a font, a size, a colour and a stroke of their own, next to others that have
+/// those of the layer.
+#[test]
+fn parts_of_a_text_are_drawn_in_their_own_way() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let t = add_text(&mut b, comp, "Hog", 100.0, [40.0, 120.0]);
+    let red = Value::Color([1.0, 0.0, 0.0, 1.0]);
+    set(&mut b, t, props::FILL_COLOR, red);
+    let text = "Hog".to_owned();
+    let mut letters = Letters::default();
+    let mut give = |b: &mut B, name: &str, v: Value| {
+        letters.set(1..2, name, Some(&v));
+        let (text, letters) = (text.clone(), letters.clone());
+        let kind = LayerKind::Text { text, letters };
+        b.ap(Command::SetLayerKind { at: t, kind });
+    };
+    let mut style = mish_text::Style {
+        size: 100.0,
+        ..mish_text::Style::default()
+    };
+    style.parts = vec![mish_text::Part {
+        text: 1..2,
+        font: style.font.clone(),
+        size: 100.0,
+        tracking: 0.0,
+        baseline_shift: 0.0,
+        stretch: [1.0; 2],
+    }];
+    let mut check = |b: &B, what: &str, style: &mish_text::Style, width: f64| {
+        let line = mish_vector::geometry::Line {
+            width,
+            ..Default::default()
+        };
+        let all = mish_text::outlines("Hog", style, &[None, Some(line)], 1.0);
+        let of = |o: &Option<mish_text::Outline>| match o {
+            Some(o) => covered(&o.path),
+            None => vec![0.0; 400 * 200],
+        };
+        let (rest, own, line) = (of(&all[0].letters), of(&all[1].letters), of(&all[1].line));
+        let (_, px) = render(&mut e, b.p(), comp, 0);
+        let mut worst = 0.0f32;
+        for (i, got) in px.chunks_exact(4).enumerate() {
+            let blue = line[i] * (1.0 - own[i]) * (1.0 - rest[i]);
+            for (got, want) in got.iter().zip([rest[i], own[i], blue]) {
+                worst = worst.max((got - want).abs());
+            }
+        }
+        assert!(worst <= 1.0 / 128.0 + 2e-3, "{what}: {worst}");
+        px
+    };
+    let mut seen = Vec::new();
+    give(
+        &mut b,
+        props::FILL_COLOR,
+        Value::Color([0.0, 1.0, 0.0, 1.0]),
+    );
+    seen.push(check(&b, "colour", &style, 0.0));
+    give(&mut b, props::FONT_SIZE, Value::Scalar(130.0));
+    style.parts[0].size = 130.0;
+    seen.push(check(&b, "size", &style, 0.0));
+    give(
+        &mut b,
+        props::FONT,
+        Value::Text("IBM Plex Sans Bold".into()),
+    );
+    style.parts[0].font = "IBM Plex Sans Bold".into();
+    seen.push(check(&b, "font", &style, 0.0));
+    give(&mut b, props::CHAR_WIDTH, Value::Scalar(120.0));
+    give(&mut b, props::BASELINE_SHIFT, Value::Scalar(12.0));
+    give(&mut b, props::TRACKING, Value::Scalar(90.0));
+    style.parts[0].stretch[0] = 1.2;
+    style.parts[0].baseline_shift = 12.0;
+    style.parts[0].tracking = 90.0;
+    seen.push(check(&b, "place", &style, 0.0));
+    give(
+        &mut b,
+        props::STROKE_COLOR,
+        Value::Color([0.0, 0.0, 1.0, 1.0]),
+    );
+    give(&mut b, props::STROKE_WIDTH, Value::Scalar(6.0));
+    seen.push(check(&b, "stroke", &style, 6.0));
+    for pair in seen.windows(2) {
+        assert_ne!(pair[0], pair[1], "every change is seen");
+    }
 }

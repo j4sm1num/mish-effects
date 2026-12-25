@@ -29,6 +29,7 @@ a11y-handle-in = Poignée entrante de { $name } à l’image { $frame }
 a11y-handle-out = Poignée sortante de { $name } à l’image { $frame }
 a11y-resize = Redimensionner { $name } ({ $where })
 a11y-resize-box = Cadre de texte de { $name } ({ $where })
+a11y-write-text = Texte dans l’aperçu
 a11y-rotate = Faire pivoter { $name } ({ $where })
 a11y-path-key = Image clé de trajectoire de { $name } à l’image { $frame }
 a11y-tangent-in = Tangente entrante de { $name } à l’image { $frame }
@@ -65,6 +66,9 @@ status-open-failed = Impossible d’ouvrir { $path } : { $why }
 status-nothing-to-paste = Ces images clés ne conviennent pas : sélectionnez un calque non verrouillé doté de la même propriété
 status-all-locked = Rien n’a changé : les calques sélectionnés sont verrouillés
 status-nothing-to-split = Sélectionnez un calque qui traverse l’image actuelle, puis scindez-le
+status-baking = Calcul des images clés…
+status-bake-changed = Le projet a changé entre-temps, aucune image clé n’a été créée : réessayez
+status-bake-failed = Aucune image clé créée : { $why }
 status-looking = Recherche de fichiers à importer…
 status-nothing-to-import = Rien à importer : aucun fichier vidéo, image ou audio
 status-items-deleted = { $n ->
@@ -126,6 +130,8 @@ size-gb = { $n } Go
 
 dialog-replace-title = Choisir un fichier
 dialog-find-title = Où chercher les fichiers manquants
+dialog-table-title = Choisir une LUT
+dialog-filter-table = Fichiers LUT
 dialog-collect-title = Où placer le dossier du projet
 
 status-replaced = Fichier remplacé
@@ -142,3 +148,23 @@ status-collect-missing = { $n ->
     }
 status-collect-stopped = Copie arrêtée, le nouveau dossier est supprimé
 status-collect-failed = Le projet n’a pas été rassemblé : { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = fichier ou dossier introuvable
+why-denied = accès refusé
+why-disk-full = il n’y a plus de place sur le disque
+why-read-only = le disque est en lecture seule
+why-damaged = ce n’est pas un projet MISH, ou il est endommagé ({ $detail })
+why-newer = il a été enregistré avec une version plus récente de MISH Effects
+why-too-large = le fichier est trop volumineux
+why-no-device = aucun périphérique de sortie audio
+why-device-rate = le périphérique audio fonctionne à { $rate } Hz, ce qui n’est pas pris en charge
+why-helper-missing = la partie du programme qui lit les médias est absente ; réinstallez le programme
+why-helper-other = la partie du programme qui lit les médias est d’une autre version ; réinstallez le programme
+why-helper-stopped = la lecture des médias s’est interrompue de façon inattendue
+why-file-crashes = le décodeur plante sur ce fichier, il est ignoré
+why-too-slow = la lecture a pris plus de { $secs } s
+why-unsupported = le format n’est pas pris en charge, ou le fichier est endommagé
+why-picture-too-large = { $w } × { $h } dépasse ce que la carte graphique peut dessiner
+why-too-deep = les compositions sont imbriquées trop profondément
+why-too-many-layers = il y a trop de calques dans l’image

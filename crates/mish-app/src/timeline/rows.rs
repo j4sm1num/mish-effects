@@ -196,14 +196,17 @@ pub(super) fn row_ui(
             let dim = !l.switches.visible;
             let [from, to] = lay.name.map(|x| list.left() + x);
             let name_area = Rect::from_min_max(pos2(from, r.top()), pos2(to, r.bottom()));
-            painter.with_clip_rect(name_area).text(
-                pos2(from + 4.0, cy),
-                Align2::LEFT_CENTER,
-                &l.name,
-                FontId::proportional(13.0),
-                if dim { p.text_faint } else { p.text },
-            );
-            name_ui(ui, st, cx, row.layer, l, name_area, rows);
+            // The sign of a wrong expression stands at the end of the name.
+            let wrong = crate::expressions::row::marked(ui, cx.at(row.layer));
+            let end = if wrong { to - 20.0 } else { to };
+            let room = name_area.with_min_x(from + 4.0).with_max_x(end);
+            let color = if dim { p.text_faint } else { p.text };
+            let font = FontId::proportional(13.0);
+            let cut = widgets::text_in(ui, room, &l.name, font, color);
+            let resp = name_ui(ui, st, cx, row.layer, l, name_area, rows);
+            if cut {
+                resp.on_hover_text(&l.name);
+            }
             let uid = egui::Id::unique(("tl-wrong", cx.comp_id, row.layer));
             let at = pos2(to - 10.0, cy);
             crate::expressions::row::mark(ui, uid, at, cx.at(row.layer));
@@ -237,13 +240,8 @@ pub(super) fn row_ui(
             };
             let at = pos2(left - 8.0, cy);
             icons::paint(ui, icon, Rect::from_center_size(at, Vec2::splat(12.0)), c);
-            painter.text(
-                pos2(left + 2.0, cy),
-                Align2::LEFT_CENTER,
-                tr(name),
-                FontId::proportional(12.0),
-                c,
-            );
+            let room = area.with_min_x(left + 2.0);
+            widgets::text_in(ui, room, tr(name), FontId::proportional(12.0), c);
             if resp.clicked() && !st.closed.remove(&(row.layer, name)) {
                 st.closed.insert((row.layer, name));
             }
@@ -287,6 +285,9 @@ pub(super) fn row_ui(
                 pos2(left - 4.0, r.top()),
                 pos2(fields_left - 4.0, r.bottom()),
             );
+            let room = Rect::from_min_max(pos2(left, r.top()), pos2(fields_left - 6.0, r.bottom()));
+            let font = FontId::proportional(12.0);
+            let cut = widgets::text_in(ui, room, tr(key), font, p.text_dim);
             if name_area.width() > 0.0 {
                 let resp = ui.interact(
                     name_area,
@@ -299,19 +300,10 @@ pub(super) fn row_ui(
                 if resp.clicked() {
                     select_prop(st, row.layer, ppath, ui.input(|i| i.modifiers));
                 }
+                if cut {
+                    resp.on_hover_text(tr(key));
+                }
             }
-            painter
-                .with_clip_rect(Rect::from_min_max(
-                    pos2(list.left(), r.top()),
-                    pos2(fields_left - 6.0, r.bottom()),
-                ))
-                .text(
-                    pos2(left, cy),
-                    Align2::LEFT_CENTER,
-                    tr(key),
-                    FontId::proportional(12.0),
-                    p.text_dim,
-                );
             let tau = layer_time(l, fr.frame_to_time(*cx.frame));
             let value = mish_anim::eval::value_at(prop, tau);
             // The value, editable: drag it or click and type.

@@ -18,7 +18,7 @@ effects-apply = Применить к выделенным слоям
 effects-add = Добавить эффект
 effects-on = Эффект включён
 effects-reset = Сбросить
-effects-pick-layer = Выделите слой с изображением, чтобы наложить эффект
+effects-pick-layer = Выделите слой с изображением
 effects-none = Эффектов нет
 effects-none-hint = Перетащите эффект сюда или добавьте кнопкой «плюс»
 effects-no-picture = У этого слоя нет изображения, но можно добавить управление выражениями
@@ -47,13 +47,53 @@ table-choose = Выбрать файл…
 table-missing = Файл { $file } не найден, эффект ничего не меняет
 table-unreadable = Не удалось прочитать { $file } как LUT, эффект ничего не меняет
 
+effect-directional_blur = Направленное размытие
+effect-directional_blur-direction = Направление
+effect-directional_blur-length = Длина
+
+effect-gaussian_blur = Размытие по Гауссу
+effect-gaussian_blur-radius = Радиус
+effect-gaussian_blur-directions = Направления
+effect-gaussian_blur-directions-both = По обеим осям
+effect-gaussian_blur-directions-across = По горизонтали
+effect-gaussian_blur-directions-down = По вертикали
+effect-gaussian_blur-keep_shape = Сохранить контур
+
+effect-lens_blur = Размытие объектива
+effect-lens_blur-radius = Радиус
+effect-lens_blur-shape = Форма диафрагмы
+effect-lens_blur-shape-circle = Круг
+effect-lens_blur-shape-three = 3 лепестка
+effect-lens_blur-shape-four = 4 лепестка
+effect-lens_blur-shape-five = 5 лепестков
+effect-lens_blur-shape-six = 6 лепестков
+effect-lens_blur-shape-seven = 7 лепестков
+effect-lens_blur-shape-eight = 8 лепестков
+effect-lens_blur-rotation = Поворот
+effect-lens_blur-roundness = Скруглённость
+effect-lens_blur-highlights = Яркость бликов
+effect-lens_blur-threshold = Порог бликов
+
+effect-sharpen = Резкость
+effect-sharpen-amount = Сила
+effect-sharpen-radius = Радиус
+effect-sharpen-threshold = Порог
+
+effect-spin_blur = Круговое размытие
+effect-spin_blur-center = Центр
+effect-spin_blur-angle = Угол
+
+effect-zoom_blur = Размытие от центра
+effect-zoom_blur-center = Центр
+effect-zoom_blur-amount = Сила
+
 effect-color_balance = Цветовой баланс
 effect-color_balance-shadow_red = Тени: красный
 effect-color_balance-shadow_green = Тени: зелёный
 effect-color_balance-shadow_blue = Тени: синий
-effect-color_balance-middle_red = Средние тона: красный
-effect-color_balance-middle_green = Средние тона: зелёный
-effect-color_balance-middle_blue = Средние тона: синий
+effect-color_balance-middle_red = Средние: красный
+effect-color_balance-middle_green = Средние: зелёный
+effect-color_balance-middle_blue = Средние: синий
 effect-color_balance-light_red = Света: красный
 effect-color_balance-light_green = Света: зелёный
 effect-color_balance-light_blue = Света: синий
@@ -92,13 +132,13 @@ effect-levels-channel-red = Красный
 effect-levels-channel-green = Зелёный
 effect-levels-channel-blue = Синий
 effect-levels-channel-alpha = Альфа
-effect-levels-black = Чёрный на входе
-effect-levels-white = Белый на входе
+effect-levels-black = Вход: чёрный
+effect-levels-white = Вход: белый
 effect-levels-gamma = Гамма
-effect-levels-out_black = Чёрный на выходе
-effect-levels-out_white = Белый на выходе
-effect-levels-clip_black = Обрезать темнее чёрного
-effect-levels-clip_white = Обрезать светлее белого
+effect-levels-out_black = Выход: чёрный
+effect-levels-out_white = Выход: белый
+effect-levels-clip_black = Обрезать чёрный
+effect-levels-clip_white = Обрезать белый
 
 effect-lut = Применить LUT
 effect-lut-file = Файл
@@ -166,7 +206,7 @@ effect-glow-colors-chosen = Выбранный
 effect-glow-color = Цвет
 effect-glow-mode = Наложение
 effect-glow-mode-add = Сложение
-effect-glow-mode-screen = Осветление
+effect-glow-mode-screen = Экран
 effect-glow-only = Только свечение
 
 effects-no-layer = Нет
@@ -195,3 +235,72 @@ effect-point_control-point = Точка
 
 effect-slider_control = Управление: ползунок
 effect-slider_control-slider = Ползунок
+
+effect-mirror = Зеркало
+effect-mirror-center = Центр
+effect-mirror-angle = Угол
+
+effect-offset = Смещение
+effect-offset-center = Новый центр
+effect-offset-original = Доля исходного
+
+effect-gradient_wipe = Градиентная шторка
+effect-gradient_wipe-completion = Завершение
+effect-gradient_wipe-softness = Мягкость
+effect-gradient_wipe-invert = Светлое первым
+
+effect-linear_wipe = Линейная шторка
+effect-linear_wipe-completion = Завершение
+effect-linear_wipe-angle = Направление
+effect-linear_wipe-feather = Растушёвка
+
+effect-radial_wipe = Радиальная шторка
+effect-radial_wipe-completion = Завершение
+effect-radial_wipe-start = Начальный угол
+effect-radial_wipe-center = Центр
+effect-radial_wipe-way = Ход
+effect-radial_wipe-way-clockwise = По часовой стрелке
+effect-radial_wipe-way-counterclockwise = Против часовой стрелки
+effect-radial_wipe-way-both = В обе стороны
+effect-radial_wipe-feather = Растушёвка
+
+effect-motion_tile = Плитка
+effect-motion_tile-center = Центр плитки
+effect-motion_tile-tile_width = Ширина плитки
+effect-motion_tile-tile_height = Высота плитки
+effect-motion_tile-output_width = Ширина вывода
+effect-motion_tile-output_height = Высота вывода
+effect-motion_tile-mirror = Отражать края
+effect-motion_tile-phase = Фаза
+effect-motion_tile-rows = Сдвигать ряды
+
+effect-transform = Трансформация
+effect-transform-anchor = Опорная точка
+effect-transform-position = Положение
+effect-transform-uniform = Единый масштаб
+effect-transform-scale = Масштаб
+effect-transform-scale_width = Масштаб ширины
+effect-transform-skew = Наклон
+effect-transform-skew_axis = Ось наклона
+effect-transform-rotation = Поворот
+effect-transform-opacity = Непрозрачность
+
+effect-fractal_noise = Фрактальный шум
+effect-fractal_noise-kind = Тип
+effect-fractal_noise-kind-basic = Обычный
+effect-fractal_noise-kind-turbulent = Турбулентный
+effect-fractal_noise-kind-ridged = Гребни
+effect-fractal_noise-invert = Инвертировать
+effect-fractal_noise-contrast = Контраст
+effect-fractal_noise-brightness = Яркость
+effect-fractal_noise-size = Размер
+effect-fractal_noise-stretch = Растяжение
+effect-fractal_noise-rotation = Поворот
+effect-fractal_noise-offset = Сдвиг
+effect-fractal_noise-complexity = Сложность
+effect-fractal_noise-influence = Сила деталей
+effect-fractal_noise-detail = Размер деталей
+effect-fractal_noise-evolution = Развитие
+effect-fractal_noise-cycle = Цикл, обороты
+effect-fractal_noise-seed = Случайное число
+effect-fractal_noise-amount = Сила

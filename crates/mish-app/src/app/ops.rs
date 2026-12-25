@@ -205,7 +205,7 @@ impl MishApp {
                         "status-open-failed",
                         &[
                             ("path", path.display().to_string().into()),
-                            ("why", e.into()),
+                            ("why", e.why.into()),
                         ],
                     ));
                 }

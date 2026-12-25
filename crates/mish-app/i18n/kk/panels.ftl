@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Панельді жасыру
+panel-divider = Панельдер шекарасы
 panel-project = Жоба
 panel-composition = Композиция
 panel-timeline = Таймлайн
@@ -116,10 +117,14 @@ text-in-box = Жақтауда
 text-in-box-tip = Жолдар жақтау шетінде тасымалданады. «Мәтін» құралымен оның өлшемін тұтқаларынан өзгертуге болады.
 text-left-out = Жақтауға { $n } жол сыймайды
 prop-fill = Бояу
+prop-stroke-color = Жиек түсі
+text-stroke-above = Жиек бояудың үстінде
+values-mixed = Әртүрлі
 prop-justify = Туралау
 prop-solid = Тұтас түс
 prop-color = Түс
 prop-masks = Маскалар
+prop-effects = Эффектілер
 prop-contents = Мазмұны
 prop-path = Контур
 prop-path-vertices = { $n } төбе

@@ -133,16 +133,39 @@ pub fn button(ui: &mut Ui, c: [f64; 4], encoded: bool) -> Option<[f64; 4]> {
 
 /// The same with or without a choice of opacity.
 pub fn button_with(ui: &mut Ui, c: [f64; 4], encoded: bool, opacity: bool) -> Option<[f64; 4]> {
+    button_of(ui, c, None, encoded, opacity)
+}
+
+/// The colour of several things. If they do not have the same, `other` is a second one: both
+/// are on the button, side by side, and the new one is for all of them.
+pub fn button_of(
+    ui: &mut Ui,
+    c: [f64; 4],
+    other: Option<[f64; 4]>,
+    encoded: bool,
+    opacity: bool,
+) -> Option<[f64; 4]> {
     let p = widgets::palette(ui);
     let (r, resp) = ui.allocate_exact_size(Vec2::new(36.0, 18.0), Sense::click());
-    chip(ui, r, c, encoded);
+    match other {
+        Some(other) => {
+            let (left, right) = r.split_left_right_at_x(r.center().x);
+            chip(ui, left, c, encoded);
+            chip(ui, right, other, encoded);
+        }
+        None => chip(ui, r, c, encoded),
+    }
     let edge = if resp.hovered() { p.text_dim } else { p.line };
     let inside = egui::StrokeKind::Inside;
     ui.painter()
         .rect_stroke(r, CornerRadius::same(2), Stroke::new(1.0, edge), inside);
     resp.widget_info(|| {
         let mut info = egui::WidgetInfo::labeled(egui::Role::ColorWell, true, tr("prop-color"));
-        info.current_text_value = Some(to_hex(to_display(c, encoded)));
+        let hex = |c| to_hex(to_display(c, encoded));
+        info.current_text_value = Some(match other {
+            Some(other) => format!("{}: {}, {}", tr("values-mixed"), hex(c), hex(other)),
+            None => hex(c),
+        });
         info
     });
     let id = resp.id.with("picker");
@@ -404,7 +427,11 @@ mod tests {
             .with_size(Vec2::new(300.0, 330.0))
             .build_ui_state(
                 |ui, s: &mut State| {
-                    crate::theme::install_fonts(ui.ctx(), crate::i18n::Lang::En);
+                    crate::theme::install_fonts(
+                        ui.ctx(),
+                        crate::i18n::Lang::En,
+                        &Default::default(),
+                    );
                     if let Some(c) = button(ui, s.color, s.encoded) {
                         s.color = c;
                     }

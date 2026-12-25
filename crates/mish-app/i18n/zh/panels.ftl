@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = 隐藏面板
+panel-divider = 面板分隔线
 panel-project = 项目
 panel-composition = 合成
 panel-timeline = 时间轴
@@ -116,10 +117,14 @@ text-in-box = 在文本框中
 text-in-box-tip = 文字在文本框两侧换行。使用文本工具时，可拖动手柄更改其大小。
 text-left-out = 有 { $n } 行放不进文本框
 prop-fill = 填充
+prop-stroke-color = 描边颜色
+text-stroke-above = 描边位于填充上方
+values-mixed = 多个
 prop-justify = 对齐
 prop-solid = 纯色
 prop-color = 颜色
 prop-masks = 蒙版
+prop-effects = 效果
 prop-contents = 内容
 prop-path = 路径
 prop-path-vertices = { $n } 个顶点

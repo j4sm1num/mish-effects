@@ -29,6 +29,7 @@ a11y-handle-in = Alça de entrada de { $name } no quadro { $frame }
 a11y-handle-out = Alça de saída de { $name } no quadro { $frame }
 a11y-resize = Redimensionar { $name } ({ $where })
 a11y-resize-box = Caixa de texto de { $name } ({ $where })
+a11y-write-text = Texto no visualizador
 a11y-rotate = Girar { $name } ({ $where })
 a11y-path-key = Quadro-chave da trajetória de { $name } no quadro { $frame }
 a11y-tangent-in = Tangente de entrada de { $name } no quadro { $frame }
@@ -65,6 +66,9 @@ status-open-failed = Não foi possível abrir { $path }: { $why }
 status-nothing-to-paste = Estes quadros-chave não servem: selecione uma camada não bloqueada com a mesma propriedade
 status-all-locked = Nada mudou: as camadas selecionadas estão bloqueadas
 status-nothing-to-split = Selecione uma camada que cruze o quadro atual e divida-a
+status-baking = Calculando quadros-chave…
+status-bake-changed = O projeto mudou nesse meio-tempo e nenhum quadro-chave foi criado: tente de novo
+status-bake-failed = Nenhum quadro-chave foi criado: { $why }
 status-looking = Procurando arquivos para importar…
 status-nothing-to-import = Não há nada para importar: nenhum arquivo de vídeo, imagem ou áudio
 status-items-deleted = { $n ->
@@ -126,6 +130,8 @@ size-gb = { $n } GB
 
 dialog-replace-title = Escolha um arquivo
 dialog-find-title = Onde procurar os arquivos ausentes
+dialog-table-title = Escolha uma LUT
+dialog-filter-table = Arquivos LUT
 dialog-collect-title = Onde colocar a pasta com o projeto
 
 status-replaced = Arquivo substituído
@@ -142,3 +148,23 @@ status-collect-missing = { $n ->
     }
 status-collect-stopped = Cópia interrompida, a nova pasta foi removida
 status-collect-failed = O projeto não foi reunido: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = arquivo ou pasta não encontrado
+why-denied = acesso negado
+why-disk-full = não há mais espaço no disco
+why-read-only = o disco é somente leitura
+why-damaged = não é um projeto MISH ou está danificado ({ $detail })
+why-newer = foi salvo em uma versão mais recente do MISH Effects
+why-too-large = o arquivo é grande demais
+why-no-device = não há dispositivo de saída de som
+why-device-rate = o dispositivo de som funciona a { $rate } Hz, o que não é compatível
+why-helper-missing = falta a parte do programa que lê mídias; instale o programa novamente
+why-helper-other = a parte do programa que lê mídias é de outra versão; instale o programa novamente
+why-helper-stopped = a leitura das mídias foi interrompida inesperadamente
+why-file-crashes = o decodificador falha com este arquivo, que é ignorado
+why-too-slow = a leitura demorou mais de { $secs } s
+why-unsupported = o formato não é compatível ou o arquivo está danificado
+why-picture-too-large = { $w } × { $h } é mais do que a placa de vídeo consegue desenhar
+why-too-deep = as composições estão aninhadas a uma profundidade grande demais
+why-too-many-layers = há camadas demais no quadro

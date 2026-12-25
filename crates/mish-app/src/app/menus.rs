@@ -11,7 +11,47 @@ use crate::widgets;
 use crate::workspace::{Preset, Workspace, Workspaces};
 use egui::{CornerRadius, FontFamily, FontId, Vec2};
 
+/// The room of the undo, redo and save buttons.
+const BUTTONS: f32 = 3.0 * 28.0 + 2.0 * 2.0 + 8.0;
+
+/// And of the line before the name of the project.
+const LINE: f32 = 12.0 + 1.0 + 12.0 + 2.0 * 4.0;
+
+fn menus_slot() -> egui::Id {
+    egui::Id::unique("title-bar-menus")
+}
+
 impl MishApp {
+    /// The name of the open project, as much of it as there is room for, and a dot if it is
+    /// not saved.
+    fn open_file(&self, ui: &mut egui::Ui, p: &theme::Palette) {
+        const DOT: f32 = 16.0;
+        let Some(s) = &self.session else { return };
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let dirty = s.is_dirty();
+        let room = ui.available_width() - if dirty { DOT } else { 0.0 };
+        // Less than a few letters says nothing.
+        if room > LINE + 40.0 {
+            ui.add_space(12.0);
+            let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::ZERO, p.line);
+            ui.add_space(12.0);
+            let name = egui::RichText::new(s.title()).color(p.text_dim);
+            let r = ui.scope(|ui| {
+                ui.set_max_width(ui.available_width() - if dirty { DOT } else { 0.0 });
+                ui.add(egui::Label::new(name).truncate())
+            });
+            if let Some(path) = &s.path {
+                r.inner.on_hover_text(path.display().to_string());
+            }
+        }
+        if dirty {
+            let (r, resp) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 3.0, p.accent);
+            resp.on_hover_text(tr("tip-unsaved"));
+        }
+    }
+
     /// Brand, menus, the open file and the undo, redo and save buttons.
     pub(super) fn title_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -23,12 +63,20 @@ impl MishApp {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(20.0)));
             ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(tr("app-name"))
-                    .font(FontId::new(13.0, FontFamily::Name(theme::SEMIBOLD.into())))
-                    .color(p.text),
-            );
-            ui.add_space(12.0);
+            // The name goes if there is no room for it with the menus and the buttons. How wide the
+            // menus are is known from the last frame.
+            let font = FontId::new(13.0, FontFamily::Name(theme::SEMIBOLD.into()));
+            let name = egui::RichText::new(tr("app-name")).font(font.clone());
+            let long = ui
+                .painter()
+                .layout_no_wrap(tr("app-name").into(), font, p.text);
+            let menus: f32 = ui.data(|d| d.get_temp(menus_slot())).unwrap_or_default();
+            // The name of the project says more.
+            let project = self.session.as_ref().map_or(0.0, |_| BUTTONS + LINE + 80.0);
+            if long.size().x + 12.0 + menus + project <= ui.available_width() {
+                ui.label(name.color(p.text));
+                ui.add_space(12.0);
+            }
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button(tr("menu-file"), |ui| {
                     widgets::menu_frame(ui, 240.0);
@@ -189,6 +237,36 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::Snapshot));
                     clicked = clicked.or(self.menu_item(ui, Action::Compare));
                     ui.separator();
+                    ui.menu_button(tr("settings-scale"), |ui| {
+                        let most = self.most_scale;
+                        let now = self.settings.scale.min(most);
+                        for v in crate::scale::STEPS {
+                            let text = format!("{} %", crate::scale::percent(v));
+                            let on = (now - v).abs() < 0.005;
+                            let there = v <= most + 0.005;
+                            if ui
+                                .add_enabled(there, egui::RadioButton::new(on, text))
+                                .clicked()
+                            {
+                                self.settings.scale = v;
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        for a in [Action::ScaleUp, Action::ScaleDown, Action::ScaleReset] {
+                            clicked = clicked.or(self.menu_item(ui, a));
+                        }
+                        ui.separator();
+                        if ui
+                            .button(format!("{}…", tr("settings-page-size")))
+                            .clicked()
+                        {
+                            let page = crate::settings_window::Page::Size;
+                            let state = crate::settings_window::State::at(page);
+                            self.dialog = crate::dialogs::Dialog::Settings(state);
+                            ui.close();
+                        }
+                    });
                     ui.menu_button(tr("settings-theme"), |ui| {
                         for t in Theme::all() {
                             if t == Theme::KNOWN[0] {
@@ -216,21 +294,13 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::ClearCache));
                     clicked = clicked.or(self.menu_item(ui, Action::CheckUpdates));
                 });
-                if let Some(s) = &self.session {
-                    ui.add_space(12.0);
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
-                    ui.painter().rect_filled(r, CornerRadius::ZERO, p.line);
-                    ui.add_space(12.0);
-                    let r = ui.label(egui::RichText::new(s.title()).color(p.text_dim));
-                    if let Some(path) = &s.path {
-                        r.on_hover_text(path.display().to_string());
-                    }
-                    if s.is_dirty() {
-                        let (r, resp) =
-                            ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
-                        ui.painter().circle_filled(r.center(), 3.0, p.accent);
-                        resp.on_hover_text(tr("tip-unsaved"));
-                    }
+                // The bar itself is as wide as the window.
+                let (row, menus) = (ui.max_rect(), ui.cursor().left());
+                let wide = menus - row.left();
+                let before = ui.data_mut(|d| d.get_temp::<f32>(menus_slot()));
+                if before != Some(wide) {
+                    ui.data_mut(|d| d.insert_temp(menus_slot(), wide));
+                    ui.request_repaint();
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -259,6 +329,12 @@ impl MishApp {
                         }
                     }
                 });
+                // In what is left between the menus and the buttons.
+                let end = row.right() - if self.session.is_some() { BUTTONS } else { 0.0 };
+                let room = egui::Rect::from_x_y_ranges(menus..=end.max(menus), row.y_range());
+                let line = egui::Layout::left_to_right(egui::Align::Center);
+                let mut rest = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(line));
+                self.open_file(&mut rest, &p);
             });
         });
         if let Some(a) = clicked {

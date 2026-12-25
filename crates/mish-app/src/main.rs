@@ -49,10 +49,14 @@ mod properties;
 mod queue;
 mod queue_panel;
 mod region;
+mod scale;
 mod session;
 mod settings;
+mod settings_window;
 mod shaders;
+mod specimens;
 mod stretch;
+mod tabs;
 mod text_panel;
 mod theme;
 mod timeline;
@@ -60,6 +64,7 @@ mod updates;
 mod viewer;
 mod viewport;
 mod waveforms;
+mod why;
 mod widgets;
 mod worker;
 mod workspace;
@@ -71,7 +76,7 @@ use session::{Access, OpenError, Session};
 use std::process::ExitCode;
 use theme::Theme;
 
-const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
+const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru|uk|kk|de|es|fr|it|pt|zh|ja|ko|hi|ar] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
                      [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|times|character|paragraph|info|audio|preview|effects|effect-controls|expression|footage] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";
@@ -206,13 +211,16 @@ fn main() -> ExitCode {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("MISH Effects")
         .with_app_id(APP_ID)
-        .with_inner_size([1440.0, 900.0])
-        .with_min_inner_size([800.0, 500.0]);
+        .with_inner_size([1440.0, 900.0]);
     match icon() {
         Ok(i) => viewport = viewport.with_icon(i),
         Err(e) => eprintln!("warning: window icon not set: {e}"),
     }
     let screenshot = args.screenshot;
+    let settings = eframe::storage_dir(APP_ID).filter(|_| screenshot.is_none());
+    let ctx = scale::context(settings.map(|d| d.join("app.ron")).as_deref());
+    // Sizes are in points, and this one must not grow with the scale.
+    viewport = viewport.with_min_inner_size(scale::ROOM / ctx.zoom_factor());
     let options = eframe::NativeOptions {
         viewport,
         persist_window: screenshot.is_none(),
@@ -222,9 +230,10 @@ fn main() -> ExitCode {
     let (theme, lang, show) = (args.theme, args.lang, args.show);
     let workspace = args.workspace;
     let (comp, frame, layer, overlays) = (args.comp, args.frame, args.layer, args.overlays);
-    let res = eframe::run_native(
+    let res = eframe::run_native_ext(
         APP_ID,
         options,
+        Some(ctx),
         Box::new(move |cc| {
             // `!` marks software rendering, which the status bar shows as a warning.
             let adapter = cc

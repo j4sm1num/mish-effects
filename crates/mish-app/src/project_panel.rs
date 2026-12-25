@@ -379,9 +379,7 @@ fn list(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>, taken: f32) {
             }
             r.context_menu(|ui| {
                 widgets::menu_frame(ui, 260.0);
-                for a in [Action::NewFolder, Action::Import, Action::ImportFolder] {
-                    action_item(ui, cx, a);
-                }
+                new_items(ui, cx);
             });
             drag(ui, st, cx, &rows, &places, area);
             crate::focus::follow(ui);
@@ -394,6 +392,9 @@ fn list(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>, taken: f32) {
     }
 }
 
+/// The least room for the search. If the buttons leave less, there is one with a menu.
+const SEARCH: f32 = 96.0;
+
 /// The search field, and buttons for a new folder and import.
 fn toolbar(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
     let p = widgets::palette(ui);
@@ -403,19 +404,35 @@ fn toolbar(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
             icons::paint(ui, Icon::Search, r.shrink(1.0), p.text_dim);
             let hint = tr("project-search");
-            let buttons = 3.0 * 28.0;
+            // A small button and the gap next to it.
+            const BUTTON: f32 = 28.0;
+            let room = ui.available_width();
+            let narrow = room - 3.0 * BUTTON < SEARCH;
+            let buttons = if narrow { BUTTON } else { 3.0 * BUTTON };
             let field = egui::TextEdit::singleline(&mut st.search)
                 .hint_text(hint)
-                .desired_width((ui.available_width() - buttons).max(40.0));
+                .desired_width((room - buttons).max(40.0));
             let r = ui.add(field);
             crate::focus::name(&r, hint);
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 st.search.clear();
             }
-            if !st.search.is_empty()
-                && widgets::icon_button_small(ui, Icon::Close, tr("project-search-clear")).clicked()
-            {
-                st.search.clear();
+            if !st.search.is_empty() {
+                let clear = tr("project-search-clear");
+                if widgets::icon_button_small(ui, Icon::Close, clear).clicked() {
+                    st.search.clear();
+                    // The next search can be typed at once.
+                    r.request_focus();
+                }
+            } else if narrow {
+                let add = widgets::icon_button_small(ui, Icon::Plus, tr("project-add"));
+                egui::Popup::menu(&add).show(|ui| {
+                    widgets::menu_frame(ui, 260.0);
+                    new_items(ui, cx);
+                });
+            }
+            if narrow {
+                return;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 for (icon, a) in [
@@ -450,8 +467,7 @@ fn missing(ui: &mut Ui, line: egui::Rect, text: &str, button: &str, tip: &str) -
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     clicked = ui.button(button).clicked();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let text = egui::RichText::new(text).color(p.warn);
-                        ui.add(egui::Label::new(text).truncate()).on_hover_text(tip);
+                        widgets::label(ui, text, 13.0, p.warn).on_hover_text(tip);
                     });
                 });
             });
@@ -571,6 +587,13 @@ fn row(
 
 fn open_comp(cx: &Ctx<'_>) -> Option<Id> {
     cx.active.filter(|id| cx.project.comp(*id).is_some())
+}
+
+/// The entries of a menu for what is new in a project.
+fn new_items(ui: &mut Ui, cx: &mut Ctx<'_>) {
+    for a in [Action::NewFolder, Action::Import, Action::ImportFolder] {
+        action_item(ui, cx, a);
+    }
 }
 
 fn action_item(ui: &mut Ui, cx: &mut Ctx<'_>, a: Action) {

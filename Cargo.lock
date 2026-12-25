@@ -2460,6 +2460,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "landlock"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "lebe"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2646,6 +2657,7 @@ dependencies = [
  "mish-vector",
  "resvg",
  "rfd",
+ "ron",
  "rustls",
  "semver",
  "serde",
@@ -2754,10 +2766,13 @@ version = "0.0.0"
 name = "mish-media"
 version = "0.0.0"
 dependencies = [
+ "landlock",
  "libc",
  "memmap2",
  "mish-core",
  "proptest",
+ "rustix 1.1.6",
+ "seccompiler",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2819,9 +2834,12 @@ name = "mish-text"
 version = "0.0.0"
 dependencies = [
  "fontique",
+ "mish-core",
+ "mish-vector",
  "parley",
  "skrifa 0.50.0",
  "tiny-skia 0.12.0",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -4380,6 +4398,15 @@ dependencies = [
  "memmap2",
  "smithay-client-toolkit",
  "tiny-skia 0.11.4",
+]
+
+[[package]]
+name = "seccompiler"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

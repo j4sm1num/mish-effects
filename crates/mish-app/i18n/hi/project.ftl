@@ -66,6 +66,7 @@ project-open-comp = खोलें
 project-add-to-comp = कंपोज़िशन में जोड़ें
 project-comp-from-footage = फ़ुटेज से नई कंपोज़िशन
 project-rename = नाम बदलें
+project-add = प्रोजेक्ट में जोड़ें
 project-search = खोजें
 project-search-clear = खोज साफ़ करें
 project-nothing-found = कुछ नहीं मिला

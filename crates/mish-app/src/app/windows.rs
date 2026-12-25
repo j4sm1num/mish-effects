@@ -23,11 +23,12 @@ impl MishApp {
         let outcome = match &mut self.dialog {
             Dialog::None => return,
             Dialog::Palette(st) => dialogs::palette(ctx, st, &self.keymap),
-            Dialog::Settings => {
+            Dialog::Settings(st) => {
                 let v = self.viewer.as_ref();
                 let now = v.map(crate::viewer::Viewer::cache).unwrap_or_default();
                 let mut clear = false;
-                let o = dialogs::settings(ctx, &mut self.settings, &now, &mut clear);
+                let (s, most) = (&mut self.settings, self.most_scale);
+                let o = crate::settings_window::show(ctx, st, s, most, &now, &mut clear);
                 if clear && let Some(v) = v {
                     v.clear_cache();
                 }

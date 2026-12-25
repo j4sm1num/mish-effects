@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Hide Panel
+panel-divider = Panel divider
 panel-project = Project
 panel-composition = Composition
 panel-timeline = Timeline
@@ -120,6 +121,9 @@ text-left-out = { $n ->
        *[other] { $n } lines do not fit into the box
     }
 prop-fill = Fill
+prop-stroke-color = Stroke Colour
+text-stroke-above = Stroke above the fill
+values-mixed = Mixed
 prop-justify = Alignment
 prop-solid = Solid
 prop-color = Colour

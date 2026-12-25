@@ -31,6 +31,7 @@ a11y-handle-in = Incoming handle of { $name } at frame { $frame }
 a11y-handle-out = Outgoing handle of { $name } at frame { $frame }
 a11y-resize = Resize { $name } ({ $where })
 a11y-resize-box = Text box of { $name } ({ $where })
+a11y-write-text = Text in the viewer
 a11y-rotate = Rotate { $name } ({ $where })
 a11y-path-key = Path keyframe of { $name } at frame { $frame }
 a11y-tangent-in = Incoming tangent of { $name } at frame { $frame }
@@ -156,3 +157,23 @@ status-collect-missing = { $n ->
     }
 status-collect-stopped = Copying stopped, the new folder is removed
 status-collect-failed = The project was not collected: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = the file or folder was not found
+why-denied = access is denied
+why-disk-full = there is no space left on the disk
+why-read-only = the disk can only be read
+why-damaged = it is not a MISH project, or it is damaged ({ $detail })
+why-newer = it was saved by a newer version of MISH Effects
+why-too-large = the file is too large
+why-no-device = there is no sound device
+why-device-rate = the sound device runs at { $rate } Hz, which is not supported
+why-helper-missing = the part of the program that reads media is missing; install the program again
+why-helper-other = the part of the program that reads media is of another version; install the program again
+why-helper-stopped = reading media stopped unexpectedly
+why-file-crashes = the decoder fails on this file, so it is skipped
+why-too-slow = reading took longer than { $secs } s
+why-unsupported = the format is not supported, or the file is damaged
+why-picture-too-large = { $w } × { $h } is more than the graphics card can draw
+why-too-deep = compositions are nested too deep
+why-too-many-layers = there are too many layers in the frame

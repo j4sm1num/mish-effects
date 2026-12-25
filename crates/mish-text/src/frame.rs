@@ -2,6 +2,7 @@
 //! Putting a text into a box and taking it out, with every letter staying where it is.
 
 use crate::{Justify, Style, layout};
+use std::ops::Range;
 
 /// A box for a text that has none: it is wide enough for the longest line, as high as the
 /// text, and the letters stay in their places.
@@ -33,31 +34,44 @@ pub fn frame_around(text: &str, style: &Style) -> [f64; 4] {
     [x, -first, width, 0.0]
 }
 
+/// A text that was taken out of its box.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unframed {
+    pub text: String,
+    /// Where the origin of the text has to be for the letters to stay where they were.
+    pub origin: [f64; 2],
+    /// The bytes that its lines were in the text before.
+    pub lines: Vec<Range<usize>>,
+}
+
 /// A text without its box: every line it was broken into is one of its own, also those the box
-/// had no room for. The point is where the origin of the new text has to be for the letters to
-/// stay where they were.
-pub fn unframed(text: &str, style: &Style) -> (String, [f64; 2]) {
+/// had no room for.
+pub fn unframed(text: &str, style: &Style) -> Unframed {
     let Some([x, y, width, _]) = style.frame else {
-        return (text.to_owned(), [0.0; 2]);
+        return Unframed {
+            text: text.to_owned(),
+            origin: [0.0; 2],
+            lines: std::iter::once(0..text.len()).collect(),
+        };
     };
     let whole = Style {
         frame: Some([x, y, width, 0.0]),
         ..style.clone()
     };
     let lines = layout(text, &whole).lines;
-    let parts: Vec<&str> = lines
-        .iter()
-        .map(|l| text[l.text.clone()].trim_end())
-        .collect();
+    let shown = |r: &Range<usize>| r.start..r.start + text[r.clone()].trim_end().len();
+    let parts: Vec<Range<usize>> = lines.iter().map(|l| shown(&l.text)).collect();
+    let texts: Vec<&str> = parts.iter().map(|r| &text[r.clone()]).collect();
     let at = match style.justify.alone() {
         Justify::Center => x + width / 2.0,
         Justify::Right => x + width,
         _ => x,
     };
-    (
-        parts.join("\n"),
-        [at, lines.first().map_or(0.0, |l| l.baseline)],
-    )
+    Unframed {
+        text: texts.join("\n"),
+        origin: [at, lines.first().map_or(0.0, |l| l.baseline)],
+        lines: parts,
+    }
 }
 
 #[cfg(test)]
@@ -125,7 +139,14 @@ mod tests {
                 frame: Some([30.0, 50.0, 300.0, 100.0]),
                 ..Style::default()
             };
-            let (lines, at) = unframed(text, &framed);
+            let Unframed {
+                text: lines,
+                origin: at,
+                lines: parts,
+            } = unframed(text, &framed);
+            // The same letters, line by line.
+            let again: Vec<&str> = parts.iter().map(|r| &text[r.clone()]).collect();
+            assert_eq!(again.join("\n"), lines);
             assert!(lines.lines().count() > 3, "{lines:?}");
             assert_eq!(lines.replace('\n', " "), text.replace('\n', " "));
             let plain = Style {
@@ -139,6 +160,7 @@ mod tests {
             assert_same(&places(text, &whole, [0.0; 2]), &places(&lines, &plain, at));
         }
         let plain = Style::default();
-        assert_eq!(unframed("a \nb", &plain), ("a \nb".to_owned(), [0.0; 2]));
+        let bare = unframed("a \nb", &plain);
+        assert_eq!((&*bare.text, bare.origin), ("a \nb", [0.0; 2]));
     }
 }

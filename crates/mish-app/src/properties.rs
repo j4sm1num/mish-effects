@@ -193,6 +193,35 @@ pub fn value_editor(
     width: f32,
     encoded: bool,
 ) -> Option<(Value, Option<Gesture>)> {
+    in_row(ui, width, |ui| {
+        editor(ui, id, key, value, animated, width, encoded)
+    })
+}
+
+/// Controls of `width` points in the middle of the row of a property, as high as a field.
+pub fn in_row<R>(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = Vec2::new(width, fields::HEIGHT);
+    let row = egui::Layout::left_to_right(egui::Align::Center);
+    let shown = ui.allocate_ui_with_layout(size, row, |ui| {
+        // Rows and lists of the theme are higher than a field. What is higher than its row
+        // is not in the middle of it but hangs out below.
+        let space = ui.spacing_mut();
+        space.interact_size.y = fields::HEIGHT;
+        space.button_padding.y = 0.0;
+        content(ui)
+    });
+    shown.inner
+}
+
+fn editor(
+    ui: &mut Ui,
+    id: egui::Id,
+    key: &str,
+    value: &Value,
+    animated: bool,
+    width: f32,
+    encoded: bool,
+) -> Option<(Value, Option<Gesture>)> {
     if let Value::Path(_) | Value::Text(_) = value
         && let Some(p) = crate::effects::param(key)
     {
@@ -210,7 +239,8 @@ pub fn value_editor(
         Value::Path(p) => {
             let n = p.vertices.len() as i64;
             let text = crate::i18n::trf("prop-path-vertices", &[("n", n.into())]);
-            let (r, resp) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
+            let size = Vec2::new(width, fields::HEIGHT);
+            let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
             ui.painter().text(
                 r.left_center() + Vec2::new(4.0, 0.0),
                 Align2::LEFT_CENTER,
@@ -290,8 +320,9 @@ pub fn panel(
         }
     });
     match &l.kind {
-        mish_core::LayerKind::Text { text } => {
-            text_section(ui, comp_id, layer, at, l, text, tau, encoded, edits)
+        mish_core::LayerKind::Text { text, letters } => {
+            let written = (text.as_str(), letters);
+            text_section(ui, comp_id, layer, at, l, written, tau, encoded, edits)
         }
         mish_core::LayerKind::Solid {
             color,
@@ -369,23 +400,23 @@ pub fn picker_gesture(ui: &Ui, id: egui::Id) -> Gesture {
 pub use crate::colour::button as colour_button;
 
 /// A labelled row with content on the right.
-pub fn row(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui)) {
+pub fn row<R>(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui) -> R) -> R {
     let p = widgets::palette(ui);
+    // In a narrow panel the content keeps its room, and the name ends with dots.
+    let name = (ui.available_width() - 100.0).clamp(40.0, 96.0);
     ui.horizontal(|ui| {
         ui.set_min_height(widgets::ROW);
         ui.allocate_ui_with_layout(
-            Vec2::new(96.0, widgets::ROW),
+            Vec2::new(name, widgets::ROW),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.set_min_width(96.0);
-                ui.add(
-                    egui::Label::new(egui::RichText::new(tr(key)).size(12.0).color(p.text_dim))
-                        .truncate(),
-                );
+                ui.set_min_width(name);
+                widgets::label(ui, tr(key), 12.0, p.text_dim);
             },
         );
-        content(ui);
-    });
+        content(ui)
+    })
+    .inner
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -395,7 +426,7 @@ fn text_section(
     layer: Id,
     at: LayerRef,
     l: &Layer,
-    text: &str,
+    (text, letters): (&str, &mish_core::letters::Letters),
     tau: Time,
     encoded: bool,
     edits: &mut Vec<Edit>,
@@ -405,23 +436,20 @@ fn text_section(
     // field is left is one step to undo.
     let key = egui::Id::unique(("props-text", comp_id, layer));
     let mut draft = text.to_owned();
-    let mut field = egui::TextEdit::multiline(&mut draft)
+    let field = egui::TextEdit::multiline(&mut draft)
         .desired_rows(2)
         .desired_width(f32::INFINITY)
         .show(ui);
     let r = &field.response;
     crate::focus::name(r, tr("prop-text"));
-    if text_panel::is_next(ui.ctx(), layer) {
-        r.request_focus();
-        let all = egui::text::CCursorRange::select_all(&field.galley);
-        field.state.cursor.set_char_range(Some(all));
-        field.state.store(ui.ctx(), r.id);
-    }
     if r.changed() {
         draft.retain(|c| c != '\0');
         let gesture = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(key, Gesture::fresh));
         if draft != text {
-            let kind = mish_core::LayerKind::Text { text: draft };
+            let kind = mish_core::LayerKind::Text {
+                letters: letters.follow(text, &draft),
+                text: draft,
+            };
             edits.push((Command::SetLayerKind { at, kind }, Some(gesture)));
         }
     }
@@ -432,7 +460,9 @@ fn text_section(
         comp_id,
         layers: vec![(layer, l, tau)],
         encoded,
-    };
+        marked: None,
+    }
+    .marking(ui.ctx());
     text_panel::character(ui, "properties", &texts, edits);
     if texts.is_framed() {
         // There are more ways in a box than fit next to the name.
@@ -543,14 +573,12 @@ pub fn property_row(
         pos2(rect.right() - fields_w, rect.top() + 2.0),
         pos2(rect.right(), rect.bottom() - 2.0),
     );
-    let name = egui::Rect::from_min_max(rect.min, pos2(expression.x - 12.0, rect.bottom()));
-    ui.painter().with_clip_rect(name).text(
-        pos2(rect.left() + 26.0, cy),
-        Align2::LEFT_CENTER,
-        tr(key),
-        FontId::proportional(12.0),
-        p.text_dim,
+    let room = egui::Rect::from_min_max(
+        pos2(rect.left() + 26.0, rect.top()),
+        pos2(expression.x - 12.0, rect.bottom()),
     );
+    let id = egui::Id::unique(("props-name", owner, path.join("/")));
+    widgets::name_in(ui, room, id, tr(key), 12.0, p.text_dim);
     let fields = Some((fr, components(&value).len()));
     crate::expressions::whip::target(ui, rect, at, Some(path), fields);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr));

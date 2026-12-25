@@ -10,17 +10,21 @@
 #![forbid(unsafe_code)]
 
 mod blur;
+mod blurs;
 mod color;
 mod control;
 mod curve;
 mod generate;
 mod light;
 mod live;
+mod motion;
+mod noise;
 #[cfg(any(test, feature = "probe"))]
 mod probe;
 mod shader;
 mod tint;
 mod values;
+mod wipes;
 
 pub use curve::POINTS;
 pub use live::{replace_shader, shader_text, shader_version};
@@ -34,6 +38,12 @@ use mish_core::value::{BezierPath, Value, ValueKind};
 
 /// The effects there are, by category and name.
 pub static ALL: &[&Description] = &[
+    &blurs::DIRECTIONAL,
+    &blurs::GAUSSIAN,
+    &blurs::LENS,
+    &blurs::SHARPEN,
+    &blurs::SPIN,
+    &blurs::ZOOM,
     &color::COLOR_BALANCE,
     &color::CURVES,
     &color::EXPOSURE,
@@ -50,11 +60,19 @@ pub static ALL: &[&Description] = &[
     &control::LAYER,
     &control::POINT,
     &control::SLIDER,
+    &motion::MIRROR,
+    &motion::MOTION_TILE,
+    &motion::OFFSET,
+    &motion::TRANSFORM,
     &generate::FILL,
     &generate::FOUR_COLORS,
     &generate::GRADIENT,
+    &noise::FRACTAL_NOISE,
     &light::DROP_SHADOW,
     &light::GLOW,
+    &wipes::GRADIENT,
+    &wipes::LINEAR,
+    &wipes::RADIAL,
 ];
 
 /// The description of the effect that a project calls `kind`.

@@ -7,6 +7,68 @@ Values outside the range count as its nearest end. All parameters can be animate
 
 <!-- effects:begin -->
 
+## Blur & Sharpen
+
+### Directional Blur (Направленное размытие)
+
+In projects: `directional_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Direction | `direction` | any angle | 90° |
+| Length | `length` | 0 to 2000 px | 40 px |
+
+### Gaussian Blur (Размытие по Гауссу)
+
+In projects: `gaussian_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Radius | `radius` | 0 to 2000 px | 20 px |
+| Directions | `directions` | Both, Horizontal, Vertical | Both |
+| Keep Outline | `keep_shape` | on, off | off |
+
+### Lens Blur (Размытие объектива)
+
+In projects: `lens_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Radius | `radius` | 0 to 500 px | 20 px |
+| Iris Shape | `shape` | Circle, 3 Blades, 4 Blades, 5 Blades, 6 Blades, 7 Blades, 8 Blades | Circle |
+| Rotation | `rotation` | any angle | 0° |
+| Roundness | `roundness` | 0 to 100 % | 0 % |
+| Highlight Gain | `highlights` | 0 to 2000 % | 0 % |
+| Highlight Threshold | `threshold` | 0 to 100 % | 85 % |
+
+### Sharpen (Резкость)
+
+In projects: `sharpen`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Amount | `amount` | 0 to 1000 % | 100 % |
+| Radius | `radius` | 0 to 500 px | 3 px |
+| Threshold | `threshold` | 0 to 100 % | 0 % |
+
+### Spin Blur (Круговое размытие)
+
+In projects: `spin_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Angle | `angle` | 0 to 359° | 15° |
+
+### Zoom Blur (Размытие от центра)
+
+In projects: `zoom_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Amount | `amount` | 0 to 200 % | 20 % |
+
 ## Colour
 
 ### Colour Balance (Цветовой баланс)
@@ -174,6 +236,57 @@ In projects: `slider_control`.
 |---|---|---|---|
 | Slider | `slider` | -1000000 to 1000000 | 0 |
 
+## Distort
+
+### Mirror (Зеркало)
+
+In projects: `mirror`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Angle | `angle` | any angle | 0° |
+
+### Motion Tile (Плитка)
+
+In projects: `motion_tile`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Tile Centre | `center` | a point | 50 %, 50 % of the layer |
+| Tile Width | `tile_width` | 1 to 1000 % | 100 % |
+| Tile Height | `tile_height` | 1 to 1000 % | 100 % |
+| Output Width | `output_width` | 0 to 3000 % | 100 % |
+| Output Height | `output_height` | 0 to 3000 % | 100 % |
+| Mirror Edges | `mirror` | on, off | off |
+| Phase | `phase` | -360000 to 360000° | 0° |
+| Shift Rows | `rows` | on, off | off |
+
+### Offset (Смещение)
+
+In projects: `offset`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| New Centre | `center` | a point | 50 %, 50 % of the layer |
+| Original | `original` | 0 to 100 % | 0 % |
+
+### Transform (Трансформация)
+
+In projects: `transform`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Anchor Point | `anchor` | a point | 50 %, 50 % of the layer |
+| Position | `position` | a point | 50 %, 50 % of the layer |
+| Uniform Scale | `uniform` | on, off | on |
+| Scale | `scale` | -10000 to 10000 % | 100 % |
+| Scale Width | `scale_width` | -10000 to 10000 % | 100 % |
+| Skew | `skew` | -85 to 85° | 0° |
+| Skew Axis | `skew_axis` | -360000 to 360000° | 0° |
+| Rotation | `rotation` | -360000 to 360000° | 0° |
+| Opacity | `opacity` | 0 to 100 % | 100 % |
+
 ## Generate
 
 ### Fill (Заливка)
@@ -217,6 +330,30 @@ In projects: `gradient`.
 | Scatter | `scatter` | 0 to 100 % | 0 % |
 | Amount | `amount` | 0 to 100 % | 100 % |
 
+## Noise & Grain
+
+### Fractal Noise (Фрактальный шум)
+
+In projects: `fractal_noise`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Type | `kind` | Basic, Turbulent, Ridged | Basic |
+| Invert | `invert` | on, off | off |
+| Contrast | `contrast` | 0 to 10000 % | 100 % |
+| Brightness | `brightness` | -1000 to 1000 % | 0 % |
+| Size | `size` | 1 to 10000 | 100 |
+| Stretch | `stretch` | 1 to 10000 % | 100 % |
+| Rotation | `rotation` | -360000 to 360000° | 0° |
+| Offset | `offset` | a point | 0 %, 0 % of the layer |
+| Complexity | `complexity` | 1 to 10 | 6 |
+| Detail Strength | `influence` | 0 to 100 % | 60 % |
+| Detail Size | `detail` | 10 to 100 % | 50 % |
+| Evolution | `evolution` | -360000 to 360000 | 0 |
+| Loop, Turns | `cycle` | 0 to 100 | 0 |
+| Random Seed | `seed` | 0 to 100000 | 0 |
+| Amount | `amount` | 0 to 100 % | 100 % |
+
 ## Stylize
 
 ### Drop Shadow (Тень)
@@ -245,5 +382,39 @@ In projects: `glow`.
 | Colour | `color` | a colour | 1, 0.72, 0.3, alpha 1 |
 | Mode | `mode` | Add, Screen | Add |
 | Glow Only | `only` | on, off | off |
+
+## Transitions
+
+### Gradient Wipe (Градиентная шторка)
+
+In projects: `gradient_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Softness | `softness` | 0 to 100 % | 0 % |
+| Bright First | `invert` | on, off | off |
+
+### Linear Wipe (Линейная шторка)
+
+In projects: `linear_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Direction | `angle` | any angle | 90° |
+| Feather | `feather` | 0 to 10000 px | 0 px |
+
+### Radial Wipe (Радиальная шторка)
+
+In projects: `radial_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Start Angle | `start` | any angle | 0° |
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Way | `way` | Clockwise, Counterclockwise, Both Ways | Clockwise |
+| Feather | `feather` | 0 to 10000 px | 0 px |
 
 <!-- effects:end -->

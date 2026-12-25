@@ -9,41 +9,52 @@ mod samples;
 
 use common::*;
 use mish_core::testgen::Rng;
-use mish_media::proto::{Request, Response, read_msg, write_msg};
+use mish_media::proto::{Request, Response, WRITES, read_msg};
 use mish_media::shm::SharedMem;
+use mish_media::wire::{self, Sender};
+use std::fs::File;
 use std::io::{BufReader, Write};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command, Stdio};
 
 /// Requests one helper gets, so that files it opened do not pile up.
 const PER_HELPER: usize = 150;
 
 struct Helper {
     child: Child,
-    to: ChildStdin,
+    to: Sender,
     from: BufReader<ChildStdout>,
     /// The regions it may have open.
     shared: Vec<SharedMem>,
     asked: usize,
 }
 
+/// The helper with this for its standard input.
+fn spawn(writes: bool, stdin: Stdio) -> (Child, BufReader<ChildStdout>) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mish-media-helper"));
+    // Where Windows finds the libraries of FFmpeg, as the client does it.
+    if let Some(dir) = std::env::var_os("FFMPEG_DIR").filter(|_| cfg!(windows)) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let all = std::env::split_paths(&path).chain([PathBuf::from(dir).join("bin")]);
+        command.env("PATH", std::env::join_paths(all).expect("a path"));
+    }
+    let mut child = command
+        .args(writes.then_some(WRITES))
+        .stdin(stdin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the helper starts");
+    let from = BufReader::new(child.stdout.take().expect("stdout"));
+    (child, from)
+}
+
 impl Helper {
-    fn start(files: &[String]) -> Helper {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_mish-media-helper"));
-        // Where Windows finds the libraries of FFmpeg, as the client does it.
-        if let Some(dir) = std::env::var_os("FFMPEG_DIR").filter(|_| cfg!(windows)) {
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            let all = std::env::split_paths(&path).chain([PathBuf::from(dir).join("bin")]);
-            command.env("PATH", std::env::join_paths(all).expect("a path"));
-        }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("the helper starts");
-        let to = child.stdin.take().expect("stdin");
-        let from = BufReader::new(child.stdout.take().expect("stdout"));
+    /// One that reads has the files open, one that writes has begun a movie.
+    fn start(writes: bool, files: &[String]) -> Helper {
+        let (stdin, pending) = wire::channel().expect("a channel");
+        let (mut child, from) = spawn(writes, stdin);
+        let to = pending.sender(&mut child).expect("the other end");
         let mut h = Helper {
             child,
             to,
@@ -52,12 +63,31 @@ impl Helper {
             asked: 0,
         };
         h.attach(1 << 20);
+        if writes {
+            let mut all = samples::requests().into_iter();
+            let begin = all.find(|r| matches!(r, Request::EncodeStart { .. }));
+            let begin = tame(begin.expect("one"), files, &mut Rng::new(0));
+            let begun = h.ask(&begin, None);
+            assert!(
+                matches!(begun, Response::EncodeStarted { id: 1, .. }),
+                "{begun:?}"
+            );
+            return h;
+        }
         for path in files {
-            h.ask(&Request::Open {
+            let req = Request::Open {
                 path: path.clone(),
                 sequence: None,
                 hardware: false,
-            });
+            };
+            let file = File::open(path).ok();
+            // Without this the rest would only show that nothing comes of nothing.
+            let answer = h.ask(&req, file.as_ref());
+            assert_eq!(
+                matches!(answer, Response::Opened { .. }),
+                Path::new(path).exists(),
+                "{path}: {answer:?}"
+            );
         }
         h
     }
@@ -65,13 +95,14 @@ impl Helper {
     fn attach(&mut self, len: u64) {
         let mem = SharedMem::create(len).expect("shared memory");
         let name = mem.name().to_owned();
+        let done = self.ask(&Request::Attach { name, len }, Some(mem.file()));
         self.shared.push(mem);
-        assert_eq!(self.ask(&Request::Attach { name, len }), Response::Done);
+        assert_eq!(done, Response::Done);
     }
 
-    fn ask(&mut self, req: &Request) -> Response {
+    fn ask(&mut self, req: &Request, file: Option<&File>) -> Response {
         self.asked += 1;
-        let sent = write_msg(&mut self.to, req);
+        let sent = self.to.send(req, file);
         match sent.and_then(|()| read_msg::<Response>(&mut self.from)) {
             Ok(Some(r)) => r,
             other => panic!("{other:?}, {:?}, after {req:?}", self.child.wait()),
@@ -149,26 +180,46 @@ fn requests() {
         }
         all
     };
-    let mut helper: Option<Helper> = None;
+    // One that reads and one that writes.
+    let mut helpers: [Option<Helper>; 2] = [None, None];
     fuzz::run("requests", (3, fuzz::STEPS), good, |body, rng| {
         let Ok(req) = serde_json::from_slice::<Request>(body) else {
             // It cannot know where the next one starts: it ends, but does not crash.
             if rng.chance(1) {
-                let mut h = Helper::start(&[]);
+                let (mut child, mut from) = spawn(false, Stdio::piped());
                 let len = (body.len() as u32).to_le_bytes();
-                let _ = h.to.write_all(&[&len, body].concat());
-                assert!(matches!(read_msg::<Response>(&mut h.from), Ok(None)));
-                assert_eq!(h.child.wait().expect("ended").code(), Some(1));
+                let mut to = child.stdin.take().expect("stdin");
+                let _ = to.write_all(&[&len, body].concat());
+                assert!(matches!(read_msg::<Response>(&mut from), Ok(None)));
+                assert_eq!(child.wait().expect("ended").code(), Some(1));
             }
             return false;
         };
         let req = tame(req, &files, rng);
+        let encodes = matches!(
+            req,
+            Request::EncodeStart { .. }
+                | Request::EncodeVideo { .. }
+                | Request::EncodeAudio { .. }
+                | Request::EncodeFinish { .. }
+        );
+        // Now and then the one that has to refuse.
+        let writes = encodes != rng.chance(5);
+        let helper = &mut helpers[usize::from(writes)];
         if helper.as_ref().is_none_or(|h| h.asked > PER_HELPER) {
-            helper = None;
-            helper = Some(Helper::start(&files));
+            *helper = None;
+            *helper = Some(Helper::start(writes, &files));
         }
         let h = helper.as_mut().expect("just started");
-        match (h.ask(&req), &req) {
+        // The file that goes with it: the right one, or any, or none.
+        let file = match &req {
+            Request::Open { path, .. } => File::open(path).ok(),
+            // The memory it has, whatever length the request says it is of.
+            Request::Attach { .. } => h.shared.last().and_then(|m| m.file().try_clone().ok()),
+            _ => rng.pick(&files).and_then(|f| File::open(f).ok()),
+        };
+        let file = file.filter(|_| !rng.chance(5));
+        match (h.ask(&req, file.as_ref()), &req) {
             (Response::Frame { desc }, _) => {
                 let have = h.shared.last().map_or(0, |m| m.bytes().len());
                 desc.validate(have).expect("a frame that is there");

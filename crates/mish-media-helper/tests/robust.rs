@@ -352,6 +352,52 @@ fn the_libraries_are_found_through_ffmpeg_dir() {
     c.open(&file, OpenOptions::default()).expect("open");
 }
 
+/// A window that was built before the helper: it hears from the helper which version that is.
+#[test]
+fn a_helper_of_another_version_says_so() {
+    use mish_media::proto::{PROTOCOL, Request, Response, read_msg, write_msg};
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mish-media-helper"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("helper");
+    let mut to = child.stdin.take().expect("a pipe");
+    let mut from = child.stdout.take().expect("a pipe");
+    write_msg(&mut to, &Request::Hello { protocol: 1 }).expect("sent");
+    let answer: Response = read_msg(&mut from).expect("read").expect("an answer");
+    assert!(
+        matches!(answer, Response::Hello { protocol, .. } if protocol == PROTOCOL),
+        "{answer:?}"
+    );
+    drop(to);
+    assert!(child.wait().expect("ends").success());
+}
+
+/// The other way round: the helper is the old one. No file is set aside for that.
+#[cfg(unix)]
+#[test]
+fn a_helper_of_an_earlier_version_is_not_blamed_on_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    // What the first one said, with its length before it.
+    let hello = r#"{"re":"hello","protocol":1,"pid":7,"ffmpeg":"libavformat 61"}"#;
+    let script = format!(
+        "#!/bin/sh\nprintf '\\{:03o}\\000\\000\\000%s' '{hello}'\ncat >/dev/null\n",
+        hello.len()
+    );
+    let old = dir("media-robust").join("old-helper.sh");
+    std::fs::write(&old, script).expect("script");
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    let mut c = MediaClient::with_command(HelperCommand::new(old));
+    for _ in 0..3 {
+        let e = c.open(&PathBuf::from("a.mp4"), OpenOptions::default());
+        let e = e.expect_err("too old");
+        assert!(matches!(e, MediaError::OtherVersion { helper: 1 }), "{e}");
+        assert!(e.to_string().contains("both together"), "{e}");
+    }
+    assert_eq!(c.restarts(), 0);
+}
+
 /// A helper that ends at once is not the fault of the file, which is not set aside.
 #[test]
 fn a_helper_that_cannot_run_is_not_blamed_on_the_file() {

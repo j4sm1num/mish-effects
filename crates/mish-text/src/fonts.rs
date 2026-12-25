@@ -201,8 +201,11 @@ pub(crate) struct Resolved {
 
 pub(crate) struct Fonts {
     pub fonts: FontContext,
-    pub layouts: LayoutContext<()>,
+    /// What is laid out is marked with the part of the text it is in.
+    pub layouts: LayoutContext<usize>,
     names: HashMap<String, Resolved>,
+    /// How far they reach above and below the baseline, as `layout` finds it.
+    pub reaches: HashMap<String, (f64, f64)>,
 }
 
 impl Fonts {
@@ -229,6 +232,7 @@ impl Fonts {
             },
             layouts: LayoutContext::new(),
             names: HashMap::new(),
+            reaches: HashMap::new(),
         }
     }
 

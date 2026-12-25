@@ -3,17 +3,25 @@
 //!
 //! Each message is a little-endian `u32` length followed by that many bytes of JSON. Pixels
 //! and samples never travel here: they go through shared memory (ADR 001), and a message
-//! only says where they are.
+//! only says where they are. Files go beside the message, opened (`wire`): the paths in it are
+//! for finding out the format and for messages to the user.
 
 use crate::frame::{ColorDesc, FrameDesc};
+use crate::sandbox::Hold;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
-/// Bumped on any incompatible change; both sides check it in `Hello`.
-pub const PROTOCOL: u32 = 1;
+/// Bumped on any change that the other side does not understand; the client checks it in the
+/// answer to `Hello`. That answer has to stay readable for all of them: what is added to it has
+/// a default.
+pub const PROTOCOL: u32 = 3;
 
 /// Largest message either side reads. Frame times of a long variable-rate video fit.
 pub const MAX_MESSAGE: usize = 32 << 20;
+
+/// The argument of a helper that writes movies. It opens no file of anybody else and is in no
+/// sandbox; one without the argument is and writes none.
+pub const WRITES: &str = "--write";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -21,13 +29,14 @@ pub enum Request {
     Hello {
         protocol: u32,
     },
-    /// Use this shared memory region for payloads from now on.
+    /// Use this shared memory region for payloads from now on. Comes with the region.
     Attach {
         name: String,
         len: u64,
     },
     /// Open a movie, a still, an audio file, or an image sequence (`sequence` gives the
-    /// first and last frame number; `path` names any frame of it).
+    /// first and last frame number; `path` names any frame of it). Comes with the file, for a
+    /// sequence with its first frame.
     Open {
         path: String,
         sequence: Option<[u32; 2]>,
@@ -37,7 +46,8 @@ pub enum Request {
     Close {
         file: u32,
     },
-    /// Decode frame `frame` (presentation order) into shared memory.
+    /// Decode frame `frame` (presentation order) into shared memory. For a sequence it comes
+    /// with the file of that frame.
     Video {
         file: u32,
         frame: u64,
@@ -51,7 +61,7 @@ pub enum Request {
         count: u32,
         rate: u32,
     },
-    /// Start writing a movie.
+    /// Start writing a movie. Only for a helper that was started with [`WRITES`].
     EncodeStart {
         path: String,
         settings: EncodeSettings,
@@ -80,6 +90,8 @@ pub enum Response {
         pid: u32,
         /// FFmpeg library versions, for the About box and bug reports.
         ffmpeg: String,
+        #[serde(default)]
+        hold: Hold,
     },
     Done,
     Opened {

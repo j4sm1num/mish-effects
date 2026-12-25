@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Nascondi pannello
+panel-divider = Divisore dei pannelli
 panel-project = Progetto
 panel-composition = Composizione
 panel-timeline = Timeline
@@ -119,10 +120,14 @@ text-left-out = { $n ->
        *[other] { $n } righe non entrano nel riquadro
     }
 prop-fill = Riempimento
+prop-stroke-color = Colore traccia
+text-stroke-above = Traccia sopra il riempimento
+values-mixed = Vari
 prop-justify = Allineamento
 prop-solid = Tinta unita
 prop-color = Colore
 prop-masks = Maschere
+prop-effects = Effetti
 prop-contents = Contenuto
 prop-path = Tracciato
 prop-path-vertices = { $n ->

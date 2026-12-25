@@ -32,7 +32,10 @@ comp-width = Larghezza
 comp-height = Altezza
 comp-rate = Frequenza fotogrammi
 comp-duration = Durata
-comp-frames = { $n } fotogrammi
+comp-frames = { $n ->
+        [one] { $n } fotogramma
+       *[other] { $n } fotogrammi
+    }
 comp-background = Sfondo
 comp-start = Primo fotogramma
 comp-start-hint = ore:minuti:secondi:fotogrammi
@@ -66,6 +69,7 @@ project-open-comp = Apri
 project-add-to-comp = Aggiungi alla composizione
 project-comp-from-footage = Nuova composizione dal metraggio
 project-rename = Rinomina
+project-add = Aggiungi al progetto
 project-search = Cerca
 project-search-clear = Cancella la ricerca
 project-nothing-found = Nessun risultato

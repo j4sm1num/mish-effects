@@ -120,7 +120,7 @@ Targets, not results. Reference machines: an Apple M-series Mac with 16 GB, a PC
 ## Security
 
 - **Code.** `#![forbid(unsafe_code)]` everywhere except `mish-gpu`, `mish-media`, `mish-media-helper`, `mish-plugin` and bindings. There, each `unsafe` block is small, has a `// SAFETY:` comment and a test. No `unwrap()` on outside data (clippy).
-- **Untrusted files.** Decoders run sandboxed (Linux: landlock and seccomp; Windows: restricted token and job object; macOS: App Sandbox), with no network and access only to the opened files. Limits on sizes, durations, nesting and counts; overflow checks when sizing buffers.
+- **Untrusted files.** Decoders run sandboxed, with no network, no writing and only the files that the main process opened for them ([ADR 020](adr/020-sandbox.md)). Linux: Landlock and seccomp; macOS: Seatbelt; Windows: a restricted token and a job object, not done yet. Limits on sizes, durations, nesting and counts; overflow checks when sizing buffers.
 - **Projects.** Opening a project never runs anything. Scripts need consent. Paths from archives cannot escape the allowed folders.
 - **User data.** Atomic writes, a command journal, a history of earlier versions in the program's own folder ([ADR 011](adr/011-safety-of-work.md)), integrity checks on open. An older version never damages a file from a newer one.
 - **Supply chain.** `cargo deny` for licenses and advisories, pinned versions, SBOMs and signed releases.

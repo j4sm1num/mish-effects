@@ -113,6 +113,8 @@ impl Bench {
         }
         let mut h = Harness::builder()
             .with_size(egui::vec2(1440.0, 900.0))
+            // Fonts of the computer have names in any letters.
+            .allow_missing_glyphs()
             .wgpu()
             .build_eframe(|cc| {
                 MishApp::new(

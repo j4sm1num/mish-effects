@@ -30,6 +30,8 @@ env:
   MISH_REQUIRE_GPU: "1"
   # Media tests fail instead of skipping when the reference ffmpeg is missing.
   MISH_REQUIRE_FFMPEG: "1"
+  # Tests of the sandbox around the media helper fail instead of skipping when it is not there.
+  MISH_REQUIRE_SANDBOX: "1"
 
 jobs:
   # Before the long part: is there anything to test, and could it go to `main` afterwards?

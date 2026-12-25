@@ -96,6 +96,8 @@ fn lie(seed: u64) {
 fn listen() {
     let exe = std::env::current_exe().expect("this program");
     let good = |rng: &mut Rng| vec![rng.next_u64().to_string().into_bytes()];
+    // The client opens the file itself before it asks, so it has to be there.
+    let (mut opened, mut frames) = (0, 0);
     fuzz::run("liar", (1, 60), good, |_, rng| {
         let mut command = HelperCommand::new(&exe);
         command.env = vec![(LIE.into(), rng.next_u64().to_string())];
@@ -106,13 +108,15 @@ fn listen() {
             decode: Duration::from_secs(2),
         };
         let begun = Instant::now();
-        if let Ok((h, _)) = c.open(Path::new("a.mov"), OpenOptions::default()) {
+        if let Ok((h, _)) = c.open(&exe, OpenOptions::default()) {
+            opened += 1;
             for i in 0..4 {
-                let _ = c.video(h, i, |desc, bytes| {
+                let frame = c.video(h, i, |desc, bytes| {
                     let size = desc.width as usize * desc.height as usize * 4;
                     let mut out = vec![0.0; size];
                     to_rgba(desc, bytes, &mut out).expect("the client found it valid");
                 });
+                frames += u32::from(frame.is_ok());
                 let mut sound = [0.0; 128];
                 let _ = c.audio(h, i as i64 * 64, 48_000, &mut sound);
             }
@@ -133,4 +137,5 @@ fn listen() {
         assert!(begun.elapsed() < Duration::from_secs(60), "too patient");
         true
     });
+    assert!(opened > 0 && frames > 0, "{opened} opened, {frames} frames");
 }

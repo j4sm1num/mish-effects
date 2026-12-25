@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Modal windows: the command palette, settings, the shortcut editor and the first-run
+//! Modal windows: the command palette, the shortcut editor and the first-run
 //! questions. One is open at a time; Escape or a click outside closes it.
 
 use crate::actions::{Action, Chord, Group, Keymap};
@@ -7,7 +7,7 @@ use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, Icon};
 use crate::panels::{parse_timecode, signed_timecode};
 use crate::session::Session;
-use crate::settings::{SCALE_MAX, SCALE_MIN, Settings, VERSION_MINUTES};
+use crate::settings::Settings;
 use crate::theme::{MEDIUM, SEMIBOLD, Theme};
 use crate::updates::{self, Mode, Problem, Release, State};
 use crate::widgets::{self, ROW};
@@ -25,7 +25,7 @@ pub enum Dialog {
     #[default]
     None,
     Palette(PaletteState),
-    Settings,
+    Settings(crate::settings_window::State),
     Shortcuts(ShortcutsState),
     Welcome,
     /// The project has unsaved changes and is about to be closed.
@@ -430,127 +430,44 @@ pub fn palette(ctx: &egui::Context, st: &mut PaletteState, keymap: &Keymap) -> O
                 ui.add_space(8.0);
                 return;
             }
-            egui::ScrollArea::vertical()
-                .max_height(360.0)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (n, (_, a)) in matches.iter().enumerate() {
-                        let (rect, r) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 28.0),
-                            Sense::click(),
-                        );
-                        let selected = n == st.selected;
-                        if r.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
-                            st.selected = n;
-                        }
-                        if selected {
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(4), p.selected);
-                            ui.scroll_to_rect(rect, None);
-                        }
-                        let cy = rect.center().y;
-                        ui.painter().text(
-                            egui::pos2(rect.left() + 10.0, cy),
-                            Align2::LEFT_CENTER,
-                            tr(a.label_key()),
-                            FontId::proportional(13.0),
-                            p.text,
-                        );
-                        let mut right = rect.right() - 10.0;
-                        if let Some(c) = keymap.first(*a) {
-                            right -= widgets::shortcut_width(ui, c);
-                            widgets::paint_shortcut(ui, egui::pos2(right, cy), c, p.text_dim);
-                            right -= 16.0;
-                        }
-                        ui.painter().text(
-                            egui::pos2(right, cy),
-                            Align2::RIGHT_CENTER,
-                            tr(a.group().label_key()),
-                            FontId::proportional(11.0),
-                            p.text_faint,
-                        );
-                        if r.clicked() {
-                            out = Outcome::Run(*a);
-                        }
+            scrolled(ui).max_height(360.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (n, (_, a)) in matches.iter().enumerate() {
+                    let (rect, r) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+                    let selected = n == st.selected;
+                    if r.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
+                        st.selected = n;
                     }
-                });
-        });
-    if out == Outcome::Stay && resp.should_close() {
-        out = Outcome::Close;
-    }
-    out
-}
-
-/// Language, theme, interface scale; changes apply at once.
-/// `clear` is set when the cache is to be emptied.
-pub fn settings(
-    ctx: &egui::Context,
-    s: &mut Settings,
-    now: &crate::cache_settings::Now,
-    clear: &mut bool,
-) -> Outcome {
-    let mut out = Outcome::Stay;
-    let resp = egui::Modal::new(egui::Id::unique("settings"))
-        .frame(frame(ctx))
-        .show(ctx, |ui| {
-            ui.set_width(440.0);
-            title(ui, tr("settings-title"));
-            body(ui, |ui| {
-                ui.add_space(4.0);
-                section(ui, tr("settings-language"));
-                language_choice(ui, s, true);
-                section(ui, tr("settings-theme"));
-                theme_choice(ui, s, true);
-                section(ui, tr("settings-scale"));
-                ui.horizontal(|ui| {
-                    let mut pct = (s.scale * 100.0).round();
-                    let slider = egui::Slider::new(&mut pct, SCALE_MIN * 100.0..=SCALE_MAX * 100.0)
-                        .step_by(10.0)
-                        .suffix(" %");
-                    if ui.add(slider).changed() {
-                        s.scale = pct / 100.0;
+                    if selected {
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(4), p.selected);
+                        ui.scroll_to_rect(rect, None);
                     }
-                    if (s.scale - 1.0).abs() > f32::EPSILON
-                        && ui.button(tr("settings-scale-reset")).clicked()
-                    {
-                        s.scale = 1.0;
+                    let cy = rect.center().y;
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 10.0, cy),
+                        Align2::LEFT_CENTER,
+                        tr(a.label_key()),
+                        FontId::proportional(13.0),
+                        p.text,
+                    );
+                    let mut right = rect.right() - 10.0;
+                    if let Some(c) = keymap.first(*a) {
+                        right -= widgets::shortcut_width(ui, c);
+                        widgets::paint_shortcut(ui, egui::pos2(right, cy), c, p.text_dim);
+                        right -= 16.0;
                     }
-                });
-                section(ui, tr("settings-keyboard"));
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                    icons::paint(ui, Icon::Keyboard, r, widgets::palette(ui).text_dim);
-                    if ui.button(tr("settings-edit-shortcuts")).clicked() {
-                        out = Outcome::Open(Dialog::Shortcuts(ShortcutsState::default()));
+                    ui.painter().text(
+                        egui::pos2(right, cy),
+                        Align2::RIGHT_CENTER,
+                        tr(a.group().label_key()),
+                        FontId::proportional(11.0),
+                        p.text_faint,
+                    );
+                    if r.clicked() {
+                        out = Outcome::Run(*a);
                     }
-                });
-                section(ui, tr("settings-versions"));
-                ui.horizontal_wrapped(|ui| {
-                    for m in VERSION_MINUTES {
-                        let text = trf("settings-versions-every", &[("n", i64::from(m).into())]);
-                        if ui.radio(s.version_minutes == m, text).clicked() {
-                            s.version_minutes = m;
-                        }
-                    }
-                });
-                ui.label(
-                    egui::RichText::new(tr("settings-versions-hint"))
-                        .size(11.0)
-                        .color(widgets::palette(ui).text_faint),
-                );
-                section(ui, tr("settings-cache"));
-                *clear = crate::cache_settings::show(ui, &mut s.cache, now);
-                section(ui, tr("settings-updates"));
-                update_choice(ui, s);
-                ui.add_space(4.0);
-                if ui.button(tr("update-check-now")).clicked() {
-                    out = Outcome::Run(Action::CheckUpdates);
-                }
-            });
-            ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(tr("button-close")).clicked() {
-                    out = Outcome::Close;
                 }
             });
         });
@@ -561,7 +478,7 @@ pub fn settings(
 }
 
 /// When to look for updates, and what the request gives away.
-fn update_choice(ui: &mut Ui, s: &mut Settings) {
+pub(crate) fn update_choice(ui: &mut Ui, s: &mut Settings) {
     ui.horizontal_wrapped(|ui| {
         for (mode, key) in [
             (Mode::AtStart, "update-at-start"),
@@ -579,7 +496,7 @@ fn update_choice(ui: &mut Ui, s: &mut Settings) {
     );
 }
 
-fn language_choice(ui: &mut Ui, s: &mut Settings, offer_system: bool) {
+pub(crate) fn language_choice(ui: &mut Ui, s: &mut Settings, offer_system: bool) {
     let system = trf(
         "settings-language-system",
         &[("name", Lang::system().native_name().into())],
@@ -608,7 +525,7 @@ fn language_choice(ui: &mut Ui, s: &mut Settings, offer_system: bool) {
 }
 
 /// The program's own themes, and with `known` those from elsewhere below them.
-fn theme_choice(ui: &mut Ui, s: &mut Settings, known: bool) {
+pub(crate) fn theme_choice(ui: &mut Ui, s: &mut Settings, known: bool) {
     let rows = Theme::OWN
         .chunks(3)
         .chain(Theme::KNOWN.chunks(3).filter(|_| known));
@@ -669,13 +586,12 @@ fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
         outline,
         egui::StrokeKind::Outside,
     );
-    painter.text(
-        egui::pos2(rect.left() + 2.0, rect.bottom() - 10.0),
-        Align2::LEFT_CENTER,
-        t.name(),
-        FontId::proportional(12.0),
-        if selected { p.text } else { p.text_dim },
-    );
+    let under = rect.with_min_y(rect.bottom() - 20.0);
+    let color = if selected { p.text } else { p.text_dim };
+    let name = under.shrink2(Vec2::new(2.0, 0.0));
+    if widgets::text_in(ui, name, t.name(), FontId::proportional(12.0), color) {
+        return resp.on_hover_text(t.name());
+    }
     resp
 }
 
@@ -759,8 +675,8 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
                 crate::focus::name(&r, tr("shortcuts-search"));
             });
             ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .max_height(420.0)
+            scrolled(ui)
+                .max_height(list_height(ui, 420.0))
                 .show(ui, |ui| {
                     for g in Group::ALL {
                         let rows: Vec<Action> = Action::ALL
@@ -793,7 +709,7 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
                                     egui::Layout::left_to_right(egui::Align::Center),
                                     |ui| {
                                         ui.set_min_width(220.0);
-                                        ui.add(egui::Label::new(tr(a.label_key())).truncate());
+                                        widgets::label(ui, tr(a.label_key()), 13.0, p.text);
                                     },
                                 );
                                 let mut remove = None;
@@ -865,7 +781,7 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
                     }
                 });
             ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 if ui.button(tr("button-close")).clicked() {
                     out = Outcome::Close;
                 }
@@ -907,7 +823,7 @@ pub fn welcome(ctx: &egui::Context, s: &mut Settings, logo: &egui::TextureHandle
                     .color(p.text_faint),
             );
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let start = egui::Button::new(
                     egui::RichText::new(tr("welcome-start")).color(Color32::BLACK),
                 )
@@ -964,14 +880,12 @@ pub fn update(ctx: &egui::Context, state: &State) -> Outcome {
                     ui.add_space(4.0);
                     ui.label(dim(have));
                     ui.add_space(8.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(320.0)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            for r in list {
-                                release_notes(ui, r);
-                            }
-                        });
+                    scrolled(ui).max_height(320.0).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for r in list {
+                            release_notes(ui, r);
+                        }
+                    });
                     main = Some((tr("update-open-page"), Outcome::Accept));
                 }
                 State::Failed(problem) => {
@@ -990,7 +904,7 @@ pub fn update(ctx: &egui::Context, state: &State) -> Outcome {
                 }
             }
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 if let Some((text, then)) = main {
                     let b = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
                     if ui.add(b.fill(widgets::palette(ui).main)).clicked() {
@@ -1042,7 +956,7 @@ pub fn unsaved(ctx: &egui::Context, project: &str) -> Outcome {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(tr("unsaved-body")).color(widgets::palette(ui).text_dim));
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let save = egui::Button::new(
                     egui::RichText::new(tr("unsaved-save")).color(Color32::BLACK),
                 )
@@ -1080,7 +994,7 @@ pub fn in_use(ctx: &egui::Context, path: &Path) -> Outcome {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(tr("in-use-body")).color(widgets::palette(ui).text_dim));
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let copy =
                     egui::Button::new(egui::RichText::new(tr("in-use-copy")).color(Color32::BLACK));
                 if ui.add(copy.fill(widgets::palette(ui).main)).clicked() {
@@ -1147,7 +1061,7 @@ pub fn sequences(ctx: &egui::Context, f: &mut SequencesForm) -> Outcome {
                     .labelled_by(label.id);
             });
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let text = trf("project-sequences-join", &n(all.len()));
                 let join = egui::Button::new(egui::RichText::new(text).color(Color32::BLACK));
                 if ui.add(join.fill(widgets::palette(ui).main)).clicked() {
@@ -1180,7 +1094,7 @@ pub fn delete_items(ctx: &egui::Context, d: &crate::project_panel::Deletion) -> 
             let body = trf("project-delete-body", &n(d.layers));
             ui.label(egui::RichText::new(body).color(widgets::palette(ui).text_dim));
             ui.add_space(16.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let text = egui::RichText::new(tr("project-delete-all")).color(Color32::BLACK);
                 if ui
                     .add(egui::Button::new(text).fill(widgets::palette(ui).main))
@@ -1216,8 +1130,8 @@ pub fn versions(ctx: &egui::Context, st: &mut VersionsState, left: &[Session]) -
                 }),
             );
             ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .max_height(420.0)
+            scrolled(ui)
+                .max_height(list_height(ui, 420.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if !left.is_empty() {
@@ -1258,7 +1172,7 @@ pub fn versions(ctx: &egui::Context, st: &mut VersionsState, left: &[Session]) -
                     }
                 });
             ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let close = match st.project {
                     Some(_) => "button-close",
                     None => "unsaved-found-later",
@@ -1379,7 +1293,7 @@ pub fn naming(
             );
             ui.add_space(8.0);
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            last_row(ui, |ui| {
                 let label = tr(if replaces {
                     "button-replace"
                 } else {
@@ -1405,19 +1319,47 @@ pub fn naming(
     out
 }
 
+/// For what is too long for a window: its bar is always there, or nothing would say that there
+/// is more. Beside what it scrolls, not over it.
+pub(crate) fn scrolled(ui: &mut Ui) -> egui::ScrollArea {
+    let s = &mut ui.spacing_mut().scroll;
+    s.floating_width = s.bar_width;
+    s.floating_allocated_width = s.bar_width + 4.0;
+    s.dormant_handle_opacity = s.active_handle_opacity;
+    egui::ScrollArea::vertical()
+}
+
 /// The fields of a window: they scroll if the program is too low for all of them.
 pub(crate) fn body(ui: &mut Ui, fields: impl FnOnce(&mut Ui)) {
     let room = ui.ctx().content_rect().height() - 160.0;
-    egui::ScrollArea::vertical()
+    scrolled(ui)
         .max_height(room.max(120.0))
         .auto_shrink([false, true])
         .show(ui, fields);
 }
 
+/// The height of a list between what is already in a window and the button under it: `most`,
+/// or less if the program is too low for that.
+fn list_height(ui: &Ui, most: f32) -> f32 {
+    let above = ui.min_rect().height();
+    // The button with the space over it, the window's margins, and a little around it.
+    let rest = 12.0 + ROW + 2.0 * ui.spacing().item_spacing.y + 2.0 * 16.0 + 2.0 * 12.0;
+    let room = ui.ctx().content_rect().height() - above - rest;
+    room.min(most).max(80.0)
+}
+
+/// The buttons at the bottom of a window, from the right. As high as they are: a row in all the
+/// height that is left would keep a window as high as it once was, also in less room.
+pub(crate) fn last_row(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
+    let size = Vec2::new(ui.available_width(), 26.0);
+    let row = egui::Layout::right_to_left(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, row, buttons);
+}
+
 /// OK and Cancel at the bottom of a window.
 pub(crate) fn buttons(ui: &mut Ui, valid: bool, out: &mut Outcome) {
     ui.add_space(16.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    last_row(ui, |ui| {
         let text = egui::RichText::new(tr("button-ok")).color(Color32::BLACK);
         let ok = egui::Button::new(text)
             .fill(widgets::palette(ui).main)
@@ -1528,7 +1470,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm, encoded: bool) -> Outcome {
                         .iter()
                         .find(|(_, w, h)| f64::from(*w) == f.width && f64::from(*h) == f.height)
                         .map_or(tr("size-custom"), |(k, _, _)| tr(k));
-                    egui::ComboBox::from_id_salt("comp_size_presets")
+                    let sizes = egui::ComboBox::from_id_salt("comp_size_presets")
                         .selected_text(current)
                         .show_ui(ui, |ui| {
                             for (k, w, h) in SIZES {
@@ -1545,6 +1487,7 @@ pub fn comp(ctx: &egui::Context, f: &mut CompForm, encoded: bool) -> Outcome {
                                 }
                             }
                         });
+                    crate::focus::name(&sizes.response, tr("comp-size"));
                 });
                 section(ui, tr("footage-pixels"));
                 crate::footage::pixels(ui, "comp_pixels", &mut f.pixels);

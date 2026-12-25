@@ -4,6 +4,7 @@
 
 use mish_media::frame::{ColorDesc, Family, packed};
 use mish_media::proto::*;
+use mish_media::sandbox::Hold;
 
 pub fn info() -> MediaInfo {
     MediaInfo {
@@ -51,6 +52,7 @@ pub fn responses() -> Vec<Response> {
             protocol: PROTOCOL,
             pid: 1,
             ffmpeg: "9.1".into(),
+            hold: Hold::Partly("an old kernel".into()),
         },
         Response::Done,
         Response::Opened {

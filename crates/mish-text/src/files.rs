@@ -3,6 +3,7 @@
 
 use crate::fonts::{SHIPPED, fonts};
 use crate::{DEFAULT_FONT, Style, layout};
+use fontique::Blob;
 use parley::FontData;
 use skrifa::MetadataProvider;
 
@@ -12,6 +13,10 @@ use skrifa::MetadataProvider;
 pub struct FontFile(FontData);
 
 impl FontFile {
+    pub(crate) fn new(bytes: Blob<u8>, index: u32) -> FontFile {
+        FontFile(FontData::new(bytes, index))
+    }
+
     /// Which of the fonts in the file it is.
     pub fn index(&self) -> u32 {
         self.0.index

@@ -559,7 +559,9 @@ fn ten_scenes_open_and_have_something_to_draw() {
             let t = comp.settings.frame_rate.frame_to_time(frame);
             let plan = mish_render::plan(&p, id, t, &Default::default());
             let ops = plan.expect("plan").ops.len();
-            assert!(ops >= 3, "{name}, frame {frame}: {ops} layers");
+            // What is out of sight is not drawn: some layers come in from the side at first.
+            let least = if frame == last / 2 { 3 } else { 2 };
+            assert!(ops >= least, "{name}, frame {frame}: {ops} layers");
         }
     }
     let files = std::fs::read_dir(folder()).expect("folder").flatten();

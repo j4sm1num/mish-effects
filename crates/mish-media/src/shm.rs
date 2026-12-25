@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shared memory between the main process and the helper (ADR 001).
 //!
-//! One side creates a region and passes its name over the control pipe; the other side
-//! opens it by name. Access is strictly turn-based: a side touches the region only between
-//! receiving a message and sending its answer, so the two processes never access it at the
-//! same time. The control pipe's system calls order the memory accesses.
+//! One side creates a region and hands it over with a message (`wire`); the other side maps
+//! it. On Windows it is found by its name. Access is strictly turn-based: a side touches the
+//! region only between receiving a message and sending its answer, so the two processes never
+//! access it at the same time. The control pipe's system calls order the memory accesses.
 //!
-//! Unix uses POSIX `shm_open`; the creator unlinks the name once the peer has opened it, so
-//! nothing is left behind after a crash. Windows uses a temporary file that the system keeps
+//! Unix uses POSIX `shm_open`; the name goes as soon as the region is there, so nothing is
+//! left behind after a crash. Windows uses a temporary file that the system keeps
 //! in memory (`FILE_ATTRIBUTE_TEMPORARY`) and deletes when the last handle closes.
 
 use memmap2::MmapMut;
@@ -24,9 +24,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 pub struct SharedMem {
     name: String,
     map: MmapMut,
-    _file: File,
-    #[cfg(unix)]
-    linked: bool,
+    file: File,
 }
 
 impl SharedMem {
@@ -42,20 +40,22 @@ impl SharedMem {
         let file = imp::create(&name)?;
         file.set_len(len)?;
         let map = map(&file, len)?;
-        Ok(SharedMem {
-            name,
-            map,
-            _file: file,
-            #[cfg(unix)]
-            linked: true,
-        })
+        Ok(SharedMem { name, map, file })
     }
 
     /// Open a region another process created.
+    #[cfg(windows)]
     pub fn open(name: &str, len: u64) -> io::Result<SharedMem> {
         check_len(len)?;
         imp::check_name(name)?;
-        let file = imp::open(name)?;
+        let mut mem = SharedMem::from_file(imp::open(name)?, len)?;
+        mem.name = name.to_owned();
+        Ok(mem)
+    }
+
+    /// A region that came as an open file.
+    pub fn from_file(file: File, len: u64) -> io::Result<SharedMem> {
+        check_len(len)?;
         if file.metadata()?.len() < len {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -64,16 +64,18 @@ impl SharedMem {
         }
         let map = map(&file, len)?;
         Ok(SharedMem {
-            name: name.to_owned(),
+            name: String::new(),
             map,
-            _file: file,
-            #[cfg(unix)]
-            linked: false,
+            file,
         })
     }
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn file(&self) -> &File {
+        &self.file
     }
 
     pub fn len(&self) -> u64 {
@@ -84,27 +86,12 @@ impl SharedMem {
         self.map.is_empty()
     }
 
-    /// Remove the name once the peer has the region open. The memory stays valid.
-    pub fn unlink(&mut self) {
-        #[cfg(unix)]
-        if self.linked {
-            imp::unlink(&self.name);
-            self.linked = false;
-        }
-    }
-
     pub fn bytes(&self) -> &[u8] {
         &self.map
     }
 
     pub fn bytes_mut(&mut self) -> &mut [u8] {
         &mut self.map
-    }
-}
-
-impl Drop for SharedMem {
-    fn drop(&mut self) {
-        self.unlink();
     }
 }
 
@@ -140,23 +127,9 @@ mod imp {
         format!("/mish-{pid}-{n}-{:06x}", salt & 0xFF_FFFF)
     }
 
-    pub fn check_name(name: &str) -> io::Result<()> {
-        let ok = name.len() <= 31
-            && name.starts_with("/mish-")
-            && name[1..]
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        if ok {
-            Ok(())
-        } else {
-            Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "bad shared memory name",
-            ))
-        }
-    }
-
-    fn shm_open(name: &str, flags: libc::c_int) -> io::Result<File> {
+    /// A new region. Its name is gone when this returns.
+    pub fn create(name: &str) -> io::Result<File> {
+        let flags = libc::O_CREAT | libc::O_EXCL | libc::O_RDWR;
         let c = CString::new(name).map_err(|_| io::Error::other("NUL in name"))?;
         #[cfg(target_os = "macos")]
         // SAFETY: `c` is NUL-terminated and outlives the call; the mode is passed as the
@@ -170,28 +143,14 @@ mod imp {
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: `c` is NUL-terminated and outlives the call. The open region stays valid.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::shm_unlink(c.as_ptr());
+        }
         // SAFETY: `fd` was just returned by shm_open and is owned by nobody else.
         #[allow(unsafe_code)]
         Ok(unsafe { File::from_raw_fd(fd) })
-    }
-
-    pub fn create(name: &str) -> io::Result<File> {
-        shm_open(name, libc::O_CREAT | libc::O_EXCL | libc::O_RDWR)
-    }
-
-    pub fn open(name: &str) -> io::Result<File> {
-        shm_open(name, libc::O_RDWR)
-    }
-
-    pub fn unlink(name: &str) {
-        if let Ok(c) = CString::new(name) {
-            // SAFETY: `c` is NUL-terminated and outlives the call. A failure (already
-            // unlinked) is harmless.
-            #[allow(unsafe_code)]
-            unsafe {
-                libc::shm_unlink(c.as_ptr());
-            }
-        }
     }
 }
 
@@ -246,24 +205,51 @@ mod imp {
 mod tests {
     use super::*;
 
+    /// The region as the other process gets it.
+    fn other_side(a: &SharedMem, len: u64) -> io::Result<SharedMem> {
+        #[cfg(unix)]
+        return SharedMem::from_file(a.file().try_clone()?, len);
+        #[cfg(windows)]
+        SharedMem::open(a.name(), len)
+    }
+
     #[test]
     fn two_handles_see_the_same_bytes() {
         let mut a = SharedMem::create(1 << 20).unwrap();
-        let mut b = SharedMem::open(a.name(), 1 << 20).unwrap();
-        a.unlink();
+        let mut b = other_side(&a, 1 << 20).unwrap();
         a.bytes_mut()[12345] = 77;
         assert_eq!(b.bytes()[12345], 77);
         b.bytes_mut()[0] = 9;
         assert_eq!(a.bytes()[0], 9);
     }
 
+    #[cfg(windows)]
     #[test]
-    fn rejects_foreign_names_and_sizes() {
+    fn rejects_foreign_names() {
         assert!(SharedMem::open("/etc/passwd", 16).is_err());
+        assert!(SharedMem::open("C:\\Windows\\win.ini", 16).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn leaves_no_name_behind() {
+        let a = SharedMem::create(4096).unwrap();
+        let name = std::ffi::CString::new(a.name()).unwrap();
+        // SAFETY: `name` is NUL-terminated and outlives the call, which finds nothing.
+        #[allow(unsafe_code)]
+        let gone = unsafe { libc::shm_unlink(name.as_ptr()) };
+        assert_eq!(gone, -1);
+        assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn rejects_wrong_sizes() {
         assert!(SharedMem::create(0).is_err());
         assert!(SharedMem::create(MAX_LEN + 1).is_err());
         let a = SharedMem::create(4096).unwrap();
         // Page rounding may make the object a little larger, never 1 MiB.
-        assert!(SharedMem::open(a.name(), 1 << 20).is_err());
+        assert!(other_side(&a, 1 << 20).is_err());
+        assert!(other_side(&a, 0).is_err());
+        assert!(other_side(&a, 4096).is_ok());
     }
 }

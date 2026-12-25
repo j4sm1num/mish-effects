@@ -6,6 +6,7 @@
 //! and round. Without an output device the system clock stands in, and the status bar says
 //! the sound is off.
 
+use crate::why::why;
 use mish_audio::{Device, FootageAudio, Mixer, NoPcm, Pcm, Player, Program};
 use mish_core::{Id, Project, Time};
 use std::sync::Arc;
@@ -88,9 +89,9 @@ impl Playback {
     }
 
     fn with_sound(project: &Project, comp: Id, from: Time, o: Options) -> Result<Clock, String> {
-        let device = Device::default_output().map_err(|e| e.to_string())?;
+        let device = Device::default_output().map_err(|e| why(&e))?;
         let host = mish_render::plan::host();
-        let mixer = Mixer::new(device.rate()).map_err(|e| e.to_string())?;
+        let mixer = Mixer::new(device.rate()).map_err(|e| why(&e))?;
         // Footage sound comes from its own media helper, which starts and is read on the
         // mixing thread.
         let pcm: Arc<dyn Pcm + Send + Sync> = match mish_media::client::MediaClient::new() {
@@ -104,7 +105,7 @@ impl Playback {
             turn: turn(&mixer, o.range, o.repeat),
         };
         let player = Player::start(&device, program, mixer.sample_at(from), pcm, host)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| why(&e))?;
         Ok(Clock::Sound {
             player: Box::new(player),
             mixer,
@@ -186,7 +187,7 @@ impl Playback {
             let quiet = Options { sound: false, ..o };
             Playback {
                 sound: true,
-                silent_because: Some(mish_audio::player::PlayError::NoDevice.to_string()),
+                silent_because: Some(why(&mish_audio::player::PlayError::NoDevice)),
                 ..Playback::start(&project, self.comp, t, quiet)
             }
         } else {

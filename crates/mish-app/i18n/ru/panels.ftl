@@ -2,6 +2,7 @@
 # Панели, кроме таймлайна и просмотра.
 
 panel-hide = Скрыть панель
+panel-divider = Граница панелей
 panel-project = Проект
 panel-composition = Композиция
 panel-timeline = Таймлайн
@@ -121,6 +122,9 @@ text-left-out = { $n ->
        *[many] { $n } строк не помещается в рамку
     }
 prop-fill = Заливка
+prop-stroke-color = Цвет обводки
+text-stroke-above = Обводка поверх заливки
+values-mixed = Разные
 prop-justify = Выключка
 prop-solid = Сплошной
 prop-color = Цвет

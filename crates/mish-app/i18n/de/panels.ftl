@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Bedienfeld ausblenden
+panel-divider = Trennlinie zwischen Bedienfeldern
 panel-project = Projekt
 panel-composition = Komposition
 panel-timeline = Zeitleiste
@@ -119,10 +120,14 @@ text-left-out = { $n ->
        *[other] { $n } Zeilen passen
     } nicht in den Rahmen
 prop-fill = Füllung
+prop-stroke-color = Konturfarbe
+text-stroke-above = Kontur über der Füllung
+values-mixed = Verschieden
 prop-justify = Ausrichtung
 prop-solid = Farbfläche
 prop-color = Farbe
 prop-masks = Masken
+prop-effects = Effekte
 prop-contents = Inhalt
 prop-path = Pfad
 prop-path-vertices = { $n ->

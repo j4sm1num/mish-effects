@@ -28,6 +28,7 @@ mod paths;
 mod pen;
 pub mod soft;
 mod text;
+mod writing;
 
 pub use figure::{empty_layer, full_mask};
 pub use paths::delete_vertices;
@@ -100,6 +101,8 @@ pub struct Drawing {
     /// The figure drawn last. It is selected, but the next one does not go into it.
     fresh: Option<(Id, Item)>,
     grab: Option<Grab>,
+    /// The text that is written in the viewer.
+    writing: Option<writing::Writing>,
 }
 
 /// What a drag does.
@@ -119,6 +122,13 @@ impl Drawing {
         self.tool
     }
 
+    /// The keyboard writes in the viewer.
+    pub fn is_writing(&self, ctx: &egui::Context) -> bool {
+        self.writing
+            .as_ref()
+            .is_some_and(|w| writing::has_keys(ctx, w))
+    }
+
     /// Something is being dragged.
     pub fn is_busy(&self) -> bool {
         self.grab.is_some()
@@ -129,6 +139,7 @@ impl Drawing {
         self.tool = tool;
         self.pen = None;
         self.grab = None;
+        self.writing = None;
     }
 }
 
@@ -246,7 +257,7 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
                 Grab::Tangent(g) => paths::pull(h, g, q),
                 Grab::Frame(f) => frame::drag(h, f, q, m),
                 Grab::Feather(f) => soft::pull(h, f, q),
-                Grab::Text(d) => text::draw(ui, h, d, q, m),
+                Grab::Text(d) => text::draw(h, d, q, m),
                 Grab::TextBox(p) => text::pull(h, p, q),
             }
         }
@@ -261,6 +272,7 @@ pub fn input(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) -> bool {
 pub fn show(ui: &mut Ui, area: &Response, h: &mut Handles<'_>) {
     frame::show(ui, h);
     text::show(ui, h);
+    writing::show(ui, h);
     paths::show(ui, h);
     if h.drawing.tool == Tool::Pen {
         pen::preview(ui, area, h);

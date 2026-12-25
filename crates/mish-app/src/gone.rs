@@ -60,18 +60,22 @@ fn paths(p: &Project) -> impl Iterator<Item = &String> {
     footage(p).flat_map(|f| std::iter::once(&f.path).chain(&f.proxy))
 }
 
-/// The fonts a layer is set in, one for each keyframe if they change.
+/// The fonts a layer is set in, one for each keyframe if they change, and those of its parts.
 pub fn fonts_of(l: &Layer) -> Vec<&String> {
-    let prop = match &l.kind {
-        LayerKind::Text { .. } => l.props.get(&path(&[props::TEXT, props::FONT])),
-        _ => None,
-    };
-    let Some(prop) = prop else {
+    let LayerKind::Text { letters, .. } = &l.kind else {
         return Vec::new();
     };
-    let keys = prop.keys.iter().map(|k| &k.value);
-    let own = std::iter::once(&prop.value).filter(|_| prop.keys.is_empty());
-    keys.chain(own)
+    let prop = l.props.get(&path(&[props::TEXT, props::FONT]));
+    let whole = prop.into_iter().flat_map(|prop| {
+        let own = std::iter::once(&prop.value).filter(|_| prop.keys.is_empty());
+        prop.keys.iter().map(|k| &k.value).chain(own)
+    });
+    let parts = letters
+        .spans()
+        .iter()
+        .filter_map(|s| s.own.get(props::FONT));
+    whole
+        .chain(parts)
         .filter_map(|v| match v {
             Value::Text(font) => Some(font),
             _ => None,

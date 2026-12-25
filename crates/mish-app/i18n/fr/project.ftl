@@ -32,7 +32,10 @@ comp-width = Largeur
 comp-height = Hauteur
 comp-rate = Cadence
 comp-duration = Durée
-comp-frames = { $n } images
+comp-frames = { $n ->
+        [one] { $n } image
+       *[other] { $n } images
+    }
 comp-background = Arrière-plan
 comp-start = Première image
 comp-start-hint = heures:minutes:secondes:images
@@ -66,6 +69,7 @@ project-open-comp = Ouvrir
 project-add-to-comp = Ajouter à la composition
 project-comp-from-footage = Nouvelle composition à partir du métrage
 project-rename = Renommer
+project-add = Ajouter au projet
 project-search = Rechercher
 project-search-clear = Effacer la recherche
 project-nothing-found = Aucun résultat

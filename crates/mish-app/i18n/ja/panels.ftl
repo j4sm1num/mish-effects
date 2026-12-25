@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = パネルを隠す
+panel-divider = パネルの境界
 panel-project = プロジェクト
 panel-composition = コンポジション
 panel-timeline = タイムライン
@@ -116,10 +117,14 @@ text-in-box = ボックスに入れる
 text-in-box-tip = 行はボックスの端で折り返します。テキストツールでハンドルを動かすとサイズが変わります。
 text-left-out = { $n } 行がボックスに収まりません
 prop-fill = 塗り
+prop-stroke-color = 線のカラー
+text-stroke-above = 線を塗りの上に描く
+values-mixed = 複数
 prop-justify = 行揃え
 prop-solid = 平面
 prop-color = カラー
 prop-masks = マスク
+prop-effects = エフェクト
 prop-contents = コンテンツ
 prop-path = パス
 prop-path-vertices = { $n } 個の頂点

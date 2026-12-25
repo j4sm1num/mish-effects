@@ -8,7 +8,7 @@
 //! effect on the next frame.
 //!
 //! A new message is written in English and Russian. The other languages show it in English
-//! until somebody translates it; `cargo test -p mish-app what_is_not_translated -- --ignored
+//! until somebody translates it; `cargo test -p mish-app every_language_is_complete -- --ignored
 //! --nocapture` lists what is missing. They were not yet read by people who speak them.
 //!
 //! Messages without variables are formatted once, when their language is first used, and
@@ -16,7 +16,7 @@
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -101,7 +101,10 @@ impl Lang {
         static OFFERED: OnceLock<Vec<Lang>> = OnceLock::new();
         OFFERED.get_or_init(|| {
             let all = Lang::ALL.into_iter();
-            all.filter(|l| mish_text::can_write(l.native_name()))
+            let own = |l: &Lang| {
+                crate::theme::has_system_fonts() || crate::theme::fonts_of(*l).is_empty()
+            };
+            all.filter(|l| own(l) && mish_text::can_write(l.native_name()))
                 .collect()
         })
     }
@@ -198,7 +201,19 @@ impl Catalog {
     }
 }
 
-static CURRENT: AtomicU8 = AtomicU8::new(0);
+/// The number of the current language. Tests run side by side, so there each has its own.
+fn current<T>(f: impl FnOnce(&AtomicU8) -> T) -> T {
+    #[cfg(not(test))]
+    {
+        static CURRENT: AtomicU8 = AtomicU8::new(0);
+        f(&CURRENT)
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static CURRENT: AtomicU8 = const { AtomicU8::new(0) });
+        CURRENT.with(f)
+    }
+}
 
 /// The messages of a language, read when it is first used.
 fn catalog(lang: Lang) -> &'static Catalog {
@@ -243,14 +258,30 @@ fn as_read(text: &str) -> Option<String> {
     turned.as_ref()?.get(text).cloned()
 }
 
+/// As much of a message that is read from right to left as `fits`, from its beginning, with "…"
+/// where it breaks off, which is at the left. egui would cut the right end: the message is
+/// given to it turned around, and there it begins. None for other texts, and if all of it fits.
+pub fn cut_short(text: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
+    let read = as_read(text)?;
+    if fits(text) {
+        return None;
+    }
+    let ends: Vec<usize> = read.char_indices().map(|(at, _)| at).collect();
+    let part = |n: usize| rtl::visual(&format!("{}…", read[..ends[n]].trim_end()), usize::MAX);
+    // The first number of letters that is too many; none at all always fits.
+    let over = (1..ends.len()).collect::<Vec<_>>();
+    let over = over.partition_point(|n| fits(&part(*n)));
+    Some(part(over))
+}
+
 /// The language the interface is shown in.
 pub fn lang() -> Lang {
-    let i = usize::from(CURRENT.load(Ordering::Relaxed));
+    let i = usize::from(current(|c| c.load(Ordering::Relaxed)));
     Lang::ALL.get(i).copied().unwrap_or(Lang::En)
 }
 
 pub fn set_lang(lang: Lang) {
-    CURRENT.store(lang.index() as u8, Ordering::Relaxed);
+    current(|c| c.store(lang.index() as u8, Ordering::Relaxed));
 }
 
 /// The text of a message without variables, in the current language.
@@ -267,7 +298,20 @@ pub fn tr_in(lang: Lang, key: &str) -> &'static str {
             return s;
         }
     }
-    Box::leak(key.to_owned().into_boxed_str())
+    keep(key)
+}
+
+/// The key of a message that is not there, or a name that is no key, for as long as the
+/// program runs. Each is kept once, for it is asked for with every frame.
+fn keep(text: &str) -> &'static str {
+    static KEPT: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(same) = kept.get(text) {
+        return same;
+    }
+    let new: &'static str = Box::leak(text.to_owned().into_boxed_str());
+    kept.insert(new);
+    new
 }
 
 /// A message with variables, in the current language.
@@ -322,7 +366,6 @@ pub fn command_error(e: &mish_core::CmdError) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
     fn ids(lang: Lang) -> BTreeSet<String> {
@@ -384,6 +427,7 @@ pub(crate) mod tests {
         "mask",
         "matte",
         "comp",
+        "curve",
         "dialog",
         "drop",
         "project",
@@ -417,6 +461,7 @@ pub(crate) mod tests {
         "shortcuts",
         "status",
         "switch",
+        "table",
         "text",
         "theme",
         "timeline",
@@ -424,6 +469,7 @@ pub(crate) mod tests {
         "tool",
         "viewer",
         "welcome",
+        "why",
     ];
 
     /// String literals of Rust source with the byte offset of each opening quote. Skips
@@ -585,17 +631,21 @@ pub(crate) mod tests {
         }
     }
 
+    /// New messages are written in English and Russian, and the other languages show them in
+    /// English until they are translated, so this may fail between two releases.
     #[test]
-    #[ignore = "a list for translators"]
-    fn what_is_not_translated() {
+    #[ignore = "run it before a release and after a round of translations"]
+    fn every_language_is_complete() {
+        let mut missing = Vec::new();
         for lang in Lang::ALL {
             for (area, _) in Lang::En.sources() {
                 let own = ids_of(lang, area);
                 for id in ids_of(Lang::En, area).difference(&own) {
-                    println!("{}/{area}.ftl: {id}", lang.key());
+                    missing.push(format!("{}/{area}.ftl: {id}", lang.key()));
                 }
             }
         }
+        assert!(missing.is_empty(), "not translated: {missing:#?}");
     }
 
     #[test]
@@ -638,7 +688,7 @@ pub(crate) mod tests {
         for lang in Lang::offered() {
             let ctx = egui::Context::default();
             crate::theme::add_system_fonts(&ctx);
-            crate::theme::install_fonts(&ctx, *lang);
+            crate::theme::install_fonts(&ctx, *lang, &Default::default());
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 for (key, text) in &catalog(*lang).plain {
                     for width in [f32::INFINITY, 160.0] {
@@ -769,7 +819,9 @@ pub(crate) mod tests {
     fn languages_switch_and_fall_back() {
         assert_eq!(tr_in(Lang::En, "menu-file"), "File");
         assert_eq!(tr_in(Lang::Ru, "menu-file"), "Файл");
-        assert_eq!(tr_in(Lang::Ru, "no-such-key"), "no-such-key");
+        let missing = tr_in(Lang::Ru, "no-such-key");
+        assert_eq!(missing, "no-such-key");
+        assert!(std::ptr::eq(missing, tr_in(Lang::En, "no-such-key")));
         assert_eq!(Lang::for_locale("ru-RU"), Lang::Ru);
         assert_eq!(Lang::for_locale("ru_UA.UTF-8"), Lang::Ru);
         assert_eq!(Lang::for_locale("en-GB"), Lang::En);
@@ -794,6 +846,37 @@ pub(crate) mod tests {
         assert_eq!(n(Lang::De, 0), "0 Ebenen");
         assert_eq!(n(Lang::Ja, 1), "1 レイヤー");
         assert_eq!(n(Lang::Ar, 2), "طبقتان");
+    }
+
+    /// What is left of a message that is too long is its beginning, whichever way it is read.
+    #[test]
+    fn a_message_from_right_to_left_keeps_its_beginning() {
+        let cut = |text: &str, most: usize| {
+            let seen = as_seen("menu-test", text.to_owned());
+            cut_short(&seen, |t| t.chars().count() <= most)
+        };
+        let line = |text: &str| rtl::visual(text, usize::MAX);
+        // "Anchor point": the first word stays, the dots are at the left.
+        assert_eq!(cut("نقطة الارتكاز", 40), None);
+        let short = cut("نقطة الارتكاز", 6).expect("it is cut");
+        assert_eq!(short, line("نقطة…"));
+        assert!(short.starts_with('…') && short.ends_with("نقطة"), "{short}");
+        // Within a word, too.
+        assert_eq!(
+            cut("نقطة الارتكاز", 9).as_deref(),
+            Some(line("نقطة الا…").as_str())
+        );
+        // With Latin letters and numbers inside, which keep their own direction.
+        let mixed = "فتح MISH Effects الآن";
+        assert_eq!(cut(mixed, 10).as_deref(), Some(line("فتح MISH…").as_str()));
+        assert_eq!(
+            cut("الإطار 125 من 300", 12).as_deref(),
+            Some(line("الإطار 125…").as_str())
+        );
+        // Without room there are only the dots.
+        assert_eq!(cut("نقطة", 1).as_deref(), Some("…"));
+        // Not its business.
+        assert_eq!(cut("Anchor Point", 3), None);
     }
 
     /// A message inside another one is turned around once, together with it.

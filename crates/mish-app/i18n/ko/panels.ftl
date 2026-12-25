@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = 패널 숨기기
+panel-divider = 패널 구분선
 panel-project = 프로젝트
 panel-composition = 컴포지션
 panel-timeline = 타임라인
@@ -116,10 +117,14 @@ text-in-box = 상자에 넣기
 text-in-box-tip = 줄이 상자의 양옆에서 바뀝니다. 텍스트 도구로 핸들을 끌면 크기가 바뀝니다.
 text-left-out = { $n }줄이 상자에 들어가지 않습니다
 prop-fill = 칠
+prop-stroke-color = 선 색상
+text-stroke-above = 칠 위에 선 표시
+values-mixed = 여러 값
 prop-justify = 맞춤
 prop-solid = 단색
 prop-color = 색상
 prop-masks = 마스크
+prop-effects = 효과
 prop-contents = 내용
 prop-path = 패스
 prop-path-vertices = 꼭짓점 { $n }개

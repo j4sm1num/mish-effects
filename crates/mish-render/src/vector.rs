@@ -6,17 +6,18 @@
 //! on the pixels of the frame, so their edges are exact at any size and angle. With motion
 //! blur one drawing is looked up by every sample; it is as fine as the layer is large.
 
-use crate::plan::Key;
+use crate::plan::{Key, text_style, text_value};
 use mish_anim::eval::value_at;
-use mish_core::drawing::{Mask, MaskMode, PaintKind, Shape, ShapeKind};
+use mish_core::drawing::{LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind};
 use mish_core::layer::props;
 use mish_core::value::{BezierPath, Gradient, Value};
-use mish_core::{Id, Layer, Property, Time};
+use mish_core::{Id, Layer, LayerKind, Property, Time};
 use mish_vector::geometry::{self, Line, Polygon};
 use mish_vector::kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
 use mish_vector::ops::{Repeater, Shake, Trim, Wander, Wiggle, ZigZag};
 use mish_vector::scene::{self, GroupTransform, Node, Operation, Paint};
 use mish_vector::{End, Taper, Wave};
+use std::sync::Arc;
 
 /// The widest soft edge drawn at full resolution, in pixels. What is softer has no detail
 /// that would need it, and is drawn on a coarser grid.
@@ -441,11 +442,13 @@ impl Place {
     }
 }
 
-/// The shapes of a layer drawn into one picture.
+/// The shapes of a layer, or its text, drawn into one picture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShapePlan {
     pub key: u64,
     pub grid: Grid,
+    /// They are letters: what they look like depends on the fonts there are.
+    pub text: bool,
     /// The lowest first.
     pub items: Vec<Filled>,
 }
@@ -454,7 +457,7 @@ pub struct ShapePlan {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Filled {
     /// In the space of the layer.
-    pub outline: BezPath,
+    pub outline: Arc<BezPath>,
     pub even_odd: bool,
     pub fill: Fill,
     pub opacity: f64,
@@ -475,6 +478,147 @@ pub enum Fill {
     },
 }
 
+/// A colour of the project, premultiplied and in working space.
+fn working([r, g, b, a]: [f64; 4], linear: bool) -> [f64; 4] {
+    let a = a.clamp(0.0, 1.0);
+    let of = |v: f64| if linear { mish_color::srgb_to_linear(v) } else { v } * a;
+    [of(r), of(g), of(b), a]
+}
+
+/// From render pixels onto a picture, for each sample; `first` is the pixel of the frame that
+/// the picture begins at, if it is on them.
+fn maps_onto(grid: &Grid, first: Option<[f64; 2]>, place: &Place) -> Vec<Affine> {
+    match first {
+        // Exactly pixel on pixel.
+        Some([x, y]) => vec![Affine::translate((-x, -y))],
+        None => {
+            let each = place.to_render.iter();
+            each.map(|m| grid.to_px * m.inverse()).collect()
+        }
+    }
+}
+
+/// A value of the letters of a text: those with none of their own have the one of the layer
+/// and are the first, then come the parts that have some, in the order of `text_style`.
+fn values_of(layer: &Layer, name: &str, tau: Time) -> Vec<Option<Value>> {
+    let whole = text_value(layer, name, tau);
+    let LayerKind::Text { letters, .. } = &layer.kind else {
+        return vec![whole];
+    };
+    let own = letters.spans().iter().map(|s| s.own.get(name));
+    let own = own
+        .map(|v| v.or(whole.as_ref()).cloned())
+        .collect::<Vec<_>>();
+    std::iter::once(whole).chain(own).collect()
+}
+
+/// The lines along the letters of a text, where there are any.
+fn text_lines(layer: &Layer, tau: Time) -> Vec<Option<Line>> {
+    let join = match text_value(layer, props::STROKE_JOIN, tau) {
+        Some(Value::Enum(1)) => LineJoin::Round,
+        Some(Value::Enum(2)) => LineJoin::Bevel,
+        _ => LineJoin::Miter,
+    };
+    let widths = values_of(layer, props::STROKE_WIDTH, tau).into_iter();
+    let line = |v| match v {
+        Some(Value::Scalar(width)) if width > 0.0 => Some(Line {
+            width,
+            join,
+            ..Line::default()
+        }),
+        _ => None,
+    };
+    widths.map(line).collect()
+}
+
+/// The box around all that a text draws, in the space of its layer.
+pub fn text_bounds(layer: &Layer, text: &str, tau: Time) -> Option<Rect> {
+    let lines = text_lines(layer, tau);
+    let all = mish_text::outlines(text, &text_style(layer, tau), &lines, 1.0);
+    let boxes = all
+        .iter()
+        .flat_map(|o| [&o.letters, &o.line])
+        .flatten()
+        .map(|o| o.bounds);
+    boxes.reduce(|a, b| a.union(b))
+}
+
+/// Plan the letters of a text and the line along them, like shapes. None if there is nothing
+/// to see. No letter covers the line of another: all lines are below all letters, or above.
+pub(crate) fn plan_text(
+    layer: &Layer,
+    text: &str,
+    tau: Time,
+    place: &Place,
+    linear: bool,
+) -> Option<(ShapePlan, Vec<Affine>)> {
+    let colors = |name: &str| {
+        let each = values_of(layer, name, tau).into_iter().map(|v| match v {
+            Some(Value::Color(c)) => working(c, linear),
+            _ => [0.0; 4],
+        });
+        each.collect::<Vec<_>>()
+    };
+    let (fill, stroke) = (colors(props::FILL_COLOR), colors(props::STROKE_COLOR));
+    let mut lines = text_lines(layer, tau);
+    for (line, c) in lines.iter_mut().zip(&stroke) {
+        // One that cannot be seen is not worked out.
+        if c[3] <= 0.0 {
+            *line = None;
+        }
+    }
+    let [sx, sy] = place.scale();
+    let style = text_style(layer, tau);
+    let all = mish_text::outlines(text, &style, &lines, sx.max(sy));
+    let drawn = all.iter().zip(&stroke);
+    let mut parts: Vec<_> = drawn.map(|(o, c)| (o.line.as_ref(), *c)).collect();
+    let letters = all.iter().zip(&fill).map(|(o, c)| (o.letters.as_ref(), *c));
+    if text_value(layer, props::STROKE_ORDER, tau) == Some(Value::Enum(1)) {
+        parts.splice(0..0, letters);
+    } else {
+        parts.extend(letters);
+    }
+    let seen = |(o, c): (Option<_>, [f64; 4])| Some((o.filter(|_| c[3] > 0.0)?, c));
+    let parts: Vec<(&mish_text::Outline, _)> = parts.into_iter().filter_map(seen).collect();
+    let boxes = parts.iter().map(|(o, _)| o.bounds);
+    let bounds = boxes.reduce(|a, b| a.union(b))?;
+    // Room for the edge of the outermost pixels.
+    let (grid, first) = place.grid(bounds.inflate(1.0 / sx, 1.0 / sy))?;
+    let mut k = Key::new();
+    k.str("text");
+    grid.key(&mut k);
+    k.str(text);
+    let (font, numbers) = style.key();
+    k.str(&font);
+    k.f64s(&numbers);
+    for (i, l) in lines.iter().enumerate() {
+        if let Some(l) = l {
+            k.u64(i as u64);
+            // How smooth its curves are goes by the scale.
+            k.f64s(&[l.width, sx.max(sy)]);
+            k.u64(l.join as u64);
+        }
+    }
+    let items = parts.into_iter().map(|(o, c)| {
+        k.f64s(&c);
+        Filled {
+            outline: o.path.clone(),
+            even_odd: false,
+            fill: Fill::Color(c),
+            opacity: 1.0,
+        }
+    });
+    let items: Vec<Filled> = items.collect();
+    let maps = maps_onto(&grid, first, place);
+    let plan = ShapePlan {
+        key: k.finish(),
+        grid,
+        text: true,
+        items,
+    };
+    Some((plan, maps))
+}
+
 /// Plan the shapes of a layer; also gives the map from render pixels onto their picture for
 /// each sample. None if there is nothing to see.
 pub(crate) fn plan_shapes(
@@ -493,17 +637,6 @@ pub(crate) fn plan_shapes(
         .reduce(|a, b| a.union(b))?;
     // Room for the edge of the outermost pixels.
     let (grid, first) = place.grid(bounds.inflate(1.0 / sx, 1.0 / sy))?;
-    let color = |c: [f64; 4]| {
-        let a = c[3].clamp(0.0, 1.0);
-        let rgb = [c[0], c[1], c[2]].map(|v| {
-            if linear {
-                mish_color::srgb_to_linear(v)
-            } else {
-                v
-            }
-        });
-        [rgb[0] * a, rgb[1] * a, rgb[2] * a, a]
-    };
     let mut items = Vec::new();
     for d in drawn {
         let gradient = |stops: Gradient, radial: bool, a: [f64; 2], b: [f64; 2]| {
@@ -523,7 +656,7 @@ pub(crate) fn plan_shapes(
             })
         };
         let fill = match d.paint {
-            Paint::Color(c) => Some(Fill::Color(color(c))),
+            Paint::Color(c) => Some(Fill::Color(working(c, linear))),
             Paint::Linear {
                 gradient: g,
                 from,
@@ -537,7 +670,7 @@ pub(crate) fn plan_shapes(
         };
         if let Some(fill) = fill {
             items.push(Filled {
-                outline: d.outline,
+                outline: Arc::new(d.outline),
                 even_odd: d.rule == mish_core::drawing::FillRule::EvenOdd,
                 fill,
                 opacity: d.opacity,
@@ -568,17 +701,14 @@ pub(crate) fn plan_shapes(
             }
         }
     }
-    let maps = match first {
-        // Exactly pixel on pixel.
-        Some([x, y]) => vec![Affine::translate((-x, -y))],
-        None => place
-            .to_render
-            .iter()
-            .map(|m| grid.to_px * m.inverse())
-            .collect(),
+    let maps = maps_onto(&grid, first, place);
+    let plan = ShapePlan {
+        key: k.finish(),
+        grid,
+        text: false,
+        items,
     };
-    let key = k.finish();
-    Some((ShapePlan { key, grid, items }, maps))
+    Some((plan, maps))
 }
 
 /// All masks of a layer as one picture of how much of it is left.

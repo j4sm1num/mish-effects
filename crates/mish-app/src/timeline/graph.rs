@@ -517,13 +517,7 @@ pub(super) fn show(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut Ctx<
 
     grid(ui, &plot, cx);
     if curves.is_empty() {
-        ui.painter().with_clip_rect(rect).text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            tr("graph-empty"),
-            FontId::proportional(13.0),
-            p.text_faint,
-        );
+        widgets::note_in(ui, rect.shrink2(Vec2::new(28.0, 0.0)), tr("graph-empty"));
     }
 
     // Under everything: a drag selects keys in a rectangle, a click clears them.
@@ -568,7 +562,11 @@ fn grid(ui: &Ui, plot: &Plot, cx: &Ctx<'_>) {
     let p = widgets::palette(ui);
     let rect = plot.rect;
     let painter = ui.painter().with_clip_rect(rect);
-    let step = tick_step(plot.geo.ppf, cx.fr().as_f64().round() as i64);
+    let step = tick_step(
+        plot.geo.ppf,
+        cx.fr().as_f64().round() as i64,
+        label_room(ui),
+    );
     let mut f = (plot.geo.frame_at(rect.left()) / step as f64).floor() as i64 * step;
     while (f as f64) <= plot.geo.frame_at(rect.right()) {
         let x = plot.geo.x_of(f as f64);
@@ -1212,7 +1210,22 @@ fn toolbar(
     );
     child.set_clip_rect(bar);
     child.spacing_mut().item_spacing.x = 4.0;
-    let ui = &mut child;
+    // Next to a wide list there is less room than the tools need.
+    child.style_mut().always_scroll_the_only_direction = true;
+    // The bar is thin, and always there: nothing else says that there are more.
+    let bar = &mut child.spacing_mut().scroll;
+    (bar.bar_width, bar.floating_width) = (3.0, 3.0);
+    bar.bar_outer_margin = 0.0;
+    bar.dormant_handle_opacity = bar.active_handle_opacity;
+    egui::ScrollArea::horizontal()
+        .id_salt("graph_tools")
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            ui.horizontal_centered(|ui| tools(ui, st, cx, curves, plot));
+        });
+}
+
+fn tools(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, curves: &[Curve<'_>], plot: &Plot) {
     for (speed, key) in [(false, "graph-value"), (true, "graph-speed")] {
         if ui
             .selectable_label(st.graph.speed == speed, tr(key))
