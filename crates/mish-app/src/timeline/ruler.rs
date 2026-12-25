@@ -160,7 +160,10 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
         let left = x + 3.0;
         // Whole or not at all: a part of a time reads as another time.
         if left >= ruler.left() && left + time.size().x <= ruler.right() {
-            painter.galley(pos2(left, ruler.top() + 16.0), time, p.text_dim);
+            // Off the band at the bottom, also with large letters.
+            let lowest = ruler.bottom() - 6.0 - time.size().y;
+            let top = (ruler.top() + 16.0).min(lowest);
+            painter.galley(pos2(left, top), time, p.text_dim);
         }
         if let Some(m) = minor {
             let mut k = f + m;

@@ -797,6 +797,30 @@ fn the_graph_shows_that_there_are_more_tools() {
     }
 }
 
+/// The times over the timeline, and the band of the work area under them.
+#[test]
+fn times_on_the_ruler_keep_off_the_band() {
+    for letters in [1.0, crate::settings::TEXT_MAX] {
+        let mut h = window(LARGE, Lang::En, "effects", None, "");
+        h.state_mut().settings.letters.size = letters;
+        h.run_steps(6);
+        let row = h.get_by_role_and_label(Role::Row, "Changing").rect();
+        let mut all = Vec::new();
+        for s in &h.output().shapes {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        let time = |t: &TextShape| t.galley.text() == "00:01:00";
+        let (_, t) = all.iter().find(|(_, t)| time(t)).expect("a time");
+        let low = t.pos.y + t.galley.size().y;
+        // The band is four points high, right above the rows.
+        assert!(
+            low <= row.top() - 5.0,
+            "{letters}: {low} over {}",
+            row.top()
+        );
+    }
+}
+
 /// Names of layers, effects and properties that are too long for their column.
 #[test]
 fn long_names_in_the_timeline_end_with_dots() {
