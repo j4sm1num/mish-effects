@@ -32,7 +32,10 @@ comp-width = Largeur
 comp-height = Hauteur
 comp-rate = Cadence
 comp-duration = Durée
-comp-frames = { $n } images
+comp-frames = { $n ->
+        [one] { $n } image
+       *[other] { $n } images
+    }
 comp-background = Arrière-plan
 comp-start = Première image
 comp-start-hint = heures:minutes:secondes:images

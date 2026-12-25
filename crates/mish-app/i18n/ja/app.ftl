@@ -108,6 +108,8 @@ size-gb = { $n } GB
 
 dialog-replace-title = ファイルを選択
 dialog-find-title = 見つからないファイルを探す場所
+dialog-table-title = LUT を選択
+dialog-filter-table = LUT ファイル
 dialog-collect-title = プロジェクトのフォルダーを置く場所
 
 status-replaced = ファイルを置き換えました
@@ -118,3 +120,23 @@ status-collected = { $n } 個のファイルをコピーしました、{ $size }
 status-collect-missing = { $n } 個のファイルが見つかりませんでした
 status-collect-stopped = コピーを停止し、新しいフォルダーを削除しました
 status-collect-failed = プロジェクトを収集できませんでした：{ $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = ファイルまたはフォルダーが見つかりません
+why-denied = アクセスが許可されていません
+why-disk-full = ディスクの空き容量がありません
+why-read-only = ディスクは読み取り専用です
+why-damaged = MISH プロジェクトではないか、ファイルが壊れています ({ $detail })
+why-newer = より新しいバージョンの MISH Effects で保存されています
+why-too-large = ファイルが大きすぎます
+why-no-device = 音声の出力デバイスがありません
+why-device-rate = 音声デバイスの { $rate } Hz には対応していません
+why-helper-missing = メディアを読み込む部分が見つかりません。プログラムを再インストールしてください
+why-helper-other = メディアを読み込む部分のバージョンが異なります。プログラムを再インストールしてください
+why-helper-stopped = メディアの読み込みが予期せず停止しました
+why-file-crashes = このファイルでデコーダーが異常終了するため、スキップしました
+why-too-slow = 読み込みに { $secs } 秒以上かかりました
+why-unsupported = 対応していない形式か、ファイルが壊れています
+why-picture-too-large = { $w } × { $h } はグラフィックカードで描画できる大きさを超えています
+why-too-deep = コンポジションの入れ子が深すぎます
+why-too-many-layers = フレーム内のレイヤーが多すぎます

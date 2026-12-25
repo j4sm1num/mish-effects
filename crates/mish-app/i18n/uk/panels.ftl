@@ -120,6 +120,7 @@ prop-justify = Вирівнювання
 prop-solid = Суцільний
 prop-color = Колір
 prop-masks = Маски
+prop-effects = Ефекти
 prop-contents = Вміст
 prop-path = Контур
 prop-path-vertices = { $n ->

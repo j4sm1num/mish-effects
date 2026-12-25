@@ -13,6 +13,7 @@ rq-progress = { $total } में से { $done } फ़्रेम
 rq-done = पूरा हुआ: { $what }
 rq-failed = विफल: { $why }
 rq-crashed = रेंडर अचानक बंद हो गया
+rq-missing = फ़ुटेज पढ़ी नहीं जा सकी: { $files }
 rq-odd-sides = भुजाएँ सम संख्या में चाहिए, { $w } × { $h } नहीं
 rq-stopped = रुका हुआ
 rq-frames = फ़्रेम { $from }–{ $to }

@@ -126,6 +126,8 @@ size-gb = { $n } GB
 
 dialog-replace-title = Elija un archivo
 dialog-find-title = Dónde buscar los archivos que faltan
+dialog-table-title = Elija una LUT
+dialog-filter-table = Archivos LUT
 dialog-collect-title = Dónde poner la carpeta con el proyecto
 
 status-replaced = Archivo reemplazado
@@ -142,3 +144,23 @@ status-collect-missing = { $n ->
     }
 status-collect-stopped = Copia detenida, la carpeta nueva se ha eliminado
 status-collect-failed = No se reunió el proyecto: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = no se encontró el archivo o la carpeta
+why-denied = acceso denegado
+why-disk-full = no queda espacio en el disco
+why-read-only = el disco es de solo lectura
+why-damaged = no es un proyecto de MISH o está dañado ({ $detail })
+why-newer = se guardó con una versión más reciente de MISH Effects
+why-too-large = el archivo es demasiado grande
+why-no-device = no hay ningún dispositivo de sonido
+why-device-rate = el dispositivo de sonido funciona a { $rate } Hz, que no se admite
+why-helper-missing = falta la parte del programa que lee los medios; vuelva a instalar el programa
+why-helper-other = la parte del programa que lee los medios es de otra versión; vuelva a instalar el programa
+why-helper-stopped = la lectura de medios se interrumpió de forma inesperada
+why-file-crashes = el decodificador falla con este archivo y se omite
+why-too-slow = la lectura tardó más de { $secs } s
+why-unsupported = el formato no se admite o el archivo está dañado
+why-picture-too-large = { $w } × { $h } es más de lo que puede dibujar la tarjeta gráfica
+why-too-deep = las composiciones están anidadas a demasiada profundidad
+why-too-many-layers = hay demasiadas capas en el fotograma

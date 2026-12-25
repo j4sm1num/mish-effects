@@ -13,6 +13,7 @@ rq-progress = { $done } images sur { $total }
 rq-done = Terminé : { $what }
 rq-failed = Échec : { $why }
 rq-crashed = le rendu s’est arrêté de façon inattendue
+rq-missing = métrages illisibles : { $files }
 rq-odd-sides = Les côtés doivent être pairs, et non { $w } × { $h }
 rq-stopped = Arrêté
 rq-frames = images { $from }–{ $to }

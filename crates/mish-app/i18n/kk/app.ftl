@@ -108,6 +108,8 @@ size-gb = { $n } ГБ
 
 dialog-replace-title = Файлды таңдаңыз
 dialog-find-title = Жоқ файлдарды қайдан іздеу керек
+dialog-table-title = LUT таңдаңыз
+dialog-filter-table = LUT файлдары
 dialog-collect-title = Жоба қалтасын қайда қою керек
 
 status-replaced = Файл ауыстырылды
@@ -118,3 +120,23 @@ status-collected = { $n } файл көшірілді, { $size }: { $path }
 status-collect-missing = { $n } файл табылмады
 status-collect-stopped = Көшіру тоқтатылды, жаңа қалта жойылды
 status-collect-failed = Жоба жиналмады: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = файл немесе қалта табылмады
+why-denied = рұқсат жоқ
+why-disk-full = дискіде орын жоқ
+why-read-only = диск тек оқуға арналған
+why-damaged = бұл MISH жобасы емес немесе файл бүлінген ({ $detail })
+why-newer = ол MISH Effects бағдарламасының жаңарақ нұсқасында сақталған
+why-too-large = файл тым үлкен
+why-no-device = дыбыс шығаратын құрылғы жоқ
+why-device-rate = дыбыс құрылғысы { $rate } Гц жиілікте жұмыс істейді, ол қолдау таппайды
+why-helper-missing = бағдарламаның медиафайлдарды оқитын бөлігі жоқ; бағдарламаны қайта орнатыңыз
+why-helper-other = бағдарламаның медиафайлдарды оқитын бөлігінің нұсқасы басқа; бағдарламаны қайта орнатыңыз
+why-helper-stopped = медиафайлдарды оқу күтпеген жерден тоқтады
+why-file-crashes = бұл файлда декодер апатты түрде тоқтайды, файл өткізіп жіберілді
+why-too-slow = оқу { $secs } с-тан ұзаққа созылды
+why-unsupported = пішімге қолдау жоқ немесе файл бүлінген
+why-picture-too-large = { $w } × { $h } бейнекарта сала алатын өлшемнен үлкен
+why-too-deep = композициялар тым терең кірістірілген
+why-too-many-layers = кадрда қабат тым көп

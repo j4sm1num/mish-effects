@@ -120,6 +120,7 @@ prop-justify = संरेखण
 prop-solid = ठोस
 prop-color = रंग
 prop-masks = मास्क
+prop-effects = प्रभाव
 prop-contents = सामग्री
 prop-path = पथ
 prop-path-vertices = { $n } शीर्ष

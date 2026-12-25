@@ -120,6 +120,7 @@ prop-justify = 对齐
 prop-solid = 纯色
 prop-color = 颜色
 prop-masks = 蒙版
+prop-effects = 效果
 prop-contents = 内容
 prop-path = 路径
 prop-path-vertices = { $n } 个顶点

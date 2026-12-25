@@ -13,6 +13,7 @@ rq-progress = { $done } de { $total } fotogramas
 rq-done = Terminado: { $what }
 rq-failed = Error: { $why }
 rq-crashed = el procesamiento terminó de forma inesperada
+rq-missing = no se puede leer el material: { $files }
 rq-odd-sides = Los lados deben ser pares, no { $w } × { $h }
 rq-stopped = Detenido
 rq-frames = fotogramas { $from }–{ $to }

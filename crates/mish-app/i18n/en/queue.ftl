@@ -13,6 +13,7 @@ rq-progress = { $done } of { $total } frames
 rq-done = Done: { $what }
 rq-failed = Failed: { $why }
 rq-crashed = the render ended unexpectedly
+rq-missing = some footage cannot be read: { $files }
 rq-odd-sides = Needs even sides, not { $w } × { $h }
 rq-stopped = Stopped
 rq-frames = frames { $from }–{ $to }

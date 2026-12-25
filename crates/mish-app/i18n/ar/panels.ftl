@@ -120,6 +120,7 @@ prop-justify = المحاذاة
 prop-solid = لون
 prop-color = اللون
 prop-masks = الأقنعة
+prop-effects = التأثيرات
 prop-contents = المحتويات
 prop-path = المسار
 prop-path-vertices = الرؤوس: { $n }

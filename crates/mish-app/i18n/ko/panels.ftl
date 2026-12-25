@@ -120,6 +120,7 @@ prop-justify = 맞춤
 prop-solid = 단색
 prop-color = 색상
 prop-masks = 마스크
+prop-effects = 효과
 prop-contents = 내용
 prop-path = 패스
 prop-path-vertices = 꼭짓점 { $n }개

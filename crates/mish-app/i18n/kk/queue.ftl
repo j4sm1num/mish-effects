@@ -13,6 +13,7 @@ rq-progress = { $total } кадрдың { $done } дайын
 rq-done = Дайын: { $what }
 rq-failed = Сәтсіз: { $why }
 rq-crashed = рендер күтпеген жерден аяқталды
+rq-missing = футажды оқу мүмкін болмады: { $files }
 rq-odd-sides = { $w } × { $h } емес, жұп қабырғалар қажет
 rq-stopped = Тоқтатылды
 rq-frames = { $from }–{ $to } кадрлар
