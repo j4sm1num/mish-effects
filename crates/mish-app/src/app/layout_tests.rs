@@ -1611,6 +1611,44 @@ fn names_of_properties_can_be_read_in_a_narrow_panel() {
     }
 }
 
+/// What is broken into lines for a narrow panel is read from the first line to the last, also in
+/// a language that goes from right to left. Such a text is drawn with its words turned around.
+#[test]
+fn lines_from_right_to_left_are_in_their_order() {
+    let lang = Lang::Ar;
+    for (size, large) in NARROW {
+        let lines = |scene: Scene, part: &str| {
+            let h = scene.window(size, lang, None, large);
+            let mut all = Vec::new();
+            for s in in_front(&h) {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let mut all = all.iter().map(|(_, t)| &t.galley);
+            let text = all.find(|g| g.text().contains(part)).expect("the text");
+            let lines: Vec<String> = text.text().lines().map(str::to_owned).collect();
+            assert!(lines.len() > 1, "{size} {large:?}: {lines:?}");
+            // egui would have begun with the last words.
+            assert_eq!(text.rows.len(), lines.len(), "{size} {large:?}: {lines:?}");
+            lines
+        };
+        // The hint of an empty panel, word by word.
+        let hint = crate::i18n::tr_in(lang, "expression-none-hint");
+        let read = |line: &str| line.split(' ').rev().map(str::to_owned).collect::<Vec<_>>();
+        let word = hint.split(' ').next().expect("the last word");
+        let shown: Vec<String> = lines(Scene::Nothing, word)
+            .iter()
+            .flat_map(|l| read(l))
+            .collect();
+        assert_eq!(shown, read(hint), "{size} {large:?}");
+        // A mistake: first where it is, then what it is.
+        let reason = lines(Scene::Mistake, "ReferenceError");
+        let at = |part: &str| reason.iter().position(|l| l.contains(part));
+        let order = ["17", "ReferenceError:", "defined"].map(|p| at(p).expect("a part"));
+        assert_eq!(order[0], 0, "{size} {large:?}: {reason:?}");
+        assert!(order.is_sorted(), "{size} {large:?}: {reason:?}");
+    }
+}
+
 #[test]
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_expressions() {

@@ -585,9 +585,9 @@ impl Editor {
             };
             // As many lines as there is room for: the reason is at the end.
             let font = FontId::proportional(12.0);
-            let mut job = LayoutJob::simple(text, font, p.error, ui.available_width());
             let rows = ui.available_height() / line_height(ui);
-            job.wrap.max_rows = (rows as usize).max(1);
+            let rows = (rows as usize).max(1);
+            let job = widgets::lines(ui, &text, font, p.error, ui.available_width(), rows);
             let r = ui.add(egui::Label::new(job)).on_hover_text(&wrong.message);
             if let Some((n, column)) = wrong.place
                 && r.interact(Sense::click())
