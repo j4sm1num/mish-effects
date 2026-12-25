@@ -551,6 +551,65 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     assert!(found >= 4, "{found} numbers");
 }
 
+/// The dots under a number say that it can be dragged: in the Character and Properties panels,
+/// in Effect Controls and in the timeline.
+#[test]
+fn every_number_has_dots_under_it_at_every_scale() {
+    let panels = [
+        ("text", "character"),
+        ("effects", "effect-controls"),
+        ("effects", ""),
+    ];
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        for (file, show) in panels {
+            // As large on the screen as it has to be to have the same room.
+            let size = vec2(1440.0, 1300.0) * scale;
+            let mut h = window(size, Lang::En, file, None, show);
+            h.state_mut().settings.scale = scale;
+            for _ in 0..4 {
+                h.set_size(size / h.ctx.zoom_factor());
+                h.run_steps(1);
+            }
+            assert!((h.ctx.pixels_per_point() - scale).abs() < 1e-3);
+            expand(&mut h);
+            let name = format!("{file} {show} at {scale}");
+
+            let shapes = &h.output().shapes;
+            let mut lines = Vec::new();
+            let mut all = Vec::new();
+            for s in shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+                if let Shape::Mesh(m) = &s.shape {
+                    lines.push((m.calc_bounds().intersect(s.clip_rect), m));
+                }
+            }
+            let mut found = 0;
+            for field in h.query_all_by_role(Role::Slider) {
+                let r = field.rect();
+                // Not what a panel has scrolled away.
+                let shown = |(clip, t): &&(Rect, &TextShape)| {
+                    clip.contains_rect(r) && r.contains(t.visual_bounding_rect().center())
+                };
+                if !all.iter().any(|t| shown(&t)) {
+                    continue;
+                }
+                let line = lines
+                    .iter()
+                    .find(|(at, _)| at.is_positive() && r.contains_rect(*at));
+                let (at, line) = line.unwrap_or_else(|| panic!("{name}: no dots in {r}"));
+                assert!(at.width() > 0.4 * r.width(), "{name}: {at} in {r}");
+                for v in &line.vertices {
+                    let [x, y] = [v.pos.x, v.pos.y].map(|v| v * scale);
+                    let off = (x - x.round()).abs().max((y - y.round()).abs());
+                    assert!(off < 1e-2, "{name}: {x} {y}");
+                }
+                found += 1;
+            }
+            assert!(found >= 8, "{name}: {found} numbers");
+        }
+    }
+}
+
 /// The search of the Project panel, which is narrow in a small window.
 fn search(h: &Window, lang: Lang) -> egui_kittest::Node<'_> {
     let name = crate::i18n::tr_in(lang, "project-search");

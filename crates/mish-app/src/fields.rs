@@ -239,6 +239,24 @@ struct State {
     step: Option<Gesture>,
 }
 
+/// A dotted line around `y`, with dots of a point and gaps of two, all on whole pixels. Lines
+/// as short as a dot would not do: their ends are rounded to pixels too, often to the same one,
+/// and nothing is left of them.
+fn dots(ui: &Ui, [left, right]: [f32; 2], y: f32, color: egui::Color32) {
+    let scale = ui.pixels_per_point();
+    let pixels = |points: f32| (points * scale).round();
+    let (dot, step) = (pixels(1.0).max(1.0), pixels(3.0).max(2.0));
+    let top = pixels(y - 0.5);
+    let mut line = egui::Mesh::default();
+    let mut x = pixels(left);
+    while x + dot <= pixels(right) {
+        let place = egui::Rect::from_min_size(egui::pos2(x, top), Vec2::splat(dot));
+        line.add_colored_rect(place / scale, color);
+        x += step;
+    }
+    ui.painter().add(line);
+}
+
 /// A number field of `width` points, named `label` for screen readers. Returns the
 /// value to set, if it changed.
 pub fn number(
@@ -427,16 +445,9 @@ pub fn number(
                 if highlight { p.accent } else { p.text },
             );
             // A dotted underline says "drag me".
-            let y = rect.bottom() - 2.0;
-            let mut x = rect.left() + 4.0;
-            let end = (rect.left() + 4.0 + width * 0.6).min(rect.right() - 4.0);
-            while x < end {
-                ui.painter().line_segment(
-                    [egui::pos2(x, y), egui::pos2((x + 1.0).min(end), y)],
-                    Stroke::new(1.0, p.text_faint),
-                );
-                x += 3.0;
-            }
+            let left = rect.left() + 4.0;
+            let right = (left + width * 0.6).min(rect.right() - 4.0);
+            dots(ui, [left, right], rect.bottom() - 2.0, p.text_faint);
         }
     }
     ui.data_mut(|d| d.insert_temp(key, st));
@@ -490,6 +501,7 @@ mod ui_tests {
     use super::*;
     use egui::Rect;
     use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable as _;
 
     struct W {
         value: f64,
@@ -536,6 +548,53 @@ mod ui_tests {
                     rect: Rect::NOTHING,
                 },
             )
+    }
+
+    /// Wherever the field is and whatever the scale: the dots under it are there, each on whole
+    /// pixels. Looked for in the triangles, as short lines have got lost on the way to them.
+    #[test]
+    fn the_dots_are_on_whole_pixels_at_every_scale() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for shift in [0.0, 0.3, 0.5, 0.84] {
+                let mut h = Harness::builder()
+                    .with_size(Vec2::new(300.0, 60.0))
+                    .with_pixels_per_point(scale)
+                    .build_ui(move |ui| {
+                        let at = egui::pos2(10.0 + shift, 10.0 + shift);
+                        let room = Rect::from_min_size(at, Vec2::new(200.0, HEIGHT));
+                        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(room));
+                        let id = egui::Id::unique("f");
+                        number(&mut ui, id, 5.0, Format::plain(0.5), 120.0, false, "n");
+                    });
+                h.run_steps(2);
+                let field = h.get_by_role_and_label(egui::Role::Slider, "n").rect();
+                let faint = widgets::palette_of(&h.ctx).text_faint;
+                let mut dots = Vec::new();
+                for part in h.ctx.tessellate(h.output().shapes.clone(), scale) {
+                    let egui::epaint::Primitive::Mesh(mesh) = part.primitive else {
+                        continue;
+                    };
+                    for t in mesh.indices.chunks(3) {
+                        let v = [0, 1, 2].map(|k| mesh.vertices[t[k] as usize]);
+                        let r = Rect::from_points(&v.map(|v| v.pos));
+                        // The number has the colour of other texts.
+                        if v.iter().all(|v| v.color == faint) && r.is_positive() {
+                            dots.push(r);
+                        }
+                    }
+                }
+                let what = format!("scale {scale}, shifted by {shift}");
+                // Two triangles each, one dot in three points of 72.
+                assert!((40..=52).contains(&dots.len()), "{what}: {}", dots.len());
+                for d in dots {
+                    assert!(field.contains_rect(d), "{what}: {d} in {field}");
+                    for v in [d.min.x, d.min.y, d.max.x, d.max.y] {
+                        let pixels = v * scale;
+                        assert!((pixels - pixels.round()).abs() < 1e-2, "{what}: {d}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
