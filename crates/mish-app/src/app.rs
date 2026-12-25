@@ -238,6 +238,7 @@ impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
         let nothing_asked = launch.session.is_none() && launch.in_use.is_none();
         theme::add_system_fonts(&cc.egui_ctx);
+        cc.egui_ctx.add_plugin(crate::focus::Dividers);
         // Interface scale is a setting with its own control; egui's built-in Cmd+Plus zoom
         // would change it behind the settings' back.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);

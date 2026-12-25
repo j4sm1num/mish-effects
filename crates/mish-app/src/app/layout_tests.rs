@@ -422,6 +422,17 @@ fn dialogs_show_that_there_is_more_below() {
 }
 
 #[test]
+fn the_dividers_between_panels_have_a_name() {
+    for lang in LANGS {
+        let h = window(LARGE, lang, "effects", None, "");
+        let name = crate::i18n::tr_in(lang, "panel-divider");
+        let all = h.query_all_by_role(Role::Splitter).count();
+        let named = h.query_all_by_role_and_label(Role::Splitter, name).count();
+        assert!(all > 3 && named == all, "{lang:?}: {named} of {all}");
+    }
+}
+
+#[test]
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_windows_and_dialogs() {
     let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
