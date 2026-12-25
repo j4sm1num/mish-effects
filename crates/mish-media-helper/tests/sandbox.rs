@@ -151,30 +151,29 @@ fn it_reaches_nobody() {
     }
 }
 
+/// Whether a program ran is told by what it leaves behind, not by the answer: of one that the
+/// helper may not see, macOS 15 says that there is none.
+// TODO(TopNots): the same with a program of Windows, once there is a sandbox for it.
+#[cfg(unix)]
 #[test]
 fn it_starts_no_program() {
+    use std::os::unix::fs::PermissionsExt;
     if !locked_up() {
         return;
     }
     // One it may read, so that is not what stops it.
     #[cfg(target_os = "linux")]
     refused("run", "/usr/bin/true", || ());
-    // Whether a program ran is told by what it leaves behind, not by the answer: of one that
-    // the helper may not see, macOS 15 says that there is none.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = dir("media-sandbox");
-        let (program, mark) = (dir.join("leaves-a-mark.sh"), dir.join("it-ran"));
-        let script = format!("#!/bin/sh\n: > '{}'\n", mark.display());
-        std::fs::write(&program, script).expect("write");
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("runs");
-        for free in [true, false] {
-            let _ = std::fs::remove_file(&mark);
-            let answer = attempt(free, "run", &program.to_string_lossy());
-            assert_eq!(mark.exists(), free, "free: {free}, {answer}");
-            assert_eq!(answer == "done", free, "free: {free}, {answer}");
-        }
+    let dir = dir("media-sandbox");
+    let (program, mark) = (dir.join("leaves-a-mark.sh"), dir.join("it-ran"));
+    let script = format!("#!/bin/sh\n: > '{}'\n", mark.display());
+    std::fs::write(&program, script).expect("write");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    for free in [true, false] {
+        let _ = std::fs::remove_file(&mark);
+        let answer = attempt(free, "run", &program.to_string_lossy());
+        assert_eq!(mark.exists(), free, "free: {free}, {answer}");
+        assert_eq!(answer == "done", free, "free: {free}, {answer}");
     }
 }
 
