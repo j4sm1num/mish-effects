@@ -21,7 +21,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("mish-media", &["mish-core"]),
     // The helper process: the only place FFmpeg is linked.
     ("mish-media-helper", &["mish-core", "mish-media"]),
-    ("mish-audio", &["mish-core", "mish-anim", "mish-media"]),
+    (
+        "mish-audio",
+        &["mish-core", "mish-anim", "mish-expr", "mish-media"],
+    ),
     ("mish-effects", &["mish-core", "mish-gpu", "mish-color"]),
     ("mish-scene3d", &["mish-core", "mish-gpu"]),
     ("mish-track", &["mish-core", "mish-gpu"]),
@@ -59,6 +62,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         &[
             "mish-core",
             "mish-anim",
+            "mish-expr",
             "mish-color",
             "mish-gpu",
             "mish-vector",

@@ -94,7 +94,13 @@ pub struct BadRate(pub u32);
 pub struct Mixer {
     rate: u32,
     flicks: i64,
+    /// What expressions ask of others.
+    host: mish_expr::Host,
 }
+
+/// What the expressions of a layer make of a block: its levels where it begins and ends, and
+/// the place in the source of every sample, if that is what they change.
+type Said = ([[f32; 2]; 2], Option<Vec<f64>>);
 
 fn db_to_gain(db: f64) -> f32 {
     if db <= -192.0 {
@@ -125,7 +131,45 @@ impl Mixer {
         Ok(Mixer {
             rate,
             flicks: FLICKS_PER_SECOND / i64::from(rate),
+            host: mish_expr::Host::default(),
         })
+    }
+
+    /// For expressions that ask about effects and sizes.
+    #[must_use]
+    pub fn with_host(self, host: mish_expr::Host) -> Mixer {
+        Mixer { host, ..self }
+    }
+
+    fn said(
+        &self,
+        project: &Project,
+        (comp, id): (Id, Id),
+        layer: &Layer,
+        (s0, n): (i64, usize),
+    ) -> Option<Said> {
+        let live = |p: &[String]| {
+            layer
+                .props
+                .get(p)
+                .is_some_and(|p| p.live_expression().is_some())
+        };
+        let remap = layer.time_remap_enabled() && live(&path(&[props::TIME_REMAP]));
+        if !remap && !live(&path(&[props::AUDIO, props::AUDIO_LEVELS])) {
+            return None;
+        }
+        let own = *self;
+        mish_expr::with(project, self.host, move |project, e| {
+            let layer = project.comp(comp)?.layers.get(&id)?;
+            let gains = [s0, s0 + n as i64].map(|s| {
+                let t = own.time_of(s);
+                let now = e.layer(comp, id, layer, t);
+                levels(now.as_ref().unwrap_or(layer), layer_time(layer, t))
+            });
+            let mut place = |i| e.source_seconds(comp, id, layer, own.time_of(s0 + i as i64));
+            Some((gains, remap.then(|| (0..n).map(&mut place).collect())))
+        })
+        .flatten()
     }
 
     pub fn rate(&self) -> u32 {
@@ -165,7 +209,7 @@ impl Mixer {
             return;
         }
         let solo = c.layers.values().any(|l| l.switches.solo);
-        for (_, layer) in c.layers_in_order() {
+        for (id, layer) in c.layers_in_order() {
             if !layer.switches.audio || (solo && !layer.switches.solo) {
                 continue;
             }
@@ -183,7 +227,8 @@ impl Mixer {
                     return;
                 }
                 let s0 = start + done as i64;
-                self.layer_block(src, layer, s0, &mut out[2 * done..2 * (done + len)], depth);
+                let part = &mut out[2 * done..2 * (done + len)];
+                self.layer_block(src, (comp, id), layer, s0, part, depth);
                 done += len;
             }
         }
@@ -222,7 +267,15 @@ impl Mixer {
         }
     }
 
-    fn layer_block(&self, all: &Sources<'_>, layer: &Layer, s0: i64, out: &mut [f32], depth: u32) {
+    fn layer_block(
+        &self,
+        all: &Sources<'_>,
+        at: (Id, Id),
+        layer: &Layer,
+        s0: i64,
+        out: &mut [f32],
+        depth: u32,
+    ) {
         let n = out.len() / 2;
         let t0 = self.time_of(s0);
         let t1 = self.time_of(s0 + n as i64);
@@ -236,6 +289,10 @@ impl Mixer {
         if !all.may_mix(n) {
             return;
         }
+        let (gains, places) = match self.said(all.project, at, layer, (s0, n)) {
+            Some((gains, places)) => (gains, places),
+            None => ([t0, t1].map(|t| levels(layer, layer_time(layer, t))), None),
+        };
         let mut src = vec![0.0f32; 2 * n];
         let linear = layer.stretch == Stretch::NORMAL && !layer.time_remap_enabled();
         if linear {
@@ -249,7 +306,11 @@ impl Mixer {
             // interpolation between source samples.
             let rate = f64::from(self.rate);
             let pos: Vec<f64> = (0..n)
-                .map(|i| source_seconds(layer, self.time_of(s0 + i as i64)) * rate)
+                .map(|i| match &places {
+                    Some(p) => p[i],
+                    None => source_seconds(layer, self.time_of(s0 + i as i64)),
+                })
+                .map(|p| p * rate)
                 .map(|p| if p.is_nan() { 0.0 } else { p.clamp(-FAR, FAR) })
                 .collect();
             let lo = pos.iter().copied().fold(f64::INFINITY, f64::min).floor() as i64;
@@ -270,8 +331,7 @@ impl Mixer {
                 src[2 * i + 1] = raw[2 * k + 1] + (raw[2 * k1 + 1] - raw[2 * k + 1]) * f;
             }
         }
-        let g0 = levels(layer, layer_time(layer, t0));
-        let g1 = levels(layer, layer_time(layer, t1));
+        let [g0, g1] = gains;
         for i in 0..n {
             if !active(i) {
                 continue;
@@ -475,6 +535,57 @@ mod tests {
         let max_step = left.windows(2).map(|w| w[1] - w[0]).fold(0.0f32, f32::max);
         assert!(left.windows(2).all(|w| w[1] >= w[0] - 1e-6));
         assert!(max_step < 0.002, "step {max_step}");
+    }
+
+    #[test]
+    fn expressions_are_heard() {
+        let levels = path(&[props::AUDIO, props::AUDIO_LEVELS]);
+        let say = |p: &[String], text: &str| {
+            let (mut d, foot, comp) = project();
+            let kind = LayerKind::Footage { item: foot };
+            let l = Layer::new("a", kind, Time(0), Time(4 * S)).with_audio();
+            add_layer(&mut d, comp, Id(3), l);
+            let at = mish_core::LayerRef { comp, layer: Id(3) };
+            if p[0] == props::TIME_REMAP {
+                d.apply(Command::InsertProperty {
+                    at,
+                    path: p.to_vec(),
+                    prop: Property::new(Value::Scalar(0.0)),
+                })
+                .expect("a property");
+            }
+            d.apply(Command::SetExpression {
+                at,
+                path: p.to_vec(),
+                expression: Some(mish_core::Expression::new(text)),
+            })
+            .expect("an expression");
+            let mut out = vec![0.0f32; 2 * 1000];
+            let m = Mixer::new(48_000).expect("rate");
+            m.render(d.project(), comp, 48_000, &mut out, &Ramp { len: 1 << 20 });
+            out
+        };
+        let plain = say(&levels, "value");
+        assert!(plain.iter().any(|v| *v != 0.0));
+        let half = say(&levels, "time >= 1 ? [20 * Math.log10(0.5), -200] : [0, 0]");
+        for (a, b) in plain.chunks(2).zip(half.chunks(2)) {
+            assert!(
+                (a[0] * 0.5 - b[0]).abs() <= a[0].abs() * 1e-5,
+                "{a:?} {b:?}"
+            );
+            assert_eq!(b[1], 0.0);
+        }
+        let remap = path(&[props::TIME_REMAP]);
+        let same = say(&remap, "time");
+        let near = plain
+            .iter()
+            .zip(&same)
+            .all(|(a, b)| (a - b).abs() <= a.abs() * 1e-4);
+        assert!(near, "{:?} {:?}", &plain[..6], &same[..6]);
+        let back = say(&remap, "2 - time");
+        // One second in it is at the same place, and goes the other way.
+        assert!((back[0] - plain[0]).abs() <= plain[0].abs() * 1e-4);
+        assert!(back[20] < back[0]);
     }
 
     #[test]

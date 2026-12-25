@@ -568,7 +568,11 @@ fn grid(ui: &Ui, plot: &Plot, cx: &Ctx<'_>) {
     let p = widgets::palette(ui);
     let rect = plot.rect;
     let painter = ui.painter().with_clip_rect(rect);
-    let step = tick_step(plot.geo.ppf, cx.fr().as_f64().round() as i64);
+    let step = tick_step(
+        plot.geo.ppf,
+        cx.fr().as_f64().round() as i64,
+        label_room(ui),
+    );
     let mut f = (plot.geo.frame_at(rect.left()) / step as f64).floor() as i64 * step;
     while (f as f64) <= plot.geo.frame_at(rect.right()) {
         let x = plot.geo.x_of(f as f64);

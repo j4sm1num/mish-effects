@@ -6,6 +6,7 @@ cmd-auto-orient = Автоматты бағыттау
 cmd-batch = Бірнеше өзгеріс
 cmd-blending-mode = Араластыру режимі
 cmd-change-value = Мәнді өзгерту
+cmd-expression = Өрнекті өзгерту
 cmd-composition-settings = Композиция параметрлері
 cmd-cut = Қиып алу
 cmd-delete-item = Элементті жою

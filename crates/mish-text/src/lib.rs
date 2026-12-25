@@ -19,12 +19,14 @@ mod fonts;
 mod frame;
 mod layout;
 mod raster;
+mod specimen;
 
 pub use files::{FontFile, can_write, file_for, ships};
 pub use fonts::{DEFAULT_FONT, families, family_shown, is_available, join, split, stamp, styles};
 pub use frame::{frame_around, unframed};
 pub use layout::{Face, Laid, Line, Placed, layout};
 pub use raster::{MAX_SIDE, Raster, bounds, rasterize};
+pub use specimen::{Weighted, digits_are_even, specimen, weighted, writes};
 
 /// Where the lines of a paragraph are. The last four stretch the spaces so that both ends of
 /// a line meet the box, and differ in what they do with the last line. Without a box there is

@@ -33,7 +33,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 | | |
 |---|---|
 | ![Graph editor with the curves of a title's position and opacity](docs/screenshots/graph.png) | ![The light theme in Russian, a layer with its handles and motion path](docs/screenshots/window-light-ru.png) |
-| **Animation.** Keyframes with Bezier easing, a graph editor for values and speeds, motion paths and layer handles in the viewer. | **Interface.** Graphite, black and light themes, and known ones such as Catppuccin, Tokyo Night, Dracula and Nord; fourteen languages; workspaces, a shortcut editor, everything reachable from the keyboard. |
+| **Animation.** Keyframes with Bezier easing, a graph editor for values and speeds, motion paths and layer handles in the viewer. | **Interface.** Graphite, black and light themes, and known ones such as Catppuccin, Tokyo Night, Dracula and Nord; fourteen languages; size and fonts to your liking; workspaces, a shortcut editor, everything reachable from the keyboard. |
 
 ![Shapes with gradients and dashes, and a soft mask with its path in the viewer](docs/screenshots/shapes.png)
 

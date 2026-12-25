@@ -6,6 +6,7 @@ cmd-auto-orient = 自动定向
 cmd-batch = 多项更改
 cmd-blending-mode = 混合模式
 cmd-change-value = 更改值
+cmd-expression = 更改表达式
 cmd-composition-settings = 合成设置
 cmd-cut = 剪切
 cmd-delete-item = 删除项目项

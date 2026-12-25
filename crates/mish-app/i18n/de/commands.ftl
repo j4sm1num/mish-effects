@@ -6,6 +6,7 @@ cmd-auto-orient = Automatische Ausrichtung
 cmd-batch = Mehrere Änderungen
 cmd-blending-mode = Füllmethode
 cmd-change-value = Wert ändern
+cmd-expression = Ausdruck ändern
 cmd-composition-settings = Kompositionseinstellungen
 cmd-cut = Ausschneiden
 cmd-delete-item = Element löschen

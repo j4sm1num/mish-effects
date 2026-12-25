@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! User settings: language, theme, interface scale and shortcut changes.
+//! User settings: language, theme, scale, fonts, shortcut changes and the rest.
 //!
 //! Kept by eframe in the system's settings folder (`mish-effects`), as JSON under one key.
 //! Unknown or broken values fall back to defaults field by field, so a settings file from a
@@ -15,12 +15,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Storage key of the settings JSON.
-const KEY: &str = "settings";
+pub const KEY: &str = "settings";
 /// Storage key of the theme before settings existed (phase 3 builds).
 const OLD_THEME_KEY: &str = "theme";
 
 pub const SCALE_MIN: f32 = 1.0;
 pub const SCALE_MAX: f32 = 3.0;
+
+/// How large the text of the interface can be beside everything else. More does not fit the
+/// rows: then the scale is what to change.
+pub const TEXT_MIN: f32 = 0.8;
+pub const TEXT_MAX: f32 = 1.3;
 
 /// Minutes between earlier versions of a project that can be chosen; 0 keeps only those
 /// that were saved.
@@ -105,6 +110,15 @@ pub struct Columns {
     pub names: f32,
 }
 
+impl Columns {
+    fn checked(mut self) -> Columns {
+        if !(40.0..=2000.0).contains(&self.names) {
+            self.names = Columns::default().names;
+        }
+        self
+    }
+}
+
 impl Default for Columns {
     fn default() -> Columns {
         Columns {
@@ -112,6 +126,100 @@ impl Default for Columns {
             modes: false,
             times: false,
             names: 164.0,
+        }
+    }
+}
+
+/// What the interface is written with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Letters {
+    /// A font family of this computer; `None` is the program's own.
+    pub font: Option<String>,
+    /// The same for numbers and timecode.
+    pub numbers: Option<String>,
+    /// [`TEXT_MIN`] to [`TEXT_MAX`].
+    pub size: f32,
+}
+
+impl Default for Letters {
+    fn default() -> Letters {
+        Letters {
+            font: None,
+            numbers: None,
+            size: 1.0,
+        }
+    }
+}
+
+impl Letters {
+    fn checked(mut self) -> Letters {
+        self.size = if self.size.is_finite() {
+            self.size.clamp(TEXT_MIN, TEXT_MAX)
+        } else {
+            1.0
+        };
+        self
+    }
+}
+
+/// What the image lies on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Surround {
+    /// A grey as light as the theme.
+    #[default]
+    Theme,
+    Black,
+    /// The grey that is half as light as white to the eye.
+    Grey,
+    White,
+}
+
+impl Surround {
+    pub const ALL: [Surround; 4] = [
+        Surround::Theme,
+        Surround::Black,
+        Surround::Grey,
+        Surround::White,
+    ];
+
+    pub fn name_key(self) -> &'static str {
+        match self {
+            Surround::Theme => "settings-surround-theme",
+            Surround::Black => "settings-surround-black",
+            Surround::Grey => "settings-surround-grey",
+            Surround::White => "settings-surround-white",
+        }
+    }
+}
+
+/// How soon a control under the pointer says what it is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tips {
+    AtOnce,
+    #[default]
+    Soon,
+    Late,
+}
+
+impl Tips {
+    pub const ALL: [Tips; 3] = [Tips::AtOnce, Tips::Soon, Tips::Late];
+
+    pub fn name_key(self) -> &'static str {
+        match self {
+            Tips::AtOnce => "settings-tips-at-once",
+            Tips::Soon => "settings-tips-soon",
+            Tips::Late => "settings-tips-late",
+        }
+    }
+
+    pub fn seconds(self) -> f32 {
+        match self {
+            Tips::AtOnce => 0.0,
+            Tips::Soon => 0.5,
+            Tips::Late => 1.5,
         }
     }
 }
@@ -124,6 +232,18 @@ pub struct Settings {
     pub theme: Theme,
     /// Interface scale on top of the screen's own, 1.0 to 3.0.
     pub scale: f32,
+    /// The scale the window was closed with: less than `scale` if it had no room for it.
+    pub drawn_scale: f32,
+    pub letters: Letters,
+    /// Windows and menus fade in, lists glide.
+    pub motion: bool,
+    /// Scroll bars are there without the pointer over them.
+    pub scroll_bars: bool,
+    pub tips: Tips,
+    pub surround: Surround,
+    /// Start with the project that was open last.
+    pub reopen: bool,
+    pub last_project: Option<String>,
     /// Shortcuts that differ from the MISH scheme: action id to chords.
     pub shortcuts: BTreeMap<String, Vec<String>>,
     /// How the panels are laid out.
@@ -146,6 +266,14 @@ impl Default for Settings {
             language: None,
             theme: Theme::Graphite,
             scale: 1.0,
+            drawn_scale: 1.0,
+            letters: Letters::default(),
+            motion: true,
+            scroll_bars: false,
+            tips: Tips::default(),
+            surround: Surround::default(),
+            reopen: false,
+            last_project: None,
             shortcuts: BTreeMap::new(),
             workspaces: Workspaces::default(),
             welcomed: false,
@@ -200,6 +328,33 @@ impl Settings {
         if let Some(v) = field("scale").and_then(|v| v.as_f64()) {
             s.scale = (v as f32).clamp(SCALE_MIN, SCALE_MAX);
         }
+        s.drawn_scale = field("drawn_scale")
+            .and_then(|v| v.as_f64())
+            .map_or(s.scale, |v| (v as f32).clamp(SCALE_MIN, SCALE_MAX));
+        if let Some(l) = field("letters").and_then(|v| serde_json::from_value::<Letters>(v).ok()) {
+            s.letters = l.checked();
+        }
+        for (name, on) in [
+            ("motion", &mut s.motion),
+            ("scroll_bars", &mut s.scroll_bars),
+            ("reopen", &mut s.reopen),
+        ] {
+            if let Some(v) = field(name).and_then(|v| v.as_bool()) {
+                *on = v;
+            }
+        }
+        if let Some(v) = field("tips").and_then(|v| serde_json::from_value(v).ok()) {
+            s.tips = v;
+        }
+        if let Some(v) = field("surround").and_then(|v| serde_json::from_value(v).ok()) {
+            s.surround = v;
+        }
+        if let Some(v) = field("last_project") {
+            s.last_project = serde_json::from_value(v).unwrap_or(None);
+        }
+        if let Some(c) = field("columns").and_then(|v| serde_json::from_value::<Columns>(v).ok()) {
+            s.columns = c.checked();
+        }
         if let Some(v) = field("shortcuts").and_then(|v| serde_json::from_value(v).ok()) {
             s.shortcuts = v;
         }
@@ -252,6 +407,24 @@ mod tests {
             language: Some(Lang::Ru),
             theme: Theme::Black,
             scale: 1.5,
+            drawn_scale: 1.25,
+            letters: Letters {
+                font: Some("Georgia".into()),
+                numbers: Some("Menlo".into()),
+                size: 1.1,
+            },
+            motion: false,
+            scroll_bars: true,
+            tips: Tips::Late,
+            surround: Surround::Grey,
+            reopen: true,
+            last_project: Some("/films/a.mish".into()),
+            columns: Columns {
+                switches: false,
+                modes: true,
+                times: true,
+                names: 220.0,
+            },
             ..Settings::default()
         };
         s.shortcuts
@@ -283,6 +456,15 @@ mod tests {
             ..Limits::default()
         };
         assert_eq!(s.cache, cache);
+        let s = Settings::from_json(
+            r#"{"scale":2,"letters":{"font":"Georgia","size":7},"tips":"never","surround":"grey","motion":3,"last_project":[],"columns":{"names":-5,"modes":true}}"#,
+        );
+        assert_eq!((s.scale, s.drawn_scale), (2.0, 2.0));
+        assert_eq!(s.letters.font.as_deref(), Some("Georgia"));
+        assert_eq!(s.letters.size, TEXT_MAX);
+        assert_eq!((s.tips, s.surround), (Tips::Soon, Surround::Grey));
+        assert!(s.motion && s.last_project.is_none());
+        assert_eq!((s.columns.names, s.columns.modes), (164.0, true));
         assert_eq!(Settings::from_json("not json"), Settings::default());
         assert_eq!(Settings::from_json("[]"), Settings::default());
     }

@@ -7,7 +7,7 @@ use crate::drawing::{MAX_SHAPE_DEPTH, Mask};
 use crate::effect::{MAX_EFFECTS, is_kind};
 use crate::layer::{Layer, LayerKind, Marker, props};
 use crate::project::{Comp, CompSettings, Footage, ItemKind, Project, ProjectSettings};
-use crate::property::{MAX_PROP_DEPTH, PropNode, Property, path};
+use crate::property::{Expression, MAX_EXPRESSION, MAX_PROP_DEPTH, PropNode, Property, path};
 use crate::time::Time;
 use crate::value::{Value, ValueKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -92,7 +92,17 @@ pub fn markers(m: &[Marker]) -> Result<(), CmdError> {
     times(m.iter().flat_map(|m| [m.time, m.duration]))
 }
 
+pub fn expression(e: &Expression) -> Result<(), CmdError> {
+    if e.text.len() > MAX_EXPRESSION {
+        return Err(invalid("an expression is too long"));
+    }
+    Ok(())
+}
+
 pub fn property(prop: &Property) -> Result<(), CmdError> {
+    if let Some(e) = &prop.expression {
+        expression(e)?;
+    }
     if prop.value.kind() != prop.kind || !prop.value.is_valid() {
         return Err(invalid(
             "property value does not match its kind or is not finite",

@@ -114,9 +114,11 @@ fn easing_slows_the_start_and_the_end() {
 
 #[test]
 fn ruler_steps_and_snapping() {
-    assert_eq!(tick_step(10.0, 25), 10);
-    assert_eq!(tick_step(1.0, 25), 125);
-    assert_eq!(tick_step(64.0, 25), 1);
+    assert_eq!(tick_step(10.0, 25, 64.0), 10);
+    assert_eq!(tick_step(1.0, 25, 64.0), 125);
+    assert_eq!(tick_step(64.0, 25, 64.0), 1);
+    // Larger text needs more room.
+    assert_eq!(tick_step(64.0, 25, 82.0), 2);
     assert_eq!(snap_to(10.3, &[0.0, 10.0, 12.0], 0.5), Some(10.0));
     assert_eq!(snap_to(11.2, &[0.0, 10.0, 12.0], 0.5), None);
     assert_eq!(short_time(25 * 61 + 3, FrameRate::FPS_25), "01:01:03");

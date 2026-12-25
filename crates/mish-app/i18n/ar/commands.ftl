@@ -6,6 +6,7 @@ cmd-auto-orient = توجيه تلقائي
 cmd-batch = عدة تغييرات
 cmd-blending-mode = وضع المزج
 cmd-change-value = تغيير القيمة
+cmd-expression = تغيير تعبير
 cmd-composition-settings = إعدادات التركيب
 cmd-cut = قص
 cmd-delete-item = حذف عنصر

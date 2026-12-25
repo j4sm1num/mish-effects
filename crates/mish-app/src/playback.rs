@@ -90,6 +90,7 @@ impl Playback {
 
     fn with_sound(project: &Project, comp: Id, from: Time, o: Options) -> Result<Clock, String> {
         let device = Device::default_output().map_err(|e| why(&e))?;
+        let host = mish_render::plan::host();
         let mixer = Mixer::new(device.rate()).map_err(|e| why(&e))?;
         // Footage sound comes from its own media helper, which starts and is read on the
         // mixing thread.
@@ -103,8 +104,8 @@ impl Playback {
             comp,
             turn: turn(&mixer, o.range, o.repeat),
         };
-        let player =
-            Player::start(&device, program, mixer.sample_at(from), pcm).map_err(|e| why(&e))?;
+        let player = Player::start(&device, program, mixer.sample_at(from), pcm, host)
+            .map_err(|e| why(&e))?;
         Ok(Clock::Sound {
             player: Box::new(player),
             mixer,

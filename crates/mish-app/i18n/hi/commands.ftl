@@ -6,6 +6,7 @@ cmd-auto-orient = स्वचालित दिशा
 cmd-batch = कई बदलाव
 cmd-blending-mode = ब्लेंडिंग मोड
 cmd-change-value = मान बदलना
+cmd-expression = एक्सप्रेशन बदलना
 cmd-composition-settings = कंपोज़िशन सेटिंग
 cmd-cut = काटना
 cmd-delete-item = आइटम मिटाना

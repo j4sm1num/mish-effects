@@ -71,7 +71,7 @@ Dependencies only point down: `core` knows nothing about the GPU, `render` knows
 | Video | FFmpeg in a separate process |
 | Audio | `cpal`, `symphonia`, `rubato` |
 | Color | `ocio` behind a `ColorEngine` trait ([ADR 004](adr/004-ocio.md)) |
-| Expressions | `rquickjs` behind an `ExprEngine` trait ([ADR 005](adr/005-expressions-quickjs.md)) |
+| Expressions | `rquickjs` on a thread of its own ([ADR 005](adr/005-expressions-quickjs.md), [ADR 026](adr/026-expressions.md)) |
 | Plugins | OpenFX host, WASM through `wasmtime` |
 | Model | `imbl` persistent structures |
 

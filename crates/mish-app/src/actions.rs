@@ -341,6 +341,9 @@ actions! {
     ZoomOut = "view.zoom-out", View, "action-zoom-out";
     ZoomFit = "view.zoom-fit", View, "action-zoom-fit";
     Zoom100 = "view.zoom-100", View, "action-zoom-100";
+    ScaleUp = "app.scale-up", View, "action-scale-up";
+    ScaleDown = "app.scale-down", View, "action-scale-down";
+    ScaleReset = "app.scale-reset", View, "action-scale-reset";
     Mark = "marker.add", Time, "action-mark";
     MarkComp = "marker.add-to-composition", Time, "action-mark-comp";
     PrevMarker = "marker.previous", Time, "action-prev-marker";
@@ -552,6 +555,10 @@ impl Action {
             Action::ZoomOut => keys![Chord::primary(Minus)],
             Action::ZoomFit => keys![Chord::primary(Num0)],
             Action::Zoom100 => keys![Chord::primary(Num1)],
+            // With Shift the whole interface instead of the picture.
+            Action::ScaleUp => keys![Chord::primary(Equals).shift()],
+            Action::ScaleDown => keys![Chord::primary(Minus).shift()],
+            Action::ScaleReset => keys![Chord::primary(Num0).shift()],
             // M marks the selected layers, with Shift the composition; the keys with < and >
             // go from marker to marker. The brackets with Shift are the work area's ends.
             Action::Mark => keys![Chord::key(M)],
@@ -580,6 +587,8 @@ impl Action {
                 | Action::Redo
                 | Action::ZoomIn
                 | Action::ZoomOut
+                | Action::ScaleUp
+                | Action::ScaleDown
                 | Action::PrevFrame
                 | Action::NextFrame
                 | Action::Back10

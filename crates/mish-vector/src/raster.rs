@@ -2,20 +2,23 @@
 //! Exact coverage: for every pixel the area of it that lies inside a path.
 //!
 //! The curves become lines that are nowhere further than [`FLATNESS`] from them. Each row of
-//! pixels is cut into bands at every end and every crossing of those lines. Inside a band
-//! the lines keep their order, so what is inside follows from the winding numbers, and its
-//! area from the lines that bound it. Paths that cross or cover themselves come out right,
-//! which adding up signed areas alone does not give.
+//! pixels falls into clusters of lines that have nothing between them, and each is cut into
+//! bands at every end and every crossing of its lines. Inside a band the lines keep their
+//! order, so what is inside follows from the winding numbers, and its area from the lines that
+//! bound it. Paths that cross or cover themselves come out right, which adding up signed areas
+//! alone does not give.
 
 use kurbo::{Affine, BezPath, PathEl, Point};
 use mish_core::drawing::FillRule;
+use std::sync::Mutex;
 
 /// How far a line may be from the curve it stands for, in pixels. Another machine may cut a
 /// curve elsewhere, so this has to be well within what a pixel may be off, 1/1024.
 pub const FLATNESS: f64 = 0.0002;
 
-/// Larger areas than this many pixels are shared among threads.
+/// Larger areas than this many pixels are shared among threads, and those of more lines.
 const SHARE: usize = 1 << 19;
+const SHARE_LINES: usize = 1 << 14;
 
 /// A path that takes part in an area, with its own winding rule.
 #[derive(Clone, Copy, Debug)]
@@ -35,7 +38,8 @@ pub struct Coverage {
     pub data: Vec<f32>,
 }
 
-/// A line going down, from `a` to `b`, and how it counts in the winding number.
+/// A line going down, from `a` to `b`, and how it counts in the winding number. A level one
+/// does not count, but what is above it may be another area than what is below.
 #[derive(Clone, Copy, Debug)]
 struct Line {
     a: Point,
@@ -48,6 +52,26 @@ impl Line {
     fn x_at(&self, y: f64) -> f64 {
         let t = (y - self.a.y) / (self.b.y - self.a.y);
         self.a.x + (self.b.x - self.a.x) * t.clamp(0.0, 1.0)
+    }
+
+    fn is_level(&self) -> bool {
+        self.a.y == self.b.y
+    }
+
+    /// How far to the left and to the right it goes between two heights. An end in there is
+    /// where it is to the last bit, so that the line that goes on from it touches this one.
+    fn reach(&self, top: f64, bottom: f64) -> (f64, f64) {
+        let from = if self.a.y >= top {
+            self.a.x
+        } else {
+            self.x_at(top)
+        };
+        let to = if self.b.y <= bottom {
+            self.b.x
+        } else {
+            self.x_at(bottom)
+        };
+        (from.min(to), from.max(to))
     }
 }
 
@@ -67,7 +91,7 @@ pub fn coverage(
         flatten(&(to_px * p.path), i, &mut lines)?;
     }
     let bound = |f: fn(&Line) -> [f64; 2]| {
-        let all = lines.iter().flat_map(f);
+        let all = lines.iter().filter(|l| !l.is_level()).flat_map(f);
         all.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], v| {
             [a.min(v), b.max(v)]
         })
@@ -109,14 +133,23 @@ pub fn coverage(
         }
     };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
-    if width * height <= SHARE || threads == 1 {
+    if width * height <= SHARE && lines.len() <= SHARE_LINES || threads == 1 {
         draw(0, &mut data);
     } else {
-        let share = height.div_ceil(threads);
+        // In more pieces than there are threads: some rows have far more in them than others.
+        let share = height.div_ceil(threads * 4);
+        let pieces = Mutex::new(data.chunks_mut(share * width).enumerate());
+        let work = || {
+            loop {
+                // Nothing panics while it is locked.
+                let piece = pieces.lock().ok().and_then(|mut p| p.next());
+                let Some((i, rows)) = piece else { return };
+                draw(i * share, rows);
+            }
+        };
         std::thread::scope(|s| {
-            for (i, rows) in data.chunks_mut(share * width).enumerate() {
-                let draw = &draw;
-                s.spawn(move || draw(i * share, rows));
+            for _ in 0..threads {
+                s.spawn(work);
             }
         });
     }
@@ -137,8 +170,7 @@ fn flatten(path: &BezPath, part: usize, out: &mut Vec<Line>) -> Option<()> {
     let (mut start, mut at) = (Point::ZERO, Point::ZERO);
     let mut line = |a: Point, b: Point| {
         let (a, b, winding) = if a.y <= b.y { (a, b, 1) } else { (b, a, -1) };
-        // Level lines bound no area.
-        if a.y < b.y {
+        if a != b {
             out.push(Line {
                 a,
                 b,
@@ -176,8 +208,16 @@ struct Row<'a> {
     left: f64,
     /// Changes of the coverage from pixel to pixel.
     change: Vec<f64>,
+    /// Left of the cluster that is drawn.
+    before: Vec<i32>,
     winding: Vec<i32>,
     is_in: Vec<bool>,
+    /// The lines of the row with their reach, from the left.
+    spans: Vec<(f64, f64, Line)>,
+    /// Those of a cluster, from the top.
+    falling: Vec<Line>,
+    /// Those in the band.
+    live: Vec<Line>,
     cuts: Vec<f64>,
     order: Vec<(f64, f64, Line)>,
 }
@@ -188,8 +228,12 @@ impl<'a> Row<'a> {
             rules,
             left: f64::from(left),
             change: vec![0.0; width + 1],
+            before: vec![0; rules.len()],
             winding: vec![0; rules.len()],
             is_in: vec![false; rules.len()],
+            spans: Vec::new(),
+            falling: Vec::new(),
+            live: Vec::new(),
             cuts: Vec::new(),
             order: Vec::new(),
         }
@@ -199,16 +243,32 @@ impl<'a> Row<'a> {
         if lines.is_empty() {
             return;
         }
-        let ends = lines.iter().flat_map(|l| [l.a.y, l.b.y]);
-        self.cuts.clear();
-        self.cuts.extend(ends.filter(|e| *e > y && *e < y + 1.0));
-        self.cuts.extend([y, y + 1.0]);
-        self.cuts.sort_by(f64::total_cmp);
-        self.cuts.dedup();
         self.change.fill(0.0);
-        for i in 1..self.cuts.len() {
-            self.band(lines, self.cuts[i - 1], self.cuts[i], inside, 0);
+        self.before.fill(0);
+        let mut spans = std::mem::take(&mut self.spans);
+        spans.clear();
+        spans.extend(lines.iter().map(|l| {
+            let (left, right) = l.reach(y, y + 1.0);
+            (left, right, *l)
+        }));
+        spans.sort_unstable_by(|p, q| p.0.total_cmp(&q.0));
+        // Lines that reach over each other are drawn together. Between two clusters there is
+        // no line at any height of the row, so the winding number there is one all the way.
+        let end = self.left + out.len() as f64;
+        let mut rest = &spans[..];
+        while let Some((left, right, _)) = rest.first().filter(|s| s.0 < end) {
+            debug_assert!(left <= right);
+            let mut right = *right;
+            let mut n = 1;
+            while let Some(next) = rest.get(n).filter(|s| s.0 <= right) {
+                right = right.max(next.1);
+                n += 1;
+            }
+            let (cluster, others) = rest.split_at(n);
+            self.cluster(cluster, y, inside);
+            rest = others;
         }
+        self.spans = spans;
         let mut sum = 0.0;
         for (o, c) in out.iter_mut().zip(&self.change) {
             sum += c;
@@ -216,7 +276,39 @@ impl<'a> Row<'a> {
         }
     }
 
-    /// Between heights `from` and `to`, where no line begins or ends.
+    /// Lines that no other of the row comes near, between heights `y` and `y + 1`.
+    fn cluster(&mut self, lines: &[(f64, f64, Line)], y: f64, inside: &impl Fn(&[bool]) -> bool) {
+        let mut falling = std::mem::take(&mut self.falling);
+        let mut live = std::mem::take(&mut self.live);
+        falling.clear();
+        live.clear();
+        falling.extend(lines.iter().map(|s| s.2).filter(|l| !l.is_level()));
+        falling.sort_unstable_by(|p, q| p.a.y.total_cmp(&q.a.y));
+        self.cuts.clear();
+        let ends = falling.iter().flat_map(|l| [l.a.y, l.b.y]);
+        self.cuts.extend(ends.filter(|e| *e > y && *e < y + 1.0));
+        self.cuts.extend([y, y + 1.0]);
+        self.cuts.sort_unstable_by(f64::total_cmp);
+        self.cuts.dedup();
+        let mut next = 0;
+        for i in 1..self.cuts.len() {
+            let (from, to) = (self.cuts[i - 1], self.cuts[i]);
+            live.retain(|l| l.b.y > from);
+            while let Some(l) = falling.get(next).filter(|l| l.a.y <= from) {
+                live.push(*l);
+                next += 1;
+            }
+            self.band(&live, from, to, inside, 0);
+        }
+        // The same at any height, so also at the last.
+        for l in &live {
+            self.before[l.part] += l.winding;
+        }
+        self.falling = falling;
+        self.live = live;
+    }
+
+    /// Between heights `from` and `to`, where no line begins or ends: all go through.
     fn band(
         &mut self,
         lines: &[Line],
@@ -225,15 +317,9 @@ impl<'a> Row<'a> {
         inside: &impl Fn(&[bool]) -> bool,
         depth: usize,
     ) {
-        let whole = |l: &&Line| l.a.y <= from && l.b.y >= to;
         let mut order = std::mem::take(&mut self.order);
         order.clear();
-        order.extend(
-            lines
-                .iter()
-                .filter(whole)
-                .map(|l| (l.x_at(from), l.x_at(to), *l)),
-        );
+        order.extend(lines.iter().map(|l| (l.x_at(from), l.x_at(to), *l)));
         order.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
         // Lines in another order at the bottom have crossed: cut where the first two did.
         let mut cross = to;
@@ -266,26 +352,31 @@ impl<'a> Row<'a> {
     ) {
         let mut order = std::mem::take(&mut self.order);
         order.clear();
-        let whole = lines.iter().filter(|l| l.a.y <= from && l.b.y >= to);
-        order.extend(whole.map(|l| (l.x_at(from), l.x_at(to), *l)));
+        order.extend(lines.iter().map(|l| (l.x_at(from), l.x_at(to), *l)));
         // By the middle: at the crossing itself two are the same.
         order.sort_by(|p, q| (p.0 + p.1).total_cmp(&(q.0 + q.1)));
         self.sum(&order, to - from, inside);
         self.order = order;
     }
 
+    /// Whether a part is inside where its winding number is this.
+    fn is_inside(&self, part: usize) -> bool {
+        match self.rules[part] {
+            FillRule::NonZero => self.winding[part] != 0,
+            FillRule::EvenOdd => self.winding[part] & 1 != 0,
+        }
+    }
+
     /// Walk over the lines from the left; those where inside begins or ends bound the area.
     fn sum(&mut self, order: &[(f64, f64, Line)], height: f64, inside: &impl Fn(&[bool]) -> bool) {
-        self.winding.fill(0);
-        self.is_in.fill(false);
-        let mut was = false;
+        self.winding.copy_from_slice(&self.before);
+        for part in 0..self.rules.len() {
+            self.is_in[part] = self.is_inside(part);
+        }
+        let mut was = inside(&self.is_in);
         for (x0, x1, l) in order {
-            let w = &mut self.winding[l.part];
-            *w += l.winding;
-            self.is_in[l.part] = match self.rules[l.part] {
-                FillRule::NonZero => *w != 0,
-                FillRule::EvenOdd => *w & 1 != 0,
-            };
+            self.winding[l.part] += l.winding;
+            self.is_in[l.part] = self.is_inside(l.part);
             let is = inside(&self.is_in);
             if is != was {
                 let sign = if is { height } else { -height };

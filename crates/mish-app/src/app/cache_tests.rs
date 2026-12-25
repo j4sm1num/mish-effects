@@ -219,7 +219,8 @@ fn frames_are_marked_kept_through_a_restart_and_cleared() {
     h.state_mut().session.as_mut().expect("session").doc.undo();
     assert!(wait(&mut h, LIMIT, there), "{:?}", marks(h.state()));
 
-    h.state_mut().dialog = crate::dialogs::Dialog::Settings;
+    let page = crate::settings_window::State::at(crate::settings_window::Page::Cache);
+    h.state_mut().dialog = crate::dialogs::Dialog::Settings(page);
     h.run_steps(3);
     // It may be below what fits into the window.
     h.get_by_label("Clear the Cache").scroll_to_me();

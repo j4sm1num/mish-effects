@@ -345,7 +345,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 9,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 10,"));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 9,"));
+    assert!(text.starts_with("{\n  \"schema\": 10,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -422,16 +422,16 @@ fn older_schemas_are_read_and_newer_ones_refused() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
     let text = std::fs::read_to_string(&path).expect("read");
     let base = mish_project::base_dir(&path);
-    for schema in [5, 6, 7, 8] {
-        let old = text.replacen("\"schema\": 9", &format!("\"schema\": {schema}"), 1);
+    for schema in [5, 6, 7, 8, 9] {
+        let old = text.replacen("\"schema\": 10", &format!("\"schema\": {schema}"), 1);
         assert_ne!(old, text);
         let p = from_bytes(old.as_bytes(), &base).expect("an older one loads");
         assert_eq!(p, load(&path).expect("today's loads"));
     }
-    let newer = text.replacen("\"schema\": 9", "\"schema\": 10", 1);
+    let newer = text.replacen("\"schema\": 10", "\"schema\": 11", 1);
     assert!(matches!(
         from_bytes(newer.as_bytes(), &base),
-        Err(LoadError::NewerSchema { found: 10 })
+        Err(LoadError::NewerSchema { found: 11 })
     ));
 }
 
@@ -678,4 +678,42 @@ fn schema_9_keeps_effects_also_unknown_ones() {
     assert!(l.props.get(&Effect::prop(Id(next), "amount")).is_none());
     doc.undo();
     assert_eq!(*doc.project(), before);
+}
+
+#[test]
+fn schema_10_keeps_expressions() {
+    use mish_core::property::{MAX_EXPRESSION, path};
+    use mish_core::{Command, Expression, LayerRef};
+    let now = include_str!("../../../examples/layers.mish");
+    assert!(!now.contains("\"expression\""));
+    let p = from_bytes(now.as_bytes(), Path::new("/")).expect("loads");
+    let mut comps = p.comps();
+    let found = comps.find(|(_, _, c)| !c.layers.is_empty());
+    let (comp, _, c) = found.expect("comp");
+    let layer = *c.layers.keys().next().expect("layer");
+    drop(comps);
+    let at = LayerRef { comp, layer };
+    let opacity = path(&["transform", "opacity"]);
+    let set = |expression| Command::SetExpression {
+        at,
+        path: opacity.clone(),
+        expression,
+    };
+    let mut doc = Doc::new(p.clone());
+    let mut own = Expression::new("wiggle(2, 30)\n// \u{44f}");
+    doc.apply(set(Some(own.clone()))).expect("applies");
+    own.enabled = false;
+    doc.apply(set(Some(own.clone()))).expect("applies");
+    let bytes = to_bytes(doc.project(), Path::new("/")).expect("encode");
+    let back = from_bytes(&bytes, Path::new("/")).expect("loads again");
+    assert_eq!(back, *doc.project());
+    let l = &back.comp(comp).expect("comp").layers[&layer];
+    let prop = l.props.get(&opacity).expect("opacity");
+    assert_eq!(prop.expression.as_deref(), Some(&own));
+    assert_eq!(prop.live_expression(), None);
+    let long = Expression::new("x".repeat(MAX_EXPRESSION + 1));
+    assert!(doc.apply(set(Some(long))).is_err());
+    doc.undo();
+    doc.undo();
+    assert_eq!(*doc.project(), p);
 }
