@@ -11,6 +11,9 @@ use egui::{Align2, CornerRadius, FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_core::{Gesture, LayerRef, Property, Value};
 use mish_effects::ParamKind;
 
+/// The room for [`mark`].
+pub const MARK: f32 = 20.0;
+
 /// A property as its row knows it.
 #[derive(Clone, Copy)]
 pub struct Row<'a> {
@@ -323,15 +326,16 @@ impl Row<'_> {
     }
 }
 
-/// On the row of a layer: something is wrong with an expression of it. A click opens it.
-pub fn mark(ui: &Ui, id: egui::Id, center: egui::Pos2, at: LayerRef) {
+/// On the row of a layer: something is wrong with an expression of it. A click opens it. True
+/// if there is such a mark, [`MARK`] wide.
+pub fn mark(ui: &Ui, id: egui::Id, center: egui::Pos2, at: LayerRef) -> bool {
     let Some(seen) = now(ui.ctx()).and_then(|n| n.seen.clone()) else {
-        return;
+        return false;
     };
     let Some((place, problem, n)) = seen.wrong(at) else {
-        return;
+        return false;
     };
-    let r = Rect::from_center_size(center, Vec2::splat(18.0));
+    let r = Rect::from_center_size(center, Vec2::splat(MARK - 2.0));
     let resp = ui.interact(r, id, Sense::click());
     icons::paint(ui, Icon::Warning, r.shrink(2.0), widgets::palette(ui).error);
     let label = trf("expression-problems", &[("n", (n as i64).into())]);
@@ -340,4 +344,5 @@ pub fn mark(ui: &Ui, id: egui::Id, center: egui::Pos2, at: LayerRef) {
         open(ui.ctx(), place.clone());
     }
     resp.on_hover_text(format!("{label}\n{}", problem.message));
+    true
 }

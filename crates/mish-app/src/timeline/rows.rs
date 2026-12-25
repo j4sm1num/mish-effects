@@ -4,6 +4,7 @@
 
 use super::groups::Named;
 use super::*;
+use crate::expressions::row::{MARK, mark};
 use mish_anim::drawing::Item;
 
 /// One row of the list.
@@ -194,7 +195,13 @@ pub(super) fn row_ui(
             )
             .on_hover_text(tr(crate::panels::kind_key(&l.kind)));
             let dim = !l.switches.visible;
-            let [from, to] = lay.name.map(|x| list.left() + x);
+            let [from, mut to] = lay.name.map(|x| list.left() + x);
+            // The name ends before the mark: it would hide the last letters.
+            let uid = egui::Id::unique(("tl-wrong", cx.comp_id, row.layer));
+            let at = pos2(to - MARK / 2.0, cy);
+            if mark(ui, uid, at, cx.at(row.layer)) {
+                to -= MARK;
+            }
             let name_area = Rect::from_min_max(pos2(from, r.top()), pos2(to, r.bottom()));
             let room = name_area.with_min_x(from + 4.0);
             let color = if dim { p.text_faint } else { p.text };
@@ -204,9 +211,6 @@ pub(super) fn row_ui(
             if cut {
                 resp.on_hover_text(&l.name);
             }
-            let uid = egui::Id::unique(("tl-wrong", cx.comp_id, row.layer));
-            let at = pos2(to - 10.0, cy);
-            crate::expressions::row::mark(ui, uid, at, cx.at(row.layer));
             crate::expressions::whip::target(ui, list, cx.at(row.layer), None, None);
             if !st.graph.on {
                 bar_ui(ui, st, geo, cx, row.layer, l, time, rows, own);

@@ -1486,6 +1486,27 @@ fn a_mistake_can_be_read_in_a_narrow_panel() {
     }
 }
 
+/// The mark of a layer with a broken expression stands behind its name, not on it.
+#[test]
+fn a_broken_expression_does_not_hide_the_name_of_its_layer() {
+    for (size, large) in NARROW {
+        let h = Scene::Broken.window(size, Lang::En, None, large);
+        let mark = "1 expression does not work";
+        let mark = h.get_by_role_and_label(Role::Button, mark).rect();
+        let mut all = Vec::new();
+        for s in in_front(&h) {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        let names = all.iter().filter(|(_, t)| t.galley.text() == LONG);
+        let names = names.map(|(clip, t)| t.visual_bounding_rect().intersect(*clip));
+        // The panel of properties has it too.
+        let own: Vec<Rect> = names.filter(|r| off(*r, mark) < 6.0).collect();
+        assert_eq!(own.len(), 1, "{size} {large:?}");
+        let ends = own[0].right();
+        assert!(ends < mark.left(), "{size} {large:?}: {ends}, {mark}");
+    }
+}
+
 #[test]
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_expressions() {
