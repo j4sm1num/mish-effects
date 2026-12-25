@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = إخفاء اللوحة
+panel-divider = فاصل اللوحات
 panel-project = المشروع
 panel-composition = التركيب
 panel-timeline = الخط الزمني

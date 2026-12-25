@@ -66,6 +66,7 @@ project-open-comp = 열기
 project-add-to-comp = 컴포지션에 추가
 project-comp-from-footage = 푸티지로 새 컴포지션 만들기
 project-rename = 이름 바꾸기
+project-add = 프로젝트에 추가
 project-search = 검색
 project-search-clear = 검색 지우기
 project-nothing-found = 찾은 항목 없음

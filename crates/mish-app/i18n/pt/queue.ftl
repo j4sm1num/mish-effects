@@ -17,6 +17,7 @@ rq-missing = não é possível ler as gravações: { $files }
 rq-odd-sides = Os lados precisam ser pares, não { $w } × { $h }
 rq-stopped = Parado
 rq-frames = quadros { $from }–{ $to }
+rq-format = Formato
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

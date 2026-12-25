@@ -63,6 +63,7 @@ action-key-path-auto = Glatt auf dem Pfad
 action-key-roving = Zeitlich gleitend
 action-separate-position = X- und Y-Position trennen
 action-auto-orient = Am Pfad ausrichten
+action-bake-expressions = Ausdrücke in Keyframes umwandeln
 action-prev-key = Vorheriges Keyframe
 action-next-key = Nächstes Keyframe
 action-keys-earlier = Keyframes einen Frame früher

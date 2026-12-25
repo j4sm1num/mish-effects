@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Bedienfeld ausblenden
+panel-divider = Trennlinie zwischen Bedienfeldern
 panel-project = Projekt
 panel-composition = Komposition
 panel-timeline = Zeitleiste

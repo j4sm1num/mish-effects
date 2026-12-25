@@ -44,6 +44,46 @@ table-choose = 选择文件…
 table-missing = 找不到 { $file }，效果不起作用
 table-unreadable = 无法将 { $file } 作为 LUT 读取，效果不起作用
 
+effect-directional_blur = 方向模糊
+effect-directional_blur-direction = 方向
+effect-directional_blur-length = 长度
+
+effect-gaussian_blur = 高斯模糊
+effect-gaussian_blur-radius = 半径
+effect-gaussian_blur-directions = 方向
+effect-gaussian_blur-directions-both = 水平和垂直
+effect-gaussian_blur-directions-across = 水平
+effect-gaussian_blur-directions-down = 垂直
+effect-gaussian_blur-keep_shape = 保持轮廓
+
+effect-lens_blur = 镜头模糊
+effect-lens_blur-radius = 半径
+effect-lens_blur-shape = 光圈形状
+effect-lens_blur-shape-circle = 圆形
+effect-lens_blur-shape-three = 3 叶片
+effect-lens_blur-shape-four = 4 叶片
+effect-lens_blur-shape-five = 5 叶片
+effect-lens_blur-shape-six = 6 叶片
+effect-lens_blur-shape-seven = 7 叶片
+effect-lens_blur-shape-eight = 8 叶片
+effect-lens_blur-rotation = 旋转
+effect-lens_blur-roundness = 圆度
+effect-lens_blur-highlights = 高光增益
+effect-lens_blur-threshold = 高光阈值
+
+effect-sharpen = 锐化
+effect-sharpen-amount = 数量
+effect-sharpen-radius = 半径
+effect-sharpen-threshold = 阈值
+
+effect-spin_blur = 旋转模糊
+effect-spin_blur-center = 中心
+effect-spin_blur-angle = 角度
+
+effect-zoom_blur = 缩放模糊
+effect-zoom_blur-center = 中心
+effect-zoom_blur-amount = 数量
+
 effect-color_balance = 色彩平衡
 effect-color_balance-shadow_red = 阴影：红色
 effect-color_balance-shadow_green = 阴影：绿色
@@ -165,3 +205,72 @@ effect-glow-mode = 模式
 effect-glow-mode-add = 相加
 effect-glow-mode-screen = 屏幕
 effect-glow-only = 仅发光
+
+effect-mirror = 镜像
+effect-mirror-center = 中心
+effect-mirror-angle = 角度
+
+effect-offset = 偏移
+effect-offset-center = 中心移至
+effect-offset-original = 与原图混合
+
+effect-gradient_wipe = 渐变擦除
+effect-gradient_wipe-completion = 完成度
+effect-gradient_wipe-softness = 柔和度
+effect-gradient_wipe-invert = 先亮部
+
+effect-linear_wipe = 线性擦除
+effect-linear_wipe-completion = 完成度
+effect-linear_wipe-angle = 方向
+effect-linear_wipe-feather = 羽化
+
+effect-radial_wipe = 径向擦除
+effect-radial_wipe-completion = 完成度
+effect-radial_wipe-start = 起始角度
+effect-radial_wipe-center = 中心
+effect-radial_wipe-way = 旋转方向
+effect-radial_wipe-way-clockwise = 顺时针
+effect-radial_wipe-way-counterclockwise = 逆时针
+effect-radial_wipe-way-both = 双向
+effect-radial_wipe-feather = 羽化
+
+effect-motion_tile = 平铺
+effect-motion_tile-center = 图块中心
+effect-motion_tile-tile_width = 图块宽度
+effect-motion_tile-tile_height = 图块高度
+effect-motion_tile-output_width = 输出宽度
+effect-motion_tile-output_height = 输出高度
+effect-motion_tile-mirror = 镜像边缘
+effect-motion_tile-phase = 相位
+effect-motion_tile-rows = 错开行
+
+effect-transform = 变换
+effect-transform-anchor = 锚点
+effect-transform-position = 位置
+effect-transform-uniform = 等比缩放
+effect-transform-scale = 缩放
+effect-transform-scale_width = 缩放宽度
+effect-transform-skew = 倾斜
+effect-transform-skew_axis = 倾斜轴
+effect-transform-rotation = 旋转
+effect-transform-opacity = 不透明度
+
+effect-fractal_noise = 分形杂色
+effect-fractal_noise-kind = 类型
+effect-fractal_noise-kind-basic = 基本
+effect-fractal_noise-kind-turbulent = 湍流
+effect-fractal_noise-kind-ridged = 山脊
+effect-fractal_noise-invert = 反转
+effect-fractal_noise-contrast = 对比度
+effect-fractal_noise-brightness = 亮度
+effect-fractal_noise-size = 大小
+effect-fractal_noise-stretch = 拉伸
+effect-fractal_noise-rotation = 旋转
+effect-fractal_noise-offset = 偏移
+effect-fractal_noise-complexity = 复杂度
+effect-fractal_noise-influence = 细节强度
+effect-fractal_noise-detail = 细节大小
+effect-fractal_noise-evolution = 演化
+effect-fractal_noise-cycle = 循环（圈数）
+effect-fractal_noise-seed = 随机种子
+effect-fractal_noise-amount = 数量

@@ -63,6 +63,7 @@ action-key-path-auto = 路径上的平滑点
 action-key-roving = 漂浮穿梭时间
 action-separate-position = 分离 X 和 Y 位置
 action-auto-orient = 沿路径定向
+action-bake-expressions = 将表达式转换为关键帧
 action-prev-key = 上一个关键帧
 action-next-key = 下一个关键帧
 action-keys-earlier = 将关键帧前移一帧

@@ -63,6 +63,7 @@ action-key-path-auto = Траекторияда тегіс
 action-key-roving = Уақыт бойынша жылжымалы
 action-separate-position = X және Y орнын бөлу
 action-auto-orient = Траектория бойымен бағыттау
+action-bake-expressions = Өрнектерді негізгі кадрларға айналдыру
 action-prev-key = Алдыңғы негізгі кадр
 action-next-key = Келесі негізгі кадр
 action-keys-earlier = Негізгі кадрларды бір кадр ерте жылжыту

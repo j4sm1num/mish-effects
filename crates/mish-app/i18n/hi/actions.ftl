@@ -63,6 +63,7 @@ action-key-path-auto = गति पथ पर चिकना
 action-key-roving = समय में बराबर फैलाएँ
 action-separate-position = X और Y स्थिति अलग करें
 action-auto-orient = गति पथ के साथ घुमाएँ
+action-bake-expressions = एक्सप्रेशन को कीफ़्रेम में बदलें
 action-prev-key = पिछला कीफ़्रेम
 action-next-key = अगला कीफ़्रेम
 action-keys-earlier = कीफ़्रेम एक फ़्रेम पहले ले जाएँ

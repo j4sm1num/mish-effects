@@ -63,6 +63,7 @@ action-key-path-auto = パス上の滑らかな点
 action-key-roving = 時間ロービング
 action-separate-position = X と Y の位置を分割
 action-auto-orient = パスに沿って向きを変更
+action-bake-expressions = エクスプレッションをキーフレームに変換
 action-prev-key = 前のキーフレーム
 action-next-key = 次のキーフレーム
 action-keys-earlier = キーフレームを 1 フレーム前へ

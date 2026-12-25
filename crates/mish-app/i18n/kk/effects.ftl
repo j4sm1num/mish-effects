@@ -45,6 +45,46 @@ table-choose = Файлды таңдау…
 table-missing = { $file } файлы табылмады, эффект ештеңені өзгертпейді
 table-unreadable = { $file } файлын LUT ретінде оқу мүмкін болмады, эффект ештеңені өзгертпейді
 
+effect-directional_blur = Бағытталған бұлдыр
+effect-directional_blur-direction = Бағыт
+effect-directional_blur-length = Ұзындығы
+
+effect-gaussian_blur = Гаусс бұлдыры
+effect-gaussian_blur-radius = Радиус
+effect-gaussian_blur-directions = Бағыттары
+effect-gaussian_blur-directions-both = Екеуі де
+effect-gaussian_blur-directions-across = Көлденең
+effect-gaussian_blur-directions-down = Тік
+effect-gaussian_blur-keep_shape = Контур сақтау
+
+effect-lens_blur = Объектив бұлдыры
+effect-lens_blur-radius = Радиус
+effect-lens_blur-shape = Диафрагма
+effect-lens_blur-shape-circle = Шеңбер
+effect-lens_blur-shape-three = 3 қалақша
+effect-lens_blur-shape-four = 4 қалақша
+effect-lens_blur-shape-five = 5 қалақша
+effect-lens_blur-shape-six = 6 қалақша
+effect-lens_blur-shape-seven = 7 қалақша
+effect-lens_blur-shape-eight = 8 қалақша
+effect-lens_blur-rotation = Бұрылу
+effect-lens_blur-roundness = Дөңгелектігі
+effect-lens_blur-highlights = Ашық реңк күші
+effect-lens_blur-threshold = Ашық реңк шегі
+
+effect-sharpen = Айқындық
+effect-sharpen-amount = Шамасы
+effect-sharpen-radius = Радиус
+effect-sharpen-threshold = Шек
+
+effect-spin_blur = Айналма бұлдыр
+effect-spin_blur-center = Ортасы
+effect-spin_blur-angle = Бұрыш
+
+effect-zoom_blur = Ортадан бұлдыр
+effect-zoom_blur-center = Ортасы
+effect-zoom_blur-amount = Шамасы
+
 effect-color_balance = Түс теңгерімі
 effect-color_balance-shadow_red = Көлеңке: Қызыл
 effect-color_balance-shadow_green = Көлеңке: Жасыл
@@ -166,3 +206,72 @@ effect-glow-mode = Режим
 effect-glow-mode-add = Қосу
 effect-glow-mode-screen = Экран
 effect-glow-only = Тек жарқырау
+
+effect-mirror = Айна
+effect-mirror-center = Ортасы
+effect-mirror-angle = Бұрыш
+
+effect-offset = Ығысу
+effect-offset-center = Жаңа ортасы
+effect-offset-original = Түпнұсқа үлесі
+
+effect-gradient_wipe = Градиентті перде
+effect-gradient_wipe-completion = Аяқталуы
+effect-gradient_wipe-softness = Жұмсақтық
+effect-gradient_wipe-invert = Әуелі ашығы
+
+effect-linear_wipe = Сызықтық перде
+effect-linear_wipe-completion = Аяқталуы
+effect-linear_wipe-angle = Бағыт
+effect-linear_wipe-feather = Жиек жұмсарту
+
+effect-radial_wipe = Радиалды перде
+effect-radial_wipe-completion = Аяқталуы
+effect-radial_wipe-start = Басқы бұрыш
+effect-radial_wipe-center = Ортасы
+effect-radial_wipe-way = Айналу бағыты
+effect-radial_wipe-way-clockwise = Сағат тілімен
+effect-radial_wipe-way-counterclockwise = Сағат тіліне қарсы
+effect-radial_wipe-way-both = Екі жаққа да
+effect-radial_wipe-feather = Жиек жұмсарту
+
+effect-motion_tile = Плитка
+effect-motion_tile-center = Плитка ортасы
+effect-motion_tile-tile_width = Плитка ені
+effect-motion_tile-tile_height = Плитка биіктігі
+effect-motion_tile-output_width = Шығыс ені
+effect-motion_tile-output_height = Шығыс биіктігі
+effect-motion_tile-mirror = Айналы жиек
+effect-motion_tile-phase = Фаза
+effect-motion_tile-rows = Қатарды ығысту
+
+effect-transform = Түрлендіру
+effect-transform-anchor = Тірек нүктесі
+effect-transform-position = Орны
+effect-transform-uniform = Пропорциялы
+effect-transform-scale = Масштаб
+effect-transform-scale_width = Ені масштабы
+effect-transform-skew = Көлбеу
+effect-transform-skew_axis = Көлбеу осі
+effect-transform-rotation = Бұрылу
+effect-transform-opacity = Мөлдірсіздік
+
+effect-fractal_noise = Фракталды шу
+effect-fractal_noise-kind = Түрі
+effect-fractal_noise-kind-basic = Қарапайым
+effect-fractal_noise-kind-turbulent = Турбулентті
+effect-fractal_noise-kind-ridged = Қырлар
+effect-fractal_noise-invert = Терістеу
+effect-fractal_noise-contrast = Контраст
+effect-fractal_noise-brightness = Жарықтық
+effect-fractal_noise-size = Өлшемі
+effect-fractal_noise-stretch = Созылуы
+effect-fractal_noise-rotation = Бұрылу
+effect-fractal_noise-offset = Ығысу
+effect-fractal_noise-complexity = Күрделілігі
+effect-fractal_noise-influence = Деталь күші
+effect-fractal_noise-detail = Деталь өлшемі
+effect-fractal_noise-evolution = Дамуы
+effect-fractal_noise-cycle = Цикл, айналым
+effect-fractal_noise-seed = Кездейсоқ сан
+effect-fractal_noise-amount = Шамасы

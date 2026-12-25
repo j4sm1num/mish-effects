@@ -44,6 +44,46 @@ table-choose = ファイルを選択…
 table-missing = { $file } が見つからないため、エフェクトは何も変更しません
 table-unreadable = { $file } を LUT として読み込めないため、エフェクトは何も変更しません
 
+effect-directional_blur = 方向ブラー
+effect-directional_blur-direction = 方向
+effect-directional_blur-length = 長さ
+
+effect-gaussian_blur = ガウスブラー
+effect-gaussian_blur-radius = 半径
+effect-gaussian_blur-directions = 方向
+effect-gaussian_blur-directions-both = 水平と垂直
+effect-gaussian_blur-directions-across = 水平
+effect-gaussian_blur-directions-down = 垂直
+effect-gaussian_blur-keep_shape = 輪郭を維持
+
+effect-lens_blur = レンズブラー
+effect-lens_blur-radius = 半径
+effect-lens_blur-shape = 絞りの形
+effect-lens_blur-shape-circle = 円
+effect-lens_blur-shape-three = 羽根 3 枚
+effect-lens_blur-shape-four = 羽根 4 枚
+effect-lens_blur-shape-five = 羽根 5 枚
+effect-lens_blur-shape-six = 羽根 6 枚
+effect-lens_blur-shape-seven = 羽根 7 枚
+effect-lens_blur-shape-eight = 羽根 8 枚
+effect-lens_blur-rotation = 回転
+effect-lens_blur-roundness = 丸み
+effect-lens_blur-highlights = 明部の強さ
+effect-lens_blur-threshold = 明部しきい値
+
+effect-sharpen = シャープ
+effect-sharpen-amount = 量
+effect-sharpen-radius = 半径
+effect-sharpen-threshold = しきい値
+
+effect-spin_blur = 回転ブラー
+effect-spin_blur-center = 中心
+effect-spin_blur-angle = 角度
+
+effect-zoom_blur = ズームブラー
+effect-zoom_blur-center = 中心
+effect-zoom_blur-amount = 量
+
 effect-color_balance = カラーバランス
 effect-color_balance-shadow_red = 暗部：レッド
 effect-color_balance-shadow_green = 暗部：グリーン
@@ -165,3 +205,72 @@ effect-glow-mode = モード
 effect-glow-mode-add = 加算
 effect-glow-mode-screen = スクリーン
 effect-glow-only = グローのみ
+
+effect-mirror = ミラー
+effect-mirror-center = 中心
+effect-mirror-angle = 角度
+
+effect-offset = オフセット
+effect-offset-center = 中心の移動先
+effect-offset-original = 元画像の割合
+
+effect-gradient_wipe = グラデーションワイプ
+effect-gradient_wipe-completion = 進行度
+effect-gradient_wipe-softness = 柔らかさ
+effect-gradient_wipe-invert = 明部から
+
+effect-linear_wipe = リニアワイプ
+effect-linear_wipe-completion = 進行度
+effect-linear_wipe-angle = 方向
+effect-linear_wipe-feather = 境界のぼかし
+
+effect-radial_wipe = 時計ワイプ
+effect-radial_wipe-completion = 進行度
+effect-radial_wipe-start = 開始角度
+effect-radial_wipe-center = 中心
+effect-radial_wipe-way = 回る向き
+effect-radial_wipe-way-clockwise = 時計回り
+effect-radial_wipe-way-counterclockwise = 反時計回り
+effect-radial_wipe-way-both = 両方向
+effect-radial_wipe-feather = 境界のぼかし
+
+effect-motion_tile = タイル
+effect-motion_tile-center = タイルの中心
+effect-motion_tile-tile_width = タイルの幅
+effect-motion_tile-tile_height = タイルの高さ
+effect-motion_tile-output_width = 出力の幅
+effect-motion_tile-output_height = 出力の高さ
+effect-motion_tile-mirror = 端をミラー
+effect-motion_tile-phase = 位相
+effect-motion_tile-rows = 行をずらす
+
+effect-transform = トランスフォーム
+effect-transform-anchor = アンカーポイント
+effect-transform-position = 位置
+effect-transform-uniform = 縦横比を固定
+effect-transform-scale = スケール
+effect-transform-scale_width = 幅のスケール
+effect-transform-skew = 歪曲
+effect-transform-skew_axis = 歪曲軸
+effect-transform-rotation = 回転
+effect-transform-opacity = 不透明度
+
+effect-fractal_noise = フラクタルノイズ
+effect-fractal_noise-kind = 種類
+effect-fractal_noise-kind-basic = 基本
+effect-fractal_noise-kind-turbulent = 乱流
+effect-fractal_noise-kind-ridged = 尾根
+effect-fractal_noise-invert = 反転
+effect-fractal_noise-contrast = コントラスト
+effect-fractal_noise-brightness = 明るさ
+effect-fractal_noise-size = サイズ
+effect-fractal_noise-stretch = 伸縮
+effect-fractal_noise-rotation = 回転
+effect-fractal_noise-offset = オフセット
+effect-fractal_noise-complexity = 複雑度
+effect-fractal_noise-influence = 細部の強さ
+effect-fractal_noise-detail = 細部のサイズ
+effect-fractal_noise-evolution = 展開
+effect-fractal_noise-cycle = ループ（回転）
+effect-fractal_noise-seed = ランダムシード
+effect-fractal_noise-amount = 量

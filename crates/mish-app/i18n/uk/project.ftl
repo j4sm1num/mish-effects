@@ -66,6 +66,7 @@ project-open-comp = Відкрити
 project-add-to-comp = Додати до композиції
 project-comp-from-footage = Нова композиція з футажу
 project-rename = Перейменувати
+project-add = Додати до проєкту
 project-search = Пошук
 project-search-clear = Очистити пошук
 project-nothing-found = Нічого не знайдено

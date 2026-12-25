@@ -17,6 +17,7 @@ rq-missing = metraggio non leggibile: { $files }
 rq-odd-sides = Servono lati pari, non { $w } × { $h }
 rq-stopped = Fermato
 rq-frames = fotogrammi { $from }–{ $to }
+rq-format = Formato
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

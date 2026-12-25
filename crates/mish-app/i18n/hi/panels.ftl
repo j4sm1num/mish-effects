@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = पैनल छिपाएँ
+panel-divider = पैनल विभाजक
 panel-project = प्रोजेक्ट
 panel-composition = कंपोज़िशन
 panel-timeline = टाइमलाइन

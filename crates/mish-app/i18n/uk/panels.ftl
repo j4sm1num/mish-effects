@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Сховати панель
+panel-divider = Межа панелей
 panel-project = Проєкт
 panel-composition = Композиція
 panel-timeline = Таймлайн

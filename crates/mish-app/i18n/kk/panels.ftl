@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Панельді жасыру
+panel-divider = Панельдер шекарасы
 panel-project = Жоба
 panel-composition = Композиция
 panel-timeline = Таймлайн

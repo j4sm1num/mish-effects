@@ -45,6 +45,46 @@ table-choose = Scegli un file…
 table-missing = { $file } non è stato trovato, l’effetto non cambia nulla
 table-unreadable = { $file } non è leggibile come LUT, l’effetto non cambia nulla
 
+effect-directional_blur = Sfocatura direzionale
+effect-directional_blur-direction = Direzione
+effect-directional_blur-length = Lunghezza
+
+effect-gaussian_blur = Sfocatura gaussiana
+effect-gaussian_blur-radius = Raggio
+effect-gaussian_blur-directions = Direzioni
+effect-gaussian_blur-directions-both = Entrambe
+effect-gaussian_blur-directions-across = Orizzontale
+effect-gaussian_blur-directions-down = Verticale
+effect-gaussian_blur-keep_shape = Mantieni bordo
+
+effect-lens_blur = Sfocatura obiettivo
+effect-lens_blur-radius = Raggio
+effect-lens_blur-shape = Diaframma
+effect-lens_blur-shape-circle = Cerchio
+effect-lens_blur-shape-three = 3 lamelle
+effect-lens_blur-shape-four = 4 lamelle
+effect-lens_blur-shape-five = 5 lamelle
+effect-lens_blur-shape-six = 6 lamelle
+effect-lens_blur-shape-seven = 7 lamelle
+effect-lens_blur-shape-eight = 8 lamelle
+effect-lens_blur-rotation = Rotazione
+effect-lens_blur-roundness = Rotondità
+effect-lens_blur-highlights = Guadagno luci
+effect-lens_blur-threshold = Soglia luci
+
+effect-sharpen = Nitidezza
+effect-sharpen-amount = Quantità
+effect-sharpen-radius = Raggio
+effect-sharpen-threshold = Soglia
+
+effect-spin_blur = Sfocatura rotatoria
+effect-spin_blur-center = Centro
+effect-spin_blur-angle = Angolo
+
+effect-zoom_blur = Sfocatura zoom
+effect-zoom_blur-center = Centro
+effect-zoom_blur-amount = Quantità
+
 effect-color_balance = Bilanciamento colore
 effect-color_balance-shadow_red = Ombre: Rosso
 effect-color_balance-shadow_green = Ombre: Verde
@@ -166,3 +206,72 @@ effect-glow-mode = Metodo
 effect-glow-mode-add = Aggiungi
 effect-glow-mode-screen = Scolora
 effect-glow-only = Solo bagliore
+
+effect-mirror = Specchio
+effect-mirror-center = Centro
+effect-mirror-angle = Angolo
+
+effect-offset = Scostamento
+effect-offset-center = Nuovo centro
+effect-offset-original = Mix originale
+
+effect-gradient_wipe = Tendina sfumata
+effect-gradient_wipe-completion = Completamento
+effect-gradient_wipe-softness = Morbidezza
+effect-gradient_wipe-invert = Prima i chiari
+
+effect-linear_wipe = Tendina lineare
+effect-linear_wipe-completion = Completamento
+effect-linear_wipe-angle = Direzione
+effect-linear_wipe-feather = Sfumatura
+
+effect-radial_wipe = Tendina radiale
+effect-radial_wipe-completion = Completamento
+effect-radial_wipe-start = Angolo iniziale
+effect-radial_wipe-center = Centro
+effect-radial_wipe-way = Verso
+effect-radial_wipe-way-clockwise = Senso orario
+effect-radial_wipe-way-counterclockwise = Senso antiorario
+effect-radial_wipe-way-both = Entrambi i versi
+effect-radial_wipe-feather = Sfumatura
+
+effect-motion_tile = Tasselli
+effect-motion_tile-center = Centro tassello
+effect-motion_tile-tile_width = Largh. tassello
+effect-motion_tile-tile_height = Alt. tassello
+effect-motion_tile-output_width = Largh. uscita
+effect-motion_tile-output_height = Alt. uscita
+effect-motion_tile-mirror = Rifletti bordi
+effect-motion_tile-phase = Fase
+effect-motion_tile-rows = Sposta righe
+
+effect-transform = Trasforma
+effect-transform-anchor = Punto di ancoraggio
+effect-transform-position = Posizione
+effect-transform-uniform = Proporzionale
+effect-transform-scale = Scala
+effect-transform-scale_width = Scala larghezza
+effect-transform-skew = Inclinazione
+effect-transform-skew_axis = Asse di inclinazione
+effect-transform-rotation = Rotazione
+effect-transform-opacity = Opacità
+
+effect-fractal_noise = Disturbo frattale
+effect-fractal_noise-kind = Tipo
+effect-fractal_noise-kind-basic = Base
+effect-fractal_noise-kind-turbulent = Turbolento
+effect-fractal_noise-kind-ridged = Creste
+effect-fractal_noise-invert = Inverti
+effect-fractal_noise-contrast = Contrasto
+effect-fractal_noise-brightness = Luminosità
+effect-fractal_noise-size = Dimensione
+effect-fractal_noise-stretch = Allungamento
+effect-fractal_noise-rotation = Rotazione
+effect-fractal_noise-offset = Scostamento
+effect-fractal_noise-complexity = Complessità
+effect-fractal_noise-influence = Forza dettagli
+effect-fractal_noise-detail = Dim. dettagli
+effect-fractal_noise-evolution = Evoluzione
+effect-fractal_noise-cycle = Ciclo in giri
+effect-fractal_noise-seed = Seme casuale
+effect-fractal_noise-amount = Quantità

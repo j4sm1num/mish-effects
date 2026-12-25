@@ -63,6 +63,7 @@ action-key-path-auto = 패스에서 매끄럽게
 action-key-roving = 시간에 따라 균등 배치
 action-separate-position = X 및 Y 위치 분리
 action-auto-orient = 패스를 따라 방향 지정
+action-bake-expressions = 표현식을 키프레임으로 변환
 action-prev-key = 이전 키프레임
 action-next-key = 다음 키프레임
 action-keys-earlier = 키프레임을 한 프레임 앞으로

@@ -17,6 +17,7 @@ rq-missing = تعذّرت قراءة اللقطات: { $files }
 rq-odd-sides = يجب أن تكون الأضلاع زوجية، لا { $w } × { $h }
 rq-stopped = متوقف
 rq-frames = الإطارات { $from }–{ $to }
+rq-format = التنسيق
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

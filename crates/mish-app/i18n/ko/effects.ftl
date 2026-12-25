@@ -44,6 +44,46 @@ table-choose = 파일 선택…
 table-missing = { $file } 파일을 찾을 수 없어 효과가 아무것도 바꾸지 않습니다
 table-unreadable = { $file } 파일을 LUT로 읽을 수 없어 효과가 아무것도 바꾸지 않습니다
 
+effect-directional_blur = 방향 흐림
+effect-directional_blur-direction = 방향
+effect-directional_blur-length = 길이
+
+effect-gaussian_blur = 가우시안 흐림
+effect-gaussian_blur-radius = 반경
+effect-gaussian_blur-directions = 방향
+effect-gaussian_blur-directions-both = 가로 및 세로
+effect-gaussian_blur-directions-across = 가로
+effect-gaussian_blur-directions-down = 세로
+effect-gaussian_blur-keep_shape = 윤곽 유지
+
+effect-lens_blur = 렌즈 흐림
+effect-lens_blur-radius = 반경
+effect-lens_blur-shape = 조리개 모양
+effect-lens_blur-shape-circle = 원
+effect-lens_blur-shape-three = 날 3개
+effect-lens_blur-shape-four = 날 4개
+effect-lens_blur-shape-five = 날 5개
+effect-lens_blur-shape-six = 날 6개
+effect-lens_blur-shape-seven = 날 7개
+effect-lens_blur-shape-eight = 날 8개
+effect-lens_blur-rotation = 회전
+effect-lens_blur-roundness = 원형률
+effect-lens_blur-highlights = 밝은 영역 강도
+effect-lens_blur-threshold = 밝은 영역 임계값
+
+effect-sharpen = 선명
+effect-sharpen-amount = 양
+effect-sharpen-radius = 반경
+effect-sharpen-threshold = 임계값
+
+effect-spin_blur = 회전 흐림
+effect-spin_blur-center = 가운데
+effect-spin_blur-angle = 각도
+
+effect-zoom_blur = 줌 흐림
+effect-zoom_blur-center = 가운데
+effect-zoom_blur-amount = 양
+
 effect-color_balance = 색상 균형
 effect-color_balance-shadow_red = 어두움: 빨강
 effect-color_balance-shadow_green = 어두움: 녹색
@@ -165,3 +205,72 @@ effect-glow-mode = 모드
 effect-glow-mode-add = 더하기
 effect-glow-mode-screen = 스크린
 effect-glow-only = 광선만
+
+effect-mirror = 거울
+effect-mirror-center = 가운데
+effect-mirror-angle = 각도
+
+effect-offset = 오프셋
+effect-offset-center = 새 가운데
+effect-offset-original = 원본과 혼합
+
+effect-gradient_wipe = 그라디언트 와이프
+effect-gradient_wipe-completion = 진행률
+effect-gradient_wipe-softness = 부드러움
+effect-gradient_wipe-invert = 밝은 곳부터
+
+effect-linear_wipe = 선형 와이프
+effect-linear_wipe-completion = 진행률
+effect-linear_wipe-angle = 방향
+effect-linear_wipe-feather = 페더
+
+effect-radial_wipe = 방사형 와이프
+effect-radial_wipe-completion = 진행률
+effect-radial_wipe-start = 시작 각도
+effect-radial_wipe-center = 가운데
+effect-radial_wipe-way = 회전 방향
+effect-radial_wipe-way-clockwise = 시계 방향
+effect-radial_wipe-way-counterclockwise = 시계 반대 방향
+effect-radial_wipe-way-both = 양방향
+effect-radial_wipe-feather = 페더
+
+effect-motion_tile = 타일
+effect-motion_tile-center = 타일 가운데
+effect-motion_tile-tile_width = 타일 너비
+effect-motion_tile-tile_height = 타일 높이
+effect-motion_tile-output_width = 출력 너비
+effect-motion_tile-output_height = 출력 높이
+effect-motion_tile-mirror = 가장자리 반사
+effect-motion_tile-phase = 위상
+effect-motion_tile-rows = 행 이동
+
+effect-transform = 변형
+effect-transform-anchor = 기준점
+effect-transform-position = 위치
+effect-transform-uniform = 가로세로 고정
+effect-transform-scale = 비율
+effect-transform-scale_width = 너비 비율
+effect-transform-skew = 기울이기
+effect-transform-skew_axis = 기울이기 축
+effect-transform-rotation = 회전
+effect-transform-opacity = 불투명도
+
+effect-fractal_noise = 프랙탈 노이즈
+effect-fractal_noise-kind = 유형
+effect-fractal_noise-kind-basic = 기본
+effect-fractal_noise-kind-turbulent = 난류
+effect-fractal_noise-kind-ridged = 능선
+effect-fractal_noise-invert = 반전
+effect-fractal_noise-contrast = 대비
+effect-fractal_noise-brightness = 밝기
+effect-fractal_noise-size = 크기
+effect-fractal_noise-stretch = 늘이기
+effect-fractal_noise-rotation = 회전
+effect-fractal_noise-offset = 오프셋
+effect-fractal_noise-complexity = 복잡도
+effect-fractal_noise-influence = 세부 강도
+effect-fractal_noise-detail = 세부 크기
+effect-fractal_noise-evolution = 전개
+effect-fractal_noise-cycle = 반복(회전수)
+effect-fractal_noise-seed = 임의 시드
+effect-fractal_noise-amount = 양

@@ -17,6 +17,7 @@ rq-missing = métrages illisibles : { $files }
 rq-odd-sides = Les côtés doivent être pairs, et non { $w } × { $h }
 rq-stopped = Arrêté
 rq-frames = images { $from }–{ $to }
+rq-format = Format
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

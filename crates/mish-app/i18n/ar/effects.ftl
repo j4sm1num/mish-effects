@@ -44,6 +44,46 @@ table-choose = اختيار ملف…
 table-missing = لم يُعثر على { $file }، والتأثير لا يغيّر شيئًا
 table-unreadable = تعذّرت قراءة { $file } بوصفه LUT، والتأثير لا يغيّر شيئًا
 
+effect-directional_blur = ضبابية اتجاهية
+effect-directional_blur-direction = الاتجاه
+effect-directional_blur-length = الطول
+
+effect-gaussian_blur = ضبابية غاوسية
+effect-gaussian_blur-radius = نصف القطر
+effect-gaussian_blur-directions = الاتجاهات
+effect-gaussian_blur-directions-both = كلاهما
+effect-gaussian_blur-directions-across = أفقي
+effect-gaussian_blur-directions-down = رأسي
+effect-gaussian_blur-keep_shape = إبقاء الحدود
+
+effect-lens_blur = ضبابية العدسة
+effect-lens_blur-radius = نصف القطر
+effect-lens_blur-shape = شكل الفتحة
+effect-lens_blur-shape-circle = دائرة
+effect-lens_blur-shape-three = 3 شفرات
+effect-lens_blur-shape-four = 4 شفرات
+effect-lens_blur-shape-five = 5 شفرات
+effect-lens_blur-shape-six = 6 شفرات
+effect-lens_blur-shape-seven = 7 شفرات
+effect-lens_blur-shape-eight = 8 شفرات
+effect-lens_blur-rotation = الدوران
+effect-lens_blur-roundness = الاستدارة
+effect-lens_blur-highlights = تعزيز الإضاءات
+effect-lens_blur-threshold = عتبة الإضاءات
+
+effect-sharpen = زيادة الحدة
+effect-sharpen-amount = المقدار
+effect-sharpen-radius = نصف القطر
+effect-sharpen-threshold = العتبة
+
+effect-spin_blur = ضبابية دورانية
+effect-spin_blur-center = المركز
+effect-spin_blur-angle = الزاوية
+
+effect-zoom_blur = ضبابية التقريب
+effect-zoom_blur-center = المركز
+effect-zoom_blur-amount = المقدار
+
 effect-color_balance = توازن الألوان
 effect-color_balance-shadow_red = الظلال: الأحمر
 effect-color_balance-shadow_green = الظلال: الأخضر
@@ -165,3 +205,72 @@ effect-glow-mode = الوضع
 effect-glow-mode-add = إضافة
 effect-glow-mode-screen = شاشة
 effect-glow-only = التوهج فقط
+
+effect-mirror = مرآة
+effect-mirror-center = المركز
+effect-mirror-angle = الزاوية
+
+effect-offset = الإزاحة
+effect-offset-center = المركز الجديد
+effect-offset-original = المزج مع الأصل
+
+effect-gradient_wipe = مسح متدرج
+effect-gradient_wipe-completion = الاكتمال
+effect-gradient_wipe-softness = النعومة
+effect-gradient_wipe-invert = الفاتح أولًا
+
+effect-linear_wipe = مسح خطي
+effect-linear_wipe-completion = الاكتمال
+effect-linear_wipe-angle = الاتجاه
+effect-linear_wipe-feather = تنعيم الحواف
+
+effect-radial_wipe = مسح شعاعي
+effect-radial_wipe-completion = الاكتمال
+effect-radial_wipe-start = زاوية البداية
+effect-radial_wipe-center = المركز
+effect-radial_wipe-way = اتجاه الدوران
+effect-radial_wipe-way-clockwise = مع عقارب الساعة
+effect-radial_wipe-way-counterclockwise = عكس عقارب الساعة
+effect-radial_wipe-way-both = في الاتجاهين
+effect-radial_wipe-feather = تنعيم الحواف
+
+effect-motion_tile = بلاطات متكررة
+effect-motion_tile-center = مركز البلاطة
+effect-motion_tile-tile_width = عرض البلاطة
+effect-motion_tile-tile_height = ارتفاع البلاطة
+effect-motion_tile-output_width = عرض الإخراج
+effect-motion_tile-output_height = ارتفاع الإخراج
+effect-motion_tile-mirror = حواف معكوسة
+effect-motion_tile-phase = الطور
+effect-motion_tile-rows = إزاحة الصفوف
+
+effect-transform = التحويل
+effect-transform-anchor = نقطة الارتكاز
+effect-transform-position = الموضع
+effect-transform-uniform = تناسب الأبعاد
+effect-transform-scale = الحجم
+effect-transform-scale_width = حجم العرض
+effect-transform-skew = الإمالة
+effect-transform-skew_axis = محور الإمالة
+effect-transform-rotation = الدوران
+effect-transform-opacity = العتامة
+
+effect-fractal_noise = تشويش كسيري
+effect-fractal_noise-kind = النوع
+effect-fractal_noise-kind-basic = أساسي
+effect-fractal_noise-kind-turbulent = مضطرب
+effect-fractal_noise-kind-ridged = نتوءات
+effect-fractal_noise-invert = عكس
+effect-fractal_noise-contrast = التباين
+effect-fractal_noise-brightness = السطوع
+effect-fractal_noise-size = الحجم
+effect-fractal_noise-stretch = التمدد
+effect-fractal_noise-rotation = الدوران
+effect-fractal_noise-offset = الإزاحة
+effect-fractal_noise-complexity = التعقيد
+effect-fractal_noise-influence = قوة التفاصيل
+effect-fractal_noise-detail = حجم التفاصيل
+effect-fractal_noise-evolution = التطور
+effect-fractal_noise-cycle = التكرار بالدورات
+effect-fractal_noise-seed = البذرة العشوائية
+effect-fractal_noise-amount = المقدار

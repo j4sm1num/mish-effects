@@ -17,6 +17,7 @@ rq-missing = футажды оқу мүмкін болмады: { $files }
 rq-odd-sides = { $w } × { $h } емес, жұп қабырғалар қажет
 rq-stopped = Тоқтатылды
 rq-frames = { $from }–{ $to } кадрлар
+rq-format = Пішім
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

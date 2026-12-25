@@ -63,6 +63,7 @@ action-key-path-auto = Плавно на траєкторії
 action-key-roving = Плаваючий у часі
 action-separate-position = Розділити позицію X та Y
 action-auto-orient = Орієнтувати вздовж траєкторії
+action-bake-expressions = Перетворити вирази на ключові кадри
 action-prev-key = Попередній ключовий кадр
 action-next-key = Наступний ключовий кадр
 action-keys-earlier = Зсунути ключові кадри на кадр раніше

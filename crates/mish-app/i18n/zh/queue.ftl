@@ -17,6 +17,7 @@ rq-missing = 无法读取素材：{ $files }
 rq-odd-sides = 边长必须为偶数，而不是 { $w } × { $h }
 rq-stopped = 已停止
 rq-frames = 第 { $from }–{ $to } 帧
+rq-format = 格式
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

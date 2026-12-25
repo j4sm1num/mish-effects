@@ -8,7 +8,7 @@
 //! effect on the next frame.
 //!
 //! A new message is written in English and Russian. The other languages show it in English
-//! until somebody translates it; `cargo test -p mish-app what_is_not_translated -- --ignored
+//! until somebody translates it; `cargo test -p mish-app every_language_is_complete -- --ignored
 //! --nocapture` lists what is missing. They were not yet read by people who speak them.
 //!
 //! Messages without variables are formatted once, when their language is first used, and
@@ -612,17 +612,21 @@ pub(crate) mod tests {
         }
     }
 
+    /// New messages are written in English and Russian, and the other languages show them in
+    /// English until they are translated, so this may fail between two releases.
     #[test]
-    #[ignore = "a list for translators"]
-    fn what_is_not_translated() {
+    #[ignore = "run it before a release and after a round of translations"]
+    fn every_language_is_complete() {
+        let mut missing = Vec::new();
         for lang in Lang::ALL {
             for (area, _) in Lang::En.sources() {
                 let own = ids_of(lang, area);
                 for id in ids_of(Lang::En, area).difference(&own) {
-                    println!("{}/{area}.ftl: {id}", lang.key());
+                    missing.push(format!("{}/{area}.ftl: {id}", lang.key()));
                 }
             }
         }
+        assert!(missing.is_empty(), "not translated: {missing:#?}");
     }
 
     #[test]

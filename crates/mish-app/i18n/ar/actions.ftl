@@ -63,6 +63,7 @@ action-key-path-auto = ناعم على مسار الحركة
 action-key-roving = توزيع في الزمن
 action-separate-position = فصل موضعي X وY
 action-auto-orient = التوجيه مع مسار الحركة
+action-bake-expressions = تحويل التعبيرات إلى إطارات رئيسية
 action-prev-key = الإطار الرئيسي السابق
 action-next-key = الإطار الرئيسي التالي
 action-keys-earlier = تقديم الإطارات الرئيسية إطارًا واحدًا

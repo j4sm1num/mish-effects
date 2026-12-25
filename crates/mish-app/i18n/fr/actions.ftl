@@ -63,6 +63,7 @@ action-key-path-auto = Lisse sur la trajectoire
 action-key-roving = Répartir dans le temps
 action-separate-position = Séparer les positions X et Y
 action-auto-orient = Orienter selon la trajectoire
+action-bake-expressions = Convertir les expressions en images clés
 action-prev-key = Image clé précédente
 action-next-key = Image clé suivante
 action-keys-earlier = Avancer les images clés d’une image

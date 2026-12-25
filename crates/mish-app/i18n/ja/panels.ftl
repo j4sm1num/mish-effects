@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = パネルを隠す
+panel-divider = パネルの境界
 panel-project = プロジェクト
 panel-composition = コンポジション
 panel-timeline = タイムライン

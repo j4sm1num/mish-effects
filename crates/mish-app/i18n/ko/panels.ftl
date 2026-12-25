@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = 패널 숨기기
+panel-divider = 패널 구분선
 panel-project = 프로젝트
 panel-composition = 컴포지션
 panel-timeline = 타임라인

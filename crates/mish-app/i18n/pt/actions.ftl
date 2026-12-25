@@ -63,6 +63,7 @@ action-key-path-auto = Suave na trajetória
 action-key-roving = Distribuir no tempo
 action-separate-position = Separar as posições X e Y
 action-auto-orient = Orientar ao longo da trajetória
+action-bake-expressions = Converter expressões em quadros-chave
 action-prev-key = Quadro-chave anterior
 action-next-key = Próximo quadro-chave
 action-keys-earlier = Adiantar os quadros-chave em um quadro

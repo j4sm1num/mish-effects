@@ -17,6 +17,7 @@ rq-missing = フッテージを読み込めません：{ $files }
 rq-odd-sides = 辺の長さは偶数にしてください（現在 { $w } × { $h }）
 rq-stopped = 停止しました
 rq-frames = フレーム { $from }–{ $to }
+rq-format = 形式
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

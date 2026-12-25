@@ -45,6 +45,46 @@ table-choose = फ़ाइल चुनें…
 table-missing = { $file } नहीं मिली, प्रभाव कुछ नहीं बदलता
 table-unreadable = { $file } को LUT के रूप में पढ़ा नहीं जा सका, प्रभाव कुछ नहीं बदलता
 
+effect-directional_blur = दिशात्मक धुंधलापन
+effect-directional_blur-direction = दिशा
+effect-directional_blur-length = लंबाई
+
+effect-gaussian_blur = गॉसियन धुंधलापन
+effect-gaussian_blur-radius = त्रिज्या
+effect-gaussian_blur-directions = दिशाएँ
+effect-gaussian_blur-directions-both = दोनों
+effect-gaussian_blur-directions-across = क्षैतिज
+effect-gaussian_blur-directions-down = लंबवत
+effect-gaussian_blur-keep_shape = रूपरेखा रखें
+
+effect-lens_blur = लेंस धुंधलापन
+effect-lens_blur-radius = त्रिज्या
+effect-lens_blur-shape = आइरिस का आकार
+effect-lens_blur-shape-circle = वृत्त
+effect-lens_blur-shape-three = 3 ब्लेड
+effect-lens_blur-shape-four = 4 ब्लेड
+effect-lens_blur-shape-five = 5 ब्लेड
+effect-lens_blur-shape-six = 6 ब्लेड
+effect-lens_blur-shape-seven = 7 ब्लेड
+effect-lens_blur-shape-eight = 8 ब्लेड
+effect-lens_blur-rotation = घुमाव
+effect-lens_blur-roundness = गोलाई
+effect-lens_blur-highlights = हाइलाइट तीव्रता
+effect-lens_blur-threshold = हाइलाइट सीमा
+
+effect-sharpen = तीक्ष्णता
+effect-sharpen-amount = मात्रा
+effect-sharpen-radius = त्रिज्या
+effect-sharpen-threshold = सीमा
+
+effect-spin_blur = घूमता धुंधलापन
+effect-spin_blur-center = केंद्र
+effect-spin_blur-angle = कोण
+
+effect-zoom_blur = ज़ूम धुंधलापन
+effect-zoom_blur-center = केंद्र
+effect-zoom_blur-amount = मात्रा
+
 effect-color_balance = रंग संतुलन
 effect-color_balance-shadow_red = छाया: लाल
 effect-color_balance-shadow_green = छाया: हरा
@@ -166,3 +206,72 @@ effect-glow-mode = मोड
 effect-glow-mode-add = जोड़ें
 effect-glow-mode-screen = स्क्रीन
 effect-glow-only = केवल चमक
+
+effect-mirror = दर्पण
+effect-mirror-center = केंद्र
+effect-mirror-angle = कोण
+
+effect-offset = ऑफ़सेट
+effect-offset-center = नया केंद्र
+effect-offset-original = मूल से मिश्रण
+
+effect-gradient_wipe = ग्रेडिएंट वाइप
+effect-gradient_wipe-completion = पूर्णता
+effect-gradient_wipe-softness = कोमलता
+effect-gradient_wipe-invert = पहले उजले भाग
+
+effect-linear_wipe = रैखिक वाइप
+effect-linear_wipe-completion = पूर्णता
+effect-linear_wipe-angle = दिशा
+effect-linear_wipe-feather = फ़ेदर
+
+effect-radial_wipe = गोलाकार वाइप
+effect-radial_wipe-completion = पूर्णता
+effect-radial_wipe-start = आरंभिक कोण
+effect-radial_wipe-center = केंद्र
+effect-radial_wipe-way = घूमने की दिशा
+effect-radial_wipe-way-clockwise = घड़ी की दिशा में
+effect-radial_wipe-way-counterclockwise = घड़ी की उलटी दिशा में
+effect-radial_wipe-way-both = दोनों ओर
+effect-radial_wipe-feather = फ़ेदर
+
+effect-motion_tile = टाइल
+effect-motion_tile-center = टाइल का केंद्र
+effect-motion_tile-tile_width = टाइल की चौड़ाई
+effect-motion_tile-tile_height = टाइल की ऊँचाई
+effect-motion_tile-output_width = आउटपुट चौड़ाई
+effect-motion_tile-output_height = आउटपुट ऊँचाई
+effect-motion_tile-mirror = दर्पण किनारे
+effect-motion_tile-phase = चरण
+effect-motion_tile-rows = पंक्ति खिसकाएँ
+
+effect-transform = रूपांतरण
+effect-transform-anchor = ऐंकर बिंदु
+effect-transform-position = स्थिति
+effect-transform-uniform = समानुपातिक
+effect-transform-scale = पैमाना
+effect-transform-scale_width = चौड़ाई पैमाना
+effect-transform-skew = तिरछापन
+effect-transform-skew_axis = तिरछेपन की धुरी
+effect-transform-rotation = घुमाव
+effect-transform-opacity = अपारदर्शिता
+
+effect-fractal_noise = फ़्रैक्टल नॉइज़
+effect-fractal_noise-kind = प्रकार
+effect-fractal_noise-kind-basic = सामान्य
+effect-fractal_noise-kind-turbulent = अशांत
+effect-fractal_noise-kind-ridged = कटक
+effect-fractal_noise-invert = उलटें
+effect-fractal_noise-contrast = कंट्रास्ट
+effect-fractal_noise-brightness = चमक
+effect-fractal_noise-size = आकार
+effect-fractal_noise-stretch = खिंचाव
+effect-fractal_noise-rotation = घुमाव
+effect-fractal_noise-offset = ऑफ़सेट
+effect-fractal_noise-complexity = जटिलता
+effect-fractal_noise-influence = विवरण की ताकत
+effect-fractal_noise-detail = विवरण का आकार
+effect-fractal_noise-evolution = विकास
+effect-fractal_noise-cycle = लूप, चक्कर
+effect-fractal_noise-seed = यादृच्छिक बीज
+effect-fractal_noise-amount = मात्रा

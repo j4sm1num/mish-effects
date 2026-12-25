@@ -17,6 +17,7 @@ rq-missing = не вдалося прочитати футаж: { $files }
 rq-odd-sides = Потрібні парні сторони, а не { $w } × { $h }
 rq-stopped = Зупинено
 rq-frames = кадри { $from }–{ $to }
+rq-format = Формат
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

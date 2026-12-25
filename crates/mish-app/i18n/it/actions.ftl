@@ -63,6 +63,7 @@ action-key-path-auto = Curva sulla traiettoria
 action-key-roving = Distribuisci nel tempo
 action-separate-position = Separa posizione X e Y
 action-auto-orient = Orienta lungo la traiettoria
+action-bake-expressions = Converti espressioni in fotogrammi chiave
 action-prev-key = Fotogramma chiave precedente
 action-next-key = Fotogramma chiave successivo
 action-keys-earlier = Anticipa i fotogrammi chiave di un fotogramma

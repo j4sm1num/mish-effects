@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = 隐藏面板
+panel-divider = 面板分隔线
 panel-project = 项目
 panel-composition = 合成
 panel-timeline = 时间轴

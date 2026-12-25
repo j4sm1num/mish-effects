@@ -7,6 +7,7 @@ cmd-batch = 複数の変更
 cmd-blending-mode = 描画モード
 cmd-change-value = 値を変更
 cmd-expression = エクスプレッションを変更
+cmd-bake-expressions = エクスプレッションを変換
 cmd-composition-settings = コンポジション設定
 cmd-cut = カット
 cmd-delete-item = 項目を削除

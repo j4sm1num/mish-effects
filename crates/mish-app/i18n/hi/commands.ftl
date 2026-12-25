@@ -7,6 +7,7 @@ cmd-batch = कई बदलाव
 cmd-blending-mode = ब्लेंडिंग मोड
 cmd-change-value = मान बदलना
 cmd-expression = एक्सप्रेशन बदलना
+cmd-bake-expressions = एक्सप्रेशन से कीफ़्रेम बनाना
 cmd-composition-settings = कंपोज़िशन सेटिंग
 cmd-cut = काटना
 cmd-delete-item = आइटम मिटाना

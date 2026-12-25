@@ -17,6 +17,7 @@ rq-missing = फ़ुटेज पढ़ी नहीं जा सकी: { $f
 rq-odd-sides = भुजाएँ सम संख्या में चाहिए, { $w } × { $h } नहीं
 rq-stopped = रुका हुआ
 rq-frames = फ़्रेम { $from }–{ $to }
+rq-format = फ़ॉर्मैट
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

@@ -66,6 +66,7 @@ project-open-comp = فتح
 project-add-to-comp = إضافة إلى التركيب
 project-comp-from-footage = تركيب جديد من اللقطات
 project-rename = إعادة تسمية
+project-add = إضافة إلى المشروع
 project-search = بحث
 project-search-clear = مسح البحث
 project-nothing-found = لم يُعثر على شيء

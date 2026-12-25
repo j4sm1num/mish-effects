@@ -17,6 +17,7 @@ rq-missing = 푸티지를 읽을 수 없음: { $files }
 rq-odd-sides = 변의 길이가 짝수여야 합니다(현재 { $w } × { $h })
 rq-stopped = 중지됨
 rq-frames = 프레임 { $from }–{ $to }
+rq-format = 형식
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)

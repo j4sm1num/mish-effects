@@ -7,6 +7,7 @@ cmd-batch = Várias alterações
 cmd-blending-mode = Modo de mesclagem
 cmd-change-value = Alterar valor
 cmd-expression = Alterar expressão
+cmd-bake-expressions = Converter expressões
 cmd-composition-settings = Configurações da composição
 cmd-cut = Recortar
 cmd-delete-item = Excluir item

@@ -46,6 +46,46 @@ table-choose = Вибрати файл…
 table-missing = Файл { $file } не знайдено, ефект нічого не змінює
 table-unreadable = Не вдалося прочитати { $file } як LUT, ефект нічого не змінює
 
+effect-directional_blur = Спрямоване розмиття
+effect-directional_blur-direction = Напрямок
+effect-directional_blur-length = Довжина
+
+effect-gaussian_blur = Розмиття за Гаусом
+effect-gaussian_blur-radius = Радіус
+effect-gaussian_blur-directions = Напрямки
+effect-gaussian_blur-directions-both = Обидва
+effect-gaussian_blur-directions-across = По горизонталі
+effect-gaussian_blur-directions-down = По вертикалі
+effect-gaussian_blur-keep_shape = Зберегти краї
+
+effect-lens_blur = Розмиття об’єктива
+effect-lens_blur-radius = Радіус
+effect-lens_blur-shape = Форма отвору
+effect-lens_blur-shape-circle = Коло
+effect-lens_blur-shape-three = 3 пелюстки
+effect-lens_blur-shape-four = 4 пелюстки
+effect-lens_blur-shape-five = 5 пелюсток
+effect-lens_blur-shape-six = 6 пелюсток
+effect-lens_blur-shape-seven = 7 пелюсток
+effect-lens_blur-shape-eight = 8 пелюсток
+effect-lens_blur-rotation = Поворот
+effect-lens_blur-roundness = Округлість
+effect-lens_blur-highlights = Сила відблисків
+effect-lens_blur-threshold = Поріг відблисків
+
+effect-sharpen = Різкість
+effect-sharpen-amount = Величина
+effect-sharpen-radius = Радіус
+effect-sharpen-threshold = Поріг
+
+effect-spin_blur = Кругове розмиття
+effect-spin_blur-center = Центр
+effect-spin_blur-angle = Кут
+
+effect-zoom_blur = Розмиття від центру
+effect-zoom_blur-center = Центр
+effect-zoom_blur-amount = Величина
+
 effect-color_balance = Баланс кольорів
 effect-color_balance-shadow_red = Тіні: Червоний
 effect-color_balance-shadow_green = Тіні: Зелений
@@ -167,3 +207,72 @@ effect-glow-mode = Накладання
 effect-glow-mode-add = Додавання
 effect-glow-mode-screen = Екран
 effect-glow-only = Лише світіння
+
+effect-mirror = Дзеркало
+effect-mirror-center = Центр
+effect-mirror-angle = Кут
+
+effect-offset = Зсув
+effect-offset-center = Новий центр
+effect-offset-original = Оригінал
+
+effect-gradient_wipe = Градієнтна шторка
+effect-gradient_wipe-completion = Завершення
+effect-gradient_wipe-softness = М’якість
+effect-gradient_wipe-invert = Спочатку світле
+
+effect-linear_wipe = Лінійна шторка
+effect-linear_wipe-completion = Завершення
+effect-linear_wipe-angle = Напрямок
+effect-linear_wipe-feather = Розтушування
+
+effect-radial_wipe = Радіальна шторка
+effect-radial_wipe-completion = Завершення
+effect-radial_wipe-start = Початковий кут
+effect-radial_wipe-center = Центр
+effect-radial_wipe-way = Хід
+effect-radial_wipe-way-clockwise = За годинниковою стрілкою
+effect-radial_wipe-way-counterclockwise = Проти годинникової стрілки
+effect-radial_wipe-way-both = В обидва боки
+effect-radial_wipe-feather = Розтушування
+
+effect-motion_tile = Плитка
+effect-motion_tile-center = Центр плитки
+effect-motion_tile-tile_width = Ширина плитки
+effect-motion_tile-tile_height = Висота плитки
+effect-motion_tile-output_width = Ширина виводу
+effect-motion_tile-output_height = Висота виводу
+effect-motion_tile-mirror = Дзеркальні краї
+effect-motion_tile-phase = Фаза
+effect-motion_tile-rows = Зсувати рядки
+
+effect-transform = Трансформація
+effect-transform-anchor = Опорна точка
+effect-transform-position = Позиція
+effect-transform-uniform = Пропорційно
+effect-transform-scale = Масштаб
+effect-transform-scale_width = Масштаб шир.
+effect-transform-skew = Нахил
+effect-transform-skew_axis = Вісь нахилу
+effect-transform-rotation = Поворот
+effect-transform-opacity = Непрозорість
+
+effect-fractal_noise = Фрактальний шум
+effect-fractal_noise-kind = Тип
+effect-fractal_noise-kind-basic = Звичайний
+effect-fractal_noise-kind-turbulent = Турбулентний
+effect-fractal_noise-kind-ridged = Гребені
+effect-fractal_noise-invert = Інвертувати
+effect-fractal_noise-contrast = Контраст
+effect-fractal_noise-brightness = Яскравість
+effect-fractal_noise-size = Розмір
+effect-fractal_noise-stretch = Розтягнення
+effect-fractal_noise-rotation = Поворот
+effect-fractal_noise-offset = Зсув
+effect-fractal_noise-complexity = Складність
+effect-fractal_noise-influence = Сила деталей
+effect-fractal_noise-detail = Розмір деталей
+effect-fractal_noise-evolution = Розвиток
+effect-fractal_noise-cycle = Цикл, обертів
+effect-fractal_noise-seed = Випадкове число
+effect-fractal_noise-amount = Величина

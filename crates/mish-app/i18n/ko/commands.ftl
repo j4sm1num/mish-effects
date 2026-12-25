@@ -7,6 +7,7 @@ cmd-batch = 여러 변경 사항
 cmd-blending-mode = 혼합 모드
 cmd-change-value = 값 변경
 cmd-expression = 표현식 변경
+cmd-bake-expressions = 표현식 변환
 cmd-composition-settings = 컴포지션 설정
 cmd-cut = 잘라내기
 cmd-delete-item = 항목 삭제
