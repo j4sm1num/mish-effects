@@ -59,6 +59,7 @@ mod updates;
 mod viewer;
 mod viewport;
 mod waveforms;
+mod why;
 mod widgets;
 mod worker;
 mod workspace;

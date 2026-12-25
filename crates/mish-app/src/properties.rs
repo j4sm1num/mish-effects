@@ -529,18 +529,17 @@ pub fn property_row(
     if resp.clicked() {
         out = Some((stopwatch(at, path, prop, tau, value.clone()), None));
     }
-    ui.painter().text(
-        pos2(rect.left() + 26.0, cy),
-        Align2::LEFT_CENTER,
-        tr(key),
-        FontId::proportional(12.0),
-        p.text_dim,
-    );
     let fields_w = (rect.width() * 0.55).min(180.0);
     let fr = egui::Rect::from_min_max(
         pos2(rect.right() - fields_w, rect.top() + 2.0),
         pos2(rect.right(), rect.bottom() - 2.0),
     );
+    let room = egui::Rect::from_min_max(
+        pos2(rect.left() + 26.0, rect.top()),
+        pos2(fr.left() - 4.0, rect.bottom()),
+    );
+    let id = egui::Id::unique(("props-name", owner, path.join("/")));
+    widgets::name_in(ui, room, id, tr(key), 12.0, p.text_dim);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr));
     if let Some((v, gesture)) = value_editor(
         &mut child,

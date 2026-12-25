@@ -7,6 +7,7 @@ use crate::effects::{self, Target, What};
 use crate::i18n::{tr, trf};
 use crate::panels::Panel;
 use crate::timeline;
+use crate::why::why;
 use mish_anim::drawing::{self, DrawClip, Item};
 use mish_anim::layer_time;
 use mish_core::{Command, Id, LayerRef};
@@ -154,7 +155,7 @@ impl MishApp {
             Ok(()) => {
                 self.notice = Some(trf("effects-preset-saved", &[("name", name.into())]));
             }
-            Err(e) => self.preset_failed(&e.to_string()),
+            Err(e) => self.preset_failed(&why(&e)),
         }
         self.browser.reload();
     }
@@ -165,7 +166,7 @@ impl MishApp {
             return;
         };
         if let Err(e) = folder.remove(&name) {
-            self.preset_failed(&e.to_string());
+            self.preset_failed(&why(&e));
         }
         self.browser.reload();
     }

@@ -8,6 +8,7 @@
 //! second after it was drawn and only if the project is still the same: what flies by
 //! while a value is dragged would wear the disk out for nothing.
 
+use crate::why::why;
 use crate::worker::Worker;
 use eframe::wgpu;
 use mish_render::{Frames, Picture, Stamps};
@@ -305,7 +306,7 @@ fn run(
         }
         match (frames.save(key), get(state)) {
             // A full disk, most likely. The next frame may fit again.
-            (Err(e), _) => set(state, Disk::Failed(e.to_string())),
+            (Err(e), _) => set(state, Disk::Failed(why(&e))),
             // Only of a folder that was opened: without one, saving does nothing.
             (Ok(true), Disk::Failed(_)) => set(state, Disk::Ready),
             _ => {}
@@ -321,7 +322,7 @@ fn run(
                 match frames.open_disk(&dir, limit) {
                     Ok(true) => Disk::Ready,
                     Ok(false) => Disk::Busy,
-                    Err(e) => Disk::Failed(e.to_string()),
+                    Err(e) => Disk::Failed(why(&e)),
                 },
             ),
             Ok(Work::Used(key, edition)) => {
