@@ -698,6 +698,56 @@ mod tests {
         }
     }
 
+    /// The same for a slider: how far it goes, and where it is.
+    #[test]
+    fn sliders_can_be_seen_in_every_theme() {
+        use crate::theme::{Theme, apply, contrast, install_fonts};
+        let settings = crate::settings::Settings::default();
+        for t in Theme::all() {
+            let p = t.palette();
+            for pointer in [false, true] {
+                let ctx = egui::Context::default();
+                install_fonts(&ctx, crate::i18n::Lang::En, &settings.letters);
+                let mut shapes = Vec::new();
+                for _ in 0..3 {
+                    let mut input = egui::RawInput::default();
+                    if pointer {
+                        input
+                            .events
+                            .push(egui::Event::PointerMoved(pos2(60.0, 18.0)));
+                    }
+                    let mut out = ctx.run_ui(input, |ui| {
+                        apply(ui.ctx(), t, &settings);
+                        ui.spacing_mut().slider_width = 200.0;
+                        ui.add(egui::Slider::new(&mut 50.0, 0.0..=100.0).show_value(false));
+                    });
+                    out.textures_delta.clear();
+                    shapes = out.shapes;
+                }
+                let rects = shapes.iter().filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) => Some(r),
+                    _ => None,
+                });
+                let (rails, handles): (Vec<_>, Vec<_>) =
+                    rects.partition(|r| r.rect.width() > 100.0);
+                let what = format!("{t:?}, pointer {pointer}");
+                let [rail] = rails[..] else {
+                    panic!("{what}: {} rails", rails.len());
+                };
+                for bg in [p.panel, p.base, p.raised] {
+                    assert!(contrast(rail.fill, bg) >= 3.0, "{what}: {:?}", rail.fill);
+                }
+                let line = handles.iter().map(|h| h.stroke.color).next();
+                let line = line.unwrap_or_else(|| panic!("{what}: no handle"));
+                // It is higher than the rail, so it is seen against the panel.
+                assert!(
+                    contrast(line, p.panel) >= 3.0,
+                    "{what}: the handle {line:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_name_that_does_not_fit_is_cut() {
         let ctx = egui::Context::default();

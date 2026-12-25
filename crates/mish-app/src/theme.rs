@@ -266,8 +266,8 @@ pub fn contrast(a: Color32, b: Color32) -> f64 {
 }
 
 impl Palette {
-    /// The outline of check marks and choices: from the colour of a panel towards that of
-    /// text, as far as it takes to be seen on everything they are on.
+    /// The outline of check marks and choices, and the rails of sliders: from the colour of a
+    /// panel towards that of text, as far as it takes to be seen on everything they are on.
     pub fn mark(&self) -> Color32 {
         let seen = |c: &Color32| {
             let on = [self.base, self.panel, self.raised];
@@ -560,9 +560,8 @@ pub fn apply(ctx: &egui::Context, theme: Theme, settings: &Settings) {
     w.noninteractive.bg_stroke = Stroke::new(1.0, p.line);
     w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
     w.noninteractive.corner_radius = radius;
-    // The rails of sliders; on light panels they need more contrast. Check marks and choices
-    // have an outline of their own, see `widgets::Marks`.
-    w.inactive.bg_fill = if p.light { p.pressed } else { p.raised };
+    // The rails of sliders. Check marks and choices have an outline, see `widgets::Marks`.
+    w.inactive.bg_fill = p.mark();
     w.inactive.weak_bg_fill = p.raised;
     w.inactive.bg_stroke = Stroke::NONE;
     w.inactive.fg_stroke = Stroke::new(1.0, p.text);
@@ -607,6 +606,8 @@ pub fn apply(ctx: &egui::Context, theme: Theme, settings: &Settings) {
         sp.icon_width = 14.0;
         sp.icon_width_inner = 8.0;
         sp.icon_spacing = 6.0;
+        // Thin, as it has to stand out.
+        sp.slider_rail_height = 4.0;
         sp.menu_margin = Margin::same(4);
         sp.window_margin = Margin::same(8);
         sp.menu_spacing = 2.0;
