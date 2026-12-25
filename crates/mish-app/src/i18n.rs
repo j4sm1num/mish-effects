@@ -101,7 +101,10 @@ impl Lang {
         static OFFERED: OnceLock<Vec<Lang>> = OnceLock::new();
         OFFERED.get_or_init(|| {
             let all = Lang::ALL.into_iter();
-            all.filter(|l| mish_text::can_write(l.native_name()))
+            let own = |l: &Lang| {
+                crate::theme::has_system_fonts() || crate::theme::fonts_of(*l).is_empty()
+            };
+            all.filter(|l| own(l) && mish_text::can_write(l.native_name()))
                 .collect()
         })
     }

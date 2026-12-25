@@ -270,6 +270,12 @@ impl Palette {
     }
 }
 
+/// False in tests with `MISH_NO_SYSTEM_FONTS`: they run as on a computer that has none, as the
+/// Linux runner is. `MISH_NO_SYSTEM_FONTS=1 cargo test -p mish-app`.
+pub fn has_system_fonts() -> bool {
+    !(cfg!(test) && std::env::var_os("MISH_NO_SYSTEM_FONTS").is_some())
+}
+
 /// The fonts for the languages that Plex has no letters for, those of macOS, Windows and Linux
 /// that go best with it: the first that is there is used. Without one the system chooses.
 pub fn fonts_of(lang: Lang) -> &'static [&'static str] {
@@ -361,6 +367,9 @@ fn text_size(ctx: &egui::Context) -> Arc<AtomicU32> {
 /// Letters that none of the interface fonts has, in the name of a file or of a layer, come
 /// from the fonts of the system. Once for each window.
 pub fn add_system_fonts(ctx: &egui::Context) {
+    if !has_system_fonts() {
+        return;
+    }
     let size = text_size(ctx);
     let find = move |r: &egui::FallbackRequest<'_>| {
         let file = mish_text::file_for(r.cluster, &[])?;
@@ -424,6 +433,7 @@ pub fn install_fonts(ctx: &egui::Context, lang: Lang, letters: &Letters) {
     ] {
         let names: Vec<String> = fonts_of(lang)
             .iter()
+            .filter(|_| has_system_fonts())
             .map(|f| format!("{f}{style}"))
             .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();

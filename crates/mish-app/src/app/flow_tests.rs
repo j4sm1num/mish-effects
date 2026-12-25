@@ -406,7 +406,9 @@ fn the_waveform_of_a_layer_is_read_in_the_background() {
 /// until there is an answer they stay in the journal.
 #[test]
 fn recovered_changes_wait_for_an_answer() {
-    let dir = std::env::temp_dir().join("mish-app-recovered");
+    // Of this run alone: another one may be under way.
+    let own = format!("mish-app-recovered-{}", std::process::id());
+    let dir = std::env::temp_dir().join(own);
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join("film.mish");
     let mut s = Session::untitled();
@@ -444,4 +446,6 @@ fn recovered_changes_wait_for_an_answer() {
     assert!(w.app.dialog.is_open() && !w.app.allow_close);
     assert!(journal.exists());
     assert_eq!(std::fs::read(&file).expect("still there"), saved);
+    drop(w);
+    let _ = std::fs::remove_dir_all(&dir);
 }
