@@ -211,8 +211,8 @@ pub(super) fn drags(
         }
         Drag::Navigator { grab } => {
             let k = len as f64 / f64::from(geo.nav.width().max(1.0));
-            let span = f64::from(geo.time.width() / geo.ppf);
-            st.start = (f64::from(q.x - geo.nav.left()) * k - *grab).clamp(-span * 0.5, len as f64);
+            st.start = f64::from(q.x - geo.nav.left()) * k - *grab;
+            st.hold(geo.time.width(), extent(cx.comp, len));
         }
     }
     st.drag = Some(drag);

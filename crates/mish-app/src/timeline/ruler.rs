@@ -291,5 +291,6 @@ pub(super) fn navigator(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, comp: &C
     {
         let span = f64::from((b - a) / k);
         st.start = f64::from(q.x - nav.left()) / f64::from(k) - span * 0.5;
+        st.hold(geo.time.width(), extent(comp, len));
     }
 }
