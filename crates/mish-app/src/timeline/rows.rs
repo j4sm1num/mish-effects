@@ -204,6 +204,10 @@ pub(super) fn row_ui(
             if cut {
                 resp.on_hover_text(&l.name);
             }
+            let uid = egui::Id::unique(("tl-wrong", cx.comp_id, row.layer));
+            let at = pos2(to - 10.0, cy);
+            crate::expressions::row::mark(ui, uid, at, cx.at(row.layer));
+            crate::expressions::whip::target(ui, list, cx.at(row.layer), None, None);
             if !st.graph.on {
                 bar_ui(ui, st, geo, cx, row.layer, l, time, rows, own);
             }
@@ -272,7 +276,7 @@ pub(super) fn row_ui(
             // They stay near it when the list is wide.
             let fw = 132.0;
             let end = parts.end();
-            let fields_left = end - 36.0 - fw;
+            let fields_left = end - 56.0 - fw;
             // Selecting the property shows its curves in the graph editor.
             let name_area = Rect::from_min_max(
                 pos2(left - 4.0, r.top()),
@@ -302,19 +306,22 @@ pub(super) fn row_ui(
             // The value, editable: drag it or click and type.
             let fr_rect = Rect::from_min_max(
                 pos2(fields_left, r.top() + 2.0),
-                pos2(end - 36.0, r.bottom() - 2.0),
+                pos2(end - 56.0, r.bottom() - 2.0),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr_rect));
             let encoded = cx.project.settings.working_space.is_none();
-            if let Some((v, gesture)) = crate::properties::value_editor(
-                &mut child,
-                egui::Id::unique(("tl-val", cx.comp_id, row.layer, i)),
+            let at = cx.at(row.layer);
+            let own = crate::expressions::row::Row {
+                at,
+                path: ppath,
                 key,
-                &value,
-                prop.is_animated(),
-                fw,
-                encoded,
-            ) {
+                prop,
+            };
+            let uid = |what: &str| egui::Id::unique((what, cx.comp_id, row.layer, i));
+            own.button(ui, uid("tl-expression"), pos2(end - 40.0, cy));
+            let fields = Some((fr_rect, crate::properties::components(&value).len()));
+            crate::expressions::whip::target(ui, list, at, Some(ppath), fields);
+            if let Some((v, gesture)) = own.value(&mut child, uid("tl-val"), &value, fw, encoded) {
                 let cmd = crate::properties::set_command(cx.at(row.layer), ppath, prop, tau, v);
                 cx.edits.push((cmd, gesture));
             }

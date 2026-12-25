@@ -28,8 +28,10 @@ pub fn host() -> Host {
     Host {
         params: Some(|kind| match kind {
             "drop_shadow" => vec!["color", "opacity", "distance"],
+            "choices" => vec!["way", "on"],
             _ => Vec::new(),
         }),
+        switch: Some(|kind, param| (kind, param) == ("choices", "on")),
         rect: Some(|_, layer, _| {
             matches!(layer.kind, LayerKind::Solid { .. }).then_some([1.0, 2.0, 30.0, 40.0])
         }),

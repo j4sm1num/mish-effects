@@ -187,6 +187,11 @@ fn an_effect_that_does_nothing_costs_nothing() {
     effect(&mut b, l, "org.example.not_here", &[]);
     effect(&mut b, l, "tint", &[("amount", Value::Scalar(0.0))]);
     blur(&mut b, l, 0.0);
+    // Those that only hold a value never do anything.
+    let control = |d: &&&mish_effects::Description| d.category == mish_effects::Category::Control;
+    for d in mish_effects::ALL.iter().filter(control) {
+        effect(&mut b, l, d.id, &[]);
+    }
     e.clear_cache();
     let passes = e.stats.effect_passes;
     assert_eq!(render(&mut e, b.p(), c, 0).1, plain);

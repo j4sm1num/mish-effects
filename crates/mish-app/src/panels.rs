@@ -25,6 +25,8 @@ pub enum Panel {
     Timeline,
     Properties,
     EffectControls,
+    /// The expression of a property.
+    Expression,
     Effects,
     RenderQueue,
     Align,
@@ -37,12 +39,13 @@ pub enum Panel {
 
 impl Panel {
     /// In the order of the Window menu.
-    pub const ALL: [Panel; 13] = [
+    pub const ALL: [Panel; 14] = [
         Panel::Project,
         Panel::Composition,
         Panel::Timeline,
         Panel::Properties,
         Panel::EffectControls,
+        Panel::Expression,
         Panel::Effects,
         Panel::Align,
         Panel::Character,
@@ -61,6 +64,7 @@ impl Panel {
             Panel::Timeline => "timeline",
             Panel::Properties => "properties",
             Panel::EffectControls => "effect-controls",
+            Panel::Expression => "expression",
             Panel::Effects => "effects",
             Panel::RenderQueue => "render-queue",
             Panel::Align => "align",
@@ -83,6 +87,7 @@ impl Panel {
             Panel::Timeline => "panel-timeline",
             Panel::Properties => "panel-properties",
             Panel::EffectControls => "panel-effect-controls",
+            Panel::Expression => "panel-expression",
             Panel::Effects => "panel-effects",
             Panel::RenderQueue => "panel-render-queue",
             Panel::Align => "panel-align",
@@ -127,6 +132,8 @@ pub struct Panels<'a> {
     pub browser: &'a mut effects::browser::State,
     /// Effects whose parameters are hidden in their panel.
     pub closed_effects: &'a mut std::collections::HashSet<(Id, Id)>,
+    /// Where expressions are written.
+    pub expression: &'a mut crate::expressions::Editor,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
     /// Their names in the room there is.
@@ -372,7 +379,7 @@ impl TabViewer for Panels<'_> {
                     });
                     open.is_some_and(|(c, selected)| {
                         let mut layers = selected.iter().filter_map(|l| c.layers.get(l));
-                        layers.any(|l| !l.switches.lock && timeline::has_picture(p, l))
+                        layers.any(|l| !l.switches.lock && effects::fits(p, l, None))
                     })
                 });
                 effects::browser::show(ui, self.browser, ready, &mut self.requests);
@@ -486,6 +493,11 @@ impl TabViewer for Panels<'_> {
                 padded(ui, |ui| {
                     crate::audio_panel::panel(ui, self.meter, sound, &mut self.pending)
                 });
+            }
+            (Panel::Expression, s) => {
+                let empty = mish_core::Project::default();
+                let p = s.map_or(&empty, |s| s.doc.project());
+                self.expression.show(ui, p, &mut self.pending);
             }
             (Panel::Properties, s) => {
                 let picked = s.and_then(|s| {

@@ -13,6 +13,7 @@ use mish_core::Id;
 
 impl MishApp {
     pub(super) fn run(&mut self, a: Action) {
+        self.put_expression();
         if self.on_items() && self.run_on_items(a) {
             return;
         }

@@ -20,6 +20,8 @@ menu-workspace = Workspace
 menu-help = Help
 
 a11y-stopwatch = Animate { $name }
+a11y-expression = Expression of { $name }
+a11y-expression-value = { $name } from its expression: { $value }
 a11y-rename = New name of { $name }
 a11y-layer-control = { $what }: { $name }
 a11y-marker = Marker at frame { $frame }

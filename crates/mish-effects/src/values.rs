@@ -81,6 +81,7 @@ impl Values {
                     let [r, g, b] = color([r, g, b].map(near)).map(near);
                     [r, g, b, a.clamp(0.0, 1.0)]
                 }
+                (ParamKind::Choice { .. }, Value::Enum(v)) => [f64::from(v), 0.0, 0.0, 0.0],
                 (ParamKind::Switch { .. }, Value::Enum(v)) => [f64::from(v.min(1)), 0.0, 0.0, 0.0],
                 (ParamKind::Menu { default, items }, Value::Enum(v)) => {
                     // From a newer version, with more to choose from.

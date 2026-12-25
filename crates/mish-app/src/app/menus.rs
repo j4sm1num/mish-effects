@@ -160,7 +160,7 @@ impl MishApp {
                         clicked = clicked.or(self.menu_item(ui, Action::SavePreset));
                         ui.separator();
                         ui.add_enabled_ui(self.can_have_effects(), |ui| {
-                            effect = effect.or(crate::effects::menu(ui));
+                            effect = effect.or(crate::effects::menu(ui, true));
                         });
                     });
                     clicked = clicked.or(self.menu_item(ui, Action::GroupShapes));

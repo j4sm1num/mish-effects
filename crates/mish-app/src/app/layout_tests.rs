@@ -648,6 +648,11 @@ fn values_are_level_with_the_names_of_their_properties() {
             });
         h.run_steps(2);
         for p in &effect.params {
+            // There are no layers to choose from without a project. It is the list that menus
+            // have.
+            if p.param.kind == mish_effects::ParamKind::Layer {
+                continue;
+            }
             let name = [("name", crate::i18n::tr(p.key).into())];
             let name = crate::i18n::trf("a11y-stopwatch", &name);
             // It is in the middle of the row, as the name is.
@@ -687,9 +692,10 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     let mut found = 0;
     for field in h.query_all_by_role(Role::Slider) {
         let r = field.rect();
-        // Only the timeline has the stopwatch behind the numbers.
+        // Only the timeline has the stopwatch behind the numbers, with the button of the
+        // expression between them.
         let behind =
-            |w: &&Rect| (0.0..20.0).contains(&(w.left() - r.right())) && off(r, **w) < 12.0;
+            |w: &&Rect| (0.0..40.0).contains(&(w.left() - r.right())) && off(r, **w) < 12.0;
         if let Some(w) = watches.iter().find(behind) {
             assert!(off(r, *w) < 0.1, "{r} at {w}");
             found += 1;

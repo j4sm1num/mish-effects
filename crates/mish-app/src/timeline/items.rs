@@ -541,7 +541,8 @@ pub(super) fn add_ui(
     let resp = icon_ui(ui, row.last(), uid, Icon::Plus, None, free, &label).on_hover_text(tip);
     if effects {
         egui::Popup::menu(&resp).show(|ui| {
-            if let Some(n) = crate::effects::menu(ui) {
+            let picture = columns::has_picture(cx.project, l);
+            if let Some(n) = crate::effects::menu(ui, picture) {
                 let to = Target {
                     layer: id,
                     index: None,
@@ -678,7 +679,7 @@ pub(super) fn effect_drop(
     let Some(l) = cx.comp.layers.get(&layer) else {
         return;
     };
-    if l.switches.lock || !columns::has_picture(cx.project, l) {
+    if l.switches.lock || !crate::effects::fits(cx.project, l, Some(what)) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
         return;
     }

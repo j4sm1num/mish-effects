@@ -8,7 +8,7 @@ use mish_core::layer::Switch;
 use std::path::Path;
 
 /// Commands without a control yet, and what they wait for.
-const WAITING: [(&str, &str); 1] = [("SetExpression", "the editor of expressions")];
+const WAITING: [(&str, &str); 0] = [];
 
 /// Commands that `mish-anim` makes, and the function the interface calls for them.
 const MADE_BY: [(&str, &str); 9] = [

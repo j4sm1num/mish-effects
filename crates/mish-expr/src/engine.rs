@@ -56,6 +56,9 @@ pub type RectOf = fn(&Project, &Layer, Time) -> Option<[f64; 4]>;
 pub struct Host {
     /// The parameters of an effect of this kind, in the order they have in the window.
     pub params: Option<fn(&str) -> Vec<&'static str>>,
+    /// Whether a parameter of an effect of this kind is a check mark, 0 or 1. Other choices
+    /// count from 1.
+    pub switch: Option<fn(&str, &str) -> bool>,
     /// Left, top, width and height of what a layer shows at a time of its own.
     pub rect: Option<RectOf>,
 }
@@ -102,6 +105,8 @@ struct Found {
     layer: Rc<Layer>,
     /// The third number means nothing: the layer is flat.
     flat: bool,
+    /// It is 0 or 1, not a choice counted from 1.
+    switch: bool,
     /// The number of its expression's text.
     code: Option<usize>,
 }
@@ -382,7 +387,16 @@ impl State {
             c
         });
         let transform = s.path.first().is_some_and(|p| p == props::TRANSFORM);
+        let switch = match (&s.path[..], self.host.switch) {
+            ([first, id, param], Some(is)) if first == props::EFFECTS => {
+                let mut all = layer.effects.iter();
+                let e = all.find(|e| e.id.0.to_string() == *id);
+                e.is_some_and(|e| is(&e.kind, param))
+            }
+            _ => false,
+        };
         Some(Found {
+            switch,
             flat: transform && !layer.switches.three_d,
             prop,
             layer,
@@ -443,6 +457,10 @@ impl State {
 
     pub(crate) fn has_code(&mut self, h: usize) -> Option<bool> {
         Some(self.found(h)?.code.is_some())
+    }
+
+    pub(crate) fn is_switch(&mut self, h: usize) -> bool {
+        self.found(h).is_some_and(|f| f.switch)
     }
 
     pub(crate) fn dims(&mut self, h: usize) -> Option<usize> {
@@ -722,6 +740,9 @@ fn show<'js>(s: &Shared, ctx: &Ctx<'js>, h: usize, v: &Value) -> rquickjs::Resul
         o.set("layer", l as f64)?;
         return o.into_js(ctx);
     }
+    if let (Value::Enum(v), true) = (v, f.switch) {
+        return f64::from(*v).into_js(ctx);
+    }
     to_js(ctx, v, dims(&f))
 }
 
@@ -943,6 +964,7 @@ fn from_numbers(f: &Found, t: Time, all: Option<&[f64]>) -> Result<Value, String
     let wrong = |what: &str| Err(format!("the result has to be {what}"));
     let value = match kind {
         ValueKind::Enum => match all {
+            Some([n]) if f.switch => Value::Enum((*n != 0.0).into()),
             // Counted from 1, like in the window.
             Some([n]) if *n >= 1.0 && *n <= f64::from(u32::MAX) => {
                 Value::Enum(n.round() as u32 - 1)
@@ -1325,6 +1347,10 @@ fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
         let last = st.slots.get(h).and_then(|s| s.path.last().cloned());
         last.unwrap_or_default()
     });
+    give!("isLayer", |s, h: usize| -> bool {
+        let f = s.borrow_mut().found(h);
+        f.is_some_and(|f| matches!(f.prop.value, Value::Layer(_)))
+    });
     give!("find", |s, c: usize, name: Js<'js>| -> f64 {
         let l = which(&name).and_then(|w| s.borrow_mut().layer_in(c, &w));
         l.map_or(-1.0, |l| l as f64)
@@ -1625,6 +1651,19 @@ impl Evaluator {
             path: path.to_vec(),
         });
         self.value_in(h, t)
+    }
+
+    /// What the expression of a property gives at a time of its composition. `None` if it has
+    /// none that runs, or if that fails.
+    pub fn given(&mut self, comp: Id, layer: Id, path: &[String], t: Time) -> Option<Value> {
+        self.value(comp, layer, path, t)?;
+        let path = path.to_vec();
+        let mut st = self.state.borrow_mut();
+        let h = st.slot(Slot { comp, layer, path });
+        match st.known(h, t)? {
+            Got::Value(v) => Some(v.clone()),
+            Got::Failed(..) => None,
+        }
     }
 
     /// The properties of a layer that have expressions, which `find` finds. They are looked

@@ -16,7 +16,7 @@ use mish_anim::drawing::{self, DrawClip};
 use mish_core::effect::Effect;
 use mish_core::property::Property;
 use mish_core::value::Value;
-use mish_core::{Command, Gesture, Id, Layer, LayerRef};
+use mish_core::{Command, Gesture, Id, Layer, LayerRef, Project};
 use mish_effects::{Category, Description, Param, ParamKind, Unit};
 use std::sync::LazyLock;
 
@@ -221,13 +221,26 @@ pub struct Target {
     pub index: Option<usize>,
 }
 
-/// The effects by category, as menus. The one that was clicked.
-pub fn menu(ui: &mut Ui) -> Option<&'static Named> {
+/// Whether an effect would do something on this layer. One without a picture can still have
+/// the values that expressions read. Without a `what`: whether any effect would.
+pub fn fits(project: &Project, l: &Layer, what: Option<What>) -> bool {
+    let control = |kind| find(kind).is_some_and(|n| n.of.category == Category::Control);
+    crate::timeline::has_picture(project, l)
+        || match what {
+            None | Some(What::Preset(_)) => true,
+            Some(What::Effect(kind)) => control(kind),
+        }
+}
+
+/// The effects by category, as menus, or without a `picture` only those that need none. The
+/// one that was clicked.
+pub fn menu(ui: &mut Ui, picture: bool) -> Option<&'static Named> {
     let mut chosen = None;
     let mut last: Option<Category> = None;
     for n in ALL.iter() {
         // They stand together: the list is in the order of the categories.
-        if last.replace(n.of.category) == Some(n.of.category) {
+        let known = last.replace(n.of.category) == Some(n.of.category);
+        if known || !(picture || n.of.category == Category::Control) {
             continue;
         }
         ui.menu_button(tr(n.category), |ui| {

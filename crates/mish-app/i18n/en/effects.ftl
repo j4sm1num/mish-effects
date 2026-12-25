@@ -5,6 +5,7 @@
 effects-category-blur = Blur & Sharpen
 effects-category-channel = Channels
 effects-category-color = Colour
+effects-category-control = Expression Controls
 effects-category-distort = Distort
 effects-category-generate = Generate
 effects-category-noise = Noise & Grain
@@ -20,7 +21,7 @@ effects-reset = Reset
 effects-pick-layer = Select a layer with a picture
 effects-none = No effects
 effects-none-hint = Drag one here or add it with the plus
-effects-no-picture = This layer has no picture to change
+effects-no-picture = This layer has no picture to change, but it can have controls for expressions
 effects-locked = The layer is locked
 effects-unknown = This version of the program does not have this effect. It stays in the project as it is
 effects-preset-title = Save Preset
@@ -275,3 +276,30 @@ effect-fractal_noise-evolution = Evolution
 effect-fractal_noise-cycle = Loop, Turns
 effect-fractal_noise-seed = Random Seed
 effect-fractal_noise-amount = Amount
+
+effects-no-layer = None
+effects-is-on = On
+effects-off = Off
+effects-names-hint = One in each line
+
+effect-angle_control = Angle Control
+effect-angle_control-angle = Angle
+
+effect-checkbox_control = Checkbox Control
+effect-checkbox_control-checkbox = Checkbox
+
+effect-color_control = Colour Control
+effect-color_control-color = Colour
+
+effect-dropdown_menu_control = Menu Control
+effect-dropdown_menu_control-menu = Menu
+effect-dropdown_menu_control-items = Items
+
+effect-layer_control = Layer Control
+effect-layer_control-layer = Layer
+
+effect-point_control = Point Control
+effect-point_control-point = Point
+
+effect-slider_control = Slider Control
+effect-slider_control-slider = Slider

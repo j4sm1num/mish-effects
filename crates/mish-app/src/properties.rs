@@ -86,7 +86,7 @@ pub fn format_of(key: &str) -> Format {
 }
 
 /// The components a 2D layer edits: x and y of vectors, the value of scalars.
-fn components(v: &Value) -> Vec<f64> {
+pub fn components(v: &Value) -> Vec<f64> {
     match v {
         Value::Scalar(a) => vec![*a],
         Value::Vec2(a) => a.to_vec(),
@@ -193,6 +193,13 @@ pub fn value_editor(
     width: f32,
     encoded: bool,
 ) -> Option<(Value, Option<Gesture>)> {
+    level(ui, width, |ui| {
+        editor(ui, id, key, value, animated, width, encoded)
+    })
+}
+
+/// What a value is changed with, `width` points wide and level with the name of its property.
+pub fn level<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let size = Vec2::new(width, fields::HEIGHT);
     let row = egui::Layout::left_to_right(egui::Align::Center);
     let shown = ui.allocate_ui_with_layout(size, row, |ui| {
@@ -201,7 +208,7 @@ pub fn value_editor(
         let space = ui.spacing_mut();
         space.interact_size.y = fields::HEIGHT;
         space.button_padding.y = 0.0;
-        editor(ui, id, key, value, animated, width, encoded)
+        add(ui)
     });
     shown.inner
 }
@@ -553,26 +560,30 @@ pub fn property_row(
         out = Some((stopwatch(at, path, prop, tau, value.clone()), None));
     }
     let fields_w = (rect.width() * 0.55).min(180.0);
+    let row = crate::expressions::row::Row {
+        at,
+        path,
+        key,
+        prop,
+    };
+    let expression = pos2(rect.right() - fields_w - 14.0, cy);
+    let uid = egui::Id::unique(("props-expression", owner, path.join("/")));
+    row.button(ui, uid, expression);
     let fr = egui::Rect::from_min_max(
         pos2(rect.right() - fields_w, rect.top() + 2.0),
         pos2(rect.right(), rect.bottom() - 2.0),
     );
     let room = egui::Rect::from_min_max(
         pos2(rect.left() + 26.0, rect.top()),
-        pos2(fr.left() - 4.0, rect.bottom()),
+        pos2(expression.x - 12.0, rect.bottom()),
     );
     let id = egui::Id::unique(("props-name", owner, path.join("/")));
     widgets::name_in(ui, room, id, tr(key), 12.0, p.text_dim);
+    let fields = Some((fr, components(&value).len()));
+    crate::expressions::whip::target(ui, rect, at, Some(path), fields);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr));
-    if let Some((v, gesture)) = value_editor(
-        &mut child,
-        egui::Id::unique(("props-val", owner, path.join("/"))),
-        key,
-        &value,
-        prop.is_animated(),
-        fields_w,
-        encoded,
-    ) {
+    let uid = egui::Id::unique(("props-val", owner, path.join("/")));
+    if let Some((v, gesture)) = row.value(&mut child, uid, &value, fields_w, encoded) {
         out = Some((set_command(at, path, prop, tau, v), gesture));
     }
     out

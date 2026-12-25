@@ -8,6 +8,7 @@ panel-composition = Композиция
 panel-timeline = Таймлайн
 panel-properties = Свойства
 panel-effect-controls = Параметры эффектов
+panel-expression = Выражение
 panel-effects = Эффекты и пресеты
 panel-render-queue = Очередь рендера
 panel-align = Выравнивание
@@ -210,3 +211,26 @@ text-default = Заголовок
 colour-shade = Насыщенность и яркость
 colour-hue = Оттенок
 colour-hex = Цвет текстом, например #FF8000
+
+expression-button = Выражение. Перетащите на другое свойство, чтобы связать с ним
+expression-none = Свойство не выбрано
+expression-none-hint = Нажмите = рядом со свойством, чтобы написать для него выражение
+expression-hint = wiggle(2, 30)
+expression-on = Выражение включено
+expression-is-off = Выражение выключено
+expression-link = Перетащите на свойство или слой, чтобы вставить его имя
+expression-insert = Вставить
+expression-remove = Удалить выражение
+expression-apply = Применить
+expression-gives = Результат: { $value }
+expression-wrong-at = Строка { $line }, столбец { $column }: { $why }
+expression-problems = { $n ->
+    [one] Не работает { $n } выражение
+    [few] Не работают { $n } выражения
+   *[many] Не работают { $n } выражений
+}
+expression-menu-property = Свойство
+expression-menu-layer = Слой
+expression-menu-transform = Трансформация
+expression-menu-comp = Композиция
+expression-menu-functions = Функции

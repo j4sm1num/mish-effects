@@ -51,17 +51,16 @@ pub fn show(ui: &mut Ui, cx: &mut Ctx<'_>) {
     };
     let area = ui.available_rect_before_wrap();
     let free = !l.switches.lock;
-    let ready = free && timeline::has_picture(cx.project, l);
+    let picture = timeline::has_picture(cx.project, l);
+    let ready = free;
     toolbar(ui, cx, l, ready);
     // Where each effect is on screen, with its parameters.
     let mut blocks: Vec<Rect> = Vec::new();
     if l.effects.is_empty() {
-        let hint = tr(if ready {
-            "effects-none-hint"
-        } else if free {
-            "effects-no-picture"
-        } else {
-            "effects-locked"
+        let hint = tr(match (free, picture) {
+            (true, true) => "effects-none-hint",
+            (true, false) => "effects-no-picture",
+            (false, _) => "effects-locked",
         });
         widgets::empty(ui, Icon::Effect, tr("effects-none"), hint);
     } else {
@@ -83,6 +82,7 @@ pub fn show(ui: &mut Ui, cx: &mut Ctx<'_>) {
 fn toolbar(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, ready: bool) {
     let p = widgets::palette(ui);
     let inner = egui::Margin::symmetric(8, 4);
+    let picture = timeline::has_picture(cx.project, l);
     egui::Frame::new().inner_margin(inner).show(ui, |ui| {
         ui.horizontal(|ui| {
             let room = (ui.available_width() - 56.0).max(20.0);
@@ -99,7 +99,7 @@ fn toolbar(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, ready: bool) {
             ui.add_enabled_ui(ready, |ui| {
                 let add = widgets::icon_button_small(ui, Icon::Plus, tr("effects-add"));
                 egui::Popup::menu(&add).show(|ui| {
-                    if let Some(n) = super::menu(ui) {
+                    if let Some(n) = super::menu(ui, picture) {
                         let to = Target {
                             layer: cx.layer,
                             index: None,
