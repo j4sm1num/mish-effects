@@ -449,130 +449,243 @@ pub fn compare(
     }
 }
 
-/// Channel, exposure and the snapshot, laid out right to left from the right edge of
-/// `rect`. Returns an action for the application to run (taking a snapshot).
-pub fn tools(ui: &mut Ui, view: &mut View, rect: Rect, has_snapshot: bool) -> Option<Action> {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::right_to_left(egui::Align::Center)),
-    );
-    child.set_clip_rect(rect);
-    child.spacing_mut().item_spacing.x = 2.0;
-    let ui = &mut child;
+/// The switches of what lies over the picture, from the left.
+const OVERLAYS: [(Icon, Action); 5] = [
+    (Icon::Checker, Action::Transparency),
+    (Icon::Grid, Action::Grid),
+    (Icon::Safe, Action::SafeZones),
+    (Icon::Ruler, Action::Rulers),
+    (Icon::Region, Action::Region),
+];
+
+fn is_on(view: &View, a: Action) -> bool {
+    match a {
+        Action::Transparency => view.transparent,
+        Action::Grid => view.grid,
+        Action::SafeZones => view.safe,
+        Action::Rulers => view.rulers,
+        Action::Region => region::active(view),
+        _ => view.compare.is_some(),
+    }
+}
+
+/// The tools at the right, from the right edge inwards.
+#[derive(Clone, Copy, PartialEq)]
+enum Tool {
+    Compare,
+    Snapshot,
+    Exposure,
+    Channel,
+}
+
+const TOOLS: [Tool; 4] = [Tool::Compare, Tool::Snapshot, Tool::Exposure, Tool::Channel];
+
+/// A small button, the gap between two, and the wider one between groups.
+const BUTTON: f32 = 20.0;
+const GAP: f32 = 2.0;
+const GROUPS: f32 = 6.0;
+const EXPOSURE: f32 = 40.0;
+
+const CHANNELS: [(Channel, &str, &str); 5] = [
+    (Channel::Rgb, "viewer-ch-rgb", "viewer-ch-short-rgb"),
+    (Channel::Red, "viewer-ch-red", "viewer-ch-short-red"),
+    (Channel::Green, "viewer-ch-green", "viewer-ch-short-green"),
+    (Channel::Blue, "viewer-ch-blue", "viewer-ch-short-blue"),
+    (Channel::Alpha, "viewer-ch-alpha", "viewer-ch-short-alpha"),
+];
+
+/// How many of these go into `room` one after the other; each has its own gap before it.
+fn fitting(widths: &[f32], room: f32) -> usize {
+    let mut end = 0.0;
+    let fits = |w: &&f32| {
+        end += **w;
+        end <= room
+    };
+    widths.iter().take_while(fits).count()
+}
+
+/// The least room at the right: for the button with what does not fit.
+pub const LEAST: f32 = BUTTON + GAP;
+
+/// The tools in the bar under the viewer: what lies over the picture in the room at the left,
+/// and channel, exposure and the snapshot from the right edge of the other one. Those that
+/// there is no room for are in a menu. Returns an action for the application to run.
+pub fn tools(
+    ui: &mut Ui,
+    view: &mut View,
+    [left, right]: [Rect; 2],
+    has_snapshot: bool,
+) -> Option<Action> {
     let mut out = None;
-    // Right to left: compare, snapshot, exposure, channel, then the overlays.
-    let compare_tip = if has_snapshot {
-        tr("action-compare")
-    } else {
-        tr("viewer-no-snapshot")
+    let side = |ui: &mut Ui, rect: Rect, layout: egui::Layout| {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
+        child.set_clip_rect(rect);
+        child.spacing_mut().item_spacing.x = GAP;
+        child
     };
-    if widgets::toggle_small(
-        ui,
-        Icon::Compare,
-        view.compare.is_some(),
-        has_snapshot,
-        compare_tip,
-    )
-    .clicked()
-    {
-        toggle(view, Action::Compare);
+    let center = egui::Align::Center;
+    let mut over = side(ui, left, egui::Layout::left_to_right(center));
+    let row = [
+        BUTTON,
+        BUTTON + GAP,
+        BUTTON + GAP,
+        BUTTON + GAP,
+        BUTTON + GAP,
+    ];
+    let (here, hidden) = OVERLAYS.split_at(fitting(&row, left.width()));
+    for (icon, action) in here {
+        let (on, name) = (is_on(view, *action), tr(action.label_key()));
+        if widgets::toggle_small(&mut over, *icon, on, true, name).clicked() {
+            toggle(view, *action);
+        }
     }
-    if widgets::icon_button_small(ui, Icon::Snapshot, tr("action-snapshot")).clicked() {
-        out = Some(Action::Snapshot);
-    }
-    ui.add_space(6.0);
-    // What comes next is there as a whole or not at all: between the transport and the zoom
-    // there may be less room than for all of it.
-    const EXPOSURE: f32 = 40.0 + 20.0 + 4.0;
-    if ui.available_width() < EXPOSURE {
-        return out;
-    }
-    let fmt = Format::plain(0.02).range(-10.0, 10.0);
-    if let Some(c) = fields::number(
-        ui,
-        egui::Id::unique("viewer_exposure"),
-        f64::from(view.look.exposure),
-        fmt,
-        40.0,
-        view.look.exposure != 0.0,
-        tr("viewer-exposure"),
-    ) {
-        view.look.exposure = c.value as f32;
-    }
-    let reset = widgets::icon_button_small(ui, Icon::Exposure, tr("viewer-exposure-reset"));
-    if reset.clicked() {
-        view.look.exposure = 0.0;
-    }
-    ui.add_space(4.0);
-    let short = |c: Channel| match c {
-        Channel::Rgb => tr("viewer-ch-short-rgb"),
-        Channel::Red => tr("viewer-ch-short-red"),
-        Channel::Green => tr("viewer-ch-short-green"),
-        Channel::Blue => tr("viewer-ch-short-blue"),
-        Channel::Alpha => tr("viewer-ch-short-alpha"),
-    };
-    let name = crate::i18n::trf(
-        "viewer-channel-is",
-        &[("channel", short(view.look.channel).into())],
-    );
-    let label = short(view.look.channel);
+
+    let mut bar = side(ui, right, egui::Layout::right_to_left(center));
+    let ui = &mut bar;
+    let now = CHANNELS.iter().find(|(c, ..)| *c == view.look.channel);
+    let short = tr(now.map_or("", |(.., short)| *short));
     let font = egui::FontId::proportional(11.0);
-    let line = ui
-        .painter()
-        .layout_no_wrap(label.into(), font, Color32::WHITE);
-    if ui.available_width() < line.size().x + 2.0 * ui.spacing().button_padding.x {
-        return out;
+    let line = ui.painter();
+    let line = line.layout_no_wrap(short.into(), font, Color32::WHITE);
+    let widths = [
+        BUTTON,
+        GAP + BUTTON,
+        GAP + GROUPS + EXPOSURE + GAP + BUTTON,
+        GAP + 4.0 + line.size().x + 2.0 * ui.spacing().button_padding.x,
+    ];
+    let mut n = fitting(&widths, right.width());
+    let more = n < TOOLS.len() || !hidden.is_empty();
+    if more {
+        n = fitting(&widths, right.width() - LEAST);
     }
-    let label = egui::RichText::new(label).size(11.0);
-    let label = if view.look.channel == Channel::Rgb {
-        label
-    } else {
-        label.color(widgets::palette(ui).accent)
-    };
-    ui.menu_button(label, |ui| {
-        for (c, key) in [
-            (Channel::Rgb, "viewer-ch-rgb"),
-            (Channel::Red, "viewer-ch-red"),
-            (Channel::Green, "viewer-ch-green"),
-            (Channel::Blue, "viewer-ch-blue"),
-            (Channel::Alpha, "viewer-ch-alpha"),
-        ] {
-            if ui.radio(view.look.channel == c, tr(key)).clicked() {
-                view.look.channel = c;
-                ui.close();
+    let (here, rest) = TOOLS.split_at(n);
+    for tool in here {
+        match tool {
+            Tool::Compare => {
+                let tip = tr(compare_key(has_snapshot));
+                let on = view.compare.is_some();
+                let r = widgets::toggle_small(ui, Icon::Compare, on, has_snapshot, tip);
+                if r.clicked() {
+                    toggle(view, Action::Compare);
+                }
+            }
+            Tool::Snapshot => {
+                let name = tr("action-snapshot");
+                if widgets::icon_button_small(ui, Icon::Snapshot, name).clicked() {
+                    out = Some(Action::Snapshot);
+                }
+            }
+            Tool::Exposure => {
+                ui.add_space(GROUPS);
+                exposure(ui, view, "viewer_exposure");
+                let name = tr("viewer-exposure-reset");
+                if widgets::icon_button_small(ui, Icon::Exposure, name).clicked() {
+                    view.look.exposure = 0.0;
+                }
+            }
+            Tool::Channel => {
+                ui.add_space(4.0);
+                let name = crate::i18n::trf("viewer-channel-is", &[("channel", short.into())]);
+                let label = egui::RichText::new(short).size(11.0);
+                let label = if view.look.channel == Channel::Rgb {
+                    label
+                } else {
+                    label.color(widgets::palette(ui).accent)
+                };
+                ui.menu_button(label, |ui| channels(ui, view))
+                    .response
+                    .on_hover_text(tr("viewer-channel"))
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             }
         }
-    })
-    .response
-    .on_hover_text(tr("viewer-channel"))
-    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+    }
+    if more {
+        // What changes the picture and cannot be seen here has to be told.
+        let changed = rest.contains(&Tool::Exposure) && view.look.exposure != 0.0
+            || rest.contains(&Tool::Channel) && view.look.channel != Channel::Rgb;
+        let name = tr(if changed {
+            "viewer-more-changed"
+        } else {
+            "viewer-more"
+        });
+        let r = widgets::icon_button_lit(ui, Icon::More, changed, name);
+        egui::Popup::menu(&r)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let asked = others(ui, view, hidden, rest, has_snapshot);
+                out = out.or(asked);
+            });
+    }
     out
 }
 
-/// The overlay switches, laid out left to right from the left edge of `rect`.
-pub fn overlay_tools(ui: &mut Ui, view: &mut View, rect: Rect) {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    child.set_clip_rect(rect);
-    child.spacing_mut().item_spacing.x = 2.0;
-    for (icon, on, action) in [
-        (Icon::Checker, view.transparent, Action::Transparency),
-        (Icon::Grid, view.grid, Action::Grid),
-        (Icon::Safe, view.safe, Action::SafeZones),
-        (Icon::Ruler, view.rulers, Action::Rulers),
-        (Icon::Region, region::active(view), Action::Region),
-    ] {
-        if child.available_width() < 20.0 {
-            break;
+fn compare_key(has_snapshot: bool) -> &'static str {
+    if has_snapshot {
+        "action-compare"
+    } else {
+        "viewer-no-snapshot"
+    }
+}
+
+fn exposure(ui: &mut Ui, view: &mut View, id: &str) {
+    let now = view.look.exposure;
+    let fmt = Format::plain(0.02).range(-10.0, 10.0);
+    let (id, name) = (egui::Id::unique(id), tr("viewer-exposure"));
+    let c = fields::number(ui, id, now.into(), fmt, EXPOSURE, now != 0.0, name);
+    if let Some(c) = c {
+        view.look.exposure = c.value as f32;
+    }
+}
+
+fn channels(ui: &mut Ui, view: &mut View) {
+    for (c, key, _) in CHANNELS {
+        if ui.radio(view.look.channel == c, tr(key)).clicked() {
+            view.look.channel = c;
+            ui.close();
         }
-        if widgets::toggle_small(&mut child, icon, on, true, tr(action.label_key())).clicked() {
+    }
+}
+
+/// The menu with the tools that there is no room for.
+fn others(
+    ui: &mut Ui,
+    view: &mut View,
+    overlays: &[(Icon, Action)],
+    tools: &[Tool],
+    has_snapshot: bool,
+) -> Option<Action> {
+    let mut out = None;
+    widgets::menu_frame(ui, 240.0);
+    if tools.contains(&Tool::Exposure) {
+        ui.label(tr("viewer-exposure"));
+        ui.horizontal(|ui| {
+            exposure(ui, view, "viewer_exposure_more");
+            if ui.button(tr("viewer-exposure-reset")).clicked() {
+                view.look.exposure = 0.0;
+            }
+        });
+        ui.separator();
+    }
+    if tools.contains(&Tool::Channel) {
+        ui.label(tr("viewer-channel"));
+        channels(ui, view);
+        ui.separator();
+    }
+    let compare = tools.contains(&Tool::Compare);
+    let compare = compare.then_some((has_snapshot, compare_key(has_snapshot), Action::Compare));
+    let overlays = overlays.iter().map(|(_, a)| (true, a.label_key(), *a));
+    for (enabled, key, action) in overlays.chain(compare) {
+        let mut on = is_on(view, action);
+        let check = egui::Checkbox::new(&mut on, tr(key));
+        if ui.add_enabled(enabled, check).clicked() {
             toggle(view, action);
         }
     }
+    if tools.contains(&Tool::Snapshot) && ui.button(tr("action-snapshot")).clicked() {
+        out = Some(Action::Snapshot);
+        ui.close();
+    }
+    out
 }
 
 #[cfg(test)]
