@@ -324,6 +324,23 @@ pub fn text_in(ui: &Ui, room: Rect, text: &str, font: FontId, color: Color32) ->
     cut
 }
 
+/// A hint in the middle of `room`: smaller and in several lines if one is too long for it.
+pub fn note_in(ui: &Ui, room: Rect, text: &str) {
+    let color = palette(ui).text_faint;
+    let lay = |size: f32| {
+        let font = FontId::proportional(size);
+        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, room.width());
+        job.halign = egui::Align::Center;
+        ui.painter().layout_job(job)
+    };
+    let mut lines = lay(13.0);
+    if lines.rows.len() > 1 {
+        lines = lay(11.0);
+    }
+    let at = pos2(room.center().x, room.center().y - lines.size().y / 2.0);
+    ui.painter().with_clip_rect(room).galley(at, lines, color);
+}
+
 /// A centred placeholder for a panel with nothing to show: what is missing and what to do.
 pub fn empty(ui: &mut Ui, icon: Icon, title: &str, hint: &str) {
     let p = palette(ui);

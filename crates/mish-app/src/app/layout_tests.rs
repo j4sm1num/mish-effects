@@ -225,6 +225,26 @@ fn the_ruler_has_no_part_of_a_time() {
 }
 
 #[test]
+fn the_graph_says_and_offers_everything_in_a_small_window() {
+    for lang in LANGS {
+        let mut h = window(SMALL, lang, "effects", None, "graph");
+        let hint = crate::i18n::tr_in(lang, "graph-empty");
+        let about = |f: &String| f.contains(hint);
+        let found: Vec<String> = faults_of(&h).into_iter().filter(about).collect();
+        assert_eq!(found, [""; 0], "{lang:?}");
+        // The last of the tools is beyond the edge, and can be scrolled to.
+        let last = crate::i18n::tr_in(lang, "action-key-hold");
+        let right = h.ctx.content_rect().right();
+        let at = |h: &Window| h.get_by_role_and_label(egui::Role::Button, last).rect();
+        assert!(at(&h).right() > right, "{lang:?}: there is room for all");
+        h.get_by_role_and_label(egui::Role::Button, last)
+            .scroll_to_me();
+        h.run_steps(30);
+        assert!(at(&h).right() <= right, "{lang:?}: {}", at(&h));
+    }
+}
+
+#[test]
 fn long_names_in_lists_end_with_dots() {
     use crate::widgets::{Lead, Row};
     let name = "Opening titles, second version";
