@@ -325,6 +325,25 @@ fn the_tabs_follow_the_window() {
 }
 
 #[test]
+fn the_lists_of_the_preview_fit_into_its_panel() {
+    for lang in LANGS {
+        for size in [SMALL, vec2(1100.0, 700.0), LARGE] {
+            let h = window(size, lang, "effects", None, "preview");
+            assert_eq!(faults_of(&h), [""; 0], "{lang:?} {size}");
+            let tab = crate::i18n::tr_in(lang, "panel-preview");
+            let tab = h.get_by_role_and_label(Role::Tab, tab).rect();
+            let name = crate::i18n::tr_in(lang, "preview-range");
+            let list = h.get_by_role_and_label(Role::ComboBox, name).rect();
+            // The viewer begins where the panel ends.
+            let viewer = crate::i18n::tr_in(lang, "panel-composition");
+            let viewer = h.get_by_role_and_label(Role::Tab, viewer).rect();
+            assert!(list.right() < viewer.left() - 4.0, "{lang:?} {list}");
+            assert!(list.width() > 90.0 && list.top() > tab.bottom());
+        }
+    }
+}
+
+#[test]
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_windows_and_dialogs() {
     let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
