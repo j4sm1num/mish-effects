@@ -123,6 +123,8 @@ pub struct MishApp {
     notice: Option<String>,
     /// The window may close: unsaved changes were dealt with.
     allow_close: bool,
+    /// What the window was last given as its title.
+    titled: String,
     /// Counts projects opened in this window, so their frames are never mixed up.
     generation: u64,
     /// The item selected in the Project panel.
@@ -208,6 +210,8 @@ mod project_tests;
 mod reach_tests;
 #[cfg(test)]
 mod region_tests;
+#[cfg(test)]
+mod rest_tests;
 mod retime;
 #[cfg(test)]
 mod retime_tests;
@@ -399,6 +403,7 @@ impl MishApp {
             most_scale: crate::settings::SCALE_MAX,
             jobs: Jobs::new(cc.egui_ctx.clone()),
             notice: None,
+            titled: String::new(),
             allow_close: false,
             generation: 0,
             project: ProjectState::default(),
@@ -538,8 +543,11 @@ impl eframe::App for MishApp {
         self.follow_playback(&ctx);
         self.handle_drops(&ctx);
         self.handle_close(&ctx);
-        if self.screenshot.is_none() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
+        // Only when it changes: every command to the window asks for another frame.
+        let title = self.window_title();
+        if self.screenshot.is_none() && title != self.titled {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.titled = title;
         }
         let free = self.dialog.is_open() || egui::Popup::is_any_open(&ctx);
         crate::focus::begin(&ctx, !free);
