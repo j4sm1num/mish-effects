@@ -33,6 +33,7 @@ icons! {
     AlignRight => "align-right",
     Blend => "blend",
     Camera => "camera",
+    Check => "check",
     Checker => "checker",
     Close => "close",
     ChevronDown => "chevron-down",

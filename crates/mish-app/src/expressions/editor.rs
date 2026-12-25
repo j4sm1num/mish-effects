@@ -234,7 +234,10 @@ impl Editor {
                 self.toolbar(ui, &place, now_written.as_ref(), edits);
             });
             let shown = self.shown(ui.ctx(), &place);
-            let foot = 48.0;
+            // Room for a mistake that takes three lines, whether there is one or not: the text
+            // would jump while it is typed.
+            let foot = 12.0 + 3.0 * line_height(ui);
+            let foot = foot.min(ui.available_height() / 2.0);
             let height = (ui.available_height() - foot).max(40.0);
             let size = Vec2::new(ui.available_width(), height);
             ui.allocate_ui(size, |ui| {
@@ -317,7 +320,10 @@ impl Editor {
                     self.insert(text);
                 }
             });
-            if has {
+            let room = ui.available_width() - if has { 24.0 } else { 0.0 };
+            let words = decide_width(ui) <= room;
+            // Next to the signs for a draft it would be taken for the one that gives it up.
+            if has && (words || !self.changed()) {
                 let r = widgets::icon_button_small(ui, Icon::Close, tr("expression-remove"));
                 if r.clicked() {
                     self.draft.clear();
@@ -327,11 +333,11 @@ impl Editor {
                 }
             }
             if self.changed() {
-                let button = |key| egui::Button::new(egui::RichText::new(tr(key)).size(12.0));
-                if ui.add(button("expression-apply")).clicked() {
+                let [apply, cancel] = decide(ui, words);
+                if apply {
                     self.todo.push(Todo::Apply);
                 }
-                if ui.add(button("button-cancel")).clicked() {
+                if cancel {
                     self.cancel();
                 }
             }
@@ -553,7 +559,12 @@ impl Editor {
                 ),
                 None => wrong.message.clone(),
             };
-            let r = line(ui, text, p.error).on_hover_text(&wrong.message);
+            // As many lines as there is room for: the reason is at the end.
+            let font = FontId::proportional(12.0);
+            let mut job = LayoutJob::simple(text, font, p.error, ui.available_width());
+            let rows = ui.available_height() / line_height(ui);
+            job.wrap.max_rows = (rows as usize).max(1);
+            let r = ui.add(egui::Label::new(job)).on_hover_text(&wrong.message);
             if let Some((n, column)) = wrong.place
                 && r.interact(Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -581,6 +592,11 @@ impl Editor {
             }
         }
     }
+}
+
+/// Of a line under the text.
+fn line_height(ui: &Ui) -> f32 {
+    ui.fonts_mut(|f| f.row_height(&FontId::proportional(12.0)))
 }
 
 fn list_id() -> egui::Id {
@@ -661,6 +677,39 @@ fn layout(text: &str, p: &Palette) -> LayoutJob {
     }
     put(&text[end..], Look::Plain);
     job
+}
+
+/// What is done with a draft: it counts, or it is given up.
+const DECIDE: [(&str, Icon); 2] = [
+    ("expression-apply", Icon::Check),
+    ("button-cancel", Icon::Undo),
+];
+
+/// How wide the buttons for a draft are with words on them.
+fn decide_width(ui: &Ui) -> f32 {
+    let space = ui.spacing();
+    let around = 2.0 * space.button_padding.x + space.item_spacing.x;
+    let font = FontId::proportional(12.0);
+    let wide = |(key, _): (&str, Icon)| {
+        let text = tr(key).to_owned();
+        let text = ui
+            .painter()
+            .layout_no_wrap(text, font.clone(), Color32::WHITE);
+        text.size().x + around
+    };
+    DECIDE.map(wide).iter().sum()
+}
+
+/// The buttons for a draft, with `words` or with signs, and which was clicked.
+fn decide(ui: &mut Ui, words: bool) -> [bool; 2] {
+    DECIDE.map(|(key, icon)| {
+        let r = if words {
+            ui.button(egui::RichText::new(tr(key)).size(12.0))
+        } else {
+            widgets::icon_button_small(ui, icon, tr(key))
+        };
+        r.clicked()
+    })
 }
 
 /// What can be written, by what it belongs to.

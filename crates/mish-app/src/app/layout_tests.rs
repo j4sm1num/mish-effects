@@ -1446,13 +1446,56 @@ fn enlarge(h: &mut Window, scale: f32, letters: f32) {
 const ROOMS: [(Vec2, &str); 2] = [(LARGE, "large"), (SMALL, "small")];
 const SHADES: [(Theme, &str); 2] = [(Theme::Graphite, "dark"), (Theme::Light, "light")];
 
+/// Windows in which the panels are narrow: the smallest one, and a usual one with everything
+/// larger; how large everything is drawn, and the letters alone.
+const NARROW: [(Vec2, [f32; 2]); 3] = [
+    (SMALL, [1.0, 1.0]),
+    (SMALL, [1.0, 1.3]),
+    (LARGE, [1.5, 1.3]),
+];
+
+/// The text, the buttons and what is wrong stay in the panel, and the reason is all there.
+#[test]
+fn a_mistake_can_be_read_in_a_narrow_panel() {
+    for lang in LANGS.into_iter().chain([Lang::Ar]) {
+        for (size, large) in NARROW {
+            let h = Scene::Mistake.window(size, lang, None, large);
+            let what = format!("{lang:?} {size} {large:?}");
+            let faults = faults_of(&h);
+            assert!(faults.is_empty(), "{what}: {faults:#?}");
+            let mut all = Vec::new();
+            for s in in_front(&h) {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let reason = all
+                .iter()
+                .map(|(_, t)| t)
+                .find(|t| t.galley.text().contains("ReferenceError"));
+            let reason = reason.expect("the reason");
+            let rows: Vec<String> = reason.galley.rows.iter().map(|r| r.text()).collect();
+            assert!(!reason.galley.elided, "{what}: {rows:?}");
+            let screen = h.ctx.content_rect();
+            for key in ["expression-apply", "button-cancel"] {
+                let button = button(&h, lang, key).expect("the button").rect();
+                assert!(screen.contains_rect(button), "{what}: {key} at {button}");
+            }
+            // It looks like the sign that gives a draft up, but takes the expression away.
+            let remove = button(&h, lang, "expression-remove");
+            assert!(remove.is_none(), "{what}");
+        }
+    }
+}
+
 #[test]
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_expressions() {
     let camera = Camera::new();
+    // All of them, or those that are named.
+    let only = std::env::var("MISH_LOOK_SCENE").unwrap_or_default();
+    let asked = |s: &Scene| only.is_empty() || only.contains(&format!("{s:?}"));
     for (size, room) in ROOMS {
         for (theme, shade) in SHADES {
-            for scene in Scene::ALL {
+            for scene in Scene::ALL.into_iter().filter(asked) {
                 let large = [camera.scale, camera.letters];
                 let mut h = scene.window(size, camera.lang, Some(theme), large);
                 camera.take(&mut h, &format!("{room}-{shade}-expression-{scene:?}"));
