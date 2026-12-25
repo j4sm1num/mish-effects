@@ -17,7 +17,7 @@ pub use cache::DEFAULT_CACHE_BYTES;
 pub use picture::{Image, Pixels, Planes};
 
 use crate::blend::BlendParams;
-use crate::plan::{CompPlan, Depth, LayerPlan, MAX_SAMPLES, SourcePlan, TextPlan};
+use crate::plan::{CompPlan, Depth, LayerPlan, MAX_SAMPLES, SourcePlan};
 use crate::profile::{Clock, Profile};
 use cache::Cache;
 pub(crate) use large::piece_side;
@@ -361,8 +361,6 @@ pub struct Engine {
     dummy: wgpu::Texture,
     vector: drawing::VectorPipes,
     effects: effects::EffectPipes,
-    /// Text masks by text, style and scale, most recently used last.
-    texts: Vec<(u64, Arc<mish_text::Raster>)>,
     /// Keep every intermediate composite in the cache (on by default).
     pub cache_prefixes: bool,
     pub stats: Stats,
@@ -608,7 +606,6 @@ impl Engine {
             pool: Pool::default(),
             cache: Cache::new(DEFAULT_CACHE_BYTES),
             dummy,
-            texts: Vec::new(),
             cache_prefixes: true,
             stats: Stats::default(),
         }
@@ -624,11 +621,6 @@ impl Engine {
 
     pub fn set_cache_budget(&mut self, bytes: u64) {
         self.cache.set_budget(bytes);
-    }
-
-    /// Bytes of memory that drawn text takes.
-    pub fn text_bytes(&self) -> usize {
-        self.texts.iter().map(|(_, r)| r.alpha.len()).sum()
     }
 
     /// Bytes of GPU memory the cache takes.
@@ -1264,14 +1256,6 @@ impl Engine {
                     (0, None, [0.0; 4], [0.0; 4])
                 }
             },
-            SourcePlan::Text(t) => match self.text_source(t, format, run)? {
-                Some((tex, raster)) => {
-                    let k = raster.scale / t.scale;
-                    fix = Some(([k; 2], raster.origin.map(|o| o * raster.scale)));
-                    (1, Some(tex), [0.0; 4], [0.0; 4])
-                }
-                None => (0, None, [0.0; 4], [0.0; 4]),
-            },
             SourcePlan::Shapes(s) => {
                 let t = self.shape_source(s, format, run);
                 (1, Some(t), [0.0; 4], [0.0; 4])
@@ -1476,86 +1460,6 @@ impl Engine {
                 wgpu::Color::TRANSPARENT,
             );
         }
-    }
-
-    /// A text layer's mask, coloured, in the working format with mip levels. `None` for
-    /// text without visible glyphs.
-    fn text_source(
-        &mut self,
-        t: &TextPlan,
-        format: wgpu::TextureFormat,
-        run: &mut Run<'_>,
-    ) -> Result<Option<(Held, Arc<mish_text::Raster>)>, RenderError> {
-        const KEEP: usize = 64;
-        /// Of all of them together: a title over a whole wall is as much alone.
-        const KEEP_BYTES: usize = 64 << 20;
-        let key = {
-            let mut k = crate::plan::Key::new();
-            k.str(&t.text);
-            let (font, numbers) = t.style.key();
-            k.str(font);
-            k.f64s(&numbers);
-            k.f64s(&[t.scale]);
-            k.finish()
-        };
-        let raster = match self.texts.iter().position(|(k, _)| *k == key) {
-            Some(i) => {
-                let hit = self.texts.remove(i);
-                let r = hit.1.clone();
-                self.texts.push(hit);
-                r
-            }
-            None => {
-                let r = Arc::new(mish_text::rasterize(&t.text, &t.style, t.scale));
-                self.texts.push((key, r.clone()));
-                while self.texts.len() > 1
-                    && (self.texts.len() > KEEP || self.text_bytes() > KEEP_BYTES)
-                {
-                    self.texts.remove(0);
-                }
-                r
-            }
-        };
-        if raster.width == 0 || raster.height == 0 {
-            return Ok(None);
-        }
-        let c = t.color.map(|v| v as f32);
-        let pixels: Vec<f32> = raster
-            .alpha
-            .iter()
-            .flat_map(|a| {
-                let k = f32::from(*a) / 255.0;
-                [c[0] * k, c[1] * k, c[2] * k, c[3] * k]
-            })
-            .collect();
-        let d = &self.gpu.device;
-        let raw = d.create_texture_with_data(
-            &self.gpu.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("text"),
-                size: wgpu::Extent3d {
-                    width: raster.width,
-                    height: raster.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&pixels),
-        );
-        let levels = mip_levels(raster.width, raster.height);
-        let tex = self.acquire(raster.width, raster.height, format, levels);
-        // Already premultiplied and in working space.
-        let look = Look::default();
-        let raw = picture::Source::Picture(raw);
-        self.convert_into(&raw, &level_view(&tex, 0), &None, (0, look), format, run)?;
-        self.gen_mips(&tex, format, run);
-        Ok(Some((Held::Pooled(tex), raster)))
     }
 
     fn convert_into(

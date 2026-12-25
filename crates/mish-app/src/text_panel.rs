@@ -354,6 +354,68 @@ pub fn character(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edi
         ("prop-char-height", props::CHAR_HEIGHT),
     ];
     numbers(ui, salt, texts, &set, edits);
+    stroke(ui, salt, texts, edits);
+}
+
+const CORNERS: [&str; 3] = ["shape-join-miter", "shape-join-round", "shape-join-bevel"];
+
+/// The line along the edges of the letters: its colour, width and corners, and whether it is
+/// above the fill.
+fn stroke(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
+    let choice = |name: &str| match texts.value(name) {
+        Some((Value::Enum(i), _)) => i,
+        _ => 0,
+    };
+    let id = |name: &str| egui::Id::unique((salt, texts.comp_id, texts.layers[0].0, name));
+    let width = ((ui.available_width() - 2.0 * GAP) / 3.0).clamp(48.0, 110.0);
+    ui.add_space(4.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        captioned(ui, "shape-stroke", width, |ui| {
+            if let Some((Value::Color(c), _)) = texts.value(props::STROKE_COLOR)
+                && let Some(c) = colour_button(ui, c, texts.encoded)
+            {
+                let g = picker_gesture(ui, id(props::STROKE_COLOR));
+                texts.set(props::STROKE_COLOR, Value::Color(c), Some(g), edits);
+            }
+        });
+        let key = "prop-stroke-width";
+        captioned(ui, key, width, |ui| {
+            let Some((v, animated)) = texts.number(props::STROKE_WIDTH) else {
+                return;
+            };
+            let id = id(props::STROKE_WIDTH);
+            let c = fields::number(ui, id, v, format_of(key), width, animated, tr(key));
+            if let Some(c) = c {
+                texts.set(
+                    props::STROKE_WIDTH,
+                    Value::Scalar(c.value),
+                    c.gesture,
+                    edits,
+                );
+            }
+        });
+        captioned(ui, "shape-join", width, |ui| {
+            let now = choice(props::STROKE_JOIN);
+            let shown = CORNERS.get(now as usize).unwrap_or(&CORNERS[0]);
+            let list = egui::ComboBox::from_id_salt(id(props::STROKE_JOIN))
+                .selected_text(tr(shown))
+                .width(width - 8.0)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for (i, key) in (0..).zip(CORNERS) {
+                        if ui.selectable_label(i == now, tr(key)).clicked() && i != now {
+                            texts.set(props::STROKE_JOIN, Value::Enum(i), None, edits);
+                        }
+                    }
+                });
+            crate::focus::name(&list.response, tr("shape-join"));
+        });
+    });
+    let mut above = choice(props::STROKE_ORDER) != 0;
+    if ui.checkbox(&mut above, tr("text-stroke-above")).changed() {
+        texts.set(props::STROKE_ORDER, Value::Enum(above.into()), None, edits);
+    }
 }
 
 fn warning(ui: &mut Ui, text: String) {

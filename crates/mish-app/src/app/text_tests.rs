@@ -105,6 +105,35 @@ fn a_change_goes_to_every_selected_text_in_one_undo_step() {
     assert_eq!(value(&b, OTHER, props::CHAR_WIDTH), None);
 }
 
+/// Width, corners and order of the stroke, for all texts that are selected.
+#[test]
+fn letters_get_a_stroke() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    // The panel is higher than it has room for here.
+    b.h.get_by_label("Stroke above the fill").scroll_to_me();
+    b.h.run_steps(5);
+    assert_eq!(value(&b, OTHER, props::STROKE_WIDTH), None);
+    enter(&mut b, "Stroke Width", "6");
+    for id in [OTHER, THIRD] {
+        assert_eq!(value(&b, id, props::STROKE_WIDTH), Some(Value::Scalar(6.0)));
+    }
+    assert_eq!(value(&b, LOCKED, props::STROKE_WIDTH), None);
+    press(&mut b, "Stroke above the fill");
+    assert_eq!(value(&b, OTHER, props::STROKE_ORDER), Some(Value::Enum(1)));
+    b.h.get_by_role_and_label(Role::ComboBox, "Corners").click();
+    b.h.run_steps(3);
+    b.h.get_by_label("Bevel").click();
+    b.h.run_steps(3);
+    assert_eq!(value(&b, THIRD, props::STROKE_JOIN), Some(Value::Enum(2)));
+    b.undo();
+    b.undo();
+    b.undo();
+    assert_eq!(value(&b, OTHER, props::STROKE_WIDTH), None);
+}
+
 #[test]
 fn the_leading_is_a_number_or_follows_the_size() {
     let Some(_turn) = gpu() else {

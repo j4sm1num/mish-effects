@@ -120,6 +120,8 @@ text-left-out = { $n ->
        *[many] { $n } строк не помещается в рамку
     }
 prop-fill = Заливка
+prop-stroke-color = Цвет обводки
+text-stroke-above = Обводка поверх заливки
 prop-justify = Выключка
 prop-solid = Сплошной
 prop-color = Цвет

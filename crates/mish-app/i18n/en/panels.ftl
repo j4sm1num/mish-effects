@@ -119,6 +119,8 @@ text-left-out = { $n ->
        *[other] { $n } lines do not fit into the box
     }
 prop-fill = Fill
+prop-stroke-color = Stroke Colour
+text-stroke-above = Stroke above the fill
 prop-justify = Alignment
 prop-solid = Solid
 prop-color = Colour

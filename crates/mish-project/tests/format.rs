@@ -345,7 +345,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 10,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 11,"));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 10,"));
+    assert!(text.starts_with("{\n  \"schema\": 11,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -422,16 +422,16 @@ fn older_schemas_are_read_and_newer_ones_refused() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
     let text = std::fs::read_to_string(&path).expect("read");
     let base = mish_project::base_dir(&path);
-    for schema in [5, 6, 7, 8, 9] {
-        let old = text.replacen("\"schema\": 10", &format!("\"schema\": {schema}"), 1);
+    for schema in [5, 6, 7, 8, 9, 10] {
+        let old = text.replacen("\"schema\": 11", &format!("\"schema\": {schema}"), 1);
         assert_ne!(old, text);
         let p = from_bytes(old.as_bytes(), &base).expect("an older one loads");
         assert_eq!(p, load(&path).expect("today's loads"));
     }
-    let newer = text.replacen("\"schema\": 10", "\"schema\": 11", 1);
+    let newer = text.replacen("\"schema\": 11", "\"schema\": 12", 1);
     assert!(matches!(
         from_bytes(newer.as_bytes(), &base),
-        Err(LoadError::NewerSchema { found: 11 })
+        Err(LoadError::NewerSchema { found: 12 })
     ));
 }
 

@@ -75,6 +75,11 @@ fn light_example_matches_the_reference_on_this_backend() {
 }
 
 #[test]
+fn text_example_matches_the_reference_on_this_backend() {
+    matches("text", "Text", "text");
+}
+
+#[test]
 fn motion_example_matches_the_reference_on_this_backend() {
     matches("light", "Motion", "motion");
 }

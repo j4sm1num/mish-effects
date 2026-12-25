@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Text layout and rasterisation for text layers.
+//! Text layout and the outlines of letters for text layers.
 //!
 //! The fonts are the ones the program ships (IBM Plex) and those of the system. Parley picks
 //! them, shapes the letters (kerning, ligatures, marks, writing from right to left) and finds
-//! where lines may break; glyph outlines come from Skrifa, and the coverage mask is filled
-//! with tiny-skia. The renderer colours the mask on the GPU.
+//! where lines may break; the outlines of the letters come from Skrifa. The renderer fills
+//! them like any other shape.
 //!
 //! Layout follows the convention of motion graphics tools. The origin of a text without a box
 //! is on the baseline of the first line, at its left end, centre or right end depending on
@@ -18,6 +18,7 @@ mod files;
 mod fonts;
 mod frame;
 mod layout;
+mod outline;
 mod raster;
 mod specimen;
 
@@ -25,6 +26,7 @@ pub use files::{FontFile, can_write, file_for, ships};
 pub use fonts::{DEFAULT_FONT, families, family_shown, is_available, join, split, stamp, styles};
 pub use frame::{frame_around, unframed};
 pub use layout::{Face, Laid, Line, Placed, layout};
+pub use outline::{Outline, Outlines, outlines};
 pub use raster::{MAX_SIDE, Raster, bounds, rasterize};
 pub use specimen::{Weighted, digits_are_even, specimen, weighted, writes};
 

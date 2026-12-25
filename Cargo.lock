@@ -2833,6 +2833,8 @@ name = "mish-text"
 version = "0.0.0"
 dependencies = [
  "fontique",
+ "mish-core",
+ "mish-vector",
  "parley",
  "skrifa 0.50.0",
  "tiny-skia 0.12.0",

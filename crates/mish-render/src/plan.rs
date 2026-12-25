@@ -126,11 +126,15 @@ fn text_prop(layer: &Layer, name: &str, tau: Time) -> Option<mish_core::value::V
         .map(|p| mish_anim::eval::value_at(p, tau))
 }
 
+/// A Text property of a layer at layer time `tau`, the default one if it is not stored.
+pub(crate) fn text_value(layer: &Layer, name: &str, tau: Time) -> Option<mish_core::value::Value> {
+    text_prop(layer, name, tau).or_else(|| mish_core::layer::text_default(name))
+}
+
 /// How a text layer is set at layer time `tau`, from its Text properties; a property it
 /// lacks takes the default a new text layer gets.
 pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
-    let num = |n: &str| match text_prop(layer, n, tau).or_else(|| mish_core::layer::text_default(n))
-    {
+    let num = |n: &str| match text_value(layer, n, tau) {
         Some(mish_core::value::Value::Scalar(v)) => v,
         _ => 0.0,
     };
@@ -207,24 +211,10 @@ pub enum SourcePlan {
     Footage(FootagePlan),
     /// A collapsed composition whose layers are drawn in this composition's space.
     Group(Vec<LayerPlan>),
-    /// A text layer, rasterised by the engine.
-    Text(TextPlan),
-    /// The shapes of a shape layer.
+    /// The shapes of a shape layer, or the letters of a text layer.
     Shapes(Box<ShapePlan>),
     /// A layer with its masks and effects.
     Effects(Box<EffectsPlan>),
-}
-
-/// What a text layer draws: its text and style at this time, and the colour.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TextPlan {
-    pub text: String,
-    pub style: mish_text::Style,
-    /// Fill colour, premultiplied, in working space.
-    pub color: [f64; 4],
-    /// Mask pixels per layer pixel: the layer's largest scale on screen, in quarter
-    /// octaves, so a scale animation does not rasterise every frame.
-    pub scale: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -379,7 +369,6 @@ impl LayerPlan {
             SourcePlan::Tiled(t) => t.work(),
             SourcePlan::Footage(_) => DECODING * px,
             SourcePlan::Group(ops) => ops.iter().map(|o| o.work(px)).sum(),
-            SourcePlan::Text(_) => DRAWING * px,
             SourcePlan::Shapes(s) => DRAWING * px * s.items.len() as f64,
             SourcePlan::Effects(e) => e.work(),
         };
@@ -1283,8 +1272,7 @@ fn area_of_layer(project: &Project, layer: &Layer, tau: Time, aspect: f64) -> Op
             _ => None,
         },
         LayerKind::Text { text } => {
-            let [l, t, r, b] = mish_text::bounds(text, &text_style(layer, tau))?;
-            Some(Rect::new(l, t, r, b).inflate(2.0, 2.0))
+            vector::text_bounds(layer, text, tau).map(|b| b.inflate(2.0, 2.0))
         }
         LayerKind::Shape => vector::shape_bounds(layer, tau).map(|b| b.inflate(2.0, 2.0)),
         _ => None,
@@ -1736,37 +1724,13 @@ fn plan_layer_alone(
             )
         }
         LayerKind::Text { text } => {
+            let linear = matches!(ctx.color, WorkingColor::Unmanaged { linear: true });
             let tau = layer_time(layer, center);
-            let style = text_style(layer, tau);
-            let rgba = match text_prop(layer, props::FILL_COLOR, tau) {
-                Some(mish_core::value::Value::Color(c)) => c,
-                _ => [1.0; 4],
-            };
-            let [r, g, b] = working_color(ctx, [rgba[0], rgba[1], rgba[2]]);
-            let a = rgba[3].clamp(0.0, 1.0);
-            // The largest scale any sample draws the layer at, in render pixels per
-            // layer pixel.
-            let largest = per
-                .all
-                .iter()
-                .map(|(m, _, _)| m[0].hypot(m[3]).max(m[1].hypot(m[4])))
-                .fold(0.0f64, f64::max);
-            let flat = style.size <= 0.0 || style.stretch.contains(&0.0);
-            if flat || text.trim().is_empty() || largest <= 0.0 {
+            let Some((plan, maps)) = vector::plan_text(layer, text, tau, &place, linear) else {
                 return Ok(Vec::new());
-            }
-            let scale = 2f64
-                .powf((largest.log2() * 4.0).ceil() / 4.0)
-                .clamp(1.0 / 64.0, 16.0);
-            (
-                SourcePlan::Text(TextPlan {
-                    text: text.clone(),
-                    style,
-                    color: [r * a, g * a, b * a, a],
-                    scale,
-                }),
-                1.0 / scale,
-            )
+            };
+            own_maps = Some((plan.grid.to_px.inverse(), maps));
+            (SourcePlan::Shapes(Box::new(plan)), 1.0)
         }
         LayerKind::Shape => {
             let linear = matches!(ctx.color, WorkingColor::Unmanaged { linear: true });
@@ -1933,15 +1897,6 @@ fn source_key(s: &SourcePlan, k: &mut Key) {
             for o in ops {
                 k.u64(o.key);
             }
-        }
-        SourcePlan::Text(t) => {
-            k.u64(5);
-            k.str(&t.text);
-            let (font, numbers) = t.style.key();
-            k.str(font);
-            k.f64s(&numbers);
-            k.f64s(&[t.scale]);
-            k.f64s(&t.color);
         }
         SourcePlan::Shapes(s) => {
             k.u64(6);
