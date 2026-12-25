@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Texts and controls that have to fit: in small windows, and in languages with long words.
+
+use super::{Launch, MishApp};
+use crate::dialogs::Dialog;
+use crate::i18n::Lang;
+use crate::panels::Panel;
+use crate::queue::Queue;
+use crate::session::Session;
+use crate::settings_window::{Page, State};
+use crate::theme::Theme;
+use egui::accesskit::Role;
+use egui::epaint::{ClippedShape, Shape, TextShape};
+use egui::{Rect, Vec2, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+
+type Window = Harness<'static, MishApp>;
+
+const LARGE: Vec2 = vec2(1440.0, 900.0);
+/// The least the program can be made.
+const SMALL: Vec2 = crate::scale::ROOM;
+/// Short words, long ones, and another alphabet.
+const LANGS: [Lang; 3] = [Lang::En, Lang::De, Lang::Ru];
+
+fn texts<'a>(s: &'a Shape, clip: Rect, out: &mut Vec<(Rect, &'a TextShape)>) {
+    match s {
+        Shape::Vec(all) => all.iter().for_each(|s| texts(s, clip, out)),
+        Shape::Text(t) if !t.galley.text().trim().is_empty() => out.push((clip, t)),
+        _ => {}
+    }
+}
+
+/// Texts that are cut without "…", lie over each other or are not on the screen.
+fn faults(shapes: &[ClippedShape], screen: Rect) -> Vec<String> {
+    let mut all = Vec::new();
+    for s in shapes {
+        texts(&s.shape, s.clip_rect, &mut all);
+    }
+    let mut out = Vec::new();
+    let mut seen: Vec<(Rect, &str)> = Vec::new();
+    for (clip, t) in all {
+        let r = t.visual_bounding_rect();
+        let text = t.galley.text();
+        // What a list has scrolled away is cut by the list.
+        if clip.contains_rect(screen) && !screen.expand(1.0).contains_rect(r) {
+            out.push(format!("off the screen {text:?} {r}"));
+        }
+        let there = r.intersect(clip);
+        if !there.is_positive() {
+            continue;
+        }
+        if r.right() > clip.right() + 1.0 || r.left() < clip.left() - 1.0 {
+            out.push(format!("cut {text:?} {r} by {clip}"));
+        }
+        for (other, name) in &seen {
+            let both = there.intersect(*other);
+            if both.width() > 2.0 && both.height() > 3.0 {
+                out.push(format!("over each other {text:?} and {name:?} at {both}"));
+            }
+        }
+        seen.push((there, text));
+    }
+    out
+}
+
+/// What was drawn of the window, or only of the dialog that is open over it.
+fn in_front(h: &Window) -> &[ClippedShape] {
+    let all = &h.output().shapes;
+    let screen = h.ctx.content_rect();
+    let dims = |s: &ClippedShape| match &s.shape {
+        Shape::Rect(r) => r.rect.contains_rect(screen) && (1..255).contains(&r.fill.a()),
+        _ => false,
+    };
+    let from = if h.state().dialog.is_open() {
+        all.iter().rposition(dims).expect("a dimmed window") + 1
+    } else {
+        0
+    };
+    &all[from..]
+}
+
+fn faults_of(h: &Window) -> Vec<String> {
+    faults(in_front(h), h.ctx.content_rect())
+}
+
+fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -> Window {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
+    let session = Session::open_saved(format!("{dir}{file}.mish").as_ref(), &Default::default());
+    let session = session.expect("the example");
+    let layer = match file {
+        "effects" => "Two colours",
+        "text" => "Title",
+        _ => "Shapes",
+    };
+    let b = Harness::builder().with_size(size);
+    let light = look.is_some_and(|t| t.palette().light);
+    let b = b.with_theme(if light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    });
+    let b = if look.is_some() { b.wgpu() } else { b };
+    let mut h = b.build_eframe(|cc| {
+        MishApp::new(
+            cc,
+            Launch {
+                session: Some(session),
+                adapter: "Apple M5 · Metal · IntegratedGpu".into(),
+                lang: Some(lang),
+                theme: look,
+                show: (!show.is_empty()).then(|| show.to_owned()),
+                layer: Some(layer.to_owned()),
+                ..Launch::default()
+            },
+        )
+    });
+    h.run_steps(8);
+    h
+}
+
+/// Three renders: a usual one, one with a long name under way, and one that failed.
+fn queue(comp: mish_core::Id) -> Queue {
+    let mut q = Queue::new(egui::Context::default());
+    let long = "Opening titles, second version with the longer music";
+    q.add(comp, "Main".into(), "/films/Main.mp4".into(), [0, 250]);
+    let file = format!("/films/{long}.mov");
+    q.add(comp, long.into(), file.into(), [0, 12_500]);
+    q.add(comp, "Failed".into(), "/films/failed.mov".into(), [0, 250]);
+    let (done, total) = (1200, 12_500);
+    q.items[1].state = crate::queue::State::Rendering { done, total };
+    let why = "the disk is full, nothing more can be written to it";
+    q.items[2].state = crate::queue::State::Failed(why.into());
+    q
+}
+
+fn versions() -> Dialog {
+    let one = |n: u64| mish_project::store::Version {
+        path: format!("{n}.mish").into(),
+        at: std::time::SystemTime::now(),
+        bytes: 1024 * n,
+    };
+    Dialog::Versions(crate::dialogs::VersionsState {
+        project: Some("effects.mish".into()),
+        versions: (1..40).map(one).collect(),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn dialogs_fit_into_the_smallest_window() {
+    for lang in LANGS {
+        let mut h = window(SMALL, lang, "effects", None, "");
+        let mut all = vec![
+            Dialog::Shortcuts(Default::default()),
+            versions(),
+            Dialog::Welcome,
+            Dialog::Palette(Default::default()),
+            Dialog::Unsaved(crate::dialogs::After::Quit),
+            Dialog::Comp(Box::new(crate::dialogs::CompForm::new("Main".into()))),
+            Dialog::Precompose(crate::precompose::Form::new("Main".into(), true)),
+            Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0)),
+        ];
+        all.extend(Page::ALL.map(|p| Dialog::Settings(State::at(p))));
+        for dialog in all {
+            let name = format!("{lang:?} {dialog:?}");
+            h.state_mut().dialog = dialog;
+            // The first frames only measure it.
+            h.run_steps(6);
+            assert_eq!(faults_of(&h), [""; 0], "{}", &name[..name.len().min(60)]);
+        }
+    }
+}
+
+#[test]
+fn the_shortcuts_can_be_closed_and_reset_in_the_smallest_window() {
+    let mut h = window(SMALL, Lang::En, "effects", None, "shortcuts");
+    h.run_steps(4);
+    let screen = h.ctx.content_rect();
+    for name in ["Close", "Reset all"] {
+        let r = h.get_by_role_and_label(Role::Button, name).rect();
+        assert!(screen.contains_rect(r), "{name} at {r}");
+    }
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run_steps(3);
+    assert!(!h.state().dialog.is_open());
+}
+
+#[test]
+fn the_render_queue_keeps_its_columns_apart() {
+    let shown = |width: f32| {
+        let mut h = Harness::builder()
+            .with_size(vec2(width, 260.0))
+            .build_ui_state(
+                |ui, q: &mut Queue| crate::queue_panel::show(ui, q, None),
+                queue(mish_core::Id(1)),
+            );
+        h.run_steps(3);
+        faults(&h.output().shapes, h.ctx.content_rect())
+    };
+    for width in [320.0, 480.0, 610.0, 1100.0, 2000.0] {
+        assert_eq!(shown(width), [""; 0], "{width}");
+    }
+}
+
+/// The times of the ruler that are drawn.
+fn times(h: &Window) -> Vec<String> {
+    let mut all = Vec::new();
+    for s in &h.output().shapes {
+        texts(&s.shape, s.clip_rect, &mut all);
+    }
+    let size = |t: &TextShape| t.galley.job.sections[0].format.font_id.size;
+    let time = |t: &str| t.len() == 8 && t.split(':').all(|n| n.parse::<u32>().is_ok());
+    all.iter()
+        .filter(|(_, t)| size(t) == 10.0 && time(t.galley.text()))
+        .map(|(_, t)| t.galley.text().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_ruler_has_no_part_of_a_time() {
+    for size in [LARGE, SMALL] {
+        let h = window(size, Lang::En, "effects", None, "");
+        let cut = |f: &String| f.contains(":0");
+        let found: Vec<String> = faults_of(&h).into_iter().filter(cut).collect();
+        assert_eq!(found, [""; 0], "{size}");
+        // The ones that fit are there.
+        let times = times(&h);
+        assert!(times.len() >= 2 && times[0] == "00:00:00", "{times:?}");
+    }
+}
+
+#[test]
+fn the_graph_says_and_offers_everything_in_a_small_window() {
+    for lang in LANGS {
+        let mut h = window(SMALL, lang, "effects", None, "graph");
+        let hint = crate::i18n::tr_in(lang, "graph-empty");
+        let about = |f: &String| f.contains(hint);
+        let found: Vec<String> = faults_of(&h).into_iter().filter(about).collect();
+        assert_eq!(found, [""; 0], "{lang:?}");
+        // The last of the tools is beyond the edge, and can be scrolled to.
+        let last = crate::i18n::tr_in(lang, "action-key-hold");
+        let right = h.ctx.content_rect().right();
+        let at = |h: &Window| h.get_by_role_and_label(Role::Button, last).rect();
+        assert!(at(&h).right() > right, "{lang:?}: there is room for all");
+        h.get_by_role_and_label(Role::Button, last).scroll_to_me();
+        h.run_steps(30);
+        assert!(at(&h).right() <= right, "{lang:?}: {}", at(&h));
+    }
+}
+
+#[test]
+fn long_names_in_lists_end_with_dots() {
+    use crate::widgets::{Lead, Row};
+    let name = "Opening titles, second version";
+    for detail in ["", "1920×1080"] {
+        let mut h = Harness::builder()
+            .with_size(vec2(170.0, 60.0))
+            .build_ui(move |ui| {
+                let row = Row {
+                    depth: 1,
+                    fold: None,
+                    lead: Lead::Icon(crate::icons::Icon::Comp),
+                    name,
+                    detail,
+                    selected: false,
+                    open: false,
+                    alternate: false,
+                };
+                row.show(ui);
+            });
+        h.run_steps(2);
+        assert_eq!(faults(&h.output().shapes, h.ctx.content_rect()), [""; 0]);
+        // The pointer over it shows it whole.
+        let row = h.get_by_role_and_label(Role::ListItem, name).rect();
+        h.hover_at(row.center());
+        h.run_steps(60);
+        assert!(h.query_by_role_and_label(Role::Label, name).is_some());
+    }
+}
+
+#[test]
+fn the_tabs_fit_over_narrow_panels() {
+    let panels = ["", "character", "paragraph", "info", "audio", "effects"];
+    for lang in LANGS {
+        for show in panels.into_iter().chain(["effect-controls"]) {
+            let h = window(SMALL, lang, "effects", None, show);
+            assert_eq!(faults_of(&h), [""; 0], "{lang:?} {show}");
+            let screen = h.ctx.content_rect();
+            for tab in h.get_all_by_role(Role::Tab) {
+                assert!(screen.contains_rect(tab.rect()), "{lang:?}: {}", tab.rect());
+            }
+            // So there is nothing to scroll.
+            let bars = h.query_all_by_role(Role::ScrollBar).map(|b| b.rect());
+            assert_eq!(bars.filter(|b| b.width() > b.height()).count(), 0);
+        }
+    }
+    let mut h = window(SMALL, Lang::En, "effects", None, "");
+    let name = "Effect Controls";
+    let tab = h.get_by_role_and_label(Role::Tab, name).rect();
+    h.hover_at(tab.center());
+    h.run_steps(60);
+    assert!(h.query_by_role_and_label(Role::Label, name).is_some());
+}
+
+#[test]
+fn the_tabs_follow_the_window() {
+    let shown = |h: &Window| {
+        let mut all = Vec::new();
+        for s in &h.output().shapes {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        let of = |t: &TextShape| t.galley.text() == "Effect Controls";
+        let tab = all.iter().find(|(_, t)| of(t)).expect("the tab").1;
+        !tab.galley.elided
+    };
+    let mut h = window(LARGE, Lang::En, "effects", None, "");
+    assert!(shown(&h));
+    for (size, whole) in [(SMALL, false), (LARGE, true)] {
+        h.set_size(size);
+        // It asks for the frame in which they are fitted; nothing else may come.
+        let mut asked = false;
+        for _ in 0..4 {
+            h.step();
+            let causes = h.ctx.repaint_causes();
+            asked |= causes.iter().any(|c| c.file.ends_with("app.rs"));
+        }
+        assert!(asked, "{size}");
+        assert_eq!(shown(&h), whole, "{size}");
+    }
+}
+
+#[test]
+fn the_lists_of_the_preview_fit_into_its_panel() {
+    for lang in LANGS {
+        for size in [SMALL, vec2(1100.0, 700.0), LARGE] {
+            let h = window(size, lang, "effects", None, "preview");
+            assert_eq!(faults_of(&h), [""; 0], "{lang:?} {size}");
+            let tab = crate::i18n::tr_in(lang, "panel-preview");
+            let tab = h.get_by_role_and_label(Role::Tab, tab).rect();
+            let name = crate::i18n::tr_in(lang, "preview-range");
+            let list = h.get_by_role_and_label(Role::ComboBox, name).rect();
+            // The viewer begins where the panel ends.
+            let viewer = crate::i18n::tr_in(lang, "panel-composition");
+            let viewer = h.get_by_role_and_label(Role::Tab, viewer).rect();
+            assert!(list.right() < viewer.left() - 4.0, "{lang:?} {list}");
+            assert!(list.width() > 90.0 && list.top() > tab.bottom());
+        }
+    }
+}
+
+#[test]
+fn hints_of_empty_panels_keep_off_the_edges() {
+    for lang in LANGS {
+        for size in [vec2(170.0, 200.0), vec2(170.0, 70.0), vec2(400.0, 200.0)] {
+            let of = |key| crate::i18n::tr_in(lang, key);
+            let (title, hint) = (of("empty-no-comp"), of("empty-pick-comp"));
+            let mut h = Harness::builder().with_size(size).build_ui(move |ui| {
+                crate::widgets::empty(ui, crate::icons::Icon::Layers, title, hint);
+            });
+            h.run_steps(2);
+            let screen = h.ctx.content_rect();
+            assert_eq!(
+                faults(&h.output().shapes, screen),
+                [""; 0],
+                "{lang:?} {size}"
+            );
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            assert_eq!(all.len(), 2);
+            for (_, t) in all {
+                let r = t.visual_bounding_rect();
+                let room = screen.shrink2(vec2(10.0, 0.0));
+                assert!(room.contains_rect(r), "{lang:?} {size}: {r}");
+            }
+        }
+    }
+}
+
+/// The scroll bars that can be seen in the dialog.
+fn bars(h: &Window) -> usize {
+    let boxes = in_front(h).iter().filter_map(|s| match &s.shape {
+        Shape::Rect(r) if r.fill.a() > 60 => Some(r.rect),
+        _ => None,
+    });
+    let boxes: Vec<Rect> = boxes.collect();
+    let edge = boxes.iter().map(|r| r.right()).fold(0.0, f32::max);
+    // At the right end, narrow and upright.
+    let bar = |r: &&Rect| {
+        r.right() > edge - 40.0 && (4.0..=8.0).contains(&r.width()) && r.height() > r.width() + 2.0
+    };
+    boxes.iter().filter(bar).count()
+}
+
+#[test]
+fn dialogs_show_that_there_is_more_below() {
+    let comp = || Dialog::Comp(Box::new(crate::dialogs::CompForm::new("Main".into())));
+    let look = || Dialog::Settings(State::at(Page::Look));
+    let short = || Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0));
+    let keys = || Dialog::Shortcuts(Default::default());
+    let palette = || Dialog::Palette(Default::default());
+    let all: [(Vec2, &dyn Fn() -> Dialog, usize); 8] = [
+        (SMALL, &comp, 1),
+        (SMALL, &look, 1),
+        (SMALL, &keys, 1),
+        (SMALL, &versions, 1),
+        (SMALL, &palette, 1),
+        (LARGE, &keys, 1),
+        // Everything is there already.
+        (SMALL, &short, 0),
+        (LARGE, &comp, 0),
+    ];
+    for (size, dialog, count) in all {
+        let mut h = window(size, Lang::En, "effects", None, "");
+        h.state_mut().dialog = dialog();
+        h.run_steps(20);
+        let name = format!("{:?}", h.state().dialog);
+        assert_eq!(bars(&h), count, "{size} {}", &name[..name.len().min(30)]);
+    }
+}
+
+#[test]
+fn the_dividers_between_panels_have_a_name() {
+    for lang in LANGS {
+        let h = window(LARGE, lang, "effects", None, "");
+        let name = crate::i18n::tr_in(lang, "panel-divider");
+        let all = h.query_all_by_role(Role::Splitter).count();
+        let named = h.query_all_by_role_and_label(Role::Splitter, name).count();
+        assert!(all > 3 && named == all, "{lang:?}: {named} of {all}");
+    }
+}
+
+#[test]
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_windows_and_dialogs() {
+    let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
+    let only = std::env::var("MISH_LOOK_LANG").expect("a language");
+    let lang = Lang::from_key(&only).expect("a language");
+    let save = |h: &mut Window, name: &str| {
+        for _ in 0..12 {
+            std::thread::sleep(std::time::Duration::from_millis(12));
+            h.step();
+        }
+        for f in faults_of(h) {
+            println!("{only} {name}: {f}");
+        }
+        let img = h.render().expect("a picture");
+        let file = dir.join(format!("{only}-{name}.png"));
+        img.save(file).expect("written");
+    };
+    let dark = Some(Theme::Graphite);
+    for (size, room) in [(LARGE, "large"), (SMALL, "small")] {
+        for (theme, shade) in [(dark, "dark"), (Some(Theme::Light), "light")] {
+            for file in ["effects", "text", "shapes"] {
+                let mut h = window(size, lang, file, theme, "");
+                save(&mut h, &format!("{room}-{shade}-{file}"));
+            }
+        }
+        for show in super::SHOWABLE {
+            let mut h = window(size, lang, "effects", dark, show);
+            save(&mut h, &format!("{room}-show-{show}"));
+        }
+        let mut h = window(size, lang, "effects", dark, "");
+        for page in Page::ALL {
+            h.state_mut().dialog = Dialog::Settings(State::at(page));
+            save(&mut h, &format!("{room}-page-{page:?}"));
+        }
+        let form = crate::precompose::Form::new("Main 1".into(), true);
+        h.state_mut().dialog = Dialog::Precompose(form);
+        save(&mut h, &format!("{room}-precompose"));
+        h.state_mut().dialog = Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0));
+        save(&mut h, &format!("{room}-stretch"));
+        h.state_mut().dialog = versions();
+        save(&mut h, &format!("{room}-versions"));
+        h.state_mut().dialog = Dialog::None;
+        let a = h.state_mut();
+        a.queue = queue(a.active_comp.expect("a composition"));
+        let tab = a.dock.find_tab(&Panel::RenderQueue).expect("the panel");
+        a.dock.set_active_tab(tab).expect("the tab opens");
+        save(&mut h, &format!("{room}-queue"));
+    }
+}

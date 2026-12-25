@@ -370,7 +370,7 @@ pub fn picker_gesture(ui: &Ui, id: egui::Id) -> Gesture {
 pub use crate::colour::button as colour_button;
 
 /// A labelled row with content on the right.
-pub fn row(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui)) {
+pub fn row<R>(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui) -> R) -> R {
     let p = widgets::palette(ui);
     ui.horizontal(|ui| {
         ui.set_min_height(widgets::ROW);
@@ -385,8 +385,9 @@ pub fn row(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui)) {
                 );
             },
         );
-        content(ui);
-    });
+        content(ui)
+    })
+    .inner
 }
 
 #[allow(clippy::too_many_arguments)]

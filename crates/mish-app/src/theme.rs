@@ -604,7 +604,7 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.tab_bar.height = 30.0;
     s.tab_bar.hline_color = p.base;
     s.tab_bar.corner_radius = CornerRadius::ZERO;
-    s.tab_bar.inner_margin = Margin::symmetric(4, 0);
+    s.tab_bar.inner_margin = Margin::symmetric(crate::tabs::ROW_ENDS, 0);
 
     let tab = |bg: Color32, text: Color32| egui_dock::TabInteractionStyle {
         outline_color: Color32::TRANSPARENT,
@@ -629,7 +629,7 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.tab.tab_body.corner_radius = CornerRadius::ZERO;
     s.tab.tab_body.inner_margin = Margin::symmetric(8, 8);
     s.tab.hline_below_active_tab_name = true;
-    s.tab.minimum_width = Some(96.0);
+    s.tab.minimum_width = Some(crate::tabs::USUAL);
     s.overlay.selection_color = p.accent.gamma_multiply(0.25);
     s
 }

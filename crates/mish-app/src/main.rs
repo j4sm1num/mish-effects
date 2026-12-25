@@ -55,6 +55,7 @@ mod settings_window;
 mod shaders;
 mod specimens;
 mod stretch;
+mod tabs;
 mod text_panel;
 mod theme;
 mod timeline;

@@ -105,6 +105,28 @@ pub fn follow(ui: &Ui) {
     }
 }
 
+/// Names the dividers between the panels for screen readers and the keyboard. The dock makes
+/// them without a name, and does not say which they are.
+#[derive(Debug)]
+pub struct Dividers;
+
+impl egui::Plugin for Dividers {
+    fn debug_name(&self) -> &'static str {
+        "dividers"
+    }
+
+    fn output_hook(&mut self, _: &Context, output: &mut egui::FullOutput) {
+        let Some(tree) = &mut output.platform_output.accesskit_update else {
+            return;
+        };
+        for (_, node) in &mut tree.nodes {
+            if node.role() == egui::accesskit::Role::Splitter && node.label().is_none() {
+                node.set_label(crate::i18n::tr("panel-divider"));
+            }
+        }
+    }
+}
+
 /// Name a text field for screen readers; it has no text of its own to go by.
 pub fn name(r: &egui::Response, name: &str) {
     r.ctx

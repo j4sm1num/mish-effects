@@ -123,6 +123,8 @@ pub struct MishApp {
     notice: Option<String>,
     /// The window may close: unsaved changes were dealt with.
     allow_close: bool,
+    /// What the window was last given as its title.
+    titled: String,
     /// Counts projects opened in this window, so their frames are never mixed up.
     generation: u64,
     /// The item selected in the Project panel.
@@ -192,6 +194,8 @@ mod handle_tests;
 mod items;
 #[cfg(test)]
 mod items_tests;
+#[cfg(test)]
+mod layout_tests;
 mod menus;
 mod navigate;
 mod nesting;
@@ -206,6 +210,8 @@ mod project_tests;
 mod reach_tests;
 #[cfg(test)]
 mod region_tests;
+#[cfg(test)]
+mod rest_tests;
 mod retime;
 #[cfg(test)]
 mod retime_tests;
@@ -238,6 +244,7 @@ impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {
         let nothing_asked = launch.session.is_none() && launch.in_use.is_none();
         theme::add_system_fonts(&cc.egui_ctx);
+        cc.egui_ctx.add_plugin(crate::focus::Dividers);
         // Interface scale is a setting with its own control; egui's built-in Cmd+Plus zoom
         // would change it behind the settings' back.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -398,6 +405,7 @@ impl MishApp {
             most_scale: crate::settings::SCALE_MAX,
             jobs: Jobs::new(cc.egui_ctx.clone()),
             notice: None,
+            titled: String::new(),
             allow_close: false,
             generation: 0,
             project: ProjectState::default(),
@@ -537,8 +545,11 @@ impl eframe::App for MishApp {
         self.follow_playback(&ctx);
         self.handle_drops(&ctx);
         self.handle_close(&ctx);
-        if self.screenshot.is_none() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
+        // Only when it changes: every command to the window asks for another frame.
+        let title = self.window_title();
+        if self.screenshot.is_none() && title != self.titled {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.titled = title;
         }
         let free = self.dialog.is_open() || egui::Popup::is_any_open(&ctx);
         crate::focus::begin(&ctx, !free);
@@ -583,6 +594,8 @@ impl eframe::App for MishApp {
         let peak = self.playback.as_ref().and_then(Playback::peak_db);
         self.meter.feed(peak, now, dt);
         let can_paste = self.can_paste();
+        let rooms = crate::tabs::rooms(&self.dock);
+        let fitted = crate::tabs::fitted(&ctx, &self.dock);
         let mut viewer = Panels {
             session: self.session.as_ref(),
             active_comp: &mut self.active_comp,
@@ -607,6 +620,7 @@ impl eframe::App for MishApp {
             waves: &mut self.waves,
             drawing: &mut self.drawing,
             tabs: &mut self.tabs,
+            fitted: &fitted,
             browser: &mut self.browser,
             closed_effects: &mut self.closed_effects,
         };
@@ -618,6 +632,10 @@ impl eframe::App for MishApp {
             .show_inside(ui, &mut viewer);
         let pending = std::mem::take(&mut viewer.pending);
         let requests = std::mem::take(&mut viewer.requests);
+        if crate::tabs::rooms(&self.dock) != rooms {
+            // The names were fitted into what there was before.
+            ctx.request_repaint();
+        }
         if let Some(s) = &mut self.session {
             for (cmd, gesture) in pending {
                 s.apply_in(cmd, gesture);

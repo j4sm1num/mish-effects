@@ -6,7 +6,7 @@ use crate::actions::Chord;
 use crate::icons::{self, Icon};
 use crate::theme::{Palette, SEMIBOLD};
 use egui::{
-    Align2, Color32, CornerRadius, FontFamily, FontId, Rect, Response, Sense, Stroke, Ui, Vec2,
+    Color32, CornerRadius, FontFamily, FontId, Galley, Rect, Response, Sense, Stroke, Ui, Vec2,
     pos2,
 };
 
@@ -294,61 +294,81 @@ impl Row<'_> {
         } else {
             FontId::proportional(13.0)
         };
-        painter.with_clip_rect(name_rect).text(
-            egui::pos2(x, cy),
-            Align2::LEFT_CENTER,
-            self.name,
-            font,
-            p.text,
-        );
-        resp
+        if text_in(ui, name_rect, self.name, font, p.text) {
+            resp.on_hover_text(self.name)
+        } else {
+            resp
+        }
     }
 }
 
 /// The name of something in the room there is for it. One that is too long, as in some
 /// languages, ends with "…", and the pointer over it shows it whole. True if it was cut.
 pub fn name_in(ui: &Ui, room: Rect, id: egui::Id, name: &str, size: f32, color: Color32) -> bool {
-    let font = FontId::proportional(size);
-    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), font, color);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
-    let text = ui.painter().layout_job(job);
-    let cut = text.elided;
-    let at = pos2(room.left(), room.center().y - text.size().y / 2.0);
-    ui.painter().galley(at, text, color);
+    let cut = text_in(ui, room, name, FontId::proportional(size), color);
     if cut {
         ui.interact(room, id, Sense::hover()).on_hover_text(name);
     }
     cut
 }
 
+/// One line of text in the room there is for it, with "…" at its end if it is too long. True
+/// if it was cut: the caller then shows it whole under the pointer.
+pub fn text_in(ui: &Ui, room: Rect, text: &str, font: FontId, color: Color32) -> bool {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
+    let text = ui.painter().layout_job(job);
+    let cut = text.elided;
+    let at = pos2(room.left(), room.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, color);
+    cut
+}
+
+/// A hint in the middle of `room`: smaller and in several lines if one is too long for it.
+pub fn note_in(ui: &Ui, room: Rect, text: &str) {
+    let color = palette(ui).text_faint;
+    let lay = |size: f32| centred(ui, text, size, color, room.width());
+    let mut lines = lay(13.0);
+    if lines.rows.len() > 1 {
+        lines = lay(11.0);
+    }
+    let at = pos2(room.center().x, room.center().y - lines.size().y / 2.0);
+    ui.painter().with_clip_rect(room).galley(at, lines, color);
+}
+
+/// Text in the middle, in as many lines as it needs.
+fn centred(ui: &Ui, text: &str, size: f32, color: Color32, width: f32) -> std::sync::Arc<Galley> {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, width);
+    job.halign = egui::Align::Center;
+    ui.painter().layout_job(job)
+}
+
 /// A centred placeholder for a panel with nothing to show: what is missing and what to do.
 pub fn empty(ui: &mut Ui, icon: Icon, title: &str, hint: &str) {
+    const PICTURE: f32 = 28.0;
     let p = palette(ui);
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
-    let c = rect.center();
-    icons::paint(
-        ui,
-        icon,
-        Rect::from_center_size(c - Vec2::new(0.0, 22.0), Vec2::splat(28.0)),
-        p.text_faint,
-    );
-    let painter = ui.painter();
-    painter.text(
-        c + Vec2::new(0.0, 8.0),
-        Align2::CENTER_CENTER,
-        title,
-        FontId::proportional(13.0),
-        p.text_dim,
-    );
-    if !hint.is_empty() {
-        painter.text(
-            c + Vec2::new(0.0, 28.0),
-            Align2::CENTER_CENTER,
-            hint,
-            FontId::proportional(11.0),
-            p.text_faint,
-        );
+    let width = (rect.width() - 24.0).max(40.0);
+    let title = centred(ui, title, 13.0, p.text_dim, width);
+    let hint = (!hint.is_empty()).then(|| centred(ui, hint, 11.0, p.text_faint, width));
+    let text = title.size().y + hint.as_ref().map_or(0.0, |h| h.size().y + 4.0);
+    // In a low panel the words matter more than the picture.
+    let picture = PICTURE + 8.0;
+    let all = text + picture;
+    let shown = all <= rect.height();
+    let mut at = rect.center() - Vec2::new(0.0, if shown { all } else { text } / 2.0);
+    if shown {
+        let place = pos2(at.x, at.y + PICTURE / 2.0);
+        let place = Rect::from_center_size(place, Vec2::splat(PICTURE));
+        icons::paint(ui, icon, place, p.text_faint);
+        at.y += picture;
+    }
+    let below = at + Vec2::new(0.0, title.size().y + 4.0);
+    ui.painter().galley(at, title, p.text_dim);
+    if let Some(hint) = hint {
+        ui.painter().galley(below, hint, p.text_faint);
     }
 }
 

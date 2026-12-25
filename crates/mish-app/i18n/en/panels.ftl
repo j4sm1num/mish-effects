@@ -2,6 +2,7 @@
 # Panels other than the timeline and the viewer.
 
 panel-hide = Hide Panel
+panel-divider = Panel divider
 panel-project = Project
 panel-composition = Composition
 panel-timeline = Timeline
