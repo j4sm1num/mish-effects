@@ -12,6 +12,7 @@ pub mod row;
 mod watch;
 pub mod whip;
 
+use mish_core::project::Comp;
 use mish_core::{Id, LayerRef, Project, Time};
 use std::sync::Arc;
 
@@ -64,6 +65,39 @@ struct Now {
 
 fn now(ctx: &egui::Context) -> Option<Arc<Now>> {
     ctx.data(|d| d.get_temp(egui::Id::unique("expressions-now")))
+}
+
+/// A composition as it is drawn: with what its expressions give now in their place. `None` if
+/// it has none, or as long as nothing is known of them; then it is drawn as it is written.
+///
+/// Whatever stands over the picture goes by this one, what is changed by the other.
+pub fn drawn(ctx: &egui::Context, id: Id, comp: &Comp) -> Option<Comp> {
+    /// The layers of the last frame, which mostly are still good.
+    #[derive(Clone)]
+    struct Last {
+        seen: Arc<Seen>,
+        from: Comp,
+        drawn: Comp,
+    }
+    let seen = now(ctx)?.seen.clone().filter(|s| s.comp == id)?;
+    let slot = egui::Id::unique("expressions-drawn");
+    let last = ctx.data(|d| d.get_temp::<Last>(slot));
+    let same = |l: &Last| Arc::ptr_eq(&l.seen, &seen) && l.from.layers.ptr_eq(&comp.layers);
+    if let Some(last) = last.filter(same) {
+        // Their order and all the rest are as they are now.
+        return Some(Comp {
+            layers: last.drawn.layers,
+            ..comp.clone()
+        });
+    }
+    let drawn = seen.drawn(comp);
+    let last = Last {
+        seen,
+        from: comp.clone(),
+        drawn: drawn.clone(),
+    };
+    ctx.data_mut(|d| d.insert_temp(slot, last));
+    Some(drawn)
 }
 
 /// An expression that is to be opened, asked for by a row.

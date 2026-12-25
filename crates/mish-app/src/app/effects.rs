@@ -58,7 +58,10 @@ impl MishApp {
                     let Some(n) = effects::find(kind) else {
                         return;
                     };
-                    let rect = crate::handles::source_rect(&p, c, l, tau);
+                    let drawn = self.expressions.watch.seen(comp).map(|s| s.drawn(c));
+                    let c = drawn.as_ref().unwrap_or(c);
+                    let now = c.layers.get(&layer).unwrap_or(l);
+                    let rect = crate::handles::source_rect(&p, c, now, tau);
                     effects::fresh(n.of, rect.unwrap_or_default())
                 }
                 What::Preset(i) => {

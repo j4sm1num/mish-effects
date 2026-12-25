@@ -238,7 +238,10 @@ fn head(
         });
         if back.on_hover_text(tr("effects-reset")).clicked() {
             let tau = layer_time(l, cx.t);
-            let rect = crate::handles::source_rect(cx.project, cx.comp, l, tau);
+            let drawn = crate::expressions::drawn(ui.ctx(), at.comp, cx.comp);
+            let c = drawn.as_ref().unwrap_or(cx.comp);
+            let now = c.layers.get(&at.layer).unwrap_or(l);
+            let rect = crate::handles::source_rect(cx.project, c, now, tau);
             let reset = super::reset(at, l, e.id, rect.unwrap_or_default());
             cx.edits.extend(reset.map(|c| (c, None)));
         }

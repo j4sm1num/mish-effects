@@ -251,7 +251,9 @@ fn parent_menu(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, layers: &BTreeSet<Id>) 
     let fits = |id: Id, _: &Layer| layers.iter().all(|to| parenting::can_parent(comp, *to, id));
     if let Some(to) = layer_list(ui, comp, l.parent, fits) {
         let t = cx.fr().frame_to_time(*cx.frame);
-        let set = parenting::set_parent(cx.comp_id, comp, layers, to, t);
+        let drawn = crate::expressions::drawn(ui.ctx(), cx.comp_id, comp);
+        let drawn = drawn.as_ref().unwrap_or(comp);
+        let set = parenting::set_parent_drawn(cx.comp_id, comp, drawn, layers, to, t);
         push(cx, "cmd-parent", set);
     }
 }

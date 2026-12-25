@@ -37,7 +37,20 @@ pub fn set_parent(
     parent: Option<Id>,
     t: Time,
 ) -> Vec<Command> {
-    let space = |id: Option<Id>| id.map_or(FLAT, |id| flat(&world_matrix(comp, id, t)));
+    set_parent_drawn(comp_id, comp, comp, layers, parent, t)
+}
+
+/// The same if the parents are not where their keyframes have them: `drawn` is the composition
+/// with what its expressions give at `t`.
+pub fn set_parent_drawn(
+    comp_id: Id,
+    comp: &Comp,
+    drawn: &Comp,
+    layers: &BTreeSet<Id>,
+    parent: Option<Id>,
+    t: Time,
+) -> Vec<Command> {
+    let space = |id: Option<Id>| id.map_or(FLAT, |id| flat(&world_matrix(drawn, id, t)));
     let to_new = inverse(&space(parent));
     let mut out = Vec::new();
     for id in layers {

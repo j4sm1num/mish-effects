@@ -194,6 +194,9 @@ impl MishApp {
         let (c, st) = (p.comp(comp)?, self.timelines.get(&comp)?);
         let frame = self.times.get(&comp).copied().unwrap_or(0);
         let t = c.settings.frame_rate.frame_to_time(frame);
+        // Around what is seen: the size of a text can be up to an expression.
+        let drawn = self.expressions.watch.seen(comp).map(|s| s.drawn(c));
+        let c = drawn.as_ref().unwrap_or(c);
         let mut chosen = c.layers_in_order();
         chosen.find_map(|(id, l)| {
             let fits =

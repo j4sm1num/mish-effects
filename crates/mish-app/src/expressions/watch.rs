@@ -3,7 +3,8 @@
 //! is wrong with them.
 
 use super::Place;
-use mish_core::{Command, Expression, Id, LayerRef, Project, Time, Value};
+use mish_core::project::Comp;
+use mish_core::{Command, Expression, Id, LayerRef, Project, Property, Time, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -40,11 +41,31 @@ pub struct Draft {
 pub struct Seen {
     pub comp: Id,
     pub all: HashMap<Place, Shown>,
+    /// The same properties as the picture has them: with plain values, and where a layer
+    /// turns along its path, with the way it goes.
+    plain: Vec<(Place, Property)>,
     /// The one that was being written then.
     pub draft: Option<(Draft, Shown)>,
 }
 
 impl Seen {
+    /// The composition as it is drawn. What an expression gives stands in the place of the
+    /// expression; without one now, a property is as it is in `comp`.
+    pub fn drawn(&self, comp: &Comp) -> Comp {
+        let mut out = comp.clone();
+        for (place, plain) in &self.plain {
+            let old = comp.layers.get(&place.at.layer);
+            let old = old.and_then(|l| l.props.get(&place.path));
+            if old.is_some_and(|p| p.live_expression().is_some())
+                && let Some(l) = out.layers.get_mut(&place.at.layer)
+                && let Some(p) = l.props.get_mut(&place.path)
+            {
+                *p = plain.clone();
+            }
+        }
+        out
+    }
+
     /// The first property of a layer, by its path, whose expression fails, and how many do.
     pub fn wrong(&self, at: LayerRef) -> Option<(&Place, &Problem, usize)> {
         let own = self.all.iter().filter(|(p, _)| p.at == at);
@@ -199,11 +220,35 @@ fn look(ask: &Ask) -> Seen {
         let shown = values(&p, vec![d.place.clone()], t).remove(&d.place);
         Some((d, shown.unwrap_or_default()))
     });
+    let all = values(&ask.project, places.clone(), t);
     Seen {
         comp,
-        all: values(&ask.project, places, t),
+        all,
+        plain: plain(&ask.project, places, t),
         draft,
     }
+}
+
+/// The properties with plain values. `places` has those of a layer one after the other.
+fn plain(project: &Project, places: Vec<Place>, t: Time) -> Vec<(Place, Property)> {
+    if places.is_empty() {
+        return Vec::new();
+    }
+    let host = mish_render::plan::host();
+    let made = mish_expr::with(project, host, move |project, e| {
+        let mut out = Vec::with_capacity(places.len());
+        for own in places.chunk_by(|a, b| a.at == b.at) {
+            let at = own[0].at;
+            let layer = project.comp(at.comp).and_then(|c| c.layers.get(&at.layer));
+            let now = layer.and_then(|l| e.layer(at.comp, at.layer, l, t));
+            let Some(now) = now else { continue };
+            for p in own {
+                out.extend(now.props.get(&p.path).map(|prop| (p.clone(), prop.clone())));
+            }
+        }
+        out
+    });
+    made.unwrap_or_default()
 }
 
 fn values(project: &Project, places: Vec<Place>, t: Time) -> HashMap<Place, Shown> {

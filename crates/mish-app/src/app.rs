@@ -180,6 +180,8 @@ mod drawing;
 #[cfg(test)]
 mod drawing_tests;
 #[cfg(test)]
+mod drawn_tests;
+#[cfg(test)]
 mod effect_tests;
 mod effects;
 #[cfg(test)]

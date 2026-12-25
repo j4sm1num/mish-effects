@@ -427,10 +427,12 @@ impl TabViewer for Panels<'_> {
                 };
                 let frame = self.times.get(&id).copied().unwrap_or(0);
                 let selected = &self.timelines.entry(id).or_default().selected;
+                let drawn = crate::expressions::drawn(ui.ctx(), id, comp);
                 let scene = crate::align::Scene {
                     project,
                     comp_id: id,
                     comp,
+                    drawn: drawn.as_ref().unwrap_or(comp),
                     t: comp.settings.frame_rate.frame_to_time(frame),
                 };
                 let layers = scene.layers(|l| selected.contains(&l));
@@ -714,10 +716,12 @@ impl Panels<'_> {
         viewport::overlays(&ui.painter().with_clip_rect(img), view, img, size, scale);
         if let Some(c) = s.doc.project().comp(id) {
             let dragged = effects::dragged_over(ui, area);
+            let drawn = crate::expressions::drawn(ui.ctx(), id, c);
             let handles = crate::handles::Handles {
                 comp_id: id,
                 project: s.doc.project(),
                 comp: c,
+                drawn: drawn.as_ref().unwrap_or(c),
                 t: cs.frame_rate.frame_to_time(frame),
                 img,
                 scale,

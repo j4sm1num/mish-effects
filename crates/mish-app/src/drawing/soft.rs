@@ -86,7 +86,7 @@ pub(super) fn line(
     if path.feather.is_empty() || !can(item, path) {
         return;
     }
-    let l = h.comp.layers.get(&layer);
+    let l = h.drawn.layers.get(&layer);
     let grown = l.and_then(|l| {
         let prop = l.props.get(&item.prop(props::EXPANSION))?;
         mish_anim::value_at(prop, layer_time(l, h.t))
@@ -170,8 +170,7 @@ pub(super) fn pull(h: &mut Handles<'_>, g: &Pull, q: Pos2) {
     let Some(l) = h.comp.layers.get(&g.layer) else {
         return;
     };
-    let (Some((_, path)), Some(space)) = (h.path(g.layer, g.item), h.space(g.layer, l, g.item))
-    else {
+    let (Some((_, path)), Some(space)) = (h.path(g.layer, g.item), h.space(g.layer, g.item)) else {
         return;
     };
     let (Some(out), Some(back)) = (outwards(&path, g.index), inverse(&space)) else {

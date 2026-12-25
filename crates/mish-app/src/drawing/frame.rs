@@ -29,8 +29,15 @@ pub struct Picked {
     space: Affine,
 }
 
-/// The selected vertices of a layer at layer time `tau`, by path.
-pub fn picked(id: Id, l: &Layer, tau: Time, vertices: &BTreeSet<(Id, Item, usize)>) -> Vec<Picked> {
+/// The selected vertices of a layer at layer time `tau`, by path: the paths of the layer as it
+/// is written, where they are in the one that is `drawn`.
+pub fn picked(
+    id: Id,
+    l: &Layer,
+    drawn: &Layer,
+    tau: Time,
+    vertices: &BTreeSet<(Id, Item, usize)>,
+) -> Vec<Picked> {
     let own = || vertices.iter().filter(|v| v.0 == id);
     let paths: BTreeSet<Item> = own().map(|v| v.1).collect();
     let one = |item: Item| {
@@ -40,7 +47,7 @@ pub fn picked(id: Id, l: &Layer, tau: Time, vertices: &BTreeSet<(Id, Item, usize
         };
         let space = match item {
             Item::Mask(_) => Affine::IDENTITY,
-            Item::Shape(s) => mish_render::vector::shape_space(l, s, tau)?,
+            Item::Shape(s) => mish_render::vector::shape_space(drawn, s, tau)?,
             Item::Effect(_) => return None,
         };
         let which = own().filter(|v| v.1 == item).map(|v| v.2);
@@ -139,7 +146,9 @@ fn all(h: &Handles<'_>) -> Option<(Box2, Layers)> {
     let mut layers = Vec::new();
     for id in ids {
         let l = h.comp.layers.get(&id)?;
-        layers.push((id, picked(id, l, layer_time(l, h.t), &h.st.vertices)));
+        let drawn = h.drawn.layers.get(&id)?;
+        let own = picked(id, l, drawn, layer_time(l, h.t), &h.st.vertices);
+        layers.push((id, own));
     }
     let with = layers.iter().flat_map(|(id, all)| {
         let world = affine(&h.world(*id));

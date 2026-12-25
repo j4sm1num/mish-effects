@@ -41,7 +41,7 @@ pub(super) struct Shown {
 pub(super) fn shown(h: &Handles<'_>) -> Vec<Shown> {
     let screen = h.to_screen();
     let mut out = Vec::new();
-    for (id, l) in h.comp.layers_in_order() {
+    for (id, l) in h.drawn.layers_in_order() {
         if !h.st.selected.contains(&id) || l.masks.is_empty() && l.shapes.is_empty() {
             continue;
         }
@@ -72,7 +72,7 @@ pub(super) fn shown(h: &Handles<'_>) -> Vec<Shown> {
             }
             let item = Item::Shape(s.id);
             let outline = mish_render::vector::shape_outline(l, s.id, tau);
-            let space = h.space(id, l, item);
+            let space = h.space(id, item);
             let own = (s.kind == ShapeKind::Path).then(|| h.path(id, item));
             let path = own.flatten().map(|(_, p)| p);
             // A path of a single vertex has no outline yet.
@@ -227,7 +227,7 @@ fn select(st: &mut TimelineState, layer: Id, item: Item) {
 
 /// A whole mask or shape to move.
 fn part(h: &Handles<'_>, layer: Id, l: &Layer, item: Item) -> Option<Part> {
-    let back = inverse(&h.space(layer, l, item)?)?;
+    let back = inverse(&h.space(layer, item)?)?;
     let what = match h.path(layer, item) {
         Some((_, path)) => What::Path(item, path, None),
         None => {
@@ -284,8 +284,7 @@ pub(super) fn pull(h: &mut Handles<'_>, g: &mut Tangent, q: Pos2) {
     let Some((_, mut path)) = h.path(g.layer, g.item) else {
         return;
     };
-    let l = h.comp.layers.get(&g.layer);
-    let space = l.and_then(|l| h.space(g.layer, l, g.item));
+    let space = h.space(g.layer, g.item);
     let (Some(space), Some(v)) = (space, path.vertices.get(g.index).copied()) else {
         return;
     };
@@ -528,8 +527,7 @@ pub(super) fn choose(st: &mut TimelineState, one: (Id, Item, usize), more: bool)
 pub(super) fn grab_vertices(h: &Handles<'_>, press: Pos2) -> Option<Move> {
     let paths: BTreeSet<(Id, Item)> = h.st.vertices.iter().map(|v| (v.0, v.1)).collect();
     let part = |(layer, item): (Id, Item)| {
-        let l = h.comp.layers.get(&layer)?;
-        let back = inverse(&h.space(layer, l, item)?)?;
+        let back = inverse(&h.space(layer, item)?)?;
         let (_, path) = h.path(layer, item)?;
         let own = h.st.vertices.iter().filter(|v| (v.0, v.1) == (layer, item));
         let which = Some(own.map(|v| v.2).collect());

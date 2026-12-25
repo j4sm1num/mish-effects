@@ -133,8 +133,7 @@ fn close(h: &mut Handles<'_>, id: Id, item: Item, mut path: BezierPath, gesture:
 
 /// Another vertex at the end.
 fn go_on(h: &mut Handles<'_>, id: Id, item: Item, mut path: BezierPath, q: Pos2, gesture: Gesture) {
-    let l = h.comp.layers.get(&id);
-    let back = l.and_then(|l| inverse(&h.space(id, l, item)?));
+    let back = h.space(id, item).and_then(|m| inverse(&m));
     let Some(back) = back else { return };
     let at = back * h.under(q);
     let n = path.vertices.len();
@@ -221,9 +220,7 @@ pub(super) fn preview(ui: &Ui, area: &Response, h: &Handles<'_>) {
     let Some((id, item, path)) = current(h) else {
         return;
     };
-    let l = h.comp.layers.get(&id);
-    let space = l.and_then(|l| h.space(id, l, item));
-    let (Some(space), Some(q)) = (space, area.hover_pos()) else {
+    let (Some(space), Some(q)) = (h.space(id, item), area.hover_pos()) else {
         return;
     };
     if h.drawing.grab.is_some() || path.vertices.is_empty() {

@@ -64,7 +64,7 @@ pub(super) fn text_at(h: &Handles<'_>, q: Point) -> Option<Id> {
         let back = inverse(&affine(&h.world(id)));
         back.is_some_and(|back| writing::is_over(h, id, &laid, back * q))
     };
-    h.comp
+    h.drawn
         .layers_in_order()
         .filter(|(_, l)| l.switches.visible && !l.switches.lock && is_active(l, h.t))
         .find(|(id, l)| over(*id, l))
@@ -189,10 +189,10 @@ pub(super) fn show(ui: &mut Ui, h: &mut Handles<'_>) {
     let chosen: Vec<Id> = h.st.selected.iter().copied().collect();
     let to = h.to_screen();
     for id in &chosen {
-        let Some(l) = h.comp.layers.get(id) else {
+        let (Some(l), Some(drawn)) = (h.comp.layers.get(id), h.drawn.layers.get(id)) else {
             continue;
         };
-        let Some(frame) = frame_of(l, layer_time(l, h.t)) else {
+        let Some(frame) = frame_of(drawn, layer_time(l, h.t)) else {
             continue;
         };
         let world = affine(&h.world(*id));

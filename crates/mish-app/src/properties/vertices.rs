@@ -20,7 +20,7 @@ pub(super) fn show(
     l: &Layer,
     tau: Time,
 ) {
-    let all: Vec<frame::Picked> = picked(at.layer, l, tau, &st.vertices);
+    let all: Vec<frame::Picked> = picked(at.layer, l, l, tau, &st.vertices);
     let Some(now) = around(all.iter().map(|p| (p, Affine::IDENTITY))) else {
         return;
     };

@@ -69,6 +69,8 @@ pub struct Scene<'a> {
     pub project: &'a Project,
     pub comp_id: Id,
     pub comp: &'a Comp,
+    /// The same with what its expressions give, see [`crate::expressions::drawn`].
+    pub drawn: &'a Comp,
     pub t: Time,
 }
 
@@ -78,8 +80,8 @@ impl Scene<'_> {
         self.comp
             .layers_in_order()
             .filter(|(id, l)| wanted(*id) && !l.switches.lock)
-            .filter_map(|(id, l)| {
-                Some((id, handles::bounds(self.project, self.comp, self.t, id, l)?))
+            .filter_map(|(id, _)| {
+                Some((id, handles::bounds(self.project, self.drawn, self.t, id)?))
             })
             .collect()
     }
@@ -108,7 +110,14 @@ impl Scene<'_> {
             }
             let mut v = [0.0; 2];
             v[axis] = own;
-            out.extend(handles::move_by(self.comp_id, self.comp, self.t, *id, l, v));
+            out.extend(handles::move_by(
+                self.comp_id,
+                self.drawn,
+                self.t,
+                *id,
+                l,
+                v,
+            ));
         }
         out
     }

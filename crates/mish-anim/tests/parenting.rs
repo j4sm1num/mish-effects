@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Parents are given and taken without moving a layer.
 
-use mish_anim::parenting::{can_parent, set_parent};
+use mish_anim::parenting::{can_parent, set_parent, set_parent_drawn};
 use mish_anim::transform::{Mat4, world_matrix};
 use mish_anim::{ops, transform_at};
 use mish_core::layer::{AutoOrient, LayerKind, Switch, props};
@@ -304,4 +304,36 @@ fn a_parent_scaled_to_nothing_changes_only_the_link() {
     let l = &p.comp(comp).expect("comp").layers[&id];
     assert_eq!(l.parent, Some(to));
     assert_eq!(transform_at(l, Time::ZERO), before);
+}
+
+/// Parents that are drawn elsewhere than their keyframes have them: expressions do that.
+#[test]
+fn a_layer_stays_under_parents_that_are_drawn_elsewhere() {
+    let mut p = Project::new();
+    let comp = add_comp(&mut p);
+    let a = add(&mut p, comp, layer([100.0, 40.0], 10.0, [100.0, 100.0]));
+    let b = add(&mut p, comp, layer([20.0, 90.0], 0.0, [50.0, 50.0]));
+    let child = add(&mut p, comp, layer([30.0, 60.0], 25.0, [80.0, 120.0]));
+    // The same composition with the parents somewhere else.
+    let drawn = |p: &Project| {
+        let mut c = p.comp(comp).expect("comp").clone();
+        for (id, at, turn) in [(a, [-60.0, 200.0], 70.0), (b, [300.0, 10.0], -130.0)] {
+            let l = c.layers.get_mut(&id).expect("layer");
+            let mut set = |n: &str, v| l.props.get_mut(&prop(n)).expect("prop").value = v;
+            set(props::POSITION, Value::Vec3([at[0], at[1], 0.0]));
+            set(props::ROTATION_Z, Value::Scalar(turn));
+        }
+        c
+    };
+    let place = |p: &Project| world_matrix(&drawn(p), child, Time::ZERO);
+    let before = place(&p);
+    for to in [Some(a), Some(b), None] {
+        let now = drawn(&p);
+        let c = p.comp(comp).expect("comp");
+        let set = set_parent_drawn(comp, c, &now, &[child].into(), to, Time::ZERO);
+        assert!(set.len() > 1);
+        run(&mut p, set);
+        assert_eq!(p.comp(comp).expect("comp").layers[&child].parent, to);
+        same(&place(&p), &before, "drawn in the same place");
+    }
 }

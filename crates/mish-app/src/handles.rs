@@ -128,10 +128,16 @@ fn corners(m: &Affine2, r: [f64; 4]) -> [[f64; 2]; 4] {
     [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(|p| m.apply(p))
 }
 
+/// The corners of a layer in composition pixels, where it is drawn.
+fn quad(project: &Project, drawn: &Comp, t: Time, id: Id) -> Option<[[f64; 2]; 4]> {
+    let l = drawn.layers.get(&id)?;
+    let r = source_rect(project, drawn, l, layer_time(l, t))?;
+    Some(corners(&Affine2::of(&world_matrix(drawn, id, t)), r))
+}
+
 /// The box around a layer in composition pixels: left, top, right, bottom.
-pub fn bounds(project: &Project, comp: &Comp, t: Time, id: Id, l: &Layer) -> Option<[f64; 4]> {
-    let r = source_rect(project, comp, l, layer_time(l, t))?;
-    let q = corners(&Affine2::of(&world_matrix(comp, id, t)), r);
+pub fn bounds(project: &Project, drawn: &Comp, t: Time, id: Id) -> Option<[f64; 4]> {
+    let q = quad(project, drawn, t, id)?;
     Some(q.iter().fold(
         [
             f64::INFINITY,
@@ -152,10 +158,19 @@ pub fn bounds(project: &Project, comp: &Comp, t: Time, id: Id, l: &Layer) -> Opt
 
 /// Commands that move a layer by `by` composition pixels at time `t`, whatever its parent
 /// does. None come out if the parent is flattened to a line.
-pub fn move_by(comp_id: Id, comp: &Comp, t: Time, id: Id, l: &Layer, by: [f64; 2]) -> Vec<Command> {
+///
+/// `l` is the layer as it is written, for that is what changes; `drawn` has its parents.
+pub fn move_by(
+    comp_id: Id,
+    drawn: &Comp,
+    t: Time,
+    id: Id,
+    l: &Layer,
+    by: [f64; 2],
+) -> Vec<Command> {
     let tr = |n: &str| path(&[props::TRANSFORM, n]);
     let parent = l.parent.map_or(Affine2::IDENTITY, |p| {
-        Affine2::of(&world_matrix(comp, p, t))
+        Affine2::of(&world_matrix(drawn, p, t))
     });
     let Some(inv) = parent.inverse() else {
         return Vec::new();
@@ -281,8 +296,9 @@ enum Grab {
     Scale {
         id: Id,
         layer: Layer,
-        /// The handle in layer pixels, and the directions it scales.
+        /// The handle and the anchor in layer pixels, and the directions it scales.
         handle: [f64; 2],
+        anchor: [f64; 2],
         axes: (bool, bool),
         world: Affine2,
         gesture: Gesture,
@@ -294,7 +310,8 @@ enum Grab {
         turned: f64,
         id: Id,
         layer: Layer,
-        world: Affine2,
+        /// In the composition.
+        anchor: [f64; 2],
         gesture: Gesture,
     },
     PathKey {
@@ -317,7 +334,11 @@ enum Grab {
 pub struct Handles<'a> {
     pub comp_id: Id,
     pub project: &'a Project,
+    /// The composition as it is written: what is changed is a value or a keyframe of this one.
     pub comp: &'a Comp,
+    /// The same as it is drawn, with what the expressions give in their place: handles, boxes
+    /// and outlines are where the picture has them. See [`crate::expressions::drawn`].
+    pub drawn: &'a Comp,
     /// The current time in the composition.
     pub t: Time,
     /// Where the image is, and points per composition pixel.
@@ -346,7 +367,7 @@ impl Handles<'_> {
     }
 
     pub fn world(&self, id: Id) -> Affine2 {
-        Affine2::of(&world_matrix(self.comp, id, self.t))
+        Affine2::of(&world_matrix(self.drawn, id, self.t))
     }
 
     /// Parent space to composition space.
@@ -362,16 +383,15 @@ impl Handles<'_> {
     }
 
     /// The layer's box in composition pixels.
-    fn quad(&self, id: Id, l: &Layer) -> Option<[[f64; 2]; 4]> {
-        let r = source_rect(self.project, self.comp, l, layer_time(l, self.t))?;
-        Some(corners(&self.world(id), r))
+    fn quad(&self, id: Id) -> Option<[[f64; 2]; 4]> {
+        quad(self.project, self.drawn, self.t, id)
     }
 
     /// The topmost visible, unlocked layer under a point of the screen, for what is dropped
     /// there, with its corners.
     pub fn under_pointer(&self, q: Pos2) -> Option<(Id, [Pos2; 4])> {
         let id = self.pick(self.comp_point(q))?;
-        let quad = self.quad(id, self.comp.layers.get(&id)?)?;
+        let quad = self.quad(id)?;
         let to = |p: [f64; 2]| self.img.min + Vec2::new(p[0] as f32, p[1] as f32) * self.scale;
         Some((id, quad.map(to)))
     }
@@ -381,7 +401,7 @@ impl Handles<'_> {
         self.comp
             .layers_in_order()
             .filter(|(_, l)| l.switches.visible && !l.switches.lock && is_active(l, self.t))
-            .find(|(id, l)| self.quad(*id, l).is_some_and(|q| inside(&q, p)))
+            .find(|(id, _)| self.quad(*id).is_some_and(|q| inside(&q, p)))
             .map(|(id, _)| id)
     }
 }
@@ -440,13 +460,9 @@ pub fn show(ui: &mut Ui, area: &Response, mut h: Handles<'_>) {
         && let Some(q) = ui.input(|i| i.pointer.press_origin())
     {
         let p = h.comp_point(q);
-        let on_selected = selected.iter().any(|id| {
-            h.comp
-                .layers
-                .get(id)
-                .and_then(|l| h.quad(*id, l))
-                .is_some_and(|quad| inside(&quad, p))
-        });
+        let on_selected = selected
+            .iter()
+            .any(|id| h.quad(*id).is_some_and(|quad| inside(&quad, p)));
         if !on_selected && let Some(id) = h.pick(p) {
             h.st.selected.clear();
             h.st.selected.insert(id);
@@ -521,8 +537,11 @@ fn layer_box(
     grab: &mut Option<Grab>,
 ) {
     let p = ON_IMAGE;
-    let tau = layer_time(l, h.t);
-    let Some(r) = source_rect(h.project, h.comp, l, tau) else {
+    let Some(drawn) = h.drawn.layers.get(&id) else {
+        return;
+    };
+    let tau = layer_time(drawn, h.t);
+    let Some(r) = source_rect(h.project, h.drawn, drawn, tau) else {
         return;
     };
     let world = h.world(id);
@@ -534,8 +553,9 @@ fn layer_box(
         Stroke::new(1.0, color),
     ));
     // The anchor point.
-    let anchor = transform_at(l, tau).anchor;
-    let a = h.screen(world.apply([anchor[0], anchor[1]]));
+    let anchor = transform_at(drawn, tau).anchor;
+    let anchor = [anchor[0], anchor[1]];
+    let a = h.screen(world.apply(anchor));
     painter.circle_stroke(a, 4.0, Stroke::new(1.0, color));
     painter.line_segment(
         [a - Vec2::X * 7.0, a + Vec2::X * 7.0],
@@ -594,7 +614,7 @@ fn layer_box(
                     turned: 0.0,
                     id,
                     layer: l.clone(),
-                    world,
+                    anchor: world.apply(anchor),
                     gesture: Gesture::fresh(),
                 });
             }
@@ -638,6 +658,7 @@ fn layer_box(
                 id,
                 layer: l.clone(),
                 handle: *hp,
+                anchor,
                 axes: *axes,
                 world,
                 gesture: Gesture::fresh(),
@@ -822,7 +843,7 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
             let mut commands = Vec::new();
             for (id, l) in layers {
                 let by = [f64::from(d.x), f64::from(d.y)];
-                commands.extend(move_by(h.comp_id, h.comp, h.t, *id, l, by));
+                commands.extend(move_by(h.comp_id, h.drawn, h.t, *id, l, by));
             }
             push(h, commands, *gesture);
         }
@@ -830,6 +851,7 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
             id,
             layer,
             handle,
+            anchor,
             axes,
             world,
             gesture,
@@ -838,9 +860,8 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
                 return;
             };
             let tau = layer_time(layer, h.t);
-            let tf = transform_at(layer, tau);
             let p = inv.apply(h.comp_point(q));
-            let k = scale_factors([tf.anchor[0], tf.anchor[1]], *handle, p, *axes, shift);
+            let k = scale_factors(*anchor, *handle, p, *axes, shift);
             let Some(prop) = layer.props.get(&tr(props::SCALE)) else {
                 return;
             };
@@ -854,13 +875,11 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
             turned,
             id,
             layer,
-            world,
+            anchor,
             gesture,
         } => {
             let tau = layer_time(layer, h.t);
-            let tf = transform_at(layer, tau);
-            let c = world.apply([tf.anchor[0], tf.anchor[1]]);
-            *turned += turn(c, h.comp_point(*last), h.comp_point(q));
+            *turned += turn(*anchor, h.comp_point(*last), h.comp_point(q));
             *last = q;
             let mut deg = *turned;
             let Some(prop) = layer.props.get(&tr(props::ROTATION_Z)) else {

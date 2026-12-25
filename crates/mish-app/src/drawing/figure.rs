@@ -161,7 +161,7 @@ pub(super) fn target_space(h: &Handles<'_>, t: Target) -> Option<Affine> {
         Target::Mask(id) => (id, None),
         Target::Shapes(id, group) => (id, group),
     };
-    let l = h.comp.layers.get(&id)?;
+    let l = h.drawn.layers.get(&id)?;
     let own = match group {
         Some(g) => mish_render::vector::group_space(l, g, layer_time(l, h.t))?,
         None => Affine::IDENTITY,

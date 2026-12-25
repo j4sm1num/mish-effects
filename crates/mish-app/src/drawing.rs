@@ -180,7 +180,8 @@ impl Handles<'_> {
     }
 
     /// From the space the path of a mask or a shape is in to the composition.
-    fn space(&self, id: Id, l: &Layer, item: Item) -> Option<Affine> {
+    fn space(&self, id: Id, item: Item) -> Option<Affine> {
+        let l = self.drawn.layers.get(&id)?;
         let world = affine(&self.world(id));
         match item {
             Item::Mask(_) => Some(world),

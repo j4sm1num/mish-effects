@@ -99,7 +99,7 @@ impl Writing {
     /// Begin at the letter that is nearest to a point of the composition. If the button is still
     /// `down`, a drag marks letters from there.
     pub fn at(h: &Handles<'_>, layer: Id, q: Point, down: bool) -> Option<Writing> {
-        let l = h.comp.layers.get(&layer)?;
+        let l = h.drawn.layers.get(&layer)?;
         let LayerKind::Text { text, letters } = &l.kind else {
             return None;
         };
@@ -416,7 +416,8 @@ pub(super) fn input(ui: &Ui, area: &Response, h: &mut Handles<'_>) -> bool {
         return false;
     };
     let ctx = ui.ctx();
-    let layer = h.comp.layers.get(&w.layer);
+    // Its letters are where the picture has them; what they are is the same in both.
+    let layer = h.drawn.layers.get(&w.layer);
     if w.fresh && layer.is_none() {
         w.fresh = false;
         h.drawing.writing = Some(w);
@@ -489,7 +490,7 @@ pub(super) fn show(ui: &Ui, h: &Handles<'_>) {
     let Some(w) = &h.drawing.writing else {
         return;
     };
-    let Some(l) = h.comp.layers.get(&w.layer) else {
+    let Some(l) = h.drawn.layers.get(&w.layer) else {
         return;
     };
     let laid = w.laid(h, l);

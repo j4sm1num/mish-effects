@@ -403,3 +403,67 @@ fn control_effects_are_chosen_from_and_read() {
     b.write(NULL, of(menu, "menu"), "1");
     assert!(b.seen("Menu from its expression: Slow"));
 }
+
+/// What stands over the picture goes by the same values as the picture.
+#[test]
+fn a_composition_is_known_as_it_is_drawn() {
+    let mut b = Bench::new();
+    b.write(NULL, position(), "[100 * time, 50 * time]");
+    b.write(CLIP, position(), "value + [10, 20]");
+    b.write(CLIP, opacity(), "no_such_thing");
+    b.apply(Command::SetAutoOrient {
+        at: at(NULL),
+        mode: mish_core::layer::AutoOrient::AlongPath,
+    });
+    b.apply(Command::SetParent {
+        at: at(CLIP),
+        parent: Some(NULL),
+    });
+    b.h.state_mut().times.insert(COMP, 30);
+    b.wait();
+    let project = b.project().clone();
+    let comp = project.comp(COMP).expect("comp").clone();
+    let t = comp.settings.frame_rate.frame_to_time(30);
+    let drawn = |b: &Bench, comp| {
+        b.h.state()
+            .expressions
+            .watch
+            .seen(COMP)
+            .map(|s| s.drawn(comp))
+    };
+    let now = drawn(&b, &comp).expect("known");
+    let own = now.layers[&NULL].props.get(&position()).expect("there");
+    assert!(own.expression.is_none());
+    for id in [CLIP, NULL] {
+        let host = mish_render::plan::host();
+        let c = comp.clone();
+        let of = mish_expr::with(&project, host, move |_, e| e.place(COMP, &c, id, t));
+        let (place, opacity) = of.expect("expressions");
+        assert_eq!(mish_anim::world_matrix(&now, id, t), place, "{id:?}");
+        // The one that fails leaves what was there.
+        assert_eq!(opacity, 100.0);
+    }
+    assert_ne!(
+        mish_anim::world_matrix(&comp, CLIP, t),
+        mish_anim::world_matrix(&now, CLIP, t)
+    );
+
+    // Layers change places without changing themselves.
+    let ctx = b.h.ctx.clone();
+    let shown = |c| crate::expressions::drawn(&ctx, COMP, c);
+    assert_eq!(shown(&comp), Some(now.clone()));
+    let mut other = comp.clone();
+    other.order = comp.order.iter().rev().copied().collect();
+    let seen = shown(&other).expect("known");
+    assert_eq!((seen.order, seen.layers), (other.order, now.layers));
+
+    // What was known a moment ago is not put where there is no expression any more.
+    let mut without = comp.clone();
+    for id in [CLIP, NULL] {
+        let l = without.layers.get_mut(&id).expect("there");
+        for path in [position(), opacity()] {
+            l.props.get_mut(&path).expect("there").expression = None;
+        }
+    }
+    assert_eq!(drawn(&b, &without), Some(without.clone()));
+}
