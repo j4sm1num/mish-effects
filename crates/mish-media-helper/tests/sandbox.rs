@@ -185,7 +185,16 @@ fn apart(a: &[u8], b: &[u8]) -> (usize, u8) {
     far.fold((0, 0), |(n, most), d| (n + 1, most.max(d)))
 }
 
-/// The sandbox leaves the way to the graphics card open.
+/// A Mac that is a program on another one, as the runners of CI are. The way to the graphics card
+/// of its host stays closed, see ADR 020.
+fn is_virtual_mac() -> bool {
+    let ask = ["-n", "kern.hv_vmm_present"];
+    let out = Command::new("/usr/sbin/sysctl").args(ask).output();
+    cfg!(target_os = "macos") && out.is_ok_and(|o| o.stdout.starts_with(b"1"))
+}
+
+/// The sandbox leaves the way to the graphics card open. Where it does not, on a virtual Mac, the
+/// processor decodes, and its pictures are the ones a free helper gets from it.
 #[test]
 fn it_decodes_with_the_same_device() {
     if !have_ffmpeg() || !locked_up() {
@@ -211,9 +220,15 @@ fn it_decodes_with_the_same_device() {
         ffmpeg(&a);
         let mut seen = Vec::new();
         // Two free ones, to know whether this device gives the same pictures every time.
+        let hardware = !is_virtual_mac();
         for free in [true, true, false] {
             let mut c = MediaClient::with_command(helper(free));
-            let (h, info) = c.open(&file, OpenOptions::default()).expect(name);
+            let how = OpenOptions {
+                // The locked one is asked for it all the same.
+                hardware: hardware || !free,
+                ..OpenOptions::default()
+            };
+            let (h, info) = c.open(&file, how).expect(name);
             // Large frames make the shared memory grow, which is handed over again.
             let frames = [0, 59, 20].map(|n| c.video(h, n, pack).expect(name));
             seen.push((info.video.expect(name).hardware, frames));

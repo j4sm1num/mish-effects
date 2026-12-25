@@ -55,7 +55,10 @@ mod imp {
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
     /// In the language of Seatbelt, the sandbox of macOS. The system decodes video in a process
-    /// of its own; this one asks for it by name and gets the pictures in surfaces.
+    /// of its own; this one asks for it by name and gets the pictures in surfaces. A virtual Mac
+    /// decodes through drivers of its host instead (AppleVideoToolboxParavirtualization and
+    /// others). They stay closed: with them the pictures came out wrong here, by up to 89 of
+    /// 255, and without them the processor decodes, exactly.
     const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow file-read* file-map-executable
@@ -72,12 +75,6 @@ mod imp {
     (sysctl-name "kern.hv_vmm_present"))
 (allow mach-lookup (global-name "com.apple.coremedia.videodecoder"))
 (allow iokit-open (iokit-user-client-class "IOSurfaceRootUserClient"))
-;; A virtual Mac hands the pictures to the graphics card of its host. No real one has these.
-(allow iokit-open
-    (iokit-registry-entry-class "AppleVideoToolboxParavirtualizationDriver")
-    (iokit-registry-entry-class "AppleM2ScalerParavirtDriver")
-    (iokit-user-client-class "AppleVideoToolboxParavirtualizationUserClient")
-    (iokit-user-client-class "IOSurfaceAcceleratorParavirtClient"))
 "#;
 
     // The only way in for a program outside the App Store. Apple calls it deprecated since 10.8
