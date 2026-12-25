@@ -318,8 +318,14 @@ fn the_tabs_follow_the_window() {
     assert!(shown(&h));
     for (size, whole) in [(SMALL, false), (LARGE, true)] {
         h.set_size(size);
-        // Without anything else to draw for.
-        h.run_steps(4);
+        // It asks for the frame in which they are fitted; nothing else may come.
+        let mut asked = false;
+        for _ in 0..4 {
+            h.step();
+            let causes = h.ctx.repaint_causes();
+            asked |= causes.iter().any(|c| c.file.ends_with("app.rs"));
+        }
+        assert!(asked, "{size}");
         assert_eq!(shown(&h), whole, "{size}");
     }
 }
