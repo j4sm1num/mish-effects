@@ -12,6 +12,7 @@ use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::items::Style;
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::{CornerRadius, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2};
 use mish_anim::drawing::Item;
 use mish_anim::time::layer_time;
@@ -376,7 +377,7 @@ fn paint_button(
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.horizontal(|ui| {
-                ui.checkbox(on, name);
+                ui.check(on, name);
                 if let Some(width) = width {
                     let label = tr("prop-stroke-width");
                     let fmt = crate::properties::format_of("prop-stroke-width");

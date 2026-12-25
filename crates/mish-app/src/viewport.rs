@@ -15,6 +15,7 @@ use crate::theme::LEMON;
 use crate::timeline::Edit;
 use crate::viewer::View;
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2};
 use mish_core::Id;
 use mish_core::command::Command;
@@ -639,7 +640,7 @@ fn exposure(ui: &mut Ui, view: &mut View, id: &str) {
 
 fn channels(ui: &mut Ui, view: &mut View) {
     for (c, key, _) in CHANNELS {
-        if ui.radio(view.look.channel == c, tr(key)).clicked() {
+        if ui.choice(view.look.channel == c, tr(key)).clicked() {
             view.look.channel = c;
             ui.close();
         }
@@ -676,8 +677,7 @@ fn others(
     let overlays = overlays.iter().map(|(_, a)| (true, a.label_key(), *a));
     for (enabled, key, action) in overlays.chain(compare) {
         let mut on = is_on(view, action);
-        let check = egui::Checkbox::new(&mut on, tr(key));
-        if ui.add_enabled(enabled, check).clicked() {
+        if ui.check_if(enabled, &mut on, tr(key)).clicked() {
             toggle(view, action);
         }
     }

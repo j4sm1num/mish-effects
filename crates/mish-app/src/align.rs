@@ -8,6 +8,7 @@ use crate::i18n::tr;
 use crate::icons::Icon;
 use crate::timeline::Edit;
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::Ui;
 use mish_core::command::Command;
 use mish_core::project::Comp;
@@ -191,8 +192,8 @@ pub fn show(ui: &mut Ui, scene: &Scene<'_>, layers: &[(Id, Rect)], edits: &mut V
             egui::Frame::new().inner_margin(8).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(p.text_dim, tr("align-to"));
-                    ui.radio_value(&mut to, To::Comp, tr("align-to-comp"));
-                    ui.radio_value(&mut to, To::Selection, tr("align-to-selection"));
+                    ui.choice_of(&mut to, To::Comp, tr("align-to-comp"));
+                    ui.choice_of(&mut to, To::Selection, tr("align-to-selection"));
                 });
                 ui.add_space(4.0);
                 // One layer lines up with the composition, but not with itself.

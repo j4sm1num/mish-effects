@@ -6,6 +6,7 @@ use crate::dialogs::{Outcome, RATES, frame, section, title, trim_rate};
 use crate::fields::{self, Format};
 use crate::i18n::{tr, trf};
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::{Color32, RichText};
 use mish_core::project::{AlphaMode, FieldMode, Footage, ItemKind};
 use mish_core::{Command, FrameRate, Id, Project};
@@ -235,10 +236,10 @@ fn rate(ui: &mut egui::Ui, f: &mut Footage) {
         // Pictures have no rate of their own.
         if f.sequence.is_none() {
             let text = trf("footage-rate-file", &[("rate", trim_rate(own).into())]);
-            if ui.radio(f.frame_rate.is_none(), text).clicked() {
+            if ui.choice(f.frame_rate.is_none(), text).clicked() {
                 f.frame_rate = None;
             }
-            let set = ui.radio(f.frame_rate.is_some(), tr("footage-rate-set"));
+            let set = ui.choice(f.frame_rate.is_some(), tr("footage-rate-set"));
             if set.clicked() && f.frame_rate.is_none() {
                 f.frame_rate = Some(own);
             }
@@ -264,7 +265,7 @@ fn picture(ui: &mut egui::Ui, f: &mut Footage, still: bool) {
             (AlphaMode::Premultiplied, "footage-alpha-premultiplied"),
             (AlphaMode::Ignore, "footage-alpha-ignore"),
         ] {
-            ui.radio_value(&mut f.alpha, mode, tr(key));
+            ui.choice_of(&mut f.alpha, mode, tr(key));
         }
     });
     if !still {
@@ -275,7 +276,7 @@ fn picture(ui: &mut egui::Ui, f: &mut Footage, still: bool) {
                 (FieldMode::UpperFirst, "footage-fields-upper"),
                 (FieldMode::LowerFirst, "footage-fields-lower"),
             ] {
-                ui.radio_value(&mut f.fields, mode, tr(key));
+                ui.choice_of(&mut f.fields, mode, tr(key));
             }
         });
     }
@@ -324,8 +325,7 @@ fn proxy(ui: &mut egui::Ui, f: &mut Form, dim: Color32) {
     crate::widgets::label(ui, &name.unwrap_or(hint), 13.0, dim);
     ui.horizontal(|ui| {
         let has = file.is_some();
-        let on = egui::Checkbox::new(&mut f.now.use_proxy, tr("action-use-proxy"));
-        ui.add_enabled(has, on);
+        ui.check_if(has, &mut f.now.use_proxy, tr("action-use-proxy"));
         f.choose_proxy = ui.button(tr("footage-proxy-choose")).clicked();
         let remove = egui::Button::new(tr("footage-proxy-remove"));
         if ui.add_enabled(has, remove).clicked() {

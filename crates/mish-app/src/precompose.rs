@@ -4,6 +4,7 @@
 use crate::dialogs::{self, Outcome};
 use crate::i18n::tr;
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::{Color32, Vec2};
 use mish_anim::nesting::Precompose;
 
@@ -66,8 +67,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 ),
             ] {
                 let ready = how == Precompose::Layers || f.has_source;
-                let on = egui::RadioButton::new(f.how == how, tr(name));
-                if ui.add_enabled(ready, on).clicked() {
+                if ui.choice_if(ready, f.how == how, tr(name)).clicked() {
                     f.how = how;
                 }
                 ui.indent(name, |ui| {
@@ -76,7 +76,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 ui.add_space(2.0);
             }
             ui.add_space(6.0);
-            ui.checkbox(&mut f.open, tr("precompose-open"));
+            ui.check(&mut f.open, tr("precompose-open"));
             ui.add_space(12.0);
             let valid = !f.name.trim().is_empty();
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

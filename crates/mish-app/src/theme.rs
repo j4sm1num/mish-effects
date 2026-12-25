@@ -246,7 +246,37 @@ pub struct Palette {
     pub main: Color32,
 }
 
+/// How much light a colour gives, from 0 to 1, as WCAG has it.
+fn light(c: Color32) -> f64 {
+    let ch = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+}
+
+/// How well two colours can be told from each other: 1 for the same, 21 for black and white.
+pub fn contrast(a: Color32, b: Color32) -> f64 {
+    let (x, y) = (light(a), light(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
 impl Palette {
+    /// The outline of check marks and choices: from the colour of a panel towards that of
+    /// text, as far as it takes to be seen on everything they are on.
+    pub fn mark(&self) -> Color32 {
+        let seen = |c: &Color32| {
+            let on = [self.base, self.panel, self.raised];
+            on.into_iter().all(|bg| contrast(*c, bg) >= 3.1)
+        };
+        let mut steps = (0..=50).map(|i| self.panel.lerp_to_gamma(self.text, i as f32 / 50.0));
+        steps.find(seen).unwrap_or(self.text_dim)
+    }
+
     /// What the image lies on, never tinted: by itself as light as the ground of the theme.
     pub fn around_image(&self, wanted: Surround) -> Color32 {
         match wanted {
@@ -530,7 +560,8 @@ pub fn apply(ctx: &egui::Context, theme: Theme, settings: &Settings) {
     w.noninteractive.bg_stroke = Stroke::new(1.0, p.line);
     w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
     w.noninteractive.corner_radius = radius;
-    // Radio buttons, check boxes and slider rails; on light panels they need more contrast.
+    // The rails of sliders; on light panels they need more contrast. Check marks and choices
+    // have an outline of their own, see `widgets::Marks`.
     w.inactive.bg_fill = if p.light { p.pressed } else { p.raised };
     w.inactive.weak_bg_fill = p.raised;
     w.inactive.bg_stroke = Stroke::NONE;
@@ -661,21 +692,7 @@ mod tests {
     /// 3 for secondary text and icons).
     #[test]
     fn text_contrast() {
-        fn lum(c: Color32) -> f64 {
-            let ch = |v: u8| {
-                let v = f64::from(v) / 255.0;
-                if v <= 0.04045 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
-        }
-        fn ratio(a: Color32, b: Color32) -> f64 {
-            let (x, y) = (lum(a), lum(b));
-            (x.max(y) + 0.05) / (x.min(y) + 0.05)
-        }
+        let ratio = contrast;
         for t in Theme::all() {
             let p = t.palette();
             for bg in [p.base, p.panel, p.raised, p.hover, p.row_alt] {

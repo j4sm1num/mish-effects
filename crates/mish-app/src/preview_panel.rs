@@ -7,6 +7,7 @@ use crate::icons::Icon;
 use crate::properties::{row, section};
 use crate::settings::{PlayRange, Preview};
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::{Rect, Response, Ui, Vec2};
 
 /// First, previous, play or stop, next and last frame, side by side in `rect`.
@@ -77,8 +78,8 @@ pub fn panel(ui: &mut Ui, opts: &mut Preview, playing: bool) -> Option<Action> {
             ui.selectable_value(&mut opts.range, r, tr(r.name_key()));
         }
     });
-    ui.checkbox(&mut opts.repeat, tr("preview-loop"));
-    ui.checkbox(&mut opts.sound, tr("preview-sound"));
+    ui.check(&mut opts.repeat, tr("preview-loop"));
+    ui.check(&mut opts.sound, tr("preview-sound"));
     section(ui, "preview-picture");
     let resolution = resolution_name(opts.downsample);
     let shown = list(ui, "preview-resolution", &resolution, |ui| {
@@ -87,9 +88,9 @@ pub fn panel(ui: &mut Ui, opts: &mut Preview, playing: bool) -> Option<Action> {
         }
     });
     shown.on_hover_text(tr("preview-resolution-tip"));
-    ui.checkbox(&mut opts.adaptive, tr("preview-adaptive"))
+    ui.check(&mut opts.adaptive, tr("preview-adaptive"))
         .on_hover_text(tr("preview-adaptive-tip"));
-    ui.checkbox(&mut opts.ahead, tr("preview-ahead"))
+    ui.check(&mut opts.ahead, tr("preview-ahead"))
         .on_hover_text(tr("preview-ahead-tip"));
     out
 }

@@ -101,3 +101,25 @@ fn every_switch_has_a_key_and_a_control() {
     // Layers have no depth yet, so its switch would do nothing.
     assert!(!has(Switch::ThreeD));
 }
+
+/// egui's own have no outline here, and an empty one cannot be seen.
+#[test]
+fn check_marks_and_choices_have_an_outline() {
+    let code = interface();
+    let bare = [
+        ".checkbox(",
+        ".radio(",
+        ".radio_value(",
+        "Checkbox::new(",
+        "RadioButton::new(",
+    ];
+    let own = include_str!("../widgets.rs");
+    for call in bare {
+        let there = code.matches(call).count();
+        assert_eq!(
+            there,
+            own.matches(call).count(),
+            "{call} outside of widgets.rs"
+        );
+    }
+}

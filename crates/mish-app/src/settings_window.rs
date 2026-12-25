@@ -14,6 +14,7 @@ use crate::icons::{self, Icon};
 use crate::settings::{
     Letters, SCALE_MIN, Settings, Surround, TEXT_MAX, TEXT_MIN, Tips, VERSION_MINUTES,
 };
+use crate::widgets::Marks as _;
 use crate::{font_picker, scale, theme, widgets};
 use egui::{CornerRadius, FontId, RichText, Sense, Ui, Vec2};
 use std::sync::mpsc;
@@ -217,7 +218,7 @@ fn choices<T: Copy + PartialEq>(
 ) {
     ui.horizontal_wrapped(|ui| {
         for v in all {
-            if ui.radio(*now == v, name(v)).clicked() {
+            if ui.choice(*now == v, name(v)).clicked() {
                 *now = v;
             }
         }
@@ -254,8 +255,8 @@ fn look(ui: &mut Ui, s: &mut Settings) {
     });
     hint(ui, tr("settings-surround-hint"));
     section(ui, tr("settings-movement"));
-    ui.checkbox(&mut s.motion, tr("settings-motion"));
-    ui.checkbox(&mut s.scroll_bars, tr("settings-scroll-bars"));
+    ui.check(&mut s.motion, tr("settings-motion"));
+    ui.check(&mut s.scroll_bars, tr("settings-scroll-bars"));
 }
 
 /// A slider in percent. What it is dragged to is in `held` until it is let go.
@@ -396,7 +397,7 @@ fn sizes(ui: &mut Ui, st: &mut State, s: &mut Settings, most: f32) {
 
 fn projects(ui: &mut Ui, s: &mut Settings) {
     section(ui, tr("settings-start"));
-    ui.checkbox(&mut s.reopen, tr("settings-reopen"));
+    ui.check(&mut s.reopen, tr("settings-reopen"));
     section(ui, tr("settings-versions"));
     choices(ui, &mut s.version_minutes, VERSION_MINUTES, |m| {
         trf("settings-versions-every", &[("n", i64::from(m).into())])

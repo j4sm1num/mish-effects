@@ -10,6 +10,7 @@ pub mod table;
 
 use crate::fields::Format;
 use crate::i18n::tr;
+use crate::widgets::Marks as _;
 use egui::Ui;
 use mish_anim::drawing::{self, DrawClip};
 use mish_core::effect::Effect;
@@ -112,7 +113,7 @@ pub fn choice(ui: &mut Ui, id: egui::Id, p: &NamedParam, now: u32, width: f32) -
     let name = tr(p.key);
     if let ParamKind::Switch { .. } = p.param.kind {
         let mut on = now != 0;
-        let r = ui.checkbox(&mut on, "");
+        let r = ui.check(&mut on, "");
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, now != 0, name));
         return r.clicked().then(|| Value::Enum(on.into()));
     }

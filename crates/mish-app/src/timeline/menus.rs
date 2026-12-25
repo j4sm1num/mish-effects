@@ -4,6 +4,7 @@
 
 use super::columns::{about, has_picture};
 use super::*;
+use crate::widgets::Marks as _;
 use mish_anim::{nesting, parenting};
 use mish_core::layer::{BlendMode, MatteMode, TrackMatte};
 
@@ -125,7 +126,7 @@ fn blend_menu(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, layers: &BTreeSet<Id>) {
         .show(ui, |ui| {
             for mode in BlendMode::ALL {
                 if ui
-                    .radio(l.blend_mode == mode, tr(blend_key(mode)))
+                    .choice(l.blend_mode == mode, tr(blend_key(mode)))
                     .clicked()
                 {
                     change(cx, layers, "cmd-blending-mode", |at| {
@@ -140,7 +141,7 @@ fn blend_menu(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, layers: &BTreeSet<Id>) {
     ui.separator();
     let mut on = l.preserve_transparency;
     if ui
-        .checkbox(&mut on, tr("blend-preserve"))
+        .check(&mut on, tr("blend-preserve"))
         .on_hover_text(tr("blend-preserve-tip"))
         .clicked()
     {
@@ -189,11 +190,11 @@ fn matte_menu(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, layers: &BTreeSet<Id>) {
     ui.add_enabled_ui(now.is_some(), |ui| {
         ui.horizontal(|ui| {
             for (key, is) in [("matte-alpha", false), ("matte-luma", true)] {
-                if ui.radio(luma == is, tr(key)).clicked() {
+                if ui.choice(luma == is, tr(key)).clicked() {
                     mode = Some(matte_mode(is, inverted));
                 }
             }
-            if ui.checkbox(&mut inverted, tr("matte-inverted")).clicked() {
+            if ui.check(&mut inverted, tr("matte-inverted")).clicked() {
                 mode = Some(matte_mode(luma, inverted));
             }
         });
@@ -277,7 +278,7 @@ fn layer_list(
 ) -> Option<Option<Id>> {
     let mut chosen = None;
     ui.set_min_width(210.0);
-    if ui.radio(now.is_none(), tr("column-none")).clicked() {
+    if ui.choice(now.is_none(), tr("column-none")).clicked() {
         chosen = Some(None);
     }
     let layers: Vec<(usize, Id, &Layer)> = comp
@@ -289,7 +290,7 @@ fn layer_list(
     long_list(ui, layers.len(), |ui, i| {
         let (n, id, l) = layers[i];
         let name: String = l.name.chars().take(40).collect();
-        if ui.radio(now == Some(id), format!("{n}  {name}")).clicked() {
+        if ui.choice(now == Some(id), format!("{n}  {name}")).clicked() {
             chosen = Some(Some(id));
         }
     });
@@ -314,7 +315,7 @@ fn source_menu(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, layers: &BTreeSet<Id>) 
     long_list(ui, items.len(), |ui, n| {
         let (id, name) = items[n];
         let name: String = name.chars().take(40).collect();
-        if ui.radio(now == Some(*id), name).clicked() {
+        if ui.choice(now == Some(*id), name).clicked() {
             chosen = Some(*id);
         }
     });

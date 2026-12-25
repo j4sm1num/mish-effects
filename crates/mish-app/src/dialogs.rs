@@ -10,6 +10,7 @@ use crate::session::Session;
 use crate::settings::Settings;
 use crate::theme::{MEDIUM, SEMIBOLD, Theme};
 use crate::updates::{self, Mode, Problem, Release, State};
+use crate::widgets::Marks as _;
 use crate::widgets::{self, ROW};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Sense, Stroke, Ui, Vec2,
@@ -484,7 +485,7 @@ pub(crate) fn update_choice(ui: &mut Ui, s: &mut Settings) {
             (Mode::AtStart, "update-at-start"),
             (Mode::Manual, "update-manual"),
         ] {
-            if ui.radio(s.updates == Some(mode), tr(key)).clicked() {
+            if ui.choice(s.updates == Some(mode), tr(key)).clicked() {
                 s.updates = Some(mode);
             }
         }
@@ -1376,7 +1377,7 @@ pub(crate) fn buttons(ui: &mut Ui, valid: bool, out: &mut Outcome) {
 /// How long the shutter of a composition is open, and when.
 fn motion_blur(ui: &mut Ui, b: &mut MotionBlur) {
     use crate::fields::{self, Format};
-    ui.checkbox(&mut b.enabled, tr("comp-blur-on"));
+    ui.check(&mut b.enabled, tr("comp-blur-on"));
     let samples = f64::from(b.samples);
     let turn = Format::plain(1.0).suffix("°");
     ui.horizontal(|ui| {

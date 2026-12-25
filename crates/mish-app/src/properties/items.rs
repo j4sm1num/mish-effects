@@ -6,6 +6,7 @@ use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::items::{self, Set};
 use crate::timeline::{Edit, TimelineState, label_color};
+use crate::widgets::Marks as _;
 use crate::widgets::{self, ROW};
 use egui::{FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_anim::drawing::{self, Item};
@@ -100,8 +101,7 @@ pub(super) fn head(
     let switch = |ui: &mut Ui, key: &str, on: bool, free: bool| {
         let mut on = on;
         let text = egui::RichText::new(tr(key)).size(12.0);
-        ui.add_enabled(free, egui::Checkbox::new(&mut on, text))
-            .clicked()
+        ui.check_if(free, &mut on, text).clicked()
     };
     match item {
         Item::Mask(id) => {

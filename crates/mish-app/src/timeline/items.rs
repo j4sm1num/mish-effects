@@ -6,6 +6,7 @@ use super::groups::Named;
 use super::*;
 use crate::effects::Target;
 use crate::items::{self, Choice, Set};
+use crate::widgets::Marks as _;
 use mish_anim::drawing::{self, Item};
 use mish_core::drawing::find;
 
@@ -386,7 +387,7 @@ fn options(ui: &mut Ui, c: &Choice) -> Option<Set> {
     ui.set_min_width(160.0);
     let mut chosen = None;
     for (key, set) in &c.options {
-        if ui.radio(c.now == *set, tr(key)).clicked() {
+        if ui.choice(c.now == *set, tr(key)).clicked() {
             chosen = Some(*set);
             ui.close();
         }
@@ -463,7 +464,7 @@ fn menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &Layer
             && let Some(m) = drawing::mask(l, m)
         {
             let mut inverted = m.inverted;
-            if ui.checkbox(&mut inverted, tr("mask-inverted")).clicked() {
+            if ui.check(&mut inverted, tr("mask-inverted")).clicked() {
                 set = Some(Set::Inverted(inverted));
                 ui.close();
             }
@@ -490,8 +491,8 @@ fn path_menu(ui: &mut Ui, cx: &mut Ctx<'_>, id: Id, l: &Layer, item: Item) {
     };
     let mut closed = now.closed;
     let enough = now.vertices.len() > 1;
-    let check = egui::Checkbox::new(&mut closed, tr("part-closed"));
-    if ui.add_enabled(enough, check).clicked() {
+    let check = ui.check_if(enough, &mut closed, tr("part-closed"));
+    if check.clicked() {
         let prop = crate::drawing::edit::everywhere(prop, |p| p.closed = closed);
         let close = Command::SetProperty {
             at: cx.at(id),

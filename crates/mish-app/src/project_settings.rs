@@ -6,6 +6,7 @@ use crate::colour::{from_display, to_display};
 use crate::dialogs::{Outcome, body, buttons, frame, section, title};
 use crate::i18n::tr;
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::RichText;
 use mish_core::command::Command;
 use mish_core::project::{BitDepth, ItemKind, ProjectSettings};
@@ -205,7 +206,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                         (BitDepth::Sixteen, "project-depth-16"),
                         (BitDepth::ThirtyTwo, "project-depth-32"),
                     ] {
-                        ui.radio_value(&mut f.now.bit_depth, depth, tr(key));
+                        ui.choice_of(&mut f.now.bit_depth, depth, tr(key));
                     }
                 });
                 let managed = f.now.working_space.is_some();
@@ -220,9 +221,9 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 );
                 section(ui, tr("project-colour"));
                 let mut on = managed;
-                let manage = egui::Checkbox::new(&mut on, tr("project-colour-manage"));
                 let can = !f.spaces.is_empty();
-                if ui.add_enabled(can, manage).changed() {
+                let manage = ui.check_if(can, &mut on, tr("project-colour-manage"));
+                if manage.changed() {
                     f.now.working_space = on.then(|| f.spaces[0].clone());
                 }
                 if let Some(space) = &mut f.now.working_space {
@@ -243,8 +244,8 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 let managed = f.now.working_space.is_some();
                 // Working spaces are linear, so with colour management it is always so.
                 let mut linear = managed || f.now.linear_blending;
-                let mix = egui::Checkbox::new(&mut linear, tr("project-mixing-linear"));
-                if ui.add_enabled(!managed, mix).changed() {
+                let mix = ui.check_if(!managed, &mut linear, tr("project-mixing-linear"));
+                if mix.changed() {
                     f.now.linear_blending = linear;
                 }
                 note(
