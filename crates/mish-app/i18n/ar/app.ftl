@@ -114,6 +114,8 @@ size-gb = { $n } ج.ب
 
 dialog-replace-title = اختر ملفًا
 dialog-find-title = مكان البحث عن الملفات المفقودة
+dialog-table-title = اختر ملف LUT
+dialog-filter-table = ملفات LUT
 dialog-collect-title = مكان وضع مجلد المشروع
 
 status-replaced = تم استبدال الملف
@@ -124,3 +126,23 @@ status-collected = الملفات المنسوخة: { $n }، { $size }: { $path 
 status-collect-missing = الملفات غير الموجودة: { $n }
 status-collect-stopped = توقف النسخ وأُزيل المجلد الجديد
 status-collect-failed = لم يُجمع المشروع: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = لم يُعثر على الملف أو المجلد
+why-denied = الوصول مرفوض
+why-disk-full = لا توجد مساحة على القرص
+why-read-only = القرص للقراءة فقط
+why-damaged = هذا ليس مشروع MISH أو أن الملف تالف ({ $detail })
+why-newer = حُفظ بإصدار أحدث من MISH Effects
+why-too-large = الملف كبير جدًا
+why-no-device = لا يوجد جهاز لإخراج الصوت
+why-device-rate = يعمل جهاز الصوت بتردد { $rate } هرتز، وهو غير مدعوم
+why-helper-missing = جزء البرنامج الذي يقرأ الوسائط مفقود؛ أعد تثبيت البرنامج
+why-helper-other = جزء البرنامج الذي يقرأ الوسائط من إصدار آخر؛ أعد تثبيت البرنامج
+why-helper-stopped = توقفت قراءة الوسائط بشكل غير متوقع
+why-file-crashes = يتعطل مفكك الترميز عند هذا الملف، وقد تم تخطيه
+why-too-slow = استغرقت القراءة أكثر من { $secs } ث
+why-unsupported = التنسيق غير مدعوم أو أن الملف تالف
+why-picture-too-large = حجم { $w } × { $h } أكبر مما يمكن لبطاقة الرسوميات رسمه
+why-too-deep = التراكيب متداخلة بعمق زائد
+why-too-many-layers = في الإطار طبقات كثيرة جدًا

@@ -7,6 +7,12 @@ use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use egui::Vec2;
 
+/// The graphics card and what drives it. The last part, `IntegratedGpu` and the like, is a
+/// name from the code.
+fn card(adapter: &str) -> &str {
+    adapter.rsplit_once(" · ").map_or(adapter, |(card, _)| card)
+}
+
 impl MishApp {
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
         let p = self.theme().palette();
@@ -23,9 +29,9 @@ impl MishApp {
             icons::paint(ui, icon, r, color);
             let text = match self.adapter.strip_prefix('!') {
                 // Rendering on the CPU is never silent (docs/ROADMAP.md, phase 2).
-                Some(name) => trf("status-software-gpu", &[("adapter", name.into())]),
+                Some(name) => trf("status-software-gpu", &[("adapter", card(name).into())]),
                 None if self.adapter.is_empty() => tr("status-no-gpu").to_owned(),
-                None => self.adapter.clone(),
+                None => card(&self.adapter).to_owned(),
             };
             ui.label(egui::RichText::new(text).size(11.0).color(if software {
                 p.warn
@@ -70,5 +76,17 @@ impl MishApp {
         if show_update && !self.dialog.is_open() {
             self.dialog = Dialog::Update;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::card;
+
+    #[test]
+    fn a_card_goes_by_its_name_alone() {
+        assert_eq!(card("Apple M5 · Metal · IntegratedGpu"), "Apple M5 · Metal");
+        assert_eq!(card("test"), "test");
+        assert_eq!(card(""), "");
     }
 }

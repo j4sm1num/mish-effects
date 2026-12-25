@@ -120,6 +120,7 @@ prop-justify = 行揃え
 prop-solid = 平面
 prop-color = カラー
 prop-masks = マスク
+prop-effects = エフェクト
 prop-contents = コンテンツ
 prop-path = パス
 prop-path-vertices = { $n } 個の頂点

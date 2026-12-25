@@ -13,6 +13,7 @@ rq-progress = { $done } из { $total } кадров
 rq-done = Готово: { $what }
 rq-failed = Ошибка: { $why }
 rq-crashed = рендер неожиданно прервался
+rq-missing = не удалось прочитать футаж: { $files }
 rq-odd-sides = Нужны чётные стороны, не { $w } × { $h }
 rq-stopped = Остановлено
 rq-frames = кадры { $from }–{ $to }

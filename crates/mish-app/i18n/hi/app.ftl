@@ -108,6 +108,8 @@ size-gb = { $n } GB
 
 dialog-replace-title = फ़ाइल चुनें
 dialog-find-title = गायब फ़ाइलें कहाँ खोजें
+dialog-table-title = LUT चुनें
+dialog-filter-table = LUT फ़ाइलें
 dialog-collect-title = प्रोजेक्ट का फ़ोल्डर कहाँ रखें
 
 status-replaced = फ़ाइल बदली गई
@@ -118,3 +120,23 @@ status-collected = { $n } फ़ाइलें कॉपी हुईं, { $si
 status-collect-missing = { $n } फ़ाइलें नहीं मिलीं
 status-collect-stopped = कॉपी रोकी गई, नया फ़ोल्डर हटा दिया गया
 status-collect-failed = प्रोजेक्ट इकट्ठा नहीं हुआ: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = फ़ाइल या फ़ोल्डर नहीं मिला
+why-denied = पहुँच की अनुमति नहीं है
+why-disk-full = डिस्क पर जगह नहीं बची
+why-read-only = डिस्क केवल पढ़ी जा सकती है
+why-damaged = यह MISH प्रोजेक्ट नहीं है या फ़ाइल खराब है ({ $detail })
+why-newer = इसे MISH Effects के नए संस्करण में सहेजा गया था
+why-too-large = फ़ाइल बहुत बड़ी है
+why-no-device = आवाज़ का कोई आउटपुट उपकरण नहीं है
+why-device-rate = आवाज़ का उपकरण { $rate } Hz पर चलता है, जो समर्थित नहीं है
+why-helper-missing = मीडिया पढ़ने वाला हिस्सा गायब है; प्रोग्राम फिर से इंस्टॉल करें
+why-helper-other = मीडिया पढ़ने वाला हिस्सा दूसरे संस्करण का है; प्रोग्राम फिर से इंस्टॉल करें
+why-helper-stopped = मीडिया पढ़ना अचानक रुक गया
+why-file-crashes = इस फ़ाइल पर डिकोडर क्रैश होता है, इसे छोड़ दिया गया
+why-too-slow = पढ़ने में { $secs } से. से ज़्यादा समय लगा
+why-unsupported = फ़ॉर्मेट समर्थित नहीं है या फ़ाइल खराब है
+why-picture-too-large = { $w } × { $h } ग्राफ़िक्स कार्ड की क्षमता से बड़ा है
+why-too-deep = कंपोज़िशन बहुत गहराई तक एक-दूसरे के अंदर हैं
+why-too-many-layers = फ़्रेम में बहुत ज़्यादा लेयर हैं

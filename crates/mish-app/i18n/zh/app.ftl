@@ -108,6 +108,8 @@ size-gb = { $n } GB
 
 dialog-replace-title = 选择文件
 dialog-find-title = 在哪里查找缺失的文件
+dialog-table-title = 选择 LUT
+dialog-filter-table = LUT 文件
 dialog-collect-title = 项目文件夹放在哪里
 
 status-replaced = 文件已替换
@@ -118,3 +120,23 @@ status-collected = 已复制 { $n } 个文件，{ $size }：{ $path }
 status-collect-missing = 未找到 { $n } 个文件
 status-collect-stopped = 已停止复制，新文件夹已移除
 status-collect-failed = 项目未能收集：{ $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = 找不到文件或文件夹
+why-denied = 没有访问权限
+why-disk-full = 磁盘空间已满
+why-read-only = 磁盘为只读
+why-damaged = 这不是 MISH 项目，或文件已损坏 ({ $detail })
+why-newer = 它是用更新版本的 MISH Effects 保存的
+why-too-large = 文件过大
+why-no-device = 没有声音输出设备
+why-device-rate = 声音设备以 { $rate } Hz 运行，不受支持
+why-helper-missing = 缺少读取媒体的程序组件，请重新安装程序
+why-helper-other = 读取媒体的程序组件版本不一致，请重新安装程序
+why-helper-stopped = 读取媒体时意外中断
+why-file-crashes = 此文件会使解码器崩溃，已跳过
+why-too-slow = 读取时间超过 { $secs } 秒
+why-unsupported = 格式不受支持，或文件已损坏
+why-picture-too-large = { $w } × { $h } 超出了显卡的绘制能力
+why-too-deep = 合成嵌套过深
+why-too-many-layers = 帧中的图层过多

@@ -354,7 +354,7 @@ impl MishApp {
             let media = match mish_media::client::MediaClient::new() {
                 Ok(c) => Some(mish_render::FootageMedia::new(c)),
                 Err(e) => {
-                    media_problem = Some(e.to_string());
+                    media_problem = Some(crate::why::why(&e));
                     None
                 }
             };

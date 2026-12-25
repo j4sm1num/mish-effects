@@ -13,6 +13,7 @@ rq-progress = { $done } من { $total } إطار
 rq-done = تم: { $what }
 rq-failed = فشل: { $why }
 rq-crashed = انتهى العرض على نحو غير متوقع
+rq-missing = تعذّرت قراءة اللقطات: { $files }
 rq-odd-sides = يجب أن تكون الأضلاع زوجية، لا { $w } × { $h }
 rq-stopped = متوقف
 rq-frames = الإطارات { $from }–{ $to }

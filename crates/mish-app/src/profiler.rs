@@ -7,6 +7,7 @@
 use crate::i18n::trf;
 use crate::theme::Palette;
 use crate::viewer::{self, FrameKey};
+use crate::why::why;
 use crate::worker::Worker;
 use egui::{Align2, CornerRadius, FontId, Rect, Vec2, pos2};
 use mish_core::{Id, Project};
@@ -207,9 +208,7 @@ fn measure(b: &mut Bench, q: &Question) -> Result<Profile, String> {
     let engine = &mut b.engine;
     let mut one = |frame: i64| {
         let plan = viewer::plan_of(&q.project, &FrameKey { frame, ..q.key })?;
-        engine
-            .profile(&plan, media, &q.cancel)
-            .map_err(|e| e.to_string())
+        engine.profile(&plan, media, &q.cancel).map_err(|e| why(&e))
     };
     if !b.warm {
         one(q.key.frame)?;

@@ -6,6 +6,7 @@
 //! journal in the program's data folder, so it survives a crash too.
 
 use crate::i18n::{command_error, command_label, tr, trf};
+use crate::why::why;
 use mish_core::{Command, Doc};
 use mish_project::journal::{self, Save, Writer};
 use mish_project::store::{History, Lock, Store, Unsaved};
@@ -51,7 +52,28 @@ struct InUse;
 pub enum OpenError {
     /// It is open in another window.
     InUse,
-    Failed(String),
+    Failed(Unread),
+}
+
+/// A project that could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub path: PathBuf,
+    pub why: String,
+}
+
+/// `path` could not be read because of `e`.
+fn unread(path: &Path, e: &(dyn std::error::Error + 'static)) -> OpenError {
+    OpenError::Failed(Unread {
+        path: path.to_owned(),
+        why: why(e),
+    })
+}
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.path.display(), self.why)
+    }
 }
 
 /// Why saving did not start.
@@ -131,8 +153,7 @@ impl Session {
 
     /// Before anything is read: the journal of a project open elsewhere is being written.
     fn enter(path: &Path, access: &Access) -> Result<Option<Arc<Lock>>, OpenError> {
-        std::fs::metadata(path)
-            .map_err(|e| OpenError::Failed(format!("{}: {e}", path.display())))?;
+        std::fs::metadata(path).map_err(|e| unread(path, &e))?;
         access.enter(path).map_err(|InUse| OpenError::InUse)
     }
 
@@ -272,8 +293,8 @@ impl Session {
     /// Hand pending events to the journal. Called once per frame; never waits for the disk,
     /// except to make a folder on the first change of a project without a file.
     pub fn flush_journal(&mut self) {
-        if let Some(why) = self.journal.problem() {
-            self.status = trf("status-journal-failed", &[("why", why.into())]);
+        if let Some(e) = self.journal.problem() {
+            self.status = trf("status-journal-failed", &[("why", why(&e).into())]);
         }
         let events = self.doc.take_events();
         if events.is_empty() {
@@ -289,7 +310,7 @@ impl Session {
                     self.unsaved = Some(place);
                 }
                 Err(e) => {
-                    self.status = trf("status-journal-failed", &[("why", e.to_string().into())]);
+                    self.status = trf("status-journal-failed", &[("why", why(&e).into())]);
                     self.store = None;
                     return;
                 }
@@ -364,7 +385,7 @@ impl Session {
                     }
                     self.status = trf("status-saved", &[("path", path.into())]);
                 }
-                Err(why) => self.status = trf("status-save-failed", &[("why", why.into())]),
+                Err(e) => self.status = trf("status-save-failed", &[("why", why(&e).into())]),
             }
         }
         if stopped && self.saving > 0 {
@@ -425,10 +446,9 @@ impl Drop for Session {
 
 /// Read a project file; relative paths in it start from the folder of `original`.
 fn load(file: &Path, original: &Path) -> Result<(mish_core::Project, Vec<u8>), OpenError> {
-    let failed = |e: String| OpenError::Failed(format!("{}: {e}", file.display()));
-    let bytes = std::fs::read(file).map_err(|e| failed(e.to_string()))?;
+    let bytes = std::fs::read(file).map_err(|e| unread(file, &e))?;
     let project = mish_project::from_bytes(&bytes, &mish_project::base_dir(original))
-        .map_err(|e| failed(e.to_string()))?;
+        .map_err(|e| unread(file, &e))?;
     Ok((project, bytes))
 }
 
@@ -489,6 +509,14 @@ mod tests {
         add(&mut s, "not saved");
         let nowhere = dir.join("no such folder").join("b.mish");
         assert!(!s.save_as_now(&nowhere));
+        // In the words of the interface, not of the system.
+        let why = tr("why-not-found");
+        let said = trf("status-save-failed", &[("why", why.into())]);
+        assert_eq!(s.status, said);
+        let Err(OpenError::Failed(e)) = Session::open(&nowhere, &Access::default()) else {
+            panic!("it is not there");
+        };
+        assert_eq!((&*e.path, &*e.why), (&*nowhere, why));
         assert_eq!(s.path.as_deref(), Some(&*file));
         assert!(s.is_dirty());
         add(&mut s, "after");

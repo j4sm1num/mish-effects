@@ -13,6 +13,7 @@ rq-progress = { $done } de { $total } quadros
 rq-done = Concluído: { $what }
 rq-failed = Falhou: { $why }
 rq-crashed = a renderização terminou de forma inesperada
+rq-missing = não é possível ler as gravações: { $files }
 rq-odd-sides = Os lados precisam ser pares, não { $w } × { $h }
 rq-stopped = Parado
 rq-frames = quadros { $from }–{ $to }

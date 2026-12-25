@@ -62,6 +62,7 @@ mod updates;
 mod viewer;
 mod viewport;
 mod waveforms;
+mod why;
 mod widgets;
 mod worker;
 mod workspace;
@@ -73,7 +74,7 @@ use session::{Access, OpenError, Session};
 use std::process::ExitCode;
 use theme::Theme;
 
-const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru] \
+const USAGE: &str = "usage: mish [<project.mish>] [--theme graphite|black|light] [--workspace standard|animation|text|review] [--lang en|ru|uk|kk|de|es|fr|it|pt|zh|ja|ko|hi|ar] \
                      [--comp <name>] [--frame <n>] [--layer <name>] \
                      [--screenshot <out.png>] [--show palette|settings|shortcuts|welcome|comp|unsaved|graph|speed|times|character|paragraph|info|audio|preview|effects|effect-controls|footage] \
                      [--overlays grid,safe,rulers,checker,alpha,compare]";

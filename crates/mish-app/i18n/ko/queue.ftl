@@ -13,6 +13,7 @@ rq-progress = { $total }프레임 중 { $done }
 rq-done = 완료: { $what }
 rq-failed = 실패: { $why }
 rq-crashed = 렌더링이 예기치 않게 종료되었습니다
+rq-missing = 푸티지를 읽을 수 없음: { $files }
 rq-odd-sides = 변의 길이가 짝수여야 합니다(현재 { $w } × { $h })
 rq-stopped = 중지됨
 rq-frames = 프레임 { $from }–{ $to }

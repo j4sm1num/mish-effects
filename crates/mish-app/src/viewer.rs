@@ -12,6 +12,7 @@ use crate::cache_bar::{CacheBar, Mark};
 use crate::cache_settings::{Limits, Now};
 use crate::keeper::{Copy, Keeper};
 use crate::region::{Region, RegionDrag};
+use crate::why::why;
 use crate::worker::Worker;
 use eframe::egui_wgpu;
 use eframe::wgpu;
@@ -292,7 +293,7 @@ impl Viewer {
         });
         let (thread, error) = match spawned {
             Ok(t) => (Some(t), None),
-            Err(e) => (None, Some(e.to_string())),
+            Err(e) => (None, Some(why(&e))),
         };
         Viewer {
             jobs: Some(jobs),
@@ -720,13 +721,13 @@ pub fn plan_of(p: &Project, key: &FrameKey) -> Result<CompPlan, String> {
         region: key.region,
         ..RenderSettings::default()
     };
-    mish_render::plan(p, key.comp, t, &settings).map_err(|e| e.to_string())
+    mish_render::plan(p, key.comp, t, &settings).map_err(|e| why(&e))
 }
 
 /// How the viewer shows finished frames.
 pub fn output_of(p: &Project, key: &FrameKey, color: &dyn ColorEngine) -> Result<Output, String> {
-    let mut out = Output::for_project(p, color, wgpu::TextureFormat::Rgba8Unorm)
-        .map_err(|e| e.to_string())?;
+    let mut out =
+        Output::for_project(p, color, wgpu::TextureFormat::Rgba8Unorm).map_err(|e| why(&e))?;
     // Premultiplied, as egui blends.
     out.straight_alpha = false;
     out.look = key.look;
@@ -796,8 +797,8 @@ fn render(
         }
         None => engine.render_plan(&plan, &NoMedia, &job.cancel),
     }
-    .map_err(|e| e.to_string())?;
-    let tex = engine.output(&frame, &out).map_err(|e| e.to_string())?;
+    .map_err(|e| why(&e))?;
+    let tex = engine.output(&frame, &out).map_err(|e| why(&e))?;
     let copy = match key.filter(|_| frame.complete) {
         Some(k) if keeper.frames.places(&[key]) == [Some(Place::Memory)] => {
             keeper.used(k, edition);

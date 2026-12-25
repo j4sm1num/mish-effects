@@ -13,6 +13,7 @@ rq-progress = { $done } / { $total } フレーム
 rq-done = 完了：{ $what }
 rq-failed = 失敗：{ $why }
 rq-crashed = レンダリングが予期せず終了しました
+rq-missing = フッテージを読み込めません：{ $files }
 rq-odd-sides = 辺の長さは偶数にしてください（現在 { $w } × { $h }）
 rq-stopped = 停止しました
 rq-frames = フレーム { $from }–{ $to }

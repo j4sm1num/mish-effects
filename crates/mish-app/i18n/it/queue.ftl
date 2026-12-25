@@ -13,6 +13,7 @@ rq-progress = { $done } di { $total } fotogrammi
 rq-done = Fatto: { $what }
 rq-failed = Non riuscito: { $why }
 rq-crashed = il rendering è terminato in modo imprevisto
+rq-missing = metraggio non leggibile: { $files }
 rq-odd-sides = Servono lati pari, non { $w } × { $h }
 rq-stopped = Fermato
 rq-frames = fotogrammi { $from }–{ $to }

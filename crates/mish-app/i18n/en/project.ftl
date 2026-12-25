@@ -32,7 +32,10 @@ comp-width = Width
 comp-height = Height
 comp-rate = Frame rate
 comp-duration = Duration
-comp-frames = { $n } frames
+comp-frames = { $n ->
+        [one] { $n } frame
+       *[other] { $n } frames
+    }
 comp-background = Background
 comp-start = First frame
 comp-start-hint = hours:minutes:seconds:frames

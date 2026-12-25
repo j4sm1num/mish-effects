@@ -7,6 +7,7 @@ use crate::icons::{self, Icon};
 use crate::theme::{Palette, SEMIBOLD};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Rect, Response, Sense, Stroke, Ui, Vec2,
+    pos2,
 };
 
 /// Height of list rows and toolbar buttons: six steps of the 4 px grid.
@@ -304,6 +305,22 @@ impl Row<'_> {
     }
 }
 
+/// The name of something in the room there is for it. One that is too long, as in some
+/// languages, ends with "…", and the pointer over it shows it whole. True if it was cut.
+pub fn name_in(ui: &Ui, room: Rect, id: egui::Id, name: &str, size: f32, color: Color32) -> bool {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
+    let text = ui.painter().layout_job(job);
+    let cut = text.elided;
+    let at = pos2(room.left(), room.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, color);
+    if cut {
+        ui.interact(room, id, Sense::hover()).on_hover_text(name);
+    }
+    cut
+}
+
 /// A centred placeholder for a panel with nothing to show: what is missing and what to do.
 pub fn empty(ui: &mut Ui, icon: Icon, title: &str, hint: &str) {
     let p = palette(ui);
@@ -462,4 +479,24 @@ pub fn menu_item(ui: &mut Ui, text: &str, keys: Option<Chord>, enabled: bool) ->
         }
     }
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_that_does_not_fit_is_cut() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let cut = |name: &str, width: f32| {
+                let room = Rect::from_min_size(pos2(10.0, 10.0), Vec2::new(width, ROW));
+                name_in(ui, room, egui::Id::unique(name), name, 12.0, Color32::WHITE)
+            };
+            assert!(!cut("Gamma", 100.0));
+            assert!(cut("Medios tonos: Verde", 40.0));
+            assert!(cut("no room at all", -5.0));
+        });
+        out.textures_delta.clear();
+    }
 }

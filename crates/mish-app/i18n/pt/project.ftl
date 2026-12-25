@@ -32,7 +32,10 @@ comp-width = Largura
 comp-height = Altura
 comp-rate = Taxa de quadros
 comp-duration = Duração
-comp-frames = { $n } quadros
+comp-frames = { $n ->
+        [one] { $n } quadro
+       *[other] { $n } quadros
+    }
 comp-background = Plano de fundo
 comp-start = Primeiro quadro
 comp-start-hint = horas:minutos:segundos:quadros

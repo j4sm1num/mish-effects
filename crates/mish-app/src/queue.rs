@@ -3,7 +3,8 @@
 //! another on a background thread with a GPU device of its own, so the window stays
 //! responsive. Progress comes back frame by frame; a render can be stopped.
 
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
+use crate::why::why;
 use crate::worker::Worker;
 use mish_core::{Id, Project};
 use mish_export::{Export, Kind, Unfit};
@@ -213,7 +214,7 @@ impl Queue {
                 Ok(e) => Some(e),
                 Err(e) => {
                     for j in &jobs {
-                        let _ = tx.send(Msg::Finished(j.id, Err(e.to_string())));
+                        let _ = tx.send(Msg::Finished(j.id, Err(why(&e))));
                     }
                     None
                 }
@@ -254,7 +255,7 @@ impl Queue {
         });
         if let Err(e) = started {
             for id in ids {
-                self.set(id, State::Failed(e.to_string()));
+                self.set(id, State::Failed(why(&e)));
             }
         }
     }
@@ -294,11 +295,11 @@ impl Queue {
             match m {
                 Msg::Started(id) => self.set(id, State::Rendering { done: 0, total: 0 }),
                 Msg::Progress(id, done, total) => self.set(id, State::Rendering { done, total }),
-                Msg::Finished(id, Ok(what)) => self.set(id, State::Done(what)),
+                Msg::Finished(id, Ok(what)) => self.set(id, State::Done(written(&what))),
                 Msg::Finished(id, Err(e)) if e == mish_export::STOPPED => {
                     self.set(id, State::Stopped)
                 }
-                Msg::Finished(id, Err(e)) => self.set(id, State::Failed(e)),
+                Msg::Finished(id, Err(e)) => self.set(id, State::Failed(failed(e))),
                 Msg::Idle => {
                     self.worker = None;
                     // Begun and never finished: the thread panicked.
@@ -328,6 +329,49 @@ impl Drop for Queue {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+// TODO: `mish_export` says how it went as English text, for the command line. As data (frames,
+// encoders, warnings, the footage it could not read) nothing would have to be taken apart here.
+
+/// What an export wrote, in the language of the interface: "25 frames with h264 + aac".
+fn written(what: &str) -> String {
+    let (done, warning) = match what.split_once("; warning: ") {
+        Some((done, w)) => (done, Some(w)),
+        None => (what, None),
+    };
+    let (count, with) = match done.split_once(" with ") {
+        Some((count, with)) => (count, Some(with)),
+        None => (done, None),
+    };
+    let frames = count.strip_suffix(" frames").and_then(|n| n.parse().ok());
+    let mut said = match (frames, count.strip_suffix(" s of audio")) {
+        (Some(n), _) => trf("comp-frames", &[("n", i64::into(n))]),
+        (None, Some(seconds)) => format!("{seconds}{}", tr("unit-seconds")),
+        (None, None) => count.to_owned(),
+    };
+    if let Some(with) = with {
+        said = format!("{said}, {with}");
+    }
+    if let Some(w) = warning {
+        said = format!("{said}; {w}");
+    }
+    said
+}
+
+/// Why an export failed. Without its footage it does not start, and what the command line can
+/// do about that is of no use in the window.
+fn failed(e: String) -> String {
+    let files = e
+        .strip_prefix("footage cannot be read")
+        .and_then(|rest| rest.split_once(":\n"));
+    let Some((_, files)) = files else { return e };
+    let names = files.lines().map(|l| {
+        let l = l.trim();
+        l.split_once(": ").map_or(l, |(name, _)| name)
+    });
+    let names = names.collect::<Vec<_>>().join(", ");
+    trf("rq-missing", &[("files", names.into())])
 }
 
 /// An image sequence's file pattern: `name_#####.ext`.
@@ -373,6 +417,31 @@ mod tests {
         wait(&mut q);
         assert!(matches!(&q.items[0].state, State::Failed(why) if !why.is_empty()));
         assert_eq!(q.items[1].state, State::Queued, "can be rendered next");
+    }
+
+    #[test]
+    fn how_an_export_went_is_said_in_the_language_of_the_window() {
+        let frames = |n: i64| trf("comp-frames", &[("n", n.into())]);
+        assert_eq!(written("1 frames"), frames(1));
+        assert_eq!(
+            written("25 frames with h264 + aac"),
+            format!("{}, h264 + aac", frames(25))
+        );
+        assert_eq!(
+            written("1.5 s of audio; warning: too loud"),
+            format!("1.5{}; too loud", tr("unit-seconds"))
+        );
+        assert_eq!(written("something else"), "something else");
+
+        for e in [
+            "footage cannot be read (use --allow-missing to render without it):\n  a.mov: gone\n  b.png: broken",
+            "footage cannot be read at frame 7:\n  a.mov: gone\n  b.png: broken",
+        ] {
+            let said = failed(e.to_owned());
+            assert_eq!(said, trf("rq-missing", &[("files", "a.mov, b.png".into())]));
+            assert!(!said.contains("--allow-missing"));
+        }
+        assert_eq!(failed("no disk".into()), "no disk");
     }
 
     #[test]

@@ -173,7 +173,7 @@ pub struct Save {
 pub struct Saved {
     pub path: PathBuf,
     pub revision: u64,
-    pub result: Result<(), String>,
+    pub result: Result<(), crate::SaveError>,
 }
 
 /// Writes a journal and saves the project on a thread of its own, in the order it is asked
@@ -187,7 +187,7 @@ pub struct Writer {
 #[derive(Debug)]
 struct Worker {
     ops: Sender<Op>,
-    problems: Receiver<String>,
+    problems: Receiver<std::io::Error>,
     saved: Receiver<Saved>,
     thread: JoinHandle<()>,
 }
@@ -244,7 +244,7 @@ impl Writer {
     }
 
     /// What went wrong since the last call, newest.
-    pub fn problem(&self) -> Option<String> {
+    pub fn problem(&self) -> Option<std::io::Error> {
         self.worker.as_ref()?.problems.try_iter().last()
     }
 
@@ -279,7 +279,7 @@ impl Drop for Writer {
     }
 }
 
-fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>, saves: &Sender<Saved>) {
+fn write_loop(ops: &Receiver<Op>, problems: &Sender<std::io::Error>, saves: &Sender<Saved>) {
     /// Where the journal is, or how to make it.
     enum Place {
         None,
@@ -291,7 +291,7 @@ fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>, saves: &Sender<Save
     let mut next = None;
     while let Some(op) = next.take().or_else(|| ops.recv().ok()) {
         let tell = |what: std::io::Error| {
-            let _ = problems.send(what.to_string());
+            let _ = problems.send(what);
         };
         match op {
             Op::Start(path, base) => {
@@ -346,7 +346,7 @@ fn write_loop(ops: &Receiver<Op>, problems: &Sender<String>, saves: &Sender<Save
                         }
                         Ok(())
                     }
-                    Err(e) => Err(e.to_string()),
+                    Err(e) => Err(e),
                 };
                 let _ = saves.send(Saved {
                     path: s.path,

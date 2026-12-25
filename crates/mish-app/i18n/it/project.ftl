@@ -32,7 +32,10 @@ comp-width = Larghezza
 comp-height = Altezza
 comp-rate = Frequenza fotogrammi
 comp-duration = Durata
-comp-frames = { $n } fotogrammi
+comp-frames = { $n ->
+        [one] { $n } fotogramma
+       *[other] { $n } fotogrammi
+    }
 comp-background = Sfondo
 comp-start = Primo fotogramma
 comp-start-hint = ore:minuti:secondi:fotogrammi

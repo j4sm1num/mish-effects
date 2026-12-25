@@ -120,6 +120,7 @@ prop-justify = Туралау
 prop-solid = Тұтас түс
 prop-color = Түс
 prop-masks = Маскалар
+prop-effects = Эффектілер
 prop-contents = Мазмұны
 prop-path = Контур
 prop-path-vertices = { $n } төбе

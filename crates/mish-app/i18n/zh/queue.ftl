@@ -13,6 +13,7 @@ rq-progress = { $done } / { $total } 帧
 rq-done = 完成：{ $what }
 rq-failed = 失败：{ $why }
 rq-crashed = 渲染意外结束
+rq-missing = 无法读取素材：{ $files }
 rq-odd-sides = 边长必须为偶数，而不是 { $w } × { $h }
 rq-stopped = 已停止
 rq-frames = 第 { $from }–{ $to } 帧

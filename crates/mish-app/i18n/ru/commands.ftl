@@ -68,7 +68,7 @@ cmd-reverse = Реверс
 cmd-separate-dimensions = Разделение измерений
 cmd-time-remap = Ремап времени
 cmd-time-stretch = Растяжение времени
-cmd-track-matte = Матте слоя
+cmd-track-matte = Матт слоя
 cmd-work-area = Рабочая область
 
 err-no-item = Нет элемента { $id }

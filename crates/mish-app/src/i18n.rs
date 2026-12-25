@@ -16,7 +16,7 @@
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -267,7 +267,20 @@ pub fn tr_in(lang: Lang, key: &str) -> &'static str {
             return s;
         }
     }
-    Box::leak(key.to_owned().into_boxed_str())
+    keep(key)
+}
+
+/// The key of a message that is not there, or a name that is no key, for as long as the
+/// program runs. Each is kept once, for it is asked for with every frame.
+fn keep(text: &str) -> &'static str {
+    static KEPT: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(same) = kept.get(text) {
+        return same;
+    }
+    let new: &'static str = Box::leak(text.to_owned().into_boxed_str());
+    kept.insert(new);
+    new
 }
 
 /// A message with variables, in the current language.
@@ -322,7 +335,6 @@ pub fn command_error(e: &mish_core::CmdError) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
     fn ids(lang: Lang) -> BTreeSet<String> {
@@ -384,6 +396,7 @@ pub(crate) mod tests {
         "mask",
         "matte",
         "comp",
+        "curve",
         "dialog",
         "drop",
         "project",
@@ -417,6 +430,7 @@ pub(crate) mod tests {
         "shortcuts",
         "status",
         "switch",
+        "table",
         "text",
         "theme",
         "timeline",
@@ -424,6 +438,7 @@ pub(crate) mod tests {
         "tool",
         "viewer",
         "welcome",
+        "why",
     ];
 
     /// String literals of Rust source with the byte offset of each opening quote. Skips
@@ -769,7 +784,9 @@ pub(crate) mod tests {
     fn languages_switch_and_fall_back() {
         assert_eq!(tr_in(Lang::En, "menu-file"), "File");
         assert_eq!(tr_in(Lang::Ru, "menu-file"), "Файл");
-        assert_eq!(tr_in(Lang::Ru, "no-such-key"), "no-such-key");
+        let missing = tr_in(Lang::Ru, "no-such-key");
+        assert_eq!(missing, "no-such-key");
+        assert!(std::ptr::eq(missing, tr_in(Lang::En, "no-such-key")));
         assert_eq!(Lang::for_locale("ru-RU"), Lang::Ru);
         assert_eq!(Lang::for_locale("ru_UA.UTF-8"), Lang::Ru);
         assert_eq!(Lang::for_locale("en-GB"), Lang::En);

@@ -113,6 +113,8 @@ size-gb = { $n } ГБ
 
 dialog-replace-title = Виберіть файл
 dialog-find-title = Де шукати відсутні файли
+dialog-table-title = Виберіть LUT
+dialog-filter-table = Файли LUT
 dialog-collect-title = Куди покласти папку з проєктом
 
 status-replaced = Файл замінено
@@ -123,3 +125,23 @@ status-collected = Скопійовано файлів: { $n }, { $size }: { $pa
 status-collect-missing = Не знайдено файлів: { $n }
 status-collect-stopped = Копіювання зупинено, нову папку видалено
 status-collect-failed = Проєкт не зібрано: { $why }
+
+# Why something did not work: put after a colon, so without a capital and a full stop.
+why-not-found = файл або папку не знайдено
+why-denied = немає доступу
+why-disk-full = на диску немає місця
+why-read-only = диск доступний лише для читання
+why-damaged = це не проєкт MISH, або файл пошкоджено ({ $detail })
+why-newer = його збережено в новішій версії MISH Effects
+why-too-large = файл завеликий
+why-no-device = немає пристрою для виведення звуку
+why-device-rate = звуковий пристрій працює на { $rate } Гц, така частота не підтримується
+why-helper-missing = бракує частини програми, яка читає медіафайли; встановіть програму ще раз
+why-helper-other = частина програми, яка читає медіафайли, іншої версії; встановіть програму ще раз
+why-helper-stopped = читання медіафайлів несподівано перервалося
+why-file-crashes = на цьому файлі декодер аварійно завершується, файл пропущено
+why-too-slow = читання тривало довше ніж { $secs } с
+why-unsupported = формат не підтримується, або файл пошкоджено
+why-picture-too-large = { $w } × { $h } більше, ніж може намалювати відеокарта
+why-too-deep = композиції вкладено занадто глибоко
+why-too-many-layers = у кадрі забагато шарів

@@ -123,6 +123,7 @@ prop-justify = Alignement
 prop-solid = Uni
 prop-color = Couleur
 prop-masks = Masques
+prop-effects = Effets
 prop-contents = Contenu
 prop-path = Tracé
 prop-path-vertices = { $n ->

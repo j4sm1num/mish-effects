@@ -123,6 +123,7 @@ prop-justify = Alinhamento
 prop-solid = Sólido
 prop-color = Cor
 prop-masks = Máscaras
+prop-effects = Efeitos
 prop-contents = Conteúdo
 prop-path = Caminho
 prop-path-vertices = { $n ->
