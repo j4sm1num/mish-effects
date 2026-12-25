@@ -22,12 +22,16 @@ use mish_expr::words::{self, Look};
 
 /// Entries of the list that are seen at once.
 const LIST: usize = 8;
+/// How high one of them is.
+const LINE: f32 = 20.0;
 
 /// Names to choose from at the cursor.
 #[derive(Clone, Debug)]
 struct List {
     choices: Choices,
     at: usize,
+    /// The one that the list was last scrolled to.
+    seen: usize,
 }
 
 /// What a key that was meant for the list or the draft does.
@@ -196,7 +200,11 @@ impl Editor {
             let host = mish_render::plan::host();
             complete(p, host, o.at, &self.draft, byte(&self.draft, self.cursor))
         });
-        self.list = choices.map(|choices| List { choices, at: 0 });
+        self.list = choices.map(|choices| List {
+            choices,
+            at: 0,
+            seen: 0,
+        });
     }
 
     /// The whole panel.
@@ -484,13 +492,54 @@ impl Editor {
 
     /// The names to choose from, under the cursor.
     fn list_ui(&mut self, ctx: &Context, cursor: Rect) {
-        let Some(l) = &self.list else {
+        let Some(l) = &mut self.list else {
             return;
         };
         let p = widgets::palette_of(ctx);
-        let first = l.at.saturating_sub(LIST - 1);
+        let font = FontId::monospace(12.0);
+        let names = l
+            .choices
+            .all
+            .iter()
+            .map(|c| match c.name.strip_suffix('(') {
+                Some(n) => format!("{n}()"),
+                None => c.name.clone(),
+            });
+        let names: Vec<String> = names.collect();
+        let moved = std::mem::replace(&mut l.seen, l.at) != l.at;
+        let at = l.at;
         let mut taken = None;
-        egui::Area::new(list_id())
+        let list = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // As wide as the longest name, within reason.
+            let wide = |n: &String| {
+                let n = ui.painter().layout_no_wrap(n.clone(), font.clone(), p.text);
+                n.size().x + 12.0
+            };
+            let width = names.iter().map(wide).fold(220.0, f32::max).min(340.0);
+            for (i, name) in names.iter().enumerate() {
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(width, LINE), Sense::click());
+                if i == at || resp.hovered() {
+                    let bg = if i == at { p.selected } else { p.hover };
+                    ui.painter().rect_filled(r, CornerRadius::same(2), bg);
+                }
+                if i == at && moved {
+                    ui.scroll_to_rect(r, None);
+                }
+                let room = r.shrink2(Vec2::new(6.0, 0.0));
+                let cut = widgets::text_in(ui, room, name, font.clone(), p.text);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, i == at, name)
+                });
+                if resp.clicked() {
+                    taken = Some(i);
+                }
+                if cut {
+                    resp.on_hover_text(name);
+                }
+            }
+        };
+        let area = egui::Area::new(list_id())
             .order(egui::Order::Foreground)
             .fixed_pos(cursor.left_bottom() + Vec2::new(-4.0, 2.0))
             .constrain(true)
@@ -498,40 +547,15 @@ impl Editor {
                 egui::Frame::popup(ui.style())
                     .inner_margin(egui::Margin::same(2))
                     .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        let all = l.choices.all.iter().enumerate();
-                        for (i, c) in all.skip(first).take(LIST) {
-                            let size = Vec2::new(220.0, 20.0);
-                            let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-                            if i == l.at || resp.hovered() {
-                                let bg = if i == l.at { p.selected } else { p.hover };
-                                ui.painter().rect_filled(r, CornerRadius::same(2), bg);
-                            }
-                            let name = match c.name.strip_suffix('(') {
-                                Some(n) => format!("{n}()"),
-                                None => c.name.clone(),
-                            };
-                            ui.painter().with_clip_rect(r).text(
-                                r.left_center() + Vec2::new(6.0, 0.0),
-                                Align2::LEFT_CENTER,
-                                &name,
-                                FontId::monospace(12.0),
-                                p.text,
-                            );
-                            resp.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::ListBoxOption,
-                                    true,
-                                    i == l.at,
-                                    &name,
-                                )
-                            });
-                            if resp.clicked() {
-                                taken = Some(i);
-                            }
-                        }
+                        let most = LIST as f32 * LINE;
+                        crate::dialogs::scrolled(ui).max_height(most).show(ui, list);
                     });
             });
+        // A click on the bar is none elsewhere: the text keeps the focus, and the list stays.
+        let clicked = ctx.input(|i| i.pointer.any_click());
+        if clicked && area.response.contains_pointer() {
+            ctx.memory_mut(|m| m.request_focus(text_id()));
+        }
         if let (Some(i), Some(l)) = (taken, self.list.take_if(|_| taken.is_some())) {
             self.replace(l.choices.from, &l.choices.all[i].text);
             self.focus = true;

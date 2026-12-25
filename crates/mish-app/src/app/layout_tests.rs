@@ -14,7 +14,7 @@ use egui::accesskit::Role;
 use egui::epaint::{ClippedShape, Shape, TextShape};
 use egui::{Rect, Vec2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use mish_core::{Command, Expression, LayerRef};
 
 type Window = Harness<'static, MishApp>;
@@ -1504,6 +1504,69 @@ fn a_broken_expression_does_not_hide_the_name_of_its_layer() {
         assert_eq!(own.len(), 1, "{size} {large:?}");
         let ends = own[0].right();
         assert!(ends < mark.left(), "{size} {large:?}: {ends}, {mark}");
+    }
+}
+
+/// The names to choose from while typing: a long one ends with dots, and the others can be got
+/// at with the wheel, the bar and the keys.
+#[test]
+fn all_names_to_choose_from_can_be_seen() {
+    // The list, and which of the names are in view.
+    let list = |h: &Window| {
+        let area = egui::Id::unique("expression-list");
+        let area = h.ctx.memory(|m| m.area_rect(area)).expect("the list");
+        let all = h.query_all_by_role(Role::ListBoxOption);
+        let seen = all.filter(|n| area.contains(n.rect().center()));
+        let seen = seen.map(|n| n.accesskit_node().label().expect("a name"));
+        (area, seen.collect::<Vec<String>>())
+    };
+    for (size, large) in NARROW {
+        let what = format!("{size} {large:?}");
+        let mut h = Scene::Layers.window(size, Lang::En, None, large);
+        let cut = |f: &String| f.starts_with("cut") && f.contains(LONG);
+        assert!(!faults_of(&h).iter().any(cut), "{what}");
+        let (area, first) = list(&h);
+        assert_eq!((first.len(), first[1].as_str()), (8, LONG), "{what}");
+
+        // The wheel.
+        h.hover_at(area.center());
+        h.step();
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -2000.0),
+            source: egui::MouseWheelSource::Wheel,
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(40);
+        let last = "Bar 10".to_owned();
+        assert!(list(&h).1.contains(&last), "{what}: {:?}", list(&h).1);
+
+        // The bar, back to the top; a click on it closes nothing.
+        let bar = egui::pos2(area.right() - 6.0, area.bottom() - 30.0);
+        h.hover_at(bar);
+        h.step();
+        h.drag_at(bar);
+        h.step();
+        h.drop_at(bar);
+        h.run_steps(3);
+        h.drag_at(bar);
+        h.step();
+        let top = egui::pos2(bar.x, area.top() - 100.0);
+        h.hover_at(top);
+        h.run_steps(3);
+        h.drop_at(top);
+        h.run_steps(3);
+        assert_eq!(list(&h).1, first, "{what}");
+
+        // The keys: up from the first one is the last.
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(40);
+        assert!(list(&h).1.contains(&last), "{what}: {:?}", list(&h).1);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+        let text = h.state().expressions.editor.text().to_owned();
+        assert!(text.contains("layer(\"Bar 10"), "{what}: {text}");
     }
 }
 
