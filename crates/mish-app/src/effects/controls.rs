@@ -11,7 +11,7 @@ use crate::items::{self, Set};
 use crate::panels::Request;
 use crate::timeline::{self, Edit, TimelineState};
 use crate::widgets::{self, ROW};
-use egui::{Align2, CornerRadius, FontId, Rect, Sense, Stroke, Ui, Vec2, pos2};
+use egui::{CornerRadius, FontId, Rect, Sense, Stroke, Ui, Vec2, pos2};
 use mish_anim::drawing::{self, Item};
 use mish_anim::layer_time;
 use mish_core::effect::Effect;
@@ -86,14 +86,10 @@ fn toolbar(ui: &mut Ui, cx: &mut Ctx<'_>, l: &Layer, ready: bool) {
     egui::Frame::new().inner_margin(inner).show(ui, |ui| {
         ui.horizontal(|ui| {
             let room = (ui.available_width() - 56.0).max(20.0);
-            let (r, _) = ui.allocate_exact_size(Vec2::new(room, 20.0), Sense::hover());
-            ui.painter().with_clip_rect(r).text(
-                r.left_center(),
-                Align2::LEFT_CENTER,
-                &l.name,
-                FontId::proportional(12.0),
-                p.text_dim,
-            );
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(room, 20.0), Sense::hover());
+            if widgets::text_in(ui, r, &l.name, FontId::proportional(12.0), p.text_dim) {
+                resp.on_hover_text(&l.name);
+            }
             ui.add_enabled_ui(cx.can_keep && !l.effects.is_empty(), |ui| {
                 let tip = tr(Action::SavePreset.label_key());
                 if widgets::icon_button_small(ui, Icon::Preset, tip).clicked() {
@@ -248,13 +244,10 @@ fn head(
         }
     }
 
-    ui.painter().with_clip_rect(label).text(
-        pos2(label.left(), cy),
-        Align2::LEFT_CENTER,
-        name,
-        FontId::proportional(12.0),
-        if e.enabled { p.text } else { p.text_faint },
-    );
+    let color = if e.enabled { p.text } else { p.text_faint };
+    if widgets::text_in(ui, label, name, FontId::proportional(12.0), color) {
+        resp.clone().on_hover_text(name);
+    }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Row, true, selected, name));
     if resp.clicked() {
         timeline::pick_item(cx.st, cx.layer, item, ui.input(|i| i.modifiers));

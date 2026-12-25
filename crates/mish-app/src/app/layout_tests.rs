@@ -695,6 +695,37 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     assert!(found >= 4, "{found} numbers");
 }
 
+/// Names of layers, effects and properties that are too long for their column.
+#[test]
+fn long_names_in_the_timeline_end_with_dots() {
+    for letters in [1.0, crate::settings::TEXT_MAX] {
+        for show in ["", "effect-controls"] {
+            // Higher, so that the properties are in view.
+            let mut h = window(SMALL + vec2(0.0, 500.0), Lang::Ru, "effects", None, show);
+            h.state_mut().settings.letters.size = letters;
+            for kind in ["gaussian_blur", "directional_blur"] {
+                let what = crate::effects::What::Effect(kind);
+                h.state_mut().apply_effect(what, None);
+            }
+            expand(&mut h);
+            h.run_steps(6);
+            let cut = |f: &String| f.starts_with("cut");
+            let found: Vec<String> = faults_of(&h).into_iter().filter(cut).collect();
+            assert_eq!(found, [""; 0], "{letters} {show}");
+        }
+    }
+    // The pointer over one shows it whole.
+    let mut h = window(SMALL, Lang::Ru, "effects", None, "");
+    h.state_mut().settings.letters.size = crate::settings::TEXT_MAX;
+    h.run_steps(6);
+    let name = "Under the lens";
+    let row = h.get_by_role_and_label(Role::Row, name).rect();
+    assert!(h.query_by_role_and_label(Role::Label, name).is_none());
+    h.hover_at(row.center());
+    h.run_steps(60);
+    assert!(h.query_by_role_and_label(Role::Label, name).is_some());
+}
+
 /// Two numbers side by side, as a scale has, with the largest letters in the least room.
 #[test]
 fn numbers_keep_to_their_fields() {
