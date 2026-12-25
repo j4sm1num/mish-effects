@@ -69,6 +69,8 @@ const RULER: f32 = 36.0;
 const NAV: f32 = 18.0;
 /// Least width of the layer list left of the time area, if there is room.
 const LIST: f32 = 420.0;
+/// Room before the first frame and after the last one, in points.
+const MARGIN: f32 = 12.0;
 /// Pointer distance, in points, within which a drag snaps.
 const SNAP: f32 = 8.0;
 /// Grab width of a bar's ends for trimming.
@@ -173,6 +175,51 @@ impl Default for TimelineState {
     }
 }
 
+/// Points per frame with all `len` frames in `width` points.
+fn fit(width: f32, len: i64) -> f32 {
+    ((width - 2.0 * MARGIN) / len as f32).max(0.005)
+}
+
+/// The composition, and the layers that begin before it or end after it, in frames.
+fn extent(comp: &Comp, len: i64) -> [f64; 2] {
+    let fr = comp.settings.frame_rate;
+    let all = comp.layers.values();
+    let [first, last] = all.fold([0, len], |[a, b], l| {
+        let [i, o] = [l.in_point, l.out_point].map(|t| fr.time_to_frame(t));
+        [a.min(i), b.max(o)]
+    });
+    [first as f64, last as f64]
+}
+
+impl TimelineState {
+    /// Zoom time around the point `at` of a time area of `width` points: the frame there
+    /// stays there, as long as the composition stays in view. All of it is the most that is
+    /// shown.
+    fn zoom(&mut self, by: f32, at: f32, width: f32, comp: &Comp, len: i64) {
+        let [under, near] = [at, MARGIN].map(|x| f64::from(x / self.px_per_frame));
+        let under = self.start + under;
+        let least = fit(width, len);
+        self.px_per_frame = (self.px_per_frame * by).clamp(least, least.max(64.0));
+        self.start = under - f64::from(at / self.px_per_frame);
+        let whole = self.px_per_frame <= least;
+        let within = (-near..=len as f64 + near).contains(&under);
+        self.hold(
+            width,
+            if whole || within {
+                [0.0, len as f64]
+            } else {
+                extent(comp, len)
+            },
+        );
+    }
+
+    /// Keep the view from going past these frames.
+    fn hold(&mut self, width: f32, [first, last]: [f64; 2]) {
+        let [span, margin] = [width, MARGIN].map(|x| f64::from(x / self.px_per_frame));
+        self.start = self.start.min(last + margin - span).max(first - margin);
+    }
+}
+
 /// Everything the timeline needs from the application for one draw.
 pub struct Ctx<'a> {
     pub project: &'a Project,
@@ -258,10 +305,9 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         pos2(time.right(), full.bottom()),
     );
     // Fit the whole composition at first.
-    let margin = 12.0;
-    if st.px_per_frame <= 0.0 && time.width() > 2.0 * margin {
-        st.px_per_frame = ((time.width() - 2.0 * margin) / len as f32).max(0.005);
-        st.start = -f64::from(margin / st.px_per_frame);
+    if st.px_per_frame <= 0.0 && time.width() > 2.0 * MARGIN {
+        st.px_per_frame = fit(time.width(), len);
+        st.start = -f64::from(MARGIN / st.px_per_frame);
     }
     if let Some((id, item)) = st.reveal_item
         && let Some(l) = comp.layers.get(&id)
@@ -280,15 +326,16 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
             ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.pointer.hover_pos()));
         if (zoom - 1.0).abs() > 1e-4 {
             let at = pointer.map_or(time.center().x, |q| q.x.clamp(time.left(), time.right()));
-            let f = st.start + f64::from((at - time.left()) / st.px_per_frame);
-            st.px_per_frame = (st.px_per_frame * zoom).clamp(0.005, 64.0);
-            st.start = f - f64::from((at - time.left()) / st.px_per_frame);
+            st.zoom(zoom, at - time.left(), time.width(), comp, len);
         } else {
             // Over the graph the wheel moves the values, not the rows.
             if !(st.graph.on && ui.rect_contains_pointer(time)) {
                 st.scroll -= scroll.y;
             }
-            st.start -= f64::from(scroll.x / st.px_per_frame);
+            if scroll.x != 0.0 {
+                st.start -= f64::from(scroll.x / st.px_per_frame);
+                st.hold(time.width(), extent(comp, len));
+            }
         }
     }
     let wanted = |r: &RowItem| match st.reveal_item {
@@ -311,6 +358,7 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         let at = *cx.frame as f64 - st.start;
         if at < 0.0 || at > span {
             st.start = *cx.frame as f64 - span * 0.5;
+            st.hold(time.width(), [0.0, len as f64]);
         }
     }
     st.scroll = st.scroll.clamp(0.0, max_scroll);
