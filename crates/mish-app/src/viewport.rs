@@ -482,6 +482,12 @@ pub fn tools(ui: &mut Ui, view: &mut View, rect: Rect, has_snapshot: bool) -> Op
         out = Some(Action::Snapshot);
     }
     ui.add_space(6.0);
+    // What comes next is there as a whole or not at all: between the transport and the zoom
+    // there may be less room than for all of it.
+    const EXPOSURE: f32 = 40.0 + 20.0 + 4.0;
+    if ui.available_width() < EXPOSURE {
+        return out;
+    }
     let fmt = Format::plain(0.02).range(-10.0, 10.0);
     if let Some(c) = fields::number(
         ui,
@@ -510,7 +516,15 @@ pub fn tools(ui: &mut Ui, view: &mut View, rect: Rect, has_snapshot: bool) -> Op
         "viewer-channel-is",
         &[("channel", short(view.look.channel).into())],
     );
-    let label = egui::RichText::new(short(view.look.channel)).size(11.0);
+    let label = short(view.look.channel);
+    let font = egui::FontId::proportional(11.0);
+    let line = ui
+        .painter()
+        .layout_no_wrap(label.into(), font, Color32::WHITE);
+    if ui.available_width() < line.size().x + 2.0 * ui.spacing().button_padding.x {
+        return out;
+    }
+    let label = egui::RichText::new(label).size(11.0);
     let label = if view.look.channel == Channel::Rgb {
         label
     } else {
@@ -552,6 +566,9 @@ pub fn overlay_tools(ui: &mut Ui, view: &mut View, rect: Rect) {
         (Icon::Ruler, view.rulers, Action::Rulers),
         (Icon::Region, region::active(view), Action::Region),
     ] {
+        if child.available_width() < 20.0 {
+            break;
+        }
         if widgets::toggle_small(&mut child, icon, on, true, tr(action.label_key())).clicked() {
             toggle(view, action);
         }

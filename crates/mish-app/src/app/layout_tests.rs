@@ -708,6 +708,50 @@ fn names_of_themes_keep_apart() {
     }
 }
 
+/// Between the time, the transport and the zoom there is not always room for all the tools.
+/// Needs a GPU, as the viewer does.
+#[test]
+fn tools_under_the_viewer_are_whole_or_not_there() {
+    let Some(_turn) = super::viewer_tests::gpu() else {
+        return;
+    };
+    let mut seen = [0, 0];
+    for step in 0..18 {
+        let size = vec2(800.0 + 40.0 * step as f32, 700.0);
+        let h = window(size, Lang::En, "effects", Some(Theme::Graphite), "");
+        let of = |role: Role, key: &str| {
+            let name = crate::i18n::tr_in(Lang::En, key);
+            h.query_by_role_and_label(role, name).map(|n| n.rect())
+        };
+        let play = of(Role::Button, "action-play").expect("the transport");
+        // The transport is in the middle and has two more buttons at each side.
+        let [left, right] = [play.left() - 40.0, play.right() + 40.0];
+        for (i, key) in ["action-region", "viewer-exposure-reset"]
+            .iter()
+            .enumerate()
+        {
+            let role = [Role::CheckBox, Role::Button][i];
+            seen[i] += usize::from(of(role, key).is_some());
+        }
+        for key in ["transparency", "grid", "safe-zones", "rulers", "region"] {
+            let key = format!("action-{key}");
+            if let Some(r) = of(Role::CheckBox, &key) {
+                assert!(r.right() <= left, "{size} {key}: {r}, up to {left}");
+            }
+        }
+        for (role, key) in [
+            (Role::Button, "viewer-exposure-reset"),
+            (Role::Slider, "viewer-exposure"),
+        ] {
+            if let Some(r) = of(role, key) {
+                assert!(r.left() >= right, "{size} {key}: {r}, from {right}");
+            }
+        }
+    }
+    // Both kinds of width were among them.
+    assert!(seen.iter().all(|n| (1..18).contains(n)), "{seen:?}");
+}
+
 /// Names of layers, effects and properties that are too long for their column.
 #[test]
 fn long_names_in_the_timeline_end_with_dots() {
