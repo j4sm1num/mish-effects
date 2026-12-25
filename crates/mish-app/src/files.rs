@@ -4,9 +4,11 @@
 //! are read; results come back through [`Jobs::poll`].
 
 use crate::i18n::tr;
+use crate::project_settings::Guess;
 use crate::session::{Access, OpenError, Session};
 use crate::why::why;
 use mish_core::frames::{frame_number, is_picture, sequence_frame_path};
+use mish_core::history::Gesture;
 use mish_core::project::Footage;
 use mish_core::{FrameRate, Id, Project};
 use mish_media::client::{MediaClient, OpenOptions};
@@ -337,6 +339,16 @@ pub enum Done {
     Relinked(Vec<relink::Found>, usize),
     Collected(Result<CollectReport, NotCollected>),
     Baked(Box<Baked>),
+    Told(Told),
+}
+
+/// What files say of their colour where a project had to guess.
+pub struct Told {
+    /// Which project it was, by [`Jobs::ask_for_spaces`].
+    pub project: u64,
+    /// The change that guessed.
+    pub gesture: Gesture,
+    pub spaces: Vec<(Guess, String)>,
 }
 
 /// Keyframes in the place of expressions, or why there are none.
@@ -538,6 +550,28 @@ impl Jobs {
                 into: plan.into,
                 folders: plan.folders,
                 files,
+            })
+        });
+    }
+
+    /// Ask files for their colour space. One that does not open says nothing.
+    pub fn ask_for_spaces(&mut self, guesses: Vec<Guess>, project: u64, gesture: Gesture) {
+        self.spawn(move || {
+            let mut spaces = Vec::new();
+            if let Ok(mut client) = MediaClient::new() {
+                for g in guesses {
+                    // The rate does not matter here.
+                    let sequence = g.sequence.map(|r| (r, FrameRate::FPS_25));
+                    let read = read(&mut client, Path::new(&g.file), sequence, true);
+                    if let Some(space) = read.ok().and_then(|(_, f)| f.color_space) {
+                        spaces.push((g, space));
+                    }
+                }
+            }
+            Done::Told(Told {
+                project,
+                gesture,
+                spaces,
             })
         });
     }

@@ -3,19 +3,41 @@
 
 use super::MishApp;
 use crate::dialogs::{self, After, Dialog, Outcome};
+use crate::files::Told;
 use crate::session::Session;
 use crate::updates::{self, Mode};
 use crate::workspace::Workspace;
 use mish_core::command::Command;
+use mish_core::history::Gesture;
 use mish_core::project::ProjectSettings;
 
 impl MishApp {
     fn accept_project(&mut self, next: &ProjectSettings) {
         let Some(s) = &mut self.session else { return };
-        let commands = crate::project_settings::commands(s.doc.project(), next);
+        let p = s.doc.project();
+        let guesses = crate::project_settings::guesses(p, next);
+        let commands = crate::project_settings::commands(p, next);
+        if commands.is_empty() {
+            return;
+        }
+        let (label, gesture) = ("cmd-project-settings".into(), Gesture::fresh());
+        let done = s.apply_in(Command::Batch { label, commands }, Some(gesture));
+        if done && !guesses.is_empty() {
+            self.jobs.ask_for_spaces(guesses, self.generation, gesture);
+        }
+    }
+
+    /// The files were asked for their colour space. It belongs to the step that turned colour
+    /// management on, if nothing was done since.
+    pub(super) fn spaces_told(&mut self, told: &Told) {
+        let Some(s) = &mut self.session else { return };
+        if told.project != self.generation {
+            return;
+        }
+        let commands = crate::project_settings::corrected(s.doc.project(), &told.spaces);
         if !commands.is_empty() {
             let label = "cmd-project-settings".into();
-            s.apply_in(Command::Batch { label, commands }, None);
+            s.apply_in(Command::Batch { label, commands }, Some(told.gesture));
         }
     }
 
