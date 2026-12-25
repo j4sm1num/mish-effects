@@ -8,7 +8,7 @@ use crate::session::Session;
 use crate::settings_window::{Page, State};
 use crate::theme::Theme;
 use egui::epaint::{ClippedShape, Shape, TextShape};
-use egui::{Rect, Vec2};
+use egui::{Rect, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -161,4 +161,34 @@ fn the_shortcuts_can_be_closed_and_reset_in_the_smallest_window() {
     h.get_by_role_and_label(egui::Role::Button, "Close").click();
     h.run_steps(3);
     assert!(!h.state().dialog.is_open());
+}
+
+#[test]
+fn long_names_in_lists_end_with_dots() {
+    use crate::widgets::{Lead, Row};
+    let name = "Opening titles, second version";
+    for detail in ["", "1920×1080"] {
+        let mut h = Harness::builder()
+            .with_size(vec2(170.0, 60.0))
+            .build_ui(move |ui| {
+                let row = Row {
+                    depth: 1,
+                    fold: None,
+                    lead: Lead::Icon(crate::icons::Icon::Comp),
+                    name,
+                    detail,
+                    selected: false,
+                    open: false,
+                    alternate: false,
+                };
+                row.show(ui);
+            });
+        h.run_steps(2);
+        assert_eq!(faults(&h.output().shapes, h.ctx.content_rect()), [""; 0]);
+        // The pointer over it shows it whole.
+        let row = h.get_by_role_and_label(egui::Role::ListItem, name).rect();
+        h.hover_at(row.center());
+        h.run_steps(60);
+        assert!(h.query_by_role_and_label(egui::Role::Label, name).is_some());
+    }
 }

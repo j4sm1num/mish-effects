@@ -294,30 +294,33 @@ impl Row<'_> {
         } else {
             FontId::proportional(13.0)
         };
-        painter.with_clip_rect(name_rect).text(
-            egui::pos2(x, cy),
-            Align2::LEFT_CENTER,
-            self.name,
-            font,
-            p.text,
-        );
-        resp
+        if text_in(ui, name_rect, self.name, font, p.text) {
+            resp.on_hover_text(self.name)
+        } else {
+            resp
+        }
     }
 }
 
 /// The name of something in the room there is for it. One that is too long, as in some
 /// languages, ends with "…", and the pointer over it shows it whole. True if it was cut.
 pub fn name_in(ui: &Ui, room: Rect, id: egui::Id, name: &str, size: f32, color: Color32) -> bool {
-    let font = FontId::proportional(size);
-    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), font, color);
+    let cut = text_in(ui, room, name, FontId::proportional(size), color);
+    if cut {
+        ui.interact(room, id, Sense::hover()).on_hover_text(name);
+    }
+    cut
+}
+
+/// One line of text in the room there is for it, with "…" at its end if it is too long. True
+/// if it was cut: the caller then shows it whole under the pointer.
+pub fn text_in(ui: &Ui, room: Rect, text: &str, font: FontId, color: Color32) -> bool {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
     let text = ui.painter().layout_job(job);
     let cut = text.elided;
     let at = pos2(room.left(), room.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, color);
-    if cut {
-        ui.interact(room, id, Sense::hover()).on_hover_text(name);
-    }
     cut
 }
 
