@@ -467,8 +467,7 @@ fn missing(ui: &mut Ui, line: egui::Rect, text: &str, button: &str, tip: &str) -
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     clicked = ui.button(button).clicked();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let text = egui::RichText::new(text).color(p.warn);
-                        ui.add(egui::Label::new(text).truncate()).on_hover_text(tip);
+                        widgets::label(ui, text, 13.0, p.warn).on_hover_text(tip);
                     });
                 });
             });

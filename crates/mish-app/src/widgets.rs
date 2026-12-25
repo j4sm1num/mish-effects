@@ -9,6 +9,7 @@ use egui::{
     Color32, CornerRadius, FontFamily, FontId, Galley, Rect, Response, Sense, Stroke, Ui, Vec2,
     pos2,
 };
+use std::borrow::Cow;
 
 /// Height of list rows and toolbar buttons: six steps of the 4 px grid.
 pub const ROW: f32 = 24.0;
@@ -312,13 +313,56 @@ pub fn name_in(ui: &Ui, room: Rect, id: egui::Id, name: &str, size: f32, color: 
     cut
 }
 
+/// A text as it goes into `width` points, if it is one that egui would cut at the wrong end;
+/// see [`crate::i18n::cut_short`]. All others egui cuts by itself.
+pub fn shortened<'a>(ui: &Ui, text: &'a str, font: &FontId, width: f32) -> Cow<'a, str> {
+    let wide = |t: &str| {
+        let line = ui
+            .painter()
+            .layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE);
+        line.size().x
+    };
+    let short = crate::i18n::cut_short(text, |t| wide(t) <= width);
+    short.map_or(Cow::Borrowed(text), Cow::Owned)
+}
+
+/// What an empty text field of `width` points says it is for.
+pub fn hint<'a>(ui: &Ui, text: &'a str, width: f32) -> Cow<'a, str> {
+    // The field keeps the text off its edges, like a button.
+    let ends = 2.0 * ui.spacing().button_padding.x + 2.0;
+    shortened(ui, text, &FontId::proportional(13.0), width - ends)
+}
+
+/// What is chosen in a list of `width` points, beside its arrow.
+pub fn chosen<'a>(ui: &Ui, text: &'a str, width: f32) -> Cow<'a, str> {
+    let space = ui.spacing();
+    let rest = 2.0 * space.button_padding.x + space.icon_width + space.icon_spacing;
+    shortened(ui, text, &FontId::proportional(13.0), width - rest)
+}
+
+/// One line as a label that ends with "…" if there is no room for all of it; then the pointer
+/// over it shows it whole.
+pub fn label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Response {
+    let short = shortened(ui, text, &FontId::proportional(size), ui.available_width());
+    let cut = matches!(short, Cow::Owned(_));
+    let line = egui::RichText::new(short).size(size).color(color);
+    let r = ui.add(egui::Label::new(line).truncate());
+    if !cut {
+        return r;
+    }
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    r.on_hover_text(text)
+}
+
 /// One line of text in the room there is for it, with "…" at its end if it is too long. True
 /// if it was cut: the caller then shows it whole under the pointer.
 pub fn text_in(ui: &Ui, room: Rect, text: &str, font: FontId, color: Color32) -> bool {
-    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    let short = shortened(ui, text, &font, room.width());
+    let turned = matches!(short, Cow::Owned(_));
+    let mut job = egui::text::LayoutJob::simple_singleline(short.into_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
     let text = ui.painter().layout_job(job);
-    let cut = text.elided;
+    let cut = text.elided || turned;
     let at = pos2(room.left(), room.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, color);
     cut

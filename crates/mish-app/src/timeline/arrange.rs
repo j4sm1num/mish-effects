@@ -93,7 +93,7 @@ pub(super) fn name_ui(
     l: &Layer,
     area: Rect,
     rows: &[RowItem],
-) {
+) -> egui::Response {
     let selected = st.selected.contains(&id);
     let resp = ui.interact(
         area,
@@ -124,6 +124,7 @@ pub(super) fn name_ui(
     }
     resp.context_menu(|ui| row_menu(ui, st, cx, id, l));
     name_field(ui, st, cx, (id, l, None), &l.name, area, &resp);
+    resp
 }
 
 /// What can be done with the selected layers.

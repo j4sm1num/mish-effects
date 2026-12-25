@@ -80,7 +80,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
             ui.add_space(12.0);
             let valid = !f.name.trim().is_empty();
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::dialogs::last_row(ui, |ui| {
                 let label = egui::RichText::new(tr("precompose-ok")).color(Color32::BLACK);
                 let ok = egui::Button::new(label)
                     .fill(widgets::palette(ui).main)

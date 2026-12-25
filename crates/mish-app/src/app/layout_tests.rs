@@ -178,6 +178,150 @@ fn dialogs_fit_into_the_smallest_window() {
     }
 }
 
+/// Everything that is written in the open dialog, and where.
+fn written(h: &Window) -> Vec<(String, Rect)> {
+    let mut all = Vec::new();
+    for s in in_front(h) {
+        texts(&s.shape, s.clip_rect, &mut all);
+    }
+    let one = |(_, t): &(Rect, &TextShape)| (t.galley.text().to_owned(), t.visual_bounding_rect());
+    all.iter().map(one).collect()
+}
+
+/// A dialog that is open while the window gets smaller, or everything in it larger, looks as if
+/// it had been opened then.
+#[test]
+fn dialogs_get_smaller_with_the_window() {
+    let steps = |h: &mut Window, size: Vec2| {
+        for _ in 0..20 {
+            h.set_size(size / h.ctx.zoom_factor());
+            h.step();
+        }
+    };
+    for (dialog, again) in dialogs().into_iter().zip(dialogs()) {
+        let name = format!("{dialog:?}");
+        let name = &name[..name.len().min(40)];
+        let mut h = window(LARGE, Lang::Ru, "effects", None, "");
+        h.state_mut().dialog = dialog;
+        steps(&mut h, LARGE);
+        // As with the slider in the settings.
+        h.state_mut().settings.scale = 2.0;
+        steps(&mut h, LARGE);
+        assert!(h.ctx.zoom_factor() > 1.5);
+        assert_eq!(faults_of(&h), [""; 0], "{name}");
+
+        let mut other = window(LARGE, Lang::Ru, "effects", None, "");
+        other.state_mut().settings.scale = 2.0;
+        steps(&mut other, LARGE);
+        other.state_mut().dialog = again;
+        steps(&mut other, LARGE);
+        let (now, then) = (written(&h), written(&other));
+        assert_eq!(now.len(), then.len(), "{name}");
+        for ((text, a), (_, b)) in now.iter().zip(&then) {
+            assert!(
+                (a.min - b.min).length() < 1.5,
+                "{name}: {text:?} at {a}, not {b}"
+            );
+        }
+    }
+}
+
+/// A text that is read from right to left begins at the right: what is left out is at the
+/// left. egui cuts at the right, so it must not have to.
+#[test]
+fn texts_from_right_to_left_are_cut_at_their_end() {
+    let from_right = |c: char| (0x0590..=0x08FF).contains(&u32::from(c));
+    let mut dots = 0;
+    for show in [
+        "",
+        "effect-controls",
+        "effects",
+        "character",
+        "preview",
+        "shortcuts",
+    ] {
+        for letters in [1.0, crate::settings::TEXT_MAX] {
+            let mut h = window(SMALL, Lang::Ar, "text", None, show);
+            h.state_mut().settings.letters.size = letters;
+            h.run_steps(6);
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            for (_, t) in all {
+                let text = t.galley.text();
+                if text.contains(from_right) {
+                    assert!(!t.galley.elided, "{show} {letters}: {text:?}");
+                    dots += usize::from(text.starts_with('…'));
+                }
+            }
+        }
+    }
+    assert!(dots > 10, "{dots} texts are too long");
+}
+
+/// The menus, the name of the project, and the buttons at the end do not lie over each other,
+/// with the longest words and the largest letters.
+#[test]
+fn the_title_bar_has_room_for_its_buttons() {
+    let menus = [
+        "file", "edit", "comp", "layer", "anim", "view", "window", "help",
+    ];
+    let actions = ["action-undo", "action-redo", "action-save"];
+    for lang in Lang::ALL {
+        for letters in [1.0, crate::settings::TEXT_MAX] {
+            let mut h = window(SMALL, lang, "effects", None, "");
+            h.state_mut().settings.letters.size = letters;
+            h.run_steps(6);
+            let name = format!("{lang:?} {letters}");
+            let of = |key: &str| {
+                let text = crate::i18n::tr_in(lang, key);
+                let all = h.query_all_by_role_and_label(Role::Button, text);
+                let top = all.map(|b| b.rect()).find(|r| r.top() < 40.0);
+                top.unwrap_or_else(|| panic!("{name}: no {key}"))
+            };
+            let mut end = 0.0;
+            for key in menus {
+                let r = of(&format!("menu-{key}"));
+                assert!(r.left() >= end - 0.5, "{name}: {key} at {r}, after {end}");
+                end = r.right();
+            }
+            // The project between them, whole or cut or not at all.
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let title = |t: &TextShape| t.galley.text() == "effects" && t.pos.y < 40.0;
+            if let Some((_, t)) = all.iter().find(|(_, t)| title(t)) {
+                let r = t.visual_bounding_rect();
+                assert!(r.left() >= end, "{name}: the project at {r}, after {end}");
+                end = r.right();
+                let menu = of("menu-help");
+                assert!(off(r, menu) < 1.5, "{name}: {r} is not in line with {menu}");
+            } else {
+                // Only with no room for a few letters.
+                let room = of(actions[0]).left() - end;
+                assert!(letters > 1.0 && room < 80.0, "{name}: no project in {room}");
+            }
+            for key in actions {
+                let r = of(key);
+                assert!(r.left() >= end - 0.5, "{name}: {key} at {r}, after {end}");
+                end = r.right();
+            }
+            assert!(end <= SMALL.x, "{name}: {end}");
+
+            // The program's own name is there wherever there is room for it.
+            h.set_size(LARGE);
+            h.run_steps(4);
+            let own = crate::i18n::tr_in(lang, "app-name");
+            assert!(
+                h.query_by_role_and_label(Role::Label, own).is_some(),
+                "{name}"
+            );
+        }
+    }
+}
+
 /// A window that has come to rest is asked for controls without a name; see `Harness::run`.
 #[test]
 fn everything_in_dialogs_has_a_name() {
@@ -551,6 +695,63 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     assert!(found >= 4, "{found} numbers");
 }
 
+/// Names of layers, effects and properties that are too long for their column.
+#[test]
+fn long_names_in_the_timeline_end_with_dots() {
+    for letters in [1.0, crate::settings::TEXT_MAX] {
+        for show in ["", "effect-controls"] {
+            // Higher, so that the properties are in view.
+            let mut h = window(SMALL + vec2(0.0, 500.0), Lang::Ru, "effects", None, show);
+            h.state_mut().settings.letters.size = letters;
+            for kind in ["gaussian_blur", "directional_blur"] {
+                let what = crate::effects::What::Effect(kind);
+                h.state_mut().apply_effect(what, None);
+            }
+            expand(&mut h);
+            h.run_steps(6);
+            let cut = |f: &String| f.starts_with("cut");
+            let found: Vec<String> = faults_of(&h).into_iter().filter(cut).collect();
+            assert_eq!(found, [""; 0], "{letters} {show}");
+        }
+    }
+    // The pointer over one shows it whole.
+    let mut h = window(SMALL, Lang::Ru, "effects", None, "");
+    h.state_mut().settings.letters.size = crate::settings::TEXT_MAX;
+    h.run_steps(6);
+    let name = "Under the lens";
+    let row = h.get_by_role_and_label(Role::Row, name).rect();
+    assert!(h.query_by_role_and_label(Role::Label, name).is_none());
+    h.hover_at(row.center());
+    h.run_steps(60);
+    assert!(h.query_by_role_and_label(Role::Label, name).is_some());
+}
+
+/// Two numbers side by side, as a scale has, with the largest letters in the least room.
+#[test]
+fn numbers_keep_to_their_fields() {
+    for (file, show) in [("effects", ""), ("text", "character")] {
+        let mut h = window(SMALL, Lang::Ru, file, None, show);
+        h.state_mut().settings.letters.size = crate::settings::TEXT_MAX;
+        h.run_steps(6);
+        let mut all = Vec::new();
+        for s in &h.output().shapes {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        let mut found = 0;
+        for field in h.query_all_by_role(Role::Slider) {
+            let field = field.rect();
+            for (_, t) in &all {
+                let r = t.visual_bounding_rect();
+                if field.contains(r.left_center()) {
+                    assert!(r.right() <= field.right() + 0.5, "{file}: {r} in {field}");
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 2, "{file}: {found} numbers");
+    }
+}
+
 /// The dots under a number say that it can be dragged: in the Character and Properties panels,
 /// in Effect Controls and in the timeline.
 #[test]
@@ -783,13 +984,31 @@ fn pictures_of_windows_and_dialogs() {
     let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
     let only = std::env::var("MISH_LOOK_LANG").expect("a language");
     let lang = Lang::from_key(&only).expect("a language");
+    // How large everything is drawn, and the letters alone, in percent.
+    let percent = |name: &str| {
+        let given = std::env::var(name).map_or(100.0, |v| v.parse().expect("a number"));
+        given / 100.0
+    };
+    let (scale, letters) = (percent("MISH_LOOK_SCALE"), percent("MISH_LOOK_LETTERS"));
     let save = |h: &mut Window, name: &str| {
+        // The window stays as large on the screen.
+        let size = h.ctx.content_rect().size() * h.ctx.zoom_factor();
+        let set = &mut h.state_mut().settings;
+        (set.scale, set.letters.size) = (scale, letters);
         for _ in 0..12 {
             std::thread::sleep(std::time::Duration::from_millis(12));
+            h.set_size(size / h.ctx.zoom_factor());
             h.step();
         }
         for f in faults_of(h) {
             println!("{only} {name}: {f}");
+        }
+        let mut all = Vec::new();
+        for s in in_front(h) {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        for (_, t) in all.iter().filter(|(_, t)| t.galley.elided) {
+            println!("{only} {name}: dots {:?}", t.galley.text());
         }
         let img = h.render().expect("a picture");
         let file = dir.join(format!("{only}-{name}.png"));

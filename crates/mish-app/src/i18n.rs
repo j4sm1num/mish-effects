@@ -255,6 +255,22 @@ fn as_read(text: &str) -> Option<String> {
     turned.as_ref()?.get(text).cloned()
 }
 
+/// As much of a message that is read from right to left as `fits`, from its beginning, with "…"
+/// where it breaks off, which is at the left. egui would cut the right end: the message is
+/// given to it turned around, and there it begins. None for other texts, and if all of it fits.
+pub fn cut_short(text: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
+    let read = as_read(text)?;
+    if fits(text) {
+        return None;
+    }
+    let ends: Vec<usize> = read.char_indices().map(|(at, _)| at).collect();
+    let part = |n: usize| rtl::visual(&format!("{}…", read[..ends[n]].trim_end()), usize::MAX);
+    // The first number of letters that is too many; none at all always fits.
+    let over = (1..ends.len()).collect::<Vec<_>>();
+    let over = over.partition_point(|n| fits(&part(*n)));
+    Some(part(over))
+}
+
 /// The language the interface is shown in.
 pub fn lang() -> Lang {
     let i = usize::from(current(|c| c.load(Ordering::Relaxed)));
@@ -827,6 +843,37 @@ pub(crate) mod tests {
         assert_eq!(n(Lang::De, 0), "0 Ebenen");
         assert_eq!(n(Lang::Ja, 1), "1 レイヤー");
         assert_eq!(n(Lang::Ar, 2), "طبقتان");
+    }
+
+    /// What is left of a message that is too long is its beginning, whichever way it is read.
+    #[test]
+    fn a_message_from_right_to_left_keeps_its_beginning() {
+        let cut = |text: &str, most: usize| {
+            let seen = as_seen("menu-test", text.to_owned());
+            cut_short(&seen, |t| t.chars().count() <= most)
+        };
+        let line = |text: &str| rtl::visual(text, usize::MAX);
+        // "Anchor point": the first word stays, the dots are at the left.
+        assert_eq!(cut("نقطة الارتكاز", 40), None);
+        let short = cut("نقطة الارتكاز", 6).expect("it is cut");
+        assert_eq!(short, line("نقطة…"));
+        assert!(short.starts_with('…') && short.ends_with("نقطة"), "{short}");
+        // Within a word, too.
+        assert_eq!(
+            cut("نقطة الارتكاز", 9).as_deref(),
+            Some(line("نقطة الا…").as_str())
+        );
+        // With Latin letters and numbers inside, which keep their own direction.
+        let mixed = "فتح MISH Effects الآن";
+        assert_eq!(cut(mixed, 10).as_deref(), Some(line("فتح MISH…").as_str()));
+        assert_eq!(
+            cut("الإطار 125 من 300", 12).as_deref(),
+            Some(line("الإطار 125…").as_str())
+        );
+        // Without room there are only the dots.
+        assert_eq!(cut("نقطة", 1).as_deref(), Some("…"));
+        // Not its business.
+        assert_eq!(cut("Anchor Point", 3), None);
     }
 
     /// A message inside another one is turned around once, together with it.

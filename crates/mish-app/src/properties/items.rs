@@ -7,7 +7,7 @@ use crate::icons::{self, Icon};
 use crate::items::{self, Set};
 use crate::timeline::{Edit, TimelineState, label_color};
 use crate::widgets::{self, ROW};
-use egui::{Align2, FontId, Rect, Sense, Ui, Vec2, pos2};
+use egui::{FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_anim::drawing::{self, Item};
 use mish_core::Layer;
 use mish_core::command::LayerRef;
@@ -53,14 +53,10 @@ pub(super) fn head(
         place(24.0),
         label.unwrap_or(p.text_dim),
     );
-    let names = r.with_min_x(left + 34.0);
-    ui.painter().with_clip_rect(names).text(
-        pos2(left + 36.0, cy),
-        Align2::LEFT_CENTER,
-        name,
-        FontId::proportional(12.0),
-        p.text,
-    );
+    let names = r.with_min_x(left + 36.0);
+    if widgets::text_in(ui, names, name, FontId::proportional(12.0), p.text) {
+        resp.clone().on_hover_text(name);
+    }
     if resp.clicked() && !st.open.remove(&one) {
         st.open.insert(one);
     }
@@ -80,14 +76,10 @@ pub(super) fn head(
     };
     for c in items::choices(l, item) {
         line(ui, &mut |ui| {
-            let (r, _) = ui.allocate_exact_size(Vec2::new(98.0, ROW), Sense::hover());
-            ui.painter().with_clip_rect(r).text(
-                r.left_center(),
-                Align2::LEFT_CENTER,
-                tr(c.name),
-                FontId::proportional(12.0),
-                p.text_dim,
-            );
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(98.0, ROW), Sense::hover());
+            if widgets::text_in(ui, r, tr(c.name), FontId::proportional(12.0), p.text_dim) {
+                resp.on_hover_text(tr(c.name));
+            }
             ui.add_enabled_ui(free, |ui| {
                 let list = egui::ComboBox::from_id_salt(("props-choice", at.layer, item, c.name));
                 let shown = list

@@ -402,10 +402,7 @@ pub fn row<R>(ui: &mut Ui, key: &str, content: impl FnOnce(&mut Ui) -> R) -> R {
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_width(96.0);
-                ui.add(
-                    egui::Label::new(egui::RichText::new(tr(key)).size(12.0).color(p.text_dim))
-                        .truncate(),
-                );
+                widgets::label(ui, tr(key), 12.0, p.text_dim);
             },
         );
         content(ui)

@@ -47,9 +47,11 @@ pub fn resolution_name(downsample: u32) -> String {
 /// A list to choose from beside its caption, or under it in a narrow panel.
 fn list(ui: &mut Ui, key: &str, now: &str, choices: impl FnOnce(&mut Ui)) -> Response {
     let combo = |ui: &mut Ui| {
+        let width = ui.available_width().min(170.0);
+        let now = widgets::chosen(ui, now, width);
         let r = egui::ComboBox::from_id_salt(key)
             .selected_text(now)
-            .width(ui.available_width().min(170.0))
+            .width(width)
             .truncate()
             .show_ui(ui, choices)
             .response;
@@ -59,9 +61,8 @@ fn list(ui: &mut Ui, key: &str, now: &str, choices: impl FnOnce(&mut Ui)) -> Res
     if ui.available_width() >= 220.0 {
         return row(ui, key, combo);
     }
-    let caption = egui::RichText::new(tr(key)).size(12.0);
     let dim = widgets::palette(ui).text_dim;
-    ui.add(egui::Label::new(caption.color(dim)).truncate());
+    widgets::label(ui, tr(key), 12.0, dim);
     combo(ui)
 }
 

@@ -115,8 +115,7 @@ pub fn show(ui: &mut Ui, st: &mut State, ready: bool, out: &mut Vec<Request>) {
         let mut below =
             ui.new_child(egui::UiBuilder::new().max_rect(line.shrink2([8.0, 0.0].into())));
         below.centered_and_justified(|ui| {
-            let text = egui::RichText::new(text).size(11.0).color(color);
-            ui.add(egui::Label::new(text).truncate());
+            widgets::label(ui, &text, 11.0, color);
         });
     }
 }
@@ -130,9 +129,11 @@ fn search(ui: &mut Ui, st: &mut State, ready: bool, out: &mut Vec<Request>) {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
             icons::paint(ui, Icon::Search, r.shrink(1.0), p.text_dim);
             let hint = tr("effects-search");
+            let width = (ui.available_width() - 28.0).max(40.0);
+            let shown = widgets::hint(ui, hint, width);
             let field = egui::TextEdit::singleline(&mut st.search)
-                .hint_text(hint)
-                .desired_width((ui.available_width() - 28.0).max(40.0));
+                .hint_text(shown)
+                .desired_width(width);
             let r = ui.add(field);
             crate::focus::name(&r, hint);
             if std::mem::take(&mut st.find) {

@@ -22,10 +22,9 @@ const COPYING: f32 = 220.0;
 /// is too long ends with "…", and the pointer over it shows it whole.
 fn text(ui: &mut Ui, text: &str, color: Color32, later: f32) -> Response {
     let room = (ui.available_width() - later).max(0.0);
-    let text = egui::RichText::new(text).size(11.0).color(color);
     ui.scope(|ui| {
         ui.set_max_width(room);
-        ui.add(egui::Label::new(text).truncate())
+        crate::widgets::label(ui, text, 11.0, color)
     })
     .inner
 }

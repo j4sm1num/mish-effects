@@ -298,14 +298,13 @@ pub(super) fn item_ui(
         pos2(left, row.r.top()),
         pos2((end - 4.0).max(left + 20.0), row.r.bottom()),
     );
-    ui.painter().with_clip_rect(area).text(
-        pos2(left + 20.0, cy),
-        Align2::LEFT_CENTER,
-        name,
-        FontId::proportional(12.0),
-        if shown { p.text } else { p.text_faint },
-    );
-    name_ui(ui, st, cx, row, item, name, area);
+    let color = if shown { p.text } else { p.text_faint };
+    let room = area.with_min_x(left + 20.0);
+    let cut = widgets::text_in(ui, room, name, FontId::proportional(12.0), color);
+    let resp = name_ui(ui, st, cx, row, item, name, area);
+    if cut {
+        resp.on_hover_text(name);
+    }
 }
 
 /// The name of a mask or a shape: selecting, dragging, renaming it, and its menu.
@@ -317,7 +316,7 @@ fn name_ui(
     item: Item,
     name: &str,
     area: Rect,
-) {
+) -> egui::Response {
     let (id, l) = (row.layer, row.l);
     let free = !l.switches.lock && drawing::is_free(l, item);
     let selected = st.items.contains(&(id, item));
@@ -346,6 +345,7 @@ fn name_ui(
     resp.context_menu(|ui| menu(ui, st, cx, id, l, item));
     let field = area.with_min_x(area.left() + 16.0);
     arrange::name_field(ui, st, cx, (id, l, Some(item)), name, field, &resp);
+    resp
 }
 
 /// A button that shows what is chosen and opens a list.
@@ -368,22 +368,17 @@ fn choice_button(
     let bg = if hot { p.hover } else { p.raised };
     ui.painter().rect_filled(r, CornerRadius::same(3), bg);
     let color = if enabled { p.text } else { p.text_faint };
-    ui.painter()
-        .with_clip_rect(r.with_max_x(r.right() - 14.0))
-        .text(
-            pos2(r.left() + 6.0, r.center().y),
-            Align2::LEFT_CENTER,
-            c.text(),
-            FontId::proportional(11.0),
-            color,
-        );
+    let room = Rect::from_x_y_ranges(r.left() + 6.0..=r.right() - 14.0, r.y_range());
+    let text = c.text();
+    let cut = widgets::text_in(ui, room, text, FontId::proportional(11.0), color);
     let at = pos2(r.right() - 9.0, r.center().y);
     let at = Rect::from_center_size(at, Vec2::splat(9.0));
     icons::paint(ui, Icon::ChevronDown, at, p.text_dim);
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, named(tr(c.name), name))
     });
-    resp.on_hover_text(tr(c.name))
+    let resp = resp.on_hover_text(tr(c.name));
+    if cut { resp.on_hover_text(text) } else { resp }
 }
 
 /// The options of a choice, the present one marked.
