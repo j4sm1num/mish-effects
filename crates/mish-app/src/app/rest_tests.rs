@@ -16,8 +16,10 @@ type Window = Harness<'static, MishApp>;
 fn opened(file: Option<&str>, draw: bool) -> Window {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
     let session = file.map(|f| {
-        let file = format!("{dir}{f}.mish");
-        Session::open_saved(file.as_ref(), &Default::default()).expect("the example")
+        // A copy: what a test changes would go into a journal next to the example.
+        let name = format!("{f}.mish");
+        let path = std::path::PathBuf::from(format!("{dir}{name}"));
+        Session::copy(&path, &path, name, None).expect("the example")
     });
     let b = Harness::builder()
         .with_size(vec2(1440.0, 900.0))
