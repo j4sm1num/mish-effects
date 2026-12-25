@@ -86,7 +86,9 @@ fn faults_of(h: &Window) -> Vec<String> {
 
 fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -> Window {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
-    let session = Session::open_saved(format!("{dir}{file}.mish").as_ref(), &Default::default());
+    // A copy: what a test changes would go into a journal next to the example.
+    let path = std::path::PathBuf::from(format!("{dir}{file}.mish"));
+    let session = Session::copy(&path, &path, file.to_owned(), None);
     let session = session.expect("the example");
     let layer = match file {
         "effects" => "Two colours",
