@@ -69,6 +69,7 @@ project-open-comp = Open
 project-add-to-comp = Add to Composition
 project-comp-from-footage = New Composition from Footage
 project-rename = Rename
+project-add = Add to Project
 project-search = Search
 project-search-clear = Clear the search
 project-nothing-found = Nothing found

@@ -86,7 +86,9 @@ fn faults_of(h: &Window) -> Vec<String> {
 
 fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -> Window {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
-    let session = Session::open_saved(format!("{dir}{file}.mish").as_ref(), &Default::default());
+    // A copy: what a test changes would go into a journal next to the example.
+    let path = std::path::PathBuf::from(format!("{dir}{file}.mish"));
+    let session = Session::copy(&path, &path, file.to_owned(), None);
     let session = session.expect("the example");
     let layer = match file {
         "effects" => "Two colours",
@@ -453,6 +455,213 @@ fn dialogs_show_that_there_is_more_below() {
     }
 }
 
+/// How far the middle of `r` is from the middle of the row that `of` is in.
+fn off(r: Rect, of: Rect) -> f32 {
+    (r.center().y - of.center().y).abs()
+}
+
+/// Whatever a value is changed with: numbers, colours, lists, check marks, curves and files.
+#[test]
+fn values_are_level_with_the_names_of_their_properties() {
+    use mish_core::{Id, LayerRef, Time};
+    let (comp, layer) = (Id(1), Id(2));
+    let fields = [
+        Role::Slider,
+        Role::ColorWell,
+        Role::ComboBox,
+        Role::CheckBox,
+        Role::Button,
+    ];
+    let mut kinds = std::collections::HashSet::new();
+    for effect in crate::effects::ALL.iter() {
+        let own = effect.of.props([100.0, 100.0]);
+        let high = 40.0 * effect.params.len() as f32 + 40.0;
+        let mut h = Harness::builder()
+            .with_size(vec2(400.0, high))
+            .build_ui(move |ui| {
+                // As the theme has it.
+                let space = ui.spacing_mut();
+                space.interact_size.y = crate::widgets::ROW;
+                space.button_padding = vec2(8.0, 4.0);
+                for p in &effect.params {
+                    let path = [p.param.id.to_owned()];
+                    let prop = own.get(&path).expect("the parameter");
+                    let (owner, at) = (("test", comp, layer), LayerRef { comp, layer });
+                    crate::properties::property_row(
+                        ui,
+                        owner,
+                        at,
+                        p.key,
+                        &path,
+                        prop,
+                        true,
+                        Time::ZERO,
+                    );
+                }
+            });
+        h.run_steps(2);
+        for p in &effect.params {
+            let name = [("name", crate::i18n::tr(p.key).into())];
+            let name = crate::i18n::trf("a11y-stopwatch", &name);
+            // It is in the middle of the row, as the name is.
+            let watch = h.get_by_role_and_label(Role::CheckBox, &name).rect();
+            let mut found = 0;
+            for role in fields {
+                let there = h.query_all_by_role(role).map(|n| n.rect());
+                for r in there.filter(|r| r.left() > watch.right() && off(*r, watch) < 12.0) {
+                    let what = format!("{} {role:?} {r} at {watch}", p.key);
+                    assert!(off(r, watch) < 0.1, "not level: {what}");
+                    assert!(r.height() <= crate::fields::HEIGHT, "too high: {what}");
+                    kinds.insert(format!("{role:?}"));
+                    found += 1;
+                }
+            }
+            assert!(found > 0, "{} has nothing to change it with", p.key);
+        }
+    }
+    assert_eq!(kinds.len(), fields.len(), "{kinds:?}");
+}
+
+/// Show the properties of the selected layer in the timeline.
+fn expand(h: &mut Window) {
+    let comp = h.state().active_comp.expect("a composition");
+    let st = h.state_mut().timelines.entry(comp).or_default();
+    st.expanded.extend(st.selected.clone());
+    h.run_steps(4);
+}
+
+#[test]
+fn numbers_in_the_timeline_are_level_with_their_names() {
+    // Only the rows that can be seen are there.
+    let mut h = window(vec2(1440.0, 1600.0), Lang::En, "effects", None, "");
+    expand(&mut h);
+    let watches = h.query_all_by_role(Role::CheckBox);
+    let watches: Vec<Rect> = watches.map(|w| w.rect()).collect();
+    let mut found = 0;
+    for field in h.query_all_by_role(Role::Slider) {
+        let r = field.rect();
+        // Only the timeline has the stopwatch behind the numbers.
+        let behind =
+            |w: &&Rect| (0.0..20.0).contains(&(w.left() - r.right())) && off(r, **w) < 12.0;
+        if let Some(w) = watches.iter().find(behind) {
+            assert!(off(r, *w) < 0.1, "{r} at {w}");
+            found += 1;
+        }
+    }
+    assert!(found >= 4, "{found} numbers");
+}
+
+/// The search of the Project panel, which is narrow in a small window.
+fn search(h: &Window, lang: Lang) -> egui_kittest::Node<'_> {
+    let name = crate::i18n::tr_in(lang, "project-search");
+    h.get_by_role_and_label(Role::TextInput, name)
+}
+
+fn button<'a>(h: &'a Window, lang: Lang, key: &str) -> Option<egui_kittest::Node<'a>> {
+    h.query_by_role_and_label(Role::Button, crate::i18n::tr_in(lang, key))
+}
+
+#[test]
+fn the_search_of_a_narrow_project_panel_has_room() {
+    let apart = ["action-new-folder", "action-import"];
+    for lang in LANGS {
+        for (size, narrow) in [(SMALL, true), (LARGE, false)] {
+            let mut h = window(size, lang, "effects", None, "");
+            let name = format!("{lang:?} {size}");
+            let hint = crate::i18n::tr_in(lang, "project-search");
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let hint = all.iter().find(|(_, t)| t.galley.text() == hint);
+            assert!(!hint.expect("the hint").1.galley.elided, "{name}");
+            let field = search(&h, lang).rect();
+            assert!(field.width() > 60.0, "{name}: {field}");
+
+            // The panel ends where the viewer begins.
+            let viewer = crate::i18n::tr_in(lang, "panel-composition");
+            let edge = h.get_by_role_and_label(Role::Tab, viewer).rect().left();
+            let fits = |r: Rect| r.left() >= field.right() && r.right() <= edge;
+            let add = button(&h, lang, "project-add").map(|b| b.rect());
+            assert_eq!(add.is_some(), narrow, "{name}");
+            for key in apart {
+                let r = button(&h, lang, key).map(|b| b.rect());
+                assert_eq!(r.is_some(), !narrow, "{name} {key}");
+                assert!(r.or(add).is_some_and(fits), "{name} {key}: {r:?} {edge}");
+            }
+
+            // While something is looked for, the cross is there, and the field stays as it is.
+            h.state_mut().project.search = "a".into();
+            h.run_steps(3);
+            assert_eq!(search(&h, lang).rect(), field, "{name}");
+            let cross = button(&h, lang, "project-search-clear").expect("the cross");
+            assert!(fits(cross.rect()), "{name}: {} {edge}", cross.rect());
+            assert!(button(&h, lang, "project-add").is_none(), "{name}");
+            if narrow {
+                assert_eq!(Some(cross.rect()), add, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_narrow_project_panel_is_used_from_the_keyboard() {
+    use egui::{Event, Key};
+    let (lang, clear) = (Lang::En, "project-search-clear");
+    let mut h = window(SMALL, lang, "effects", None, "");
+    let press = |h: &mut Window, key: Key| {
+        h.key_press(key);
+        h.run_steps(3);
+    };
+    let write = |h: &mut Window, text: &str| {
+        h.event(Event::Text(text.into()));
+        h.run_steps(3);
+    };
+    search(&h, lang).click();
+    h.run_steps(3);
+    write(&mut h, "zzz");
+    press(&mut h, Key::Tab);
+    assert!(button(&h, lang, clear).expect("the cross").is_focused());
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().project.search, "");
+    // What is written next goes into the search again. With the mouse it is the same.
+    write(&mut h, "yy");
+    assert_eq!(h.state().project.search, "yy");
+    button(&h, lang, clear).expect("the cross").click();
+    h.run_steps(3);
+    assert!(search(&h, lang).is_focused());
+    assert_eq!(h.state().project.search, "");
+
+    press(&mut h, Key::Tab);
+    assert!(button(&h, lang, "project-add").expect("+").is_focused());
+    let entries = |h: &Window| {
+        let named = |n: &&str| h.query_by_role_and_label(Role::MenuItem, n).is_some();
+        ["New Folder", "Import…", "Import Folder…"]
+            .iter()
+            .filter(|n| named(n))
+            .count()
+    };
+    assert_eq!(entries(&h), 0);
+    press(&mut h, Key::Enter);
+    assert_eq!(entries(&h), 3);
+    press(&mut h, Key::Escape);
+    assert_eq!(entries(&h), 0, "Escape closes it");
+
+    h.state_mut().project.selected.clear();
+    let items = |h: &Window| {
+        let s = h.state().session.as_ref().expect("open");
+        s.doc.project().items.len()
+    };
+    let before = items(&h);
+    button(&h, lang, "project-add").expect("+").focus();
+    h.run_steps(3);
+    press(&mut h, Key::Enter);
+    press(&mut h, Key::ArrowDown);
+    press(&mut h, Key::Enter);
+    assert_eq!(items(&h), before + 1, "the first entry makes a folder");
+    assert_eq!(entries(&h), 0);
+}
+
 #[test]
 fn the_dividers_between_panels_have_a_name() {
     for lang in LANGS {
@@ -488,6 +697,19 @@ fn pictures_of_windows_and_dialogs() {
             for file in ["effects", "text", "shapes"] {
                 let mut h = window(size, lang, file, theme, "");
                 save(&mut h, &format!("{room}-{shade}-{file}"));
+            }
+            // Whatever values are changed with, also in the timeline, in a higher window.
+            let tall = size + vec2(0.0, 400.0);
+            for show in ["", "effect-controls"] {
+                let mut h = window(tall, lang, "effects", theme, show);
+                // In the first one there is room for the transform in the timeline.
+                let kinds = ["gaussian_blur", "levels", "curves", "lut"];
+                for kind in kinds.into_iter().filter(|_| !show.is_empty()) {
+                    let what = crate::effects::What::Effect(kind);
+                    h.state_mut().apply_effect(what, None);
+                }
+                expand(&mut h);
+                save(&mut h, &format!("{room}-{shade}-values-{show}"));
             }
         }
         for show in super::SHOWABLE {

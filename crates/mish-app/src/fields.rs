@@ -162,6 +162,9 @@ impl Parser<'_> {
     }
 }
 
+/// Height of a field: what stands next to one is as high.
+pub const HEIGHT: f32 = 20.0;
+
 /// How a field shows its number.
 #[derive(Clone, Copy, Debug)]
 pub struct Format {
@@ -240,7 +243,8 @@ pub fn number(
     let p = widgets::palette(ui);
     let key = id.with("number-field");
     let mut st: State = ui.data(|d| d.get_temp(key)).unwrap_or_default();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click_and_drag());
+    let size = Vec2::new(width, HEIGHT);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::slider(true, value, label));
     let mut out = None;
 

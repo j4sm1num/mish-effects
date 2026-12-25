@@ -193,6 +193,28 @@ pub fn value_editor(
     width: f32,
     encoded: bool,
 ) -> Option<(Value, Option<Gesture>)> {
+    let size = Vec2::new(width, fields::HEIGHT);
+    let row = egui::Layout::left_to_right(egui::Align::Center);
+    let shown = ui.allocate_ui_with_layout(size, row, |ui| {
+        // Rows and lists of the theme are higher than a field. What is higher than its row
+        // is not in the middle of it but hangs out below.
+        let space = ui.spacing_mut();
+        space.interact_size.y = fields::HEIGHT;
+        space.button_padding.y = 0.0;
+        editor(ui, id, key, value, animated, width, encoded)
+    });
+    shown.inner
+}
+
+fn editor(
+    ui: &mut Ui,
+    id: egui::Id,
+    key: &str,
+    value: &Value,
+    animated: bool,
+    width: f32,
+    encoded: bool,
+) -> Option<(Value, Option<Gesture>)> {
     if let Value::Path(_) | Value::Text(_) = value
         && let Some(p) = crate::effects::param(key)
     {
@@ -210,7 +232,8 @@ pub fn value_editor(
         Value::Path(p) => {
             let n = p.vertices.len() as i64;
             let text = crate::i18n::trf("prop-path-vertices", &[("n", n.into())]);
-            let (r, resp) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
+            let size = Vec2::new(width, fields::HEIGHT);
+            let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
             ui.painter().text(
                 r.left_center() + Vec2::new(4.0, 0.0),
                 Align2::LEFT_CENTER,
