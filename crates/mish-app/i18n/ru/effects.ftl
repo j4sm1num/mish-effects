@@ -207,3 +207,31 @@ effect-glow-mode = Наложение
 effect-glow-mode-add = Сложение
 effect-glow-mode-screen = Экран
 effect-glow-only = Только свечение
+
+effect-mirror = Зеркало
+effect-mirror-center = Центр
+effect-mirror-angle = Угол
+
+effect-offset = Смещение
+effect-offset-center = Сдвинуть центр в
+effect-offset-original = Смешать с исходным
+
+effect-gradient_wipe = Градиентная шторка
+effect-gradient_wipe-completion = Завершение
+effect-gradient_wipe-softness = Мягкость
+effect-gradient_wipe-invert = Сначала светлое
+
+effect-linear_wipe = Линейная шторка
+effect-linear_wipe-completion = Завершение
+effect-linear_wipe-angle = Направление
+effect-linear_wipe-feather = Растушёвка
+
+effect-radial_wipe = Радиальная шторка
+effect-radial_wipe-completion = Завершение
+effect-radial_wipe-start = Начальный угол
+effect-radial_wipe-center = Центр
+effect-radial_wipe-way = Ход
+effect-radial_wipe-way-clockwise = По часовой стрелке
+effect-radial_wipe-way-counterclockwise = Против часовой стрелки
+effect-radial_wipe-way-both = В обе стороны
+effect-radial_wipe-feather = Растушёвка

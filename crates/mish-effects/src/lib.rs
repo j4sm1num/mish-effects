@@ -16,11 +16,13 @@ mod curve;
 mod generate;
 mod light;
 mod live;
+mod motion;
 #[cfg(any(test, feature = "probe"))]
 mod probe;
 mod shader;
 mod tint;
 mod values;
+mod wipes;
 
 pub use curve::POINTS;
 pub use live::{replace_shader, shader_text, shader_version};
@@ -49,11 +51,16 @@ pub static ALL: &[&Description] = &[
     &color::PHOTO_FILTER,
     &tint::TINT,
     &color::TRITONE,
+    &motion::MIRROR,
+    &motion::OFFSET,
     &generate::FILL,
     &generate::FOUR_COLORS,
     &generate::GRADIENT,
     &light::DROP_SHADOW,
     &light::GLOW,
+    &wipes::GRADIENT,
+    &wipes::LINEAR,
+    &wipes::RADIAL,
 ];
 
 /// The description of the effect that a project calls `kind`.

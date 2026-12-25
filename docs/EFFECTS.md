@@ -177,6 +177,26 @@ In projects: `tritone`.
 | Highlights | `highlights` | a colour | 1, 1, 1, alpha 1 |
 | Amount | `amount` | 0 to 100 % | 100 % |
 
+## Distort
+
+### Mirror (Зеркало)
+
+In projects: `mirror`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Angle | `angle` | any angle | 0° |
+
+### Offset (Смещение)
+
+In projects: `offset`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Move the Centre to | `center` | a point | 50 %, 50 % of the layer |
+| Blend with the Original | `original` | 0 to 100 % | 0 % |
+
 ## Generate
 
 ### Fill (Заливка)
@@ -248,5 +268,39 @@ In projects: `glow`.
 | Colour | `color` | a colour | 1, 0.72, 0.3, alpha 1 |
 | Mode | `mode` | Add, Screen | Add |
 | Glow Only | `only` | on, off | off |
+
+## Transitions
+
+### Gradient Wipe (Градиентная шторка)
+
+In projects: `gradient_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Softness | `softness` | 0 to 100 % | 0 % |
+| Bright Parts First | `invert` | on, off | off |
+
+### Linear Wipe (Линейная шторка)
+
+In projects: `linear_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Direction | `angle` | any angle | 90° |
+| Feather | `feather` | 0 to 10000 px | 0 px |
+
+### Radial Wipe (Радиальная шторка)
+
+In projects: `radial_wipe`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Completion | `completion` | 0 to 100 % | 0 % |
+| Start Angle | `start` | any angle | 0° |
+| Centre | `center` | a point | 50 %, 50 % of the layer |
+| Way | `way` | Clockwise, Counterclockwise, Both Ways | Clockwise |
+| Feather | `feather` | 0 to 10000 px | 0 px |
 
 <!-- effects:end -->

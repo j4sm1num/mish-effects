@@ -206,3 +206,31 @@ effect-glow-mode = Mode
 effect-glow-mode-add = Add
 effect-glow-mode-screen = Screen
 effect-glow-only = Glow Only
+
+effect-mirror = Mirror
+effect-mirror-center = Centre
+effect-mirror-angle = Angle
+
+effect-offset = Offset
+effect-offset-center = Move the Centre to
+effect-offset-original = Blend with the Original
+
+effect-gradient_wipe = Gradient Wipe
+effect-gradient_wipe-completion = Completion
+effect-gradient_wipe-softness = Softness
+effect-gradient_wipe-invert = Bright Parts First
+
+effect-linear_wipe = Linear Wipe
+effect-linear_wipe-completion = Completion
+effect-linear_wipe-angle = Direction
+effect-linear_wipe-feather = Feather
+
+effect-radial_wipe = Radial Wipe
+effect-radial_wipe-completion = Completion
+effect-radial_wipe-start = Start Angle
+effect-radial_wipe-center = Centre
+effect-radial_wipe-way = Way
+effect-radial_wipe-way-clockwise = Clockwise
+effect-radial_wipe-way-counterclockwise = Counterclockwise
+effect-radial_wipe-way-both = Both Ways
+effect-radial_wipe-feather = Feather
