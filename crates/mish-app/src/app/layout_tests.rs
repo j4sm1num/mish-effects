@@ -662,6 +662,51 @@ fn a_narrow_project_panel_is_used_from_the_keyboard() {
     assert_eq!(entries(&h), 0);
 }
 
+/// The most the status bar can have to say at once, in the smallest window.
+#[test]
+fn texts_in_the_status_bar_keep_apart() {
+    use crate::updates::State;
+    let new = r#"[{"tag_name":"v70.10.0","body":"New."}]"#;
+    for lang in LANGS {
+        let why = "/films/a folder with a long name/effects.mish.journal";
+        let said = [("why", why.into())];
+        let said = crate::i18n::trf_in(lang, "status-journal-failed", &said);
+        for card in [
+            "Apple M5 · Metal · IntegratedGpu",
+            "!llvmpipe (LLVM 19.1) · Vulkan · Cpu",
+        ] {
+            for update in [false, true] {
+                let mut h = window(SMALL, lang, "effects", None, "");
+                let a = h.state_mut();
+                a.adapter = card.into();
+                a.media_problem = Some("it is not there".into());
+                a.notice = Some(said.clone());
+                if update {
+                    let url = crate::updates::tests::server("200 OK", new);
+                    a.updates.use_server(url);
+                    a.updates.check();
+                    let begun = std::time::Instant::now();
+                    while *h.state().updates.state() == State::Checking {
+                        assert!(begun.elapsed().as_secs() < 20, "no answer");
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        h.step();
+                    }
+                    assert!(h.state().updates.newer().is_some());
+                }
+                h.run_steps(3);
+                let name = format!("{lang:?} {card} {update}");
+                assert_eq!(faults_of(&h), [""; 0], "{name}");
+                // Each has room to say what it is about, and is whole for screen readers.
+                let media = crate::i18n::tr_in(lang, "status-no-media");
+                for text in [media, &said] {
+                    let r = h.get_by_role_and_label(Role::Label, text).rect();
+                    assert!(r.width() > 80.0, "{name}: {text} at {r}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn the_dividers_between_panels_have_a_name() {
     for lang in LANGS {
