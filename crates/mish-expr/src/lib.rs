@@ -7,10 +7,13 @@
 #![forbid(unsafe_code)]
 
 mod bake;
+pub mod complete;
 pub mod engine;
 mod fast;
 pub mod motion;
+pub mod refer;
 pub mod rewrite;
+pub mod words;
 
 pub use bake::{bake, with_expressions};
 pub use engine::{Evaluator, Host, Problem};

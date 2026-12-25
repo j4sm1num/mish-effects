@@ -595,6 +595,10 @@ pub fn host() -> mish_expr::Host {
             let all = mish_effects::find(kind).map_or(&[][..], |d| d.params);
             all.iter().map(|p| p.id).collect()
         }),
+        switch: Some(|kind, param| {
+            let of = mish_effects::find(kind).and_then(|d| d.param(param));
+            of.is_some_and(|p| matches!(p.kind, mish_effects::ParamKind::Switch { .. }))
+        }),
         rect: Some(|project, layer, tau| {
             // NOTE: letters and shapes are as large as their keyframes make them: a size that
             // asks for the expressions of the same layer could go round in circles.
@@ -617,7 +621,6 @@ pub fn host() -> mish_expr::Host {
 
 /// What is wrong with the expressions of the frames that this thread has planned, a line for
 /// each. It is empty when all is well.
-// TODO(TopNots): the window shows them on their layers when it has the editor.
 #[must_use]
 pub fn expression_problems(project: &Project) -> Vec<String> {
     mish_expr::problems(project, host())

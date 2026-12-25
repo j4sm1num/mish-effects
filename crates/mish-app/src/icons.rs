@@ -43,6 +43,7 @@ icons! {
     Effect => "effect",
     Ellipse => "ellipse",
     Exposure => "exposure",
+    Expression => "expression",
     Eye => "eye",
     EyeOff => "eye-off",
     Fill => "fill",

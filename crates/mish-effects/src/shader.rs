@@ -183,9 +183,11 @@ pub fn wgsl_with(d: &Description, text: &str) -> String {
             }
             | ParamKind::Point { .. } => "vec2<f32>",
             ParamKind::Number { .. } | ParamKind::Angle { .. } => "f32",
-            ParamKind::Curve | ParamKind::File => "f32",
+            ParamKind::Curve | ParamKind::File | ParamKind::Names { .. } | ParamKind::Layer => {
+                "f32"
+            }
             ParamKind::Color { .. } => "vec4<f32>",
-            ParamKind::Switch { .. } | ParamKind::Menu { .. } => "u32",
+            ParamKind::Switch { .. } | ParamKind::Menu { .. } | ParamKind::Choice { .. } => "u32",
         };
         let _ = writeln!(out, "    @size(16) {}: {kind},", p.id);
     }
@@ -209,7 +211,10 @@ pub fn wgsl_with(d: &Description, text: &str) -> String {
 pub fn param_block(v: &Values) -> Vec<u8> {
     let mut out = Vec::new();
     for (p, own) in v.by_param() {
-        let whole = matches!(p.kind, ParamKind::Switch { .. } | ParamKind::Menu { .. });
+        let whole = matches!(
+            p.kind,
+            ParamKind::Switch { .. } | ParamKind::Menu { .. } | ParamKind::Choice { .. }
+        );
         for n in own.iter().flatten() {
             let four = if whole {
                 (*n as u32).to_le_bytes()
@@ -226,7 +231,7 @@ pub fn param_block(v: &Values) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ALL, Input, PROBE, Picture};
+    use crate::{ALL, Category, Input, PROBE, Picture};
     use mish_core::value::{BezierPath, Value};
     use wgpu::naga;
 
@@ -275,6 +280,10 @@ mod tests {
                 scale: [1.0; 2],
             };
             let passes = (d.passes)(&v, &picture);
+            if d.category == Category::Control {
+                assert!(passes.is_empty(), "{} is only a value", d.id);
+                continue;
+            }
             assert!(!passes.is_empty(), "{}: {v:?}", d.id);
             for (i, p) in passes.iter().enumerate() {
                 assert!(

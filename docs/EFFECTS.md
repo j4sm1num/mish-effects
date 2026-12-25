@@ -115,6 +115,65 @@ In projects: `tritone`.
 | Highlights | `highlights` | a colour | 1, 1, 1, alpha 1 |
 | Amount | `amount` | 0 to 100 % | 100 % |
 
+## Expression Controls
+
+### Angle Control (Управление: угол)
+
+In projects: `angle_control`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Angle | `angle` | any angle | 0° |
+
+### Checkbox Control (Управление: флажок)
+
+In projects: `checkbox_control`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Checkbox | `checkbox` | on, off | off |
+
+### Colour Control (Управление: цвет)
+
+In projects: `color_control`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Colour | `color` | a colour | 1, 0, 0, alpha 1 |
+
+### Menu Control (Управление: меню)
+
+In projects: `dropdown_menu_control`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Menu | `menu` | one of the names, from 1 | 1 |
+| Items | `items` | names, one in a line | 1, 2, 3 |
+
+### Layer Control (Управление: слой)
+
+In projects: `layer_control`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Layer | `layer` | a layer of the composition | none |
+
+### Point Control (Управление: точка)
+
+In projects: `point_control`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Point | `point` | a point | 50 %, 50 % of the layer |
+
+### Slider Control (Управление: ползунок)
+
+In projects: `slider_control`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Slider | `slider` | -1000000 to 1000000 | 0 |
+
 ## Generate
 
 ### Fill (Заливка)

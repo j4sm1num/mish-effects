@@ -6,7 +6,6 @@ use crate::dialogs::{Dialog, PresetForm};
 use crate::effects::{self, Target, What};
 use crate::i18n::{tr, trf};
 use crate::panels::Panel;
-use crate::timeline;
 use mish_anim::drawing::{self, DrawClip, Item};
 use mish_anim::layer_time;
 use mish_core::{Command, Id, LayerRef};
@@ -19,7 +18,7 @@ impl MishApp {
         let p = self.session.as_ref()?.doc.project();
         let (c, st) = (p.comp(comp)?, self.timelines.get(&comp)?);
         let fits = c.layers_in_order().filter(|(id, l)| {
-            st.selected.contains(id) && !l.switches.lock && timeline::has_picture(p, l)
+            st.selected.contains(id) && !l.switches.lock && effects::fits(p, l, None)
         });
         let all: Vec<Id> = fits.map(|(id, _)| id).collect();
         (!all.is_empty()).then_some((comp, all))
@@ -49,7 +48,7 @@ impl MishApp {
             let Some(l) = c.layers.get(&layer) else {
                 continue;
             };
-            if l.switches.lock || !timeline::has_picture(&p, l) {
+            if l.switches.lock || !effects::fits(&p, l, Some(what)) {
                 continue;
             }
             let tau = layer_time(l, c.settings.frame_rate.frame_to_time(frame));
@@ -94,7 +93,11 @@ impl MishApp {
             What::Preset(_) => "cmd-apply-preset",
         };
         let label = label.into();
-        if commands.is_empty() || !s.apply_in(Command::Batch { label, commands }, None) {
+        if commands.is_empty() {
+            self.notice = Some(tr("effects-pick-layer").to_owned());
+            return;
+        }
+        if !s.apply_in(Command::Batch { label, commands }, None) {
             return;
         }
         self.notice = None;
@@ -150,7 +153,9 @@ impl MishApp {
             return;
         };
         let name = form.name.trim();
-        match folder.save(&Preset::new(name, form.clip.effects().to_vec())) {
+        // A layer of this project is none of another.
+        let clip = form.clip.clone().naming(|_| false);
+        match folder.save(&Preset::new(name, clip.effects().to_vec())) {
             Ok(()) => {
                 self.notice = Some(trf("effects-preset-saved", &[("name", name.into())]));
             }

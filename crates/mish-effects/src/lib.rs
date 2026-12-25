@@ -11,6 +11,7 @@
 
 mod blur;
 mod color;
+mod control;
 mod curve;
 mod generate;
 mod light;
@@ -42,6 +43,13 @@ pub static ALL: &[&Description] = &[
     &color::PHOTO_FILTER,
     &tint::TINT,
     &color::TRITONE,
+    &control::ANGLE,
+    &control::CHECKBOX,
+    &control::COLOR,
+    &control::MENU,
+    &control::LAYER,
+    &control::POINT,
+    &control::SLIDER,
     &generate::FILL,
     &generate::FOUR_COLORS,
     &generate::GRADIENT,
@@ -66,6 +74,8 @@ pub enum Category {
     Blur,
     Channel,
     Color,
+    /// They only hold values for expressions, and may be on a layer without a picture.
+    Control,
     Distort,
     Generate,
     Noise,
@@ -80,6 +90,7 @@ impl Category {
             Category::Blur => "blur",
             Category::Channel => "channel",
             Category::Color => "color",
+            Category::Control => "control",
             Category::Distort => "distort",
             Category::Generate => "generate",
             Category::Noise => "noise",
@@ -137,6 +148,15 @@ pub enum ParamKind {
     /// The path of a colour table that [`Pass::table`] applies. An effect has one at most, and
     /// it is called [`FILE`](mish_core::effect::FILE). The shader does not see it.
     File,
+    /// The names of what a [`ParamKind::Choice`] has, one in a line. The shader does not see
+    /// them.
+    Names { default: &'static str },
+    /// One of several that the user has named in the parameter `names`, by its place there. A
+    /// `u32`.
+    Choice { default: u32, names: &'static str },
+    /// Another layer of the composition, or none. The shader does not see it.
+    // TODO: an effect cannot read the picture of that layer yet.
+    Layer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -202,9 +222,12 @@ impl Param {
             ParamKind::Number { .. } | ParamKind::Angle { .. } => ValueKind::Scalar,
             ParamKind::Point { .. } => ValueKind::Vec2,
             ParamKind::Color { .. } => ValueKind::Color,
-            ParamKind::Switch { .. } | ParamKind::Menu { .. } => ValueKind::Enum,
+            ParamKind::Switch { .. } | ParamKind::Menu { .. } | ParamKind::Choice { .. } => {
+                ValueKind::Enum
+            }
             ParamKind::Curve => ValueKind::Path,
-            ParamKind::File => ValueKind::Text,
+            ParamKind::File | ParamKind::Names { .. } => ValueKind::Text,
+            ParamKind::Layer => ValueKind::Layer,
         }
     }
 
@@ -219,7 +242,9 @@ impl Param {
             }
             ParamKind::Color { default } => Value::Color(default),
             ParamKind::Switch { default } => Value::Enum(default.into()),
-            ParamKind::Menu { default, .. } => Value::Enum(default),
+            ParamKind::Menu { default, .. } | ParamKind::Choice { default, .. } => {
+                Value::Enum(default)
+            }
             ParamKind::Curve => Value::Path(BezierPath {
                 vertices: vec![[0.0, 0.0], [1.0, 1.0]],
                 in_tangents: vec![[0.0; 2]; 2],
@@ -227,6 +252,8 @@ impl Param {
                 ..BezierPath::default()
             }),
             ParamKind::File => Value::Text(String::new()),
+            ParamKind::Names { default } => Value::Text(default.into()),
+            ParamKind::Layer => Value::Layer(None),
         }
     }
 }
@@ -373,6 +400,10 @@ mod tests {
                         assert!((default as usize) < items.len(), "{what}");
                         let all: BTreeSet<_> = items.iter().collect();
                         assert_eq!(all.len(), items.len(), "{what}");
+                    }
+                    ParamKind::Choice { names, .. } => {
+                        let names = d.param(names).map(|p| p.kind);
+                        assert!(matches!(names, Some(ParamKind::Names { .. })), "{what}");
                     }
                     _ => {}
                 }

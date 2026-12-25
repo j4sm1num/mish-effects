@@ -295,7 +295,9 @@ impl Workspace {
                 | Panel::Audio
                 | Panel::Preview
                 | Panel::Effects => row(0.22, new, old),
-                Panel::Properties | Panel::EffectControls => row(0.78, old, new),
+                Panel::Properties | Panel::EffectControls | Panel::Expression => {
+                    row(0.78, old, new)
+                }
                 Panel::Timeline | Panel::RenderQueue => column(0.6, old, new),
                 Panel::Composition => column(0.6, new, old),
             },
@@ -413,7 +415,7 @@ impl Preset {
                     row(
                         0.72,
                         tabs(&[Composition]),
-                        tabs(&[Properties, EffectControls]),
+                        tabs(&[Properties, EffectControls, Expression]),
                     ),
                     tabs(&[Timeline, RenderQueue]),
                 ),
@@ -426,7 +428,7 @@ impl Preset {
                     row(
                         0.74,
                         tabs(&[Composition]),
-                        tabs(&[Properties, EffectControls]),
+                        tabs(&[Properties, EffectControls, Expression]),
                     ),
                 ),
                 tabs(&[Timeline, RenderQueue]),

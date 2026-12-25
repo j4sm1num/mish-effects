@@ -1010,7 +1010,10 @@ impl<'p> Run<'_, 'p> {
             Value::Vec2(c) => list(c),
             Value::Vec3(c) => list(&c[..self.st.dims(h)?.clamp(2, 3)]),
             Value::Color(c) => list(c),
-            Value::Enum(v) => Some(V::Num(f64::from(*v) + 1.0)),
+            Value::Enum(v) => {
+                let from = if self.st.is_switch(h) { 0.0 } else { 1.0 };
+                Some(V::Num(f64::from(*v) + from))
+            }
             _ => None,
         }
     }

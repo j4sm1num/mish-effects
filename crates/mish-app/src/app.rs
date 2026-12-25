@@ -83,6 +83,7 @@ pub const SHOWABLE: &[&str] = &[
     "preview",
     "effects",
     "effect-controls",
+    "expression",
     "footage",
     "project_settings",
 ];
@@ -148,6 +149,7 @@ pub struct MishApp {
     browser: crate::effects::browser::State,
     /// Effects whose parameters are hidden in their panel.
     closed_effects: std::collections::HashSet<(Id, Id)>,
+    expressions: crate::expressions::Expressions,
     /// The unsaved changes are given up once the project is replaced or the window closes.
     abandon: bool,
     store: Option<Store>,
@@ -176,6 +178,9 @@ mod drawing_tests;
 #[cfg(test)]
 mod effect_tests;
 mod effects;
+#[cfg(test)]
+mod expression_tests;
+mod expressions;
 #[cfg(test)]
 mod film_tests;
 #[cfg(test)]
@@ -413,11 +418,15 @@ impl MishApp {
             abandon: false,
             browser: crate::effects::browser::State::new(launch.store.as_ref().map(Store::presets)),
             closed_effects: Default::default(),
+            expressions: crate::expressions::Expressions::new(cc.egui_ctx.clone()),
             store: launch.store,
             after_save: None,
             left_behind: Vec::new(),
             offer_left: false,
         };
+        if shown == Some(Panel::Expression) {
+            app.first_expression();
+        }
         app.apply_settings(&cc.egui_ctx);
         if let Some(store) = app.store.clone() {
             app.jobs.look_for_unsaved(store);
@@ -517,6 +526,7 @@ impl eframe::App for MishApp {
         let free = self.dialog.is_open() || egui::Popup::is_any_open(&ctx);
         crate::focus::begin(&ctx, !free);
         self.drawing.keys = !free;
+        self.expressions.editor.keys(&ctx);
         self.keyboard(&ctx);
         let p = self.theme().palette();
         let bar = |bottom: bool| {
@@ -552,6 +562,7 @@ impl eframe::App for MishApp {
                 .follow(&ctx, doc.project(), project, doc.revision());
         }
         let dock_style = theme::dock_style(&ctx, self.theme());
+        self.expressions_begin(&ctx);
         self.probe.wanted = std::mem::take(&mut self.probe.drawn);
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
         let peak = self.playback.as_ref().and_then(Playback::peak_db);
@@ -582,6 +593,7 @@ impl eframe::App for MishApp {
             tabs: &mut self.tabs,
             browser: &mut self.browser,
             closed_effects: &mut self.closed_effects,
+            expression: &mut self.expressions.editor,
         };
         DockArea::new(&mut self.dock)
             .style(dock_style)
@@ -605,6 +617,7 @@ impl eframe::App for MishApp {
         for r in requests {
             self.handle_request(r);
         }
+        self.expressions_end(&ctx);
         crate::effects::browser::drag_label(&ctx, &self.browser);
         // Files held over the window: say what dropping them does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {

@@ -289,6 +289,14 @@ const SHAPE = [
   'anchorPoint', 'position', 'scale', 'rotation', 'skew', 'skewAxis', 'opacity', 'size', 'roundness', 'points',
   'outerRadius', 'innerRadius', 'outerRoundness', 'innerRoundness', 'path', 'color', 'start', 'end',
   'strokeWidth', 'miterLimit', 'offset', 'copies', 'amount', 'radius', 'angle', 'dash', 'gap', 'dashOffset',
+  'gradient', 'taperStart', 'taperStartWidth', 'taperStartEase', 'taperEnd', 'taperEndWidth', 'taperEndEase',
+  'waveAmount', 'waveLength', 'wavePhase', 'trimStart', 'trimEnd', 'trimOffset', 'waveSize', 'ridges', 'pucker',
+  'center', 'detail', 'wigglesPerSecond', 'correlation', 'temporalPhase', 'spatialPhase', 'seed', 'copyOffset',
+  'startOpacity', 'endOpacity',
+];
+const TEXT = [
+  'fontSize', 'fillColor', 'tracking', 'leading', 'baselineShift', 'characterWidth', 'characterHeight',
+  'indentLeft', 'indentRight', 'indentFirst', 'spaceBefore', 'spaceAfter', 'boxSize', 'boxPosition',
 ];
 
 // An object whose members are properties, found when they are asked for.
@@ -394,12 +402,17 @@ class Layer {
   get audio() { return Object.freeze(group(['audioLevels'], () => this.#find('audio/audio_levels', 'sound'))); }
   get text() {
     const l = this;
-    return this.#keep('text', () => Object.freeze({
-      get sourceText() {
-        const t = host.layer(l.#l, 'text');
-        return t === null ? fail(`layer "${l.name}" is not a text`) : t;
-      },
-    }));
+    return this.#keep('text', () => {
+      const g = group(TEXT, (n) => l.#find('text/' + camel(n), n));
+      Object.defineProperty(g, 'sourceText', {
+        get: () => {
+          const t = host.layer(l.#l, 'text');
+          return t === null ? fail(`layer "${l.name}" is not a text`) : t;
+        },
+        enumerable: true,
+      });
+      return Object.freeze(g);
+    });
   }
   get marker() { return this.#keep('marker', () => markers(() => host.markers(this.#l, true))); }
   get mask() {
@@ -425,7 +438,9 @@ class Layer {
       const param = (p) => {
         p = plain(p);
         const h = host.param(this.#l, id, typeof p === 'number' ? p : String(p));
-        return h < 0 ? fail(`effect "${name}" has no "${p}"`) : propOf(h);
+        if (h < 0) fail(`effect "${name}" has no "${p}"`);
+        // The layer that is chosen there, not the property that says which.
+        return host.isLayer(h) ? valueOf(h, now()) : propOf(h);
       };
       Object.defineProperty(param, 'param', { value: param });
       return param;

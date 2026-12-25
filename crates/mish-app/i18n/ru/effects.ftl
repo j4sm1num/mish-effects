@@ -5,6 +5,7 @@
 effects-category-blur = Размытие и резкость
 effects-category-channel = Каналы
 effects-category-color = Цвет
+effects-category-control = Управление выражениями
 effects-category-distort = Искажение
 effects-category-generate = Генерация
 effects-category-noise = Шум и зерно
@@ -20,7 +21,7 @@ effects-reset = Сбросить
 effects-pick-layer = Выделите слой с изображением, чтобы наложить эффект
 effects-none = Эффектов нет
 effects-none-hint = Перетащите эффект сюда или добавьте кнопкой «плюс»
-effects-no-picture = У этого слоя нет изображения
+effects-no-picture = У этого слоя нет изображения, но можно добавить управление выражениями
 effects-locked = Слой заблокирован
 effects-unknown = В этой версии программы нет такого эффекта. В проекте он сохранится как есть
 effects-preset-title = Сохранить пресет
@@ -167,3 +168,30 @@ effect-glow-mode = Наложение
 effect-glow-mode-add = Сложение
 effect-glow-mode-screen = Осветление
 effect-glow-only = Только свечение
+
+effects-no-layer = Нет
+effects-is-on = Включено
+effects-off = Выключено
+effects-names-hint = По одному в строке
+
+effect-angle_control = Управление: угол
+effect-angle_control-angle = Угол
+
+effect-checkbox_control = Управление: флажок
+effect-checkbox_control-checkbox = Флажок
+
+effect-color_control = Управление: цвет
+effect-color_control-color = Цвет
+
+effect-dropdown_menu_control = Управление: меню
+effect-dropdown_menu_control-menu = Меню
+effect-dropdown_menu_control-items = Пункты
+
+effect-layer_control = Управление: слой
+effect-layer_control-layer = Слой
+
+effect-point_control = Управление: точка
+effect-point_control-point = Точка
+
+effect-slider_control = Управление: ползунок
+effect-slider_control-slider = Ползунок

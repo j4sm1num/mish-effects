@@ -86,7 +86,7 @@ pub fn format_of(key: &str) -> Format {
 }
 
 /// The components a 2D layer edits: x and y of vectors, the value of scalars.
-fn components(v: &Value) -> Vec<f64> {
+pub fn components(v: &Value) -> Vec<f64> {
     match v {
         Value::Scalar(a) => vec![*a],
         Value::Vec2(a) => a.to_vec(),
@@ -529,28 +529,33 @@ pub fn property_row(
     if resp.clicked() {
         out = Some((stopwatch(at, path, prop, tau, value.clone()), None));
     }
-    ui.painter().text(
+    let fields_w = (rect.width() * 0.55).min(180.0);
+    let row = crate::expressions::row::Row {
+        at,
+        path,
+        key,
+        prop,
+    };
+    let expression = pos2(rect.right() - fields_w - 14.0, cy);
+    let uid = egui::Id::unique(("props-expression", owner, path.join("/")));
+    row.button(ui, uid, expression);
+    let fr = egui::Rect::from_min_max(
+        pos2(rect.right() - fields_w, rect.top() + 2.0),
+        pos2(rect.right(), rect.bottom() - 2.0),
+    );
+    let name = egui::Rect::from_min_max(rect.min, pos2(expression.x - 12.0, rect.bottom()));
+    ui.painter().with_clip_rect(name).text(
         pos2(rect.left() + 26.0, cy),
         Align2::LEFT_CENTER,
         tr(key),
         FontId::proportional(12.0),
         p.text_dim,
     );
-    let fields_w = (rect.width() * 0.55).min(180.0);
-    let fr = egui::Rect::from_min_max(
-        pos2(rect.right() - fields_w, rect.top() + 2.0),
-        pos2(rect.right(), rect.bottom() - 2.0),
-    );
+    let fields = Some((fr, components(&value).len()));
+    crate::expressions::whip::target(ui, rect, at, Some(path), fields);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr));
-    if let Some((v, gesture)) = value_editor(
-        &mut child,
-        egui::Id::unique(("props-val", owner, path.join("/"))),
-        key,
-        &value,
-        prop.is_animated(),
-        fields_w,
-        encoded,
-    ) {
+    let uid = egui::Id::unique(("props-val", owner, path.join("/")));
+    if let Some((v, gesture)) = row.value(&mut child, uid, &value, fields_w, encoded) {
         out = Some((set_command(at, path, prop, tau, v), gesture));
     }
     out

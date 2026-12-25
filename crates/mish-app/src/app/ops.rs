@@ -536,6 +536,9 @@ impl MishApp {
 
     /// Closing the window with unsaved changes asks first, and waits for a save under way.
     pub(super) fn handle_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.put_expression();
+        }
         let saving = self.session.as_ref().is_some_and(Session::is_saving);
         if ctx.input(|i| i.viewport().close_requested())
             && !self.allow_close
