@@ -17,6 +17,7 @@ mod generate;
 mod light;
 mod live;
 mod motion;
+mod noise;
 #[cfg(any(test, feature = "probe"))]
 mod probe;
 mod shader;
@@ -52,10 +53,13 @@ pub static ALL: &[&Description] = &[
     &tint::TINT,
     &color::TRITONE,
     &motion::MIRROR,
+    &motion::MOTION_TILE,
     &motion::OFFSET,
+    &motion::TRANSFORM,
     &generate::FILL,
     &generate::FOUR_COLORS,
     &generate::GRADIENT,
+    &noise::FRACTAL_NOISE,
     &light::DROP_SHADOW,
     &light::GLOW,
     &wipes::GRADIENT,

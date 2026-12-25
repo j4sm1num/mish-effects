@@ -139,6 +139,12 @@ impl Values {
         self.scale
     }
 
+    /// How lengths of the layer turn into those of the picture: the rows of a 2×2 matrix.
+    pub fn turned(&self) -> [f64; 4] {
+        let [a, b, _, d, e, _] = self.map;
+        [a, b, d, e]
+    }
+
     /// The layer in the picture: its upper left corner, the way along its upper edge, and the
     /// way down its left one. A layer that has no edges of its own counts as a point.
     pub fn layer(&self) -> [[f64; 2]; 3] {
