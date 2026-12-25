@@ -72,6 +72,12 @@ mod imp {
     (sysctl-name "kern.hv_vmm_present"))
 (allow mach-lookup (global-name "com.apple.coremedia.videodecoder"))
 (allow iokit-open (iokit-user-client-class "IOSurfaceRootUserClient"))
+;; A virtual Mac hands the pictures to the graphics card of its host. No real one has these.
+(allow iokit-open
+    (iokit-registry-entry-class "AppleVideoToolboxParavirtualizationDriver")
+    (iokit-registry-entry-class "AppleM2ScalerParavirtDriver")
+    (iokit-user-client-class "AppleVideoToolboxParavirtualizationUserClient")
+    (iokit-user-client-class "IOSurfaceAcceleratorParavirtClient"))
 "#;
 
     // The only way in for a program outside the App Store. Apple calls it deprecated since 10.8

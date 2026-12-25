@@ -13,3 +13,10 @@ filter = '''
 | (package(mish-vector) & test(=geometry::tests::a_wide_line_along_very_many_ridges_takes_no_minutes))
 '''
 threads-required = "num-test-threads"
+
+# On both macOS runners: code that nothing can interrupt before it ends by itself is timed here,
+# in six threads. Next to other tests it was late on 2026-12-25, in one place on each of them.
+[[profile.default.overrides]]
+platform = 'cfg(target_os = "macos")'
+filter = 'package(mish-expr) & test(=what_never_ends_is_stopped)'
+threads-required = "num-test-threads"
