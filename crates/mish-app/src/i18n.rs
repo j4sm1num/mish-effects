@@ -198,7 +198,19 @@ impl Catalog {
     }
 }
 
-static CURRENT: AtomicU8 = AtomicU8::new(0);
+/// The number of the current language. Tests run side by side, so there each has its own.
+fn current<T>(f: impl FnOnce(&AtomicU8) -> T) -> T {
+    #[cfg(not(test))]
+    {
+        static CURRENT: AtomicU8 = AtomicU8::new(0);
+        f(&CURRENT)
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static CURRENT: AtomicU8 = const { AtomicU8::new(0) });
+        CURRENT.with(f)
+    }
+}
 
 /// The messages of a language, read when it is first used.
 fn catalog(lang: Lang) -> &'static Catalog {
@@ -245,12 +257,12 @@ fn as_read(text: &str) -> Option<String> {
 
 /// The language the interface is shown in.
 pub fn lang() -> Lang {
-    let i = usize::from(CURRENT.load(Ordering::Relaxed));
+    let i = usize::from(current(|c| c.load(Ordering::Relaxed)));
     Lang::ALL.get(i).copied().unwrap_or(Lang::En)
 }
 
 pub fn set_lang(lang: Lang) {
-    CURRENT.store(lang.index() as u8, Ordering::Relaxed);
+    current(|c| c.store(lang.index() as u8, Ordering::Relaxed));
 }
 
 /// The text of a message without variables, in the current language.
