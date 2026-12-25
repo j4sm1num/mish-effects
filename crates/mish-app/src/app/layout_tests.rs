@@ -373,6 +373,48 @@ fn hints_of_empty_panels_keep_off_the_edges() {
     }
 }
 
+/// The scroll bars that can be seen in the dialog.
+fn bars(h: &Window) -> usize {
+    let boxes = in_front(h).iter().filter_map(|s| match &s.shape {
+        Shape::Rect(r) if r.fill.a() > 60 => Some(r.rect),
+        _ => None,
+    });
+    let boxes: Vec<Rect> = boxes.collect();
+    let edge = boxes.iter().map(|r| r.right()).fold(0.0, f32::max);
+    // At the right end, narrow and upright.
+    let bar = |r: &&Rect| {
+        r.right() > edge - 40.0 && (4.0..=8.0).contains(&r.width()) && r.height() > r.width() + 2.0
+    };
+    boxes.iter().filter(bar).count()
+}
+
+#[test]
+fn dialogs_show_that_there_is_more_below() {
+    let comp = || Dialog::Comp(Box::new(crate::dialogs::CompForm::new("Main".into())));
+    let look = || Dialog::Settings(State::at(Page::Look));
+    let short = || Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0));
+    let keys = || Dialog::Shortcuts(Default::default());
+    let palette = || Dialog::Palette(Default::default());
+    let all: [(Vec2, &dyn Fn() -> Dialog, usize); 8] = [
+        (SMALL, &comp, 1),
+        (SMALL, &look, 1),
+        (SMALL, &keys, 1),
+        (SMALL, &versions, 1),
+        (SMALL, &palette, 1),
+        (LARGE, &keys, 1),
+        // Everything is there already.
+        (SMALL, &short, 0),
+        (LARGE, &comp, 0),
+    ];
+    for (size, dialog, count) in all {
+        let mut h = window(size, Lang::En, "effects", None, "");
+        h.state_mut().dialog = dialog();
+        h.run_steps(20);
+        let name = format!("{:?}", h.state().dialog);
+        assert_eq!(bars(&h), count, "{size} {}", &name[..name.len().min(30)]);
+    }
+}
+
 #[test]
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_windows_and_dialogs() {

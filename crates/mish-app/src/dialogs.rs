@@ -430,50 +430,46 @@ pub fn palette(ctx: &egui::Context, st: &mut PaletteState, keymap: &Keymap) -> O
                 ui.add_space(8.0);
                 return;
             }
-            egui::ScrollArea::vertical()
-                .max_height(360.0)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (n, (_, a)) in matches.iter().enumerate() {
-                        let (rect, r) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 28.0),
-                            Sense::click(),
-                        );
-                        let selected = n == st.selected;
-                        if r.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
-                            st.selected = n;
-                        }
-                        if selected {
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(4), p.selected);
-                            ui.scroll_to_rect(rect, None);
-                        }
-                        let cy = rect.center().y;
-                        ui.painter().text(
-                            egui::pos2(rect.left() + 10.0, cy),
-                            Align2::LEFT_CENTER,
-                            tr(a.label_key()),
-                            FontId::proportional(13.0),
-                            p.text,
-                        );
-                        let mut right = rect.right() - 10.0;
-                        if let Some(c) = keymap.first(*a) {
-                            right -= widgets::shortcut_width(ui, c);
-                            widgets::paint_shortcut(ui, egui::pos2(right, cy), c, p.text_dim);
-                            right -= 16.0;
-                        }
-                        ui.painter().text(
-                            egui::pos2(right, cy),
-                            Align2::RIGHT_CENTER,
-                            tr(a.group().label_key()),
-                            FontId::proportional(11.0),
-                            p.text_faint,
-                        );
-                        if r.clicked() {
-                            out = Outcome::Run(*a);
-                        }
+            scrolled(ui).max_height(360.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (n, (_, a)) in matches.iter().enumerate() {
+                    let (rect, r) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+                    let selected = n == st.selected;
+                    if r.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
+                        st.selected = n;
                     }
-                });
+                    if selected {
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(4), p.selected);
+                        ui.scroll_to_rect(rect, None);
+                    }
+                    let cy = rect.center().y;
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 10.0, cy),
+                        Align2::LEFT_CENTER,
+                        tr(a.label_key()),
+                        FontId::proportional(13.0),
+                        p.text,
+                    );
+                    let mut right = rect.right() - 10.0;
+                    if let Some(c) = keymap.first(*a) {
+                        right -= widgets::shortcut_width(ui, c);
+                        widgets::paint_shortcut(ui, egui::pos2(right, cy), c, p.text_dim);
+                        right -= 16.0;
+                    }
+                    ui.painter().text(
+                        egui::pos2(right, cy),
+                        Align2::RIGHT_CENTER,
+                        tr(a.group().label_key()),
+                        FontId::proportional(11.0),
+                        p.text_faint,
+                    );
+                    if r.clicked() {
+                        out = Outcome::Run(*a);
+                    }
+                }
+            });
         });
     if out == Outcome::Stay && resp.should_close() {
         out = Outcome::Close;
@@ -680,7 +676,7 @@ pub fn shortcuts(ctx: &egui::Context, st: &mut ShortcutsState, keymap: &mut Keym
                 crate::focus::name(&r, tr("shortcuts-search"));
             });
             ui.add_space(4.0);
-            egui::ScrollArea::vertical()
+            scrolled(ui)
                 .max_height(list_height(ui, 420.0))
                 .show(ui, |ui| {
                     for g in Group::ALL {
@@ -885,14 +881,12 @@ pub fn update(ctx: &egui::Context, state: &State) -> Outcome {
                     ui.add_space(4.0);
                     ui.label(dim(have));
                     ui.add_space(8.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(320.0)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            for r in list {
-                                release_notes(ui, r);
-                            }
-                        });
+                    scrolled(ui).max_height(320.0).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for r in list {
+                            release_notes(ui, r);
+                        }
+                    });
                     main = Some((tr("update-open-page"), Outcome::Accept));
                 }
                 State::Failed(problem) => {
@@ -1137,7 +1131,7 @@ pub fn versions(ctx: &egui::Context, st: &mut VersionsState, left: &[Session]) -
                 }),
             );
             ui.add_space(4.0);
-            egui::ScrollArea::vertical()
+            scrolled(ui)
                 .max_height(list_height(ui, 420.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1326,10 +1320,20 @@ pub fn naming(
     out
 }
 
+/// For what is too long for a window: its bar is always there, or nothing would say that there
+/// is more. Beside what it scrolls, not over it.
+pub(crate) fn scrolled(ui: &mut Ui) -> egui::ScrollArea {
+    let s = &mut ui.spacing_mut().scroll;
+    s.floating_width = s.bar_width;
+    s.floating_allocated_width = s.bar_width + 4.0;
+    s.dormant_handle_opacity = s.active_handle_opacity;
+    egui::ScrollArea::vertical()
+}
+
 /// The fields of a window: they scroll if the program is too low for all of them.
 pub(crate) fn body(ui: &mut Ui, fields: impl FnOnce(&mut Ui)) {
     let room = ui.ctx().content_rect().height() - 160.0;
-    egui::ScrollArea::vertical()
+    scrolled(ui)
         .max_height(room.max(120.0))
         .auto_shrink([false, true])
         .show(ui, fields);

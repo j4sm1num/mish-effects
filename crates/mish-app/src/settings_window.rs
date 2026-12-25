@@ -6,8 +6,8 @@
 use crate::actions::Action;
 use crate::cache_settings::Now;
 use crate::dialogs::{
-    Dialog, Outcome, ShortcutsState, frame, language_choice, section, theme_choice, title,
-    update_choice,
+    Dialog, Outcome, ShortcutsState, frame, language_choice, scrolled, section, theme_choice,
+    title, update_choice,
 };
 use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, Icon};
@@ -137,7 +137,7 @@ pub fn show(
                 });
                 ui.allocate_ui(Vec2::new(page, height), |ui| {
                     ui.set_min_size(Vec2::new(page, height));
-                    egui::ScrollArea::vertical()
+                    scrolled(ui)
                         .id_salt(st.page.name_key())
                         .auto_shrink([false, false])
                         .max_height(height)
