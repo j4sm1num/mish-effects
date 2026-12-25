@@ -5,6 +5,7 @@
 effects-category-blur = ブラーとシャープ
 effects-category-channel = チャンネル
 effects-category-color = カラー
+effects-category-control = エクスプレッション制御
 effects-category-distort = ディストーション
 effects-category-generate = 描画
 effects-category-noise = ノイズとグレイン
@@ -20,7 +21,7 @@ effects-reset = リセット
 effects-pick-layer = エフェクトをかけるには、画像のあるレイヤーを選択してください
 effects-none = エフェクトがありません
 effects-none-hint = ここにドラッグするか、プラスで追加してください
-effects-no-picture = このレイヤーには変更できる画像がありません
+effects-no-picture = このレイヤーには変更できる画像がありませんが、エクスプレッション用の制御を追加できます
 effects-locked = レイヤーはロックされています
 effects-unknown = このバージョンのプログラムにはこのエフェクトがありません。プロジェクトにはそのまま残ります
 effects-preset-title = プリセットを保存
@@ -274,3 +275,30 @@ effect-fractal_noise-evolution = 展開
 effect-fractal_noise-cycle = ループ（回転）
 effect-fractal_noise-seed = ランダムシード
 effect-fractal_noise-amount = 量
+
+effects-no-layer = なし
+effects-is-on = オン
+effects-off = オフ
+effects-names-hint = 1 行に 1 つ
+
+effect-angle_control = 角度制御
+effect-angle_control-angle = 角度
+
+effect-checkbox_control = チェックボックス制御
+effect-checkbox_control-checkbox = チェックボックス
+
+effect-color_control = カラー制御
+effect-color_control-color = カラー
+
+effect-dropdown_menu_control = メニュー制御
+effect-dropdown_menu_control-menu = メニュー
+effect-dropdown_menu_control-items = 項目
+
+effect-layer_control = レイヤー制御
+effect-layer_control-layer = レイヤー
+
+effect-point_control = ポイント制御
+effect-point_control-point = ポイント
+
+effect-slider_control = スライダー制御
+effect-slider_control-slider = スライダー

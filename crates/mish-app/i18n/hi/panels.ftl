@@ -8,6 +8,7 @@ panel-composition = कंपोज़िशन
 panel-timeline = टाइमलाइन
 panel-properties = गुण
 panel-effect-controls = प्रभाव नियंत्रण
+panel-expression = एक्सप्रेशन
 panel-effects = प्रभाव और प्रीसेट
 panel-render-queue = रेंडर कतार
 panel-align = संरेखण
@@ -202,3 +203,25 @@ text-default = शीर्षक
 colour-shade = संतृप्ति और चमक
 colour-hue = रंगत
 colour-hex = टेक्स्ट के रूप में रंग, जैसे #FF8000
+
+expression-button = एक्सप्रेशन। जोड़ने के लिए किसी दूसरे गुण पर खींचें
+expression-none = कोई गुण नहीं चुना गया
+expression-none-hint = किसी गुण के लिए एक्सप्रेशन लिखने के लिए उसके पास = पर क्लिक करें
+expression-hint = wiggle(2, 30)
+expression-on = एक्सप्रेशन चालू है
+expression-is-off = एक्सप्रेशन बंद है
+expression-link = नाम लिखने के लिए किसी गुण या लेयर पर खींचें
+expression-insert = डालें
+expression-remove = एक्सप्रेशन हटाएँ
+expression-apply = लागू करें
+expression-gives = परिणाम: { $value }
+expression-wrong-at = पंक्ति { $line }, स्तंभ { $column }: { $why }
+expression-problems = { $n ->
+    [one] { $n } एक्सप्रेशन काम नहीं करता
+   *[other] { $n } एक्सप्रेशन काम नहीं करते
+}
+expression-menu-property = गुण
+expression-menu-layer = लेयर
+expression-menu-transform = रूपांतरण
+expression-menu-comp = कंपोज़िशन
+expression-menu-functions = फ़ंक्शन

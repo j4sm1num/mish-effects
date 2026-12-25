@@ -5,6 +5,7 @@
 effects-category-blur = Sfocatura e nitidezza
 effects-category-channel = Canali
 effects-category-color = Colore
+effects-category-control = Controlli per espressioni
 effects-category-distort = Distorsione
 effects-category-generate = Generazione
 effects-category-noise = Disturbo e grana
@@ -20,7 +21,7 @@ effects-reset = Ripristina
 effects-pick-layer = Seleziona un livello con un’immagine
 effects-none = Nessun effetto
 effects-none-hint = Trascinane uno qui o aggiungilo con il più
-effects-no-picture = Questo livello non ha un’immagine da modificare
+effects-no-picture = Questo livello non ha un’immagine da modificare, ma può avere controlli per espressioni
 effects-locked = Il livello è bloccato
 effects-unknown = Questa versione del programma non ha questo effetto. Nel progetto resta com’è
 effects-preset-title = Salva preset
@@ -275,3 +276,30 @@ effect-fractal_noise-evolution = Evoluzione
 effect-fractal_noise-cycle = Ciclo in giri
 effect-fractal_noise-seed = Seme casuale
 effect-fractal_noise-amount = Quantità
+
+effects-no-layer = Nessuno
+effects-is-on = Attivo
+effects-off = Non attivo
+effects-names-hint = Uno per riga
+
+effect-angle_control = Controllo angolo
+effect-angle_control-angle = Angolo
+
+effect-checkbox_control = Controllo casella
+effect-checkbox_control-checkbox = Casella
+
+effect-color_control = Controllo colore
+effect-color_control-color = Colore
+
+effect-dropdown_menu_control = Controllo menu
+effect-dropdown_menu_control-menu = Menu
+effect-dropdown_menu_control-items = Voci
+
+effect-layer_control = Controllo livello
+effect-layer_control-layer = Livello
+
+effect-point_control = Controllo punto
+effect-point_control-point = Punto
+
+effect-slider_control = Controllo cursore
+effect-slider_control-slider = Cursore

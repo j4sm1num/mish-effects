@@ -20,6 +20,8 @@ menu-workspace = Жұмыс кеңістігі
 menu-help = Анықтама
 
 a11y-stopwatch = Анимациялау: { $name }
+a11y-expression = Өрнек: { $name }
+a11y-expression-value = { $name }, өрнек бойынша: { $value }
 a11y-rename = Жаңа атауы: { $name }
 a11y-layer-control = { $what }: { $name }
 a11y-marker = { $frame }-кадрдағы белгі

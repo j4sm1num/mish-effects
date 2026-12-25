@@ -5,6 +5,7 @@
 effects-category-blur = 模糊和锐化
 effects-category-channel = 通道
 effects-category-color = 颜色
+effects-category-control = 表达式控制
 effects-category-distort = 扭曲
 effects-category-generate = 生成
 effects-category-noise = 杂色和颗粒
@@ -20,7 +21,7 @@ effects-reset = 重置
 effects-pick-layer = 请选择带有画面的图层以添加效果
 effects-none = 没有效果
 effects-none-hint = 将效果拖到这里，或用加号添加
-effects-no-picture = 此图层没有可更改的画面
+effects-no-picture = 此图层没有可更改的画面，但可以添加用于表达式的控制
 effects-locked = 图层已锁定
 effects-unknown = 此版本的程序没有这个效果。它会原样保留在项目中
 effects-preset-title = 保存预设
@@ -274,3 +275,30 @@ effect-fractal_noise-evolution = 演化
 effect-fractal_noise-cycle = 循环（圈数）
 effect-fractal_noise-seed = 随机种子
 effect-fractal_noise-amount = 数量
+
+effects-no-layer = 无
+effects-is-on = 开
+effects-off = 关
+effects-names-hint = 每行一个
+
+effect-angle_control = 角度控制
+effect-angle_control-angle = 角度
+
+effect-checkbox_control = 复选框控制
+effect-checkbox_control-checkbox = 复选框
+
+effect-color_control = 颜色控制
+effect-color_control-color = 颜色
+
+effect-dropdown_menu_control = 菜单控制
+effect-dropdown_menu_control-menu = 菜单
+effect-dropdown_menu_control-items = 项目
+
+effect-layer_control = 图层控制
+effect-layer_control-layer = 图层
+
+effect-point_control = 点控制
+effect-point_control-point = 点
+
+effect-slider_control = 滑块控制
+effect-slider_control-slider = 滑块

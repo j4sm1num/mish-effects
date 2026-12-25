@@ -20,6 +20,8 @@ menu-workspace = 工作区
 menu-help = 帮助
 
 a11y-stopwatch = 为 { $name } 设置动画
+a11y-expression = { $name } 的表达式
+a11y-expression-value = { $name } 的表达式结果：{ $value }
 a11y-rename = { $name } 的新名称
 a11y-layer-control = { $what }: { $name }
 a11y-marker = 第 { $frame } 帧的标记

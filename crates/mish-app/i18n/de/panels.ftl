@@ -8,6 +8,7 @@ panel-composition = Komposition
 panel-timeline = Zeitleiste
 panel-properties = Eigenschaften
 panel-effect-controls = Effekteinstellungen
+panel-expression = Ausdruck
 panel-effects = Effekte und Vorlagen
 panel-render-queue = Renderliste
 panel-align = Ausrichten
@@ -208,3 +209,25 @@ text-default = Titel
 colour-shade = Sättigung und Helligkeit
 colour-hue = Farbton
 colour-hex = Farbe als Text, etwa #FF8000
+
+expression-button = Ausdruck. Auf eine andere Eigenschaft ziehen, um beide zu verknüpfen
+expression-none = Keine Eigenschaft gewählt
+expression-none-hint = Klicken Sie auf = neben einer Eigenschaft, um einen Ausdruck für sie zu schreiben
+expression-hint = wiggle(2, 30)
+expression-on = Ausdruck ist eingeschaltet
+expression-is-off = Der Ausdruck ist ausgeschaltet
+expression-link = Auf eine Eigenschaft oder Ebene ziehen, um ihren Namen einzufügen
+expression-insert = Einfügen
+expression-remove = Ausdruck entfernen
+expression-apply = Anwenden
+expression-gives = Ergebnis: { $value }
+expression-wrong-at = Zeile { $line }, Spalte { $column }: { $why }
+expression-problems = { $n ->
+    [one] { $n } Ausdruck funktioniert nicht
+   *[other] { $n } Ausdrücke funktionieren nicht
+}
+expression-menu-property = Eigenschaft
+expression-menu-layer = Ebene
+expression-menu-transform = Transformieren
+expression-menu-comp = Komposition
+expression-menu-functions = Funktionen

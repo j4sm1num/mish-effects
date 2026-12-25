@@ -5,6 +5,7 @@
 effects-category-blur = Weich- und Scharfzeichnen
 effects-category-channel = Kanäle
 effects-category-color = Farbe
+effects-category-control = Ausdruckssteuerung
 effects-category-distort = Verzerren
 effects-category-generate = Generieren
 effects-category-noise = Rauschen und Korn
@@ -20,7 +21,7 @@ effects-reset = Zurücksetzen
 effects-pick-layer = Wählen Sie eine Ebene mit Bild
 effects-none = Keine Effekte
 effects-none-hint = Ziehen Sie einen hierher oder fügen Sie ihn mit dem Plus hinzu
-effects-no-picture = Diese Ebene hat kein Bild, das sich ändern ließe
+effects-no-picture = Diese Ebene hat kein Bild, das sich ändern ließe, aber sie kann Steuerungen für Ausdrücke haben
 effects-locked = Die Ebene ist gesperrt
 effects-unknown = Diese Version des Programms kennt diesen Effekt nicht. Im Projekt bleibt er unverändert
 effects-preset-title = Vorlage speichern
@@ -275,3 +276,30 @@ effect-fractal_noise-evolution = Entwicklung
 effect-fractal_noise-cycle = Zyklus in Umdr.
 effect-fractal_noise-seed = Zufallswert
 effect-fractal_noise-amount = Stärke
+
+effects-no-layer = Keine
+effects-is-on = Ein
+effects-off = Aus
+effects-names-hint = Einer pro Zeile
+
+effect-angle_control = Winkelsteuerung
+effect-angle_control-angle = Winkel
+
+effect-checkbox_control = Kontrollkästchen-Steuerung
+effect-checkbox_control-checkbox = Kontrollkästchen
+
+effect-color_control = Farbsteuerung
+effect-color_control-color = Farbe
+
+effect-dropdown_menu_control = Menüsteuerung
+effect-dropdown_menu_control-menu = Menü
+effect-dropdown_menu_control-items = Einträge
+
+effect-layer_control = Ebenensteuerung
+effect-layer_control-layer = Ebene
+
+effect-point_control = Punktsteuerung
+effect-point_control-point = Punkt
+
+effect-slider_control = Reglersteuerung
+effect-slider_control-slider = Regler

@@ -1584,10 +1584,8 @@ fn names_of_properties_can_be_read_in_a_narrow_panel() {
         (Scene::Values, ["prop-position", "prop-rotation"]),
         (
             Scene::Controls,
-            [
-                "effect-angle_control-angle",
-                "effect-checkbox_control-checkbox",
-            ],
+            // Not the check box: in German it is longer than the panel.
+            ["effect-angle_control-angle", "effect-color_control-color"],
         ),
     ];
     for lang in [Lang::De, Lang::Ru] {

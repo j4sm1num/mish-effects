@@ -5,6 +5,7 @@
 effects-category-blur = Desfoque e nitidez
 effects-category-channel = Canais
 effects-category-color = Cor
+effects-category-control = Controles para expressões
 effects-category-distort = Distorção
 effects-category-generate = Geração
 effects-category-noise = Ruído e granulação
@@ -20,7 +21,7 @@ effects-reset = Redefinir
 effects-pick-layer = Selecione uma camada com imagem
 effects-none = Nenhum efeito
 effects-none-hint = Arraste um para cá ou adicione com o sinal de mais
-effects-no-picture = Esta camada não tem imagem para alterar
+effects-no-picture = Esta camada não tem imagem para alterar, mas pode ter controles para expressões
 effects-locked = A camada está bloqueada
 effects-unknown = Esta versão do programa não tem este efeito. No projeto ele permanece como está
 effects-preset-title = Salvar predefinição
@@ -275,3 +276,30 @@ effect-fractal_noise-evolution = Evolução
 effect-fractal_noise-cycle = Ciclo em voltas
 effect-fractal_noise-seed = Semente aleatória
 effect-fractal_noise-amount = Quantidade
+
+effects-no-layer = Nenhuma
+effects-is-on = Ativado
+effects-off = Desativado
+effects-names-hint = Um por linha
+
+effect-angle_control = Controle de ângulo
+effect-angle_control-angle = Ângulo
+
+effect-checkbox_control = Controle de caixa de seleção
+effect-checkbox_control-checkbox = Caixa de seleção
+
+effect-color_control = Controle de cor
+effect-color_control-color = Cor
+
+effect-dropdown_menu_control = Controle de menu
+effect-dropdown_menu_control-menu = Menu
+effect-dropdown_menu_control-items = Itens
+
+effect-layer_control = Controle de camada
+effect-layer_control-layer = Camada
+
+effect-point_control = Controle de ponto
+effect-point_control-point = Ponto
+
+effect-slider_control = Controle deslizante
+effect-slider_control-slider = Deslizante

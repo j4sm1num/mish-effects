@@ -20,6 +20,8 @@ menu-workspace = ワークスペース
 menu-help = ヘルプ
 
 a11y-stopwatch = { $name } をアニメート
+a11y-expression = { $name } のエクスプレッション
+a11y-expression-value = { $name }（エクスプレッションの値）：{ $value }
 a11y-rename = { $name } の新しい名前
 a11y-layer-control = { $what }: { $name }
 a11y-marker = フレーム { $frame } のマーカー

@@ -5,6 +5,7 @@
 effects-category-blur = Розмиття та різкість
 effects-category-channel = Канали
 effects-category-color = Колір
+effects-category-control = Керування виразами
 effects-category-distort = Спотворення
 effects-category-generate = Генерація
 effects-category-noise = Шум і зерно
@@ -20,7 +21,7 @@ effects-reset = Скинути
 effects-pick-layer = Виберіть шар із зображенням
 effects-none = Ефектів немає
 effects-none-hint = Перетягніть ефект сюди або додайте кнопкою «плюс»
-effects-no-picture = У цього шару немає зображення
+effects-no-picture = У цього шару немає зображення, але можна додати керування виразами
 effects-locked = Шар заблоковано
 effects-unknown = У цій версії програми немає такого ефекту. У проєкті він збережеться як є
 effects-preset-title = Зберегти пресет
@@ -276,3 +277,30 @@ effect-fractal_noise-evolution = Розвиток
 effect-fractal_noise-cycle = Цикл, обертів
 effect-fractal_noise-seed = Випадкове число
 effect-fractal_noise-amount = Величина
+
+effects-no-layer = Немає
+effects-is-on = Увімкнено
+effects-off = Вимкнено
+effects-names-hint = По одному в рядку
+
+effect-angle_control = Керування: кут
+effect-angle_control-angle = Кут
+
+effect-checkbox_control = Керування: прапорець
+effect-checkbox_control-checkbox = Прапорець
+
+effect-color_control = Керування: колір
+effect-color_control-color = Колір
+
+effect-dropdown_menu_control = Керування: меню
+effect-dropdown_menu_control-menu = Меню
+effect-dropdown_menu_control-items = Пункти
+
+effect-layer_control = Керування: шар
+effect-layer_control-layer = Шар
+
+effect-point_control = Керування: точка
+effect-point_control-point = Точка
+
+effect-slider_control = Керування: повзунок
+effect-slider_control-slider = Повзунок
