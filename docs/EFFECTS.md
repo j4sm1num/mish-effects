@@ -201,7 +201,7 @@ In projects: `motion_tile`.
 | Output Height | `output_height` | 0 to 3000 % | 100 % |
 | Mirror Edges | `mirror` | on, off | off |
 | Phase | `phase` | -360000 to 360000° | 0° |
-| Shift Rows, not Columns | `rows` | on, off | off |
+| Shift Rows | `rows` | on, off | off |
 
 ### Offset (Смещение)
 
@@ -209,8 +209,8 @@ In projects: `offset`.
 
 | Parameter | In projects | Values | Default |
 |---|---|---|---|
-| Move the Centre to | `center` | a point | 50 %, 50 % of the layer |
-| Blend with the Original | `original` | 0 to 100 % | 0 % |
+| New Centre | `center` | a point | 50 %, 50 % of the layer |
+| Original | `original` | 0 to 100 % | 0 % |
 
 ### Transform (Трансформация)
 
@@ -291,7 +291,7 @@ In projects: `fractal_noise`.
 | Detail Strength | `influence` | 0 to 100 % | 60 % |
 | Detail Size | `detail` | 10 to 100 % | 50 % |
 | Evolution | `evolution` | -360000 to 360000 | 0 |
-| Loop After, Turns | `cycle` | 0 to 100 | 0 |
+| Loop, Turns | `cycle` | 0 to 100 | 0 |
 | Random Seed | `seed` | 0 to 100000 | 0 |
 | Amount | `amount` | 0 to 100 % | 100 % |
 
@@ -334,7 +334,7 @@ In projects: `gradient_wipe`.
 |---|---|---|---|
 | Completion | `completion` | 0 to 100 % | 0 % |
 | Softness | `softness` | 0 to 100 % | 0 % |
-| Bright Parts First | `invert` | on, off | off |
+| Bright First | `invert` | on, off | off |
 
 ### Linear Wipe (Линейная шторка)
 

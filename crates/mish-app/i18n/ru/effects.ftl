@@ -213,13 +213,13 @@ effect-mirror-center = Центр
 effect-mirror-angle = Угол
 
 effect-offset = Смещение
-effect-offset-center = Сдвинуть центр в
-effect-offset-original = Смешать с исходным
+effect-offset-center = Новый центр
+effect-offset-original = Доля исходного
 
 effect-gradient_wipe = Градиентная шторка
 effect-gradient_wipe-completion = Завершение
 effect-gradient_wipe-softness = Мягкость
-effect-gradient_wipe-invert = Сначала светлое
+effect-gradient_wipe-invert = Светлое первым
 
 effect-linear_wipe = Линейная шторка
 effect-linear_wipe-completion = Завершение
@@ -249,7 +249,7 @@ effect-motion_tile-rows = Сдвигать ряды
 effect-transform = Трансформация
 effect-transform-anchor = Опорная точка
 effect-transform-position = Положение
-effect-transform-uniform = Пропорционально
+effect-transform-uniform = Единый масштаб
 effect-transform-scale = Масштаб
 effect-transform-scale_width = Масштаб ширины
 effect-transform-skew = Наклон
@@ -273,6 +273,6 @@ effect-fractal_noise-complexity = Сложность
 effect-fractal_noise-influence = Сила деталей
 effect-fractal_noise-detail = Размер деталей
 effect-fractal_noise-evolution = Развитие
-effect-fractal_noise-cycle = Повтор, оборотов
+effect-fractal_noise-cycle = Цикл, обороты
 effect-fractal_noise-seed = Случайное число
 effect-fractal_noise-amount = Сила

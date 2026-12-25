@@ -212,13 +212,13 @@ effect-mirror-center = Centre
 effect-mirror-angle = Angle
 
 effect-offset = Offset
-effect-offset-center = Move the Centre to
-effect-offset-original = Blend with the Original
+effect-offset-center = New Centre
+effect-offset-original = Original
 
 effect-gradient_wipe = Gradient Wipe
 effect-gradient_wipe-completion = Completion
 effect-gradient_wipe-softness = Softness
-effect-gradient_wipe-invert = Bright Parts First
+effect-gradient_wipe-invert = Bright First
 
 effect-linear_wipe = Linear Wipe
 effect-linear_wipe-completion = Completion
@@ -243,7 +243,7 @@ effect-motion_tile-output_width = Output Width
 effect-motion_tile-output_height = Output Height
 effect-motion_tile-mirror = Mirror Edges
 effect-motion_tile-phase = Phase
-effect-motion_tile-rows = Shift Rows, not Columns
+effect-motion_tile-rows = Shift Rows
 
 effect-transform = Transform
 effect-transform-anchor = Anchor Point
@@ -272,6 +272,6 @@ effect-fractal_noise-complexity = Complexity
 effect-fractal_noise-influence = Detail Strength
 effect-fractal_noise-detail = Detail Size
 effect-fractal_noise-evolution = Evolution
-effect-fractal_noise-cycle = Loop After, Turns
+effect-fractal_noise-cycle = Loop, Turns
 effect-fractal_noise-seed = Random Seed
 effect-fractal_noise-amount = Amount
