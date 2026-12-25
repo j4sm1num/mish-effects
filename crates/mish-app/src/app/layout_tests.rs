@@ -752,6 +752,26 @@ fn tools_under_the_viewer_are_whole_or_not_there() {
     assert!(seen.iter().all(|n| (1..18).contains(n)), "{seen:?}");
 }
 
+#[test]
+fn numbers_of_the_sound_scale_keep_apart() {
+    for size in [SMALL, LARGE] {
+        for letters in [1.0, crate::settings::TEXT_MAX] {
+            // Higher, so that all of the panel is in view.
+            let mut h = window(size + vec2(0.0, 300.0), Lang::Ru, "effects", None, "audio");
+            h.state_mut().settings.letters.size = letters;
+            h.run_steps(6);
+            assert_eq!(faults_of(&h), [""; 0], "{size} {letters}");
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let count = |t: &str| all.iter().filter(|(_, s)| s.galley.text() == t).count();
+            let some = ["-60", "-48", "-36", "-24"].map(count);
+            assert!(some.iter().sum::<usize>() > 0, "{size} {letters}");
+        }
+    }
+}
+
 /// Names of layers, effects and properties that are too long for their column.
 #[test]
 fn long_names_in_the_timeline_end_with_dots() {

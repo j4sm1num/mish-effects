@@ -127,7 +127,18 @@ pub fn panel(ui: &mut Ui, meter: &Meter, sound: Option<LayerSound<'_>>, edits: &
     }
     // The scale.
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 12.0), Sense::hover());
-    for db in [-60, -48, -36, -24, -12, 0] {
+    // As many numbers as there is room for, down from zero.
+    let font = FontId::proportional(10.0);
+    let widest = ui
+        .painter()
+        .layout_no_wrap("-60".to_owned(), font, p.text_faint);
+    let apart = (r.width() - left - right) * 12.0 / -FLOOR;
+    let every = [1, 2, 5].into_iter();
+    let every = every
+        .clone()
+        .find(|n| *n as f32 * apart >= widest.size().x + 6.0);
+    for n in (0..=5).step_by(every.unwrap_or(5)) {
+        let db = -12 * n;
         let k = (db as f32 - FLOOR) / -FLOOR;
         let x = r.left() + left + (r.width() - left - right) * k;
         ui.painter().text(
