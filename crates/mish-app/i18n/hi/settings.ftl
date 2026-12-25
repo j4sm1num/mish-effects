@@ -9,7 +9,6 @@ settings-language = भाषा
 settings-language-system = सिस्टम ({ $name })
 settings-theme = थीम
 settings-scale = इंटरफ़ेस का आकार
-settings-scale-reset = रीसेट
 settings-keyboard = कीबोर्ड
 settings-edit-shortcuts = शॉर्टकट बदलें…
 settings-versions = प्रोजेक्ट के पुराने संस्करण

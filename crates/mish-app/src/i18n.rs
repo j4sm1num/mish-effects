@@ -638,7 +638,7 @@ pub(crate) mod tests {
         for lang in Lang::offered() {
             let ctx = egui::Context::default();
             crate::theme::add_system_fonts(&ctx);
-            crate::theme::install_fonts(&ctx, *lang);
+            crate::theme::install_fonts(&ctx, *lang, &Default::default());
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 for (key, text) in &catalog(*lang).plain {
                     for width in [f32::INFINITY, 160.0] {

@@ -104,8 +104,18 @@ pub(super) fn short_time(frame: i64, fr: FrameRate) -> String {
     }
 }
 
+/// The room a label takes, in points.
+pub(super) fn label_room(ui: &Ui) -> f32 {
+    let longest = ui.painter().layout_no_wrap(
+        "0:00:00:00".to_owned(),
+        FontId::monospace(10.0),
+        egui::Color32::WHITE,
+    );
+    (longest.size().x + 4.0).max(64.0)
+}
+
 /// Distance between ruler labels, in frames, so that they do not crowd.
-pub fn tick_step(px_per_frame: f32, fps: i64) -> i64 {
+pub fn tick_step(px_per_frame: f32, fps: i64, room: f32) -> i64 {
     let fps = fps.max(1);
     [
         1,
@@ -123,7 +133,7 @@ pub fn tick_step(px_per_frame: f32, fps: i64) -> i64 {
         1800 * fps,
     ]
     .into_iter()
-    .find(|s| *s as f32 * px_per_frame >= 64.0)
+    .find(|s| *s as f32 * px_per_frame >= room)
     .unwrap_or(3600 * fps)
 }
 
@@ -132,7 +142,7 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
     let fr = cx.fr();
     let ruler = geo.ruler;
     let painter = ui.painter().with_clip_rect(ruler);
-    let step = tick_step(geo.ppf, fr.as_f64().round() as i64);
+    let step = tick_step(geo.ppf, fr.as_f64().round() as i64, label_room(ui));
     let minor = [step / 10, step / 5, step / 2]
         .into_iter()
         .find(|m| *m > 0 && *m as f32 * geo.ppf >= 6.0);

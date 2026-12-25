@@ -59,6 +59,7 @@ use markers::{MarkerRef, Owner, markers_ui};
 pub use markers::{mark, marker_frame};
 use rows::{RowItem, row_ui, select};
 pub use rows::{RowKind, rows, visible_range};
+use ruler::label_room;
 pub use ruler::tick_step;
 use ruler::{header_list, navigator, ruler_ui};
 

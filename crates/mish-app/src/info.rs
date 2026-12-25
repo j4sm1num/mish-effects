@@ -35,11 +35,10 @@ pub fn straight(c: [u8; 4]) -> [u8; 4] {
 
 fn value(ui: &mut Ui, text: String) {
     let color = widgets::palette(ui).text;
-    ui.label(
-        egui::RichText::new(text)
-            .font(FontId::monospace(12.0))
-            .color(color),
-    );
+    let text = egui::RichText::new(text)
+        .font(FontId::monospace(12.0))
+        .color(color);
+    ui.add(egui::Label::new(text).wrap());
 }
 
 pub fn panel(ui: &mut Ui, probe: &mut Probe, comp: &Comp, layer: Option<&Layer>) {

@@ -143,7 +143,8 @@ impl MishApp {
                 let name = own.find(|n| Workspaces::own_key(n) == *current);
                 self.dialog = Dialog::Workspace(name.unwrap_or_default().to_owned());
             }
-            Action::Settings => self.dialog = Dialog::Settings,
+            Action::Settings => self.dialog = Dialog::Settings(Default::default()),
+            Action::ScaleUp | Action::ScaleDown | Action::ScaleReset => self.change_scale(a),
             Action::Palette => self.dialog = Dialog::Palette(Default::default()),
             Action::Shortcuts => self.dialog = Dialog::Shortcuts(Default::default()),
             Action::ClearCache => {
@@ -284,6 +285,9 @@ impl MishApp {
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),
             Action::Redo => s.is_some_and(|s| s.doc.can_redo()),
             Action::Settings
+            | Action::ScaleUp
+            | Action::ScaleDown
+            | Action::ScaleReset
             | Action::Palette
             | Action::Shortcuts
             | Action::CheckUpdates
@@ -427,11 +431,15 @@ impl MishApp {
                 let same = matches!(
                     (&self.dialog, a),
                     (Dialog::Palette(_), Action::Palette)
-                        | (Dialog::Settings, Action::Settings)
+                        | (Dialog::Settings(_), Action::Settings)
                         | (Dialog::Shortcuts(_), Action::Shortcuts)
                 );
                 if same {
                     self.dialog = Dialog::None;
+                }
+                // Whatever is open, a window that is hard to read can be made readable.
+                if matches!(a, Action::ScaleUp | Action::ScaleDown | Action::ScaleReset) {
+                    self.change_scale(a);
                 }
                 continue;
             }
@@ -439,6 +447,23 @@ impl MishApp {
                 self.run(a);
             }
         }
+    }
+
+    /// The interface larger, smaller, or as it was.
+    fn change_scale(&mut self, a: Action) {
+        let most = self.most_scale;
+        let now = self.settings.scale.min(most);
+        let next = match a {
+            Action::ScaleReset => 1.0,
+            _ => crate::scale::step(now, a == Action::ScaleUp, most),
+        };
+        self.settings.scale = next;
+        let percent = |v: f32| crate::scale::percent(v).into();
+        self.notice = Some(if a == Action::ScaleUp && next <= now {
+            trf("settings-scale-room", &[("most", percent(most))])
+        } else {
+            trf("status-scale", &[("n", percent(next))])
+        });
     }
 
     pub(super) fn zoom(&mut self, a: Action) {
