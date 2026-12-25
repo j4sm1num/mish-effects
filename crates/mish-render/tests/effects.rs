@@ -276,6 +276,7 @@ fn a_smaller_preview_is_the_same_picture() {
                 1 => LayerKind::Comp { item: inner },
                 2 => LayerKind::Text {
                     text: "Mish".into(),
+                    letters: Default::default(),
                 },
                 _ => LayerKind::Comp { item: inner },
             };
@@ -519,7 +520,10 @@ fn random_effects_break_nothing() {
         };
         for _ in 0..1 + pick(&mut rng, 2) {
             let kind = match pick(&mut rng, 4) {
-                0 => LayerKind::Text { text: "Aй".into() },
+                0 => LayerKind::Text {
+                    text: "Aй".into(),
+                    letters: Default::default(),
+                },
                 1 => LayerKind::Comp { item: inner },
                 _ => LayerKind::Solid {
                     color: [rng.unit(), rng.unit(), rng.unit(), rng.unit()],

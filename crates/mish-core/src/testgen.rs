@@ -14,6 +14,7 @@ use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, LightType, Marker, MatteMode, Stretch, Switch,
     TrackMatte, props,
 };
+use crate::letters::Letters;
 use crate::project::{
     AlphaMode, BitDepth, CompSettings, FieldMode, Footage, FootageMeta, ItemKind, Project,
     ProjectSettings,
@@ -82,6 +83,24 @@ impl Rng {
             self.below(100)
         )
     }
+}
+
+/// A text, some letters of which have a size or a colour of their own.
+fn written(rng: &mut Rng) -> LayerKind {
+    let text = rng.name();
+    let mut letters = Letters::default();
+    let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    for _ in 0..rng.below(4) {
+        let (Some(a), Some(b)) = (rng.pick(&ends), rng.pick(&ends)) else {
+            break;
+        };
+        let (name, v) = match rng.chance(50) {
+            true => (props::FONT_SIZE, Value::Scalar(rng.num())),
+            false => (props::FILL_COLOR, Value::Color([rng.num(); 4])),
+        };
+        letters.set(a.min(b)..a.max(b), name, Some(&v));
+    }
+    LayerKind::Text { text, letters }
 }
 
 fn settings(rng: &mut Rng) -> CompSettings {
@@ -518,7 +537,7 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
                 item: rng.pick(&comps).unwrap_or(bogus),
             },
             3 => LayerKind::Shape,
-            4 => LayerKind::Text { text: rng.name() },
+            4 => written(rng),
             5 => LayerKind::Camera {
                 two_node: rng.chance(50),
             },

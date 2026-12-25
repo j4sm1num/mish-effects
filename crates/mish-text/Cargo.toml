@@ -13,6 +13,7 @@ fontique = { workspace = true }
 parley = { workspace = true }
 skrifa = { workspace = true }
 tiny-skia = { workspace = true }
+unicode-segmentation = { workspace = true }
 
 [dev-dependencies]
 mish-core = { workspace = true }

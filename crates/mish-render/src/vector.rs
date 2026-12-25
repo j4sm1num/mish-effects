@@ -11,7 +11,7 @@ use mish_anim::eval::value_at;
 use mish_core::drawing::{LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind};
 use mish_core::layer::props;
 use mish_core::value::{BezierPath, Gradient, Value};
-use mish_core::{Id, Layer, Property, Time};
+use mish_core::{Id, Layer, LayerKind, Property, Time};
 use mish_vector::geometry::{self, Line, Polygon};
 use mish_vector::kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
 use mish_vector::ops::{Repeater, Shake, Trim, Wander, Wiggle, ZigZag};
@@ -498,36 +498,53 @@ fn maps_onto(grid: &Grid, first: Option<[f64; 2]>, place: &Place) -> Vec<Affine>
     }
 }
 
-/// The line along the letters of a text. None if it has none.
-fn text_line(layer: &Layer, tau: Time) -> Option<Line> {
-    let Some(Value::Scalar(width)) = text_value(layer, props::STROKE_WIDTH, tau) else {
-        return None;
+/// A value of the letters of a text: those with none of their own have the one of the layer
+/// and are the first, then come the parts that have some, in the order of `text_style`.
+fn values_of(layer: &Layer, name: &str, tau: Time) -> Vec<Option<Value>> {
+    let whole = text_value(layer, name, tau);
+    let LayerKind::Text { letters, .. } = &layer.kind else {
+        return vec![whole];
     };
+    let own = letters.spans().iter().map(|s| s.own.get(name));
+    let own = own
+        .map(|v| v.or(whole.as_ref()).cloned())
+        .collect::<Vec<_>>();
+    std::iter::once(whole).chain(own).collect()
+}
+
+/// The lines along the letters of a text, where there are any.
+fn text_lines(layer: &Layer, tau: Time) -> Vec<Option<Line>> {
     let join = match text_value(layer, props::STROKE_JOIN, tau) {
         Some(Value::Enum(1)) => LineJoin::Round,
         Some(Value::Enum(2)) => LineJoin::Bevel,
         _ => LineJoin::Miter,
     };
-    (width > 0.0).then(|| Line {
-        width,
-        join,
-        ..Line::default()
-    })
+    let widths = values_of(layer, props::STROKE_WIDTH, tau).into_iter();
+    let line = |v| match v {
+        Some(Value::Scalar(width)) if width > 0.0 => Some(Line {
+            width,
+            join,
+            ..Line::default()
+        }),
+        _ => None,
+    };
+    widths.map(line).collect()
 }
 
 /// The box around all that a text draws, in the space of its layer.
 pub fn text_bounds(layer: &Layer, text: &str, tau: Time) -> Option<Rect> {
-    let line = text_line(layer, tau);
-    let o = mish_text::outlines(text, &text_style(layer, tau), line.as_ref(), 1.0);
-    let boxes = [&o.letters, &o.line]
-        .into_iter()
+    let lines = text_lines(layer, tau);
+    let all = mish_text::outlines(text, &text_style(layer, tau), &lines, 1.0);
+    let boxes = all
+        .iter()
+        .flat_map(|o| [&o.letters, &o.line])
         .flatten()
         .map(|o| o.bounds);
     boxes.reduce(|a, b| a.union(b))
 }
 
 /// Plan the letters of a text and the line along them, like shapes. None if there is nothing
-/// to see.
+/// to see. No letter covers the line of another: all lines are below all letters, or above.
 pub(crate) fn plan_text(
     layer: &Layer,
     text: &str,
@@ -535,24 +552,34 @@ pub(crate) fn plan_text(
     place: &Place,
     linear: bool,
 ) -> Option<(ShapePlan, Vec<Affine>)> {
-    let color = |name: &str| match text_value(layer, name, tau) {
-        Some(Value::Color(c)) => working(c, linear),
-        _ => [0.0; 4],
+    let colors = |name: &str| {
+        let each = values_of(layer, name, tau).into_iter().map(|v| match v {
+            Some(Value::Color(c)) => working(c, linear),
+            _ => [0.0; 4],
+        });
+        each.collect::<Vec<_>>()
     };
-    let (fill, stroke) = (color(props::FILL_COLOR), color(props::STROKE_COLOR));
-    let line = text_line(layer, tau).filter(|_| stroke[3] > 0.0);
+    let (fill, stroke) = (colors(props::FILL_COLOR), colors(props::STROKE_COLOR));
+    let mut lines = text_lines(layer, tau);
+    for (line, c) in lines.iter_mut().zip(&stroke) {
+        // One that cannot be seen is not worked out.
+        if c[3] <= 0.0 {
+            *line = None;
+        }
+    }
     let [sx, sy] = place.scale();
     let style = text_style(layer, tau);
-    let o = mish_text::outlines(text, &style, line.as_ref(), sx.max(sy));
-    let letters = o.letters.as_ref().filter(|_| fill[3] > 0.0);
-    let mut parts = vec![(o.line.as_ref(), stroke), (letters, fill)];
+    let all = mish_text::outlines(text, &style, &lines, sx.max(sy));
+    let drawn = all.iter().zip(&stroke);
+    let mut parts: Vec<_> = drawn.map(|(o, c)| (o.line.as_ref(), *c)).collect();
+    let letters = all.iter().zip(&fill).map(|(o, c)| (o.letters.as_ref(), *c));
     if text_value(layer, props::STROKE_ORDER, tau) == Some(Value::Enum(1)) {
-        parts.reverse();
+        parts.splice(0..0, letters);
+    } else {
+        parts.extend(letters);
     }
-    let parts: Vec<_> = parts
-        .into_iter()
-        .filter_map(|(o, c)| Some((o?, c)))
-        .collect();
+    let seen = |(o, c): (Option<_>, [f64; 4])| Some((o.filter(|_| c[3] > 0.0)?, c));
+    let parts: Vec<(&mish_text::Outline, _)> = parts.into_iter().filter_map(seen).collect();
     let boxes = parts.iter().map(|(o, _)| o.bounds);
     let bounds = boxes.reduce(|a, b| a.union(b))?;
     // Room for the edge of the outermost pixels.
@@ -562,12 +589,15 @@ pub(crate) fn plan_text(
     grid.key(&mut k);
     k.str(text);
     let (font, numbers) = style.key();
-    k.str(font);
+    k.str(&font);
     k.f64s(&numbers);
-    if let Some(l) = &line {
-        // How smooth its curves are goes by the scale.
-        k.f64s(&[l.width, sx.max(sy)]);
-        k.u64(l.join as u64);
+    for (i, l) in lines.iter().enumerate() {
+        if let Some(l) = l {
+            k.u64(i as u64);
+            // How smooth its curves are goes by the scale.
+            k.f64s(&[l.width, sx.max(sy)]);
+            k.u64(l.join as u64);
+        }
     }
     let items = parts.into_iter().map(|(o, c)| {
         k.f64s(&c);

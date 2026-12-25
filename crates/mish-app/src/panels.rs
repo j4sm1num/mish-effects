@@ -430,6 +430,7 @@ impl TabViewer for Panels<'_> {
                 });
                 match texts {
                     Some(t) => {
+                        let t = t.marking(ui.ctx());
                         text_panel::show(ui, *tab == Panel::Paragraph, &t, &mut self.pending)
                     }
                     None => widgets::empty(ui, Icon::Text, tr("empty-no-text-layer"), ""),

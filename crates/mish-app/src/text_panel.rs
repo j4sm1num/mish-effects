@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The Character and Paragraph panels: how the selected text layers are set. A change goes
-//! to all of them as one undo step; the fields show the topmost one. The Properties panel
-//! uses the same controls for its layer.
+//! to all of them as one undo step; the fields show the topmost one. Letters that are marked in
+//! the viewer are changed instead, as far as letters can differ. The Properties panel uses the
+//! same controls for its layer.
 
 use crate::fields::{self, Format};
 use crate::font_picker;
@@ -17,10 +18,12 @@ use mish_core::command::{Command, LayerRef};
 use mish_core::drawing::Mask;
 use mish_core::history::Gesture;
 use mish_core::layer::{LayerKind, props, text_default};
+use mish_core::letters;
 use mish_core::project::Comp;
 use mish_core::property::{Property, path};
 use mish_core::value::Value;
 use mish_core::{Id, Layer, Time};
+use std::ops::Range;
 
 /// The text layers being set.
 pub struct Texts<'a> {
@@ -29,6 +32,8 @@ pub struct Texts<'a> {
     pub layers: Vec<(Id, &'a Layer, Time)>,
     /// Colours are display values, see [`colour_button`].
     pub encoded: bool,
+    /// The letters that are marked in one of them, by the bytes of its text.
+    pub marked: Option<(Id, Range<usize>)>,
 }
 
 impl<'a> Texts<'a> {
@@ -51,13 +56,44 @@ impl<'a> Texts<'a> {
             comp_id,
             layers,
             encoded,
+            marked: None,
         })
     }
 
-    /// The topmost layer's value of a text property, and if it is animated.
-    // TODO: when the selected layers differ, show that instead of the topmost value.
+    /// What is set is for the letters that are marked in the viewer, if there are any.
+    pub fn marking(mut self, ctx: &egui::Context) -> Self {
+        let marked: Option<(Id, Range<usize>)> = ctx.data(|d| d.get_temp(marked_slot()));
+        self.marked = marked.filter(|(id, r)| {
+            let mut own = self.layers.iter().filter(|(l, ..)| l == id);
+            own.any(
+                |(_, l, _)| matches!(&l.kind, LayerKind::Text { text, .. } if r.end <= text.len()),
+            )
+        });
+        self
+    }
+
+    /// The marked letters of a layer, if the property is one that letters can have.
+    fn marked_in(&self, id: Id, name: &str) -> Option<Range<usize>> {
+        let (layer, range) = self.marked.as_ref()?;
+        (*layer == id && letters::NAMES.contains(&name)).then(|| range.clone())
+    }
+
+    /// The value of a text property, and if it is animated: of the first letter that is marked,
+    /// or else of the topmost layer.
+    // TODO: when the selected layers or the marked letters differ, show that instead.
     fn value(&self, name: &str) -> Option<(Value, bool)> {
-        let (_, l, tau) = self.layers.first()?;
+        let marked = self.layers.iter().find_map(|(id, l, tau)| {
+            let range = self.marked_in(*id, name)?;
+            Some((l, tau, range.start))
+        });
+        if let Some((l, _, at)) = marked
+            && let LayerKind::Text { letters, .. } = &l.kind
+            && let Some(v) = letters.at(at).and_then(|own| own.get(name))
+        {
+            return Some((v.clone(), false));
+        }
+        let first = self.layers.first().map(|(_, l, tau)| (l, tau));
+        let (l, tau) = marked.map(|(l, tau, _)| (l, tau)).or(first)?;
         match l.props.get(&path(&[props::TEXT, name])) {
             Some(p) => Some((value_at(p, *tau), p.is_animated())),
             None if name == props::FONT => {
@@ -74,10 +110,24 @@ impl<'a> Texts<'a> {
         }
     }
 
-    /// Give every layer `value`; one that does not store the property yet gets it.
+    /// Give the marked letters `value`, or else every layer: one that does not store the property
+    /// yet gets it, and no letter of it has another one any more.
     fn set(&self, name: &str, value: Value, gesture: Option<Gesture>, edits: &mut Vec<Edit>) {
+        if let Some((id, _)) = &self.marked
+            && let Some(range) = self.marked_in(*id, name)
+        {
+            self.change("cmd-text-style", gesture, edits, |at, l, _| {
+                let some = (at.layer == *id).then(|| range.clone());
+                let set = some.and_then(|r| set_letters(at, l, r, name, Some(&value)));
+                set.into_iter().collect()
+            });
+            return;
+        }
         self.change("cmd-text-style", gesture, edits, |at, l, tau| {
-            vec![set_text(at, l, name, tau, value.clone())]
+            let all = set_letters(at, l, 0..usize::MAX, name, None);
+            let mut out = vec![set_text(at, l, name, tau, value.clone())];
+            out.extend(all);
+            out
         });
     }
 
@@ -117,12 +167,35 @@ impl<'a> Texts<'a> {
     /// The topmost text with everything in its place.
     fn laid(&self) -> Option<mish_text::Laid> {
         let (_, l, tau) = self.layers.first()?;
-        let LayerKind::Text { text } = &l.kind else {
+        let LayerKind::Text { text, .. } = &l.kind else {
             return None;
         };
         let style = mish_render::text_style(l, *tau);
         Some(mish_text::layout(text, &style))
     }
+}
+
+/// The command that gives letters of a text a value of their own, or takes it away. None if
+/// that changes nothing.
+fn set_letters(
+    at: LayerRef,
+    l: &Layer,
+    range: Range<usize>,
+    name: &str,
+    value: Option<&Value>,
+) -> Option<Command> {
+    let LayerKind::Text { text, letters } = &l.kind else {
+        return None;
+    };
+    let mut new = letters.clone();
+    new.set(range.start..range.end.min(text.len()), name, value);
+    (new != *letters).then(|| Command::SetLayerKind {
+        at,
+        kind: LayerKind::Text {
+            text: text.clone(),
+            letters: new,
+        },
+    })
 }
 
 /// The command that sets a property of a text at the time `tau` of its layer. One that the
@@ -139,28 +212,20 @@ pub fn set_text(at: LayerRef, l: &Layer, name: &str, tau: Time, value: Value) ->
     }
 }
 
-/// How long a text that is to be written next waits for its field, in seconds.
-const SOON: f64 = 1.0;
-
-fn next_slot() -> egui::Id {
-    egui::Id::unique("text_to_write")
+fn marked_slot() -> egui::Id {
+    egui::Id::unique("letters_marked")
 }
 
-/// Let the field with the text of this layer have the keyboard as soon as it is there.
-pub fn write_next(ctx: &egui::Context, layer: Id) {
-    let now = ctx.input(|i| i.time);
-    ctx.data_mut(|d| d.insert_temp(next_slot(), (layer, now)));
-}
-
-/// Whether the text of this layer is to be written now; true once.
-pub fn is_next(ctx: &egui::Context, layer: Id) -> bool {
-    let now = ctx.input(|i| i.time);
-    let next: Option<(Id, f64)> = ctx.data(|d| d.get_temp(next_slot()));
-    let ours = next.is_some_and(|(id, at)| id == layer && now - at < SOON);
-    if ours {
-        ctx.data_mut(|d| d.remove::<(Id, f64)>(next_slot()));
-    }
-    ours
+/// Letters of a layer that are marked in the viewer: what is set in the panels is for them.
+pub fn set_marked(ctx: &egui::Context, marked: Option<(Id, Range<usize>)>) {
+    ctx.data_mut(|d| match marked {
+        Some(m) => {
+            d.insert_temp(marked_slot(), m);
+        }
+        None => {
+            d.remove::<(Id, Range<usize>)>(marked_slot());
+        }
+    });
 }
 
 /// A property with everything in it moved.
@@ -188,7 +253,7 @@ fn moved(prop: &Property, by: [f64; 2]) -> Property {
 /// was. The letters stay where they are: without a box the origin of a text is on its first
 /// line, so the anchor point and the masks go with them.
 fn framed(at: LayerRef, l: &Layer, tau: Time, on: bool) -> Vec<Command> {
-    let LayerKind::Text { text } = &l.kind else {
+    let LayerKind::Text { text, letters } = &l.kind else {
         return Vec::new();
     };
     let style = mish_render::text_style(l, tau);
@@ -202,10 +267,15 @@ fn framed(at: LayerRef, l: &Layer, tau: Time, on: bool) -> Vec<Command> {
             set_text(at, l, props::BOX_SIZE, tau, Value::Vec2([w, h])),
         ];
     }
-    let (text, origin) = mish_text::unframed(text, &style);
+    let mish_text::Unframed {
+        text,
+        origin,
+        lines,
+    } = mish_text::unframed(text, &style);
+    let letters = letters.joined(&lines);
     let mut out = vec![Command::SetLayerKind {
         at,
-        kind: LayerKind::Text { text },
+        kind: LayerKind::Text { text, letters },
     }];
     for name in [props::BOX_SIZE, props::BOX_POSITION] {
         let path = path(&[props::TEXT, name]);
@@ -246,7 +316,16 @@ fn captioned(ui: &mut Ui, key: &str, width: f32, content: impl FnOnce(&mut Ui)) 
 
 const GAP: f32 = 8.0;
 
-/// Number fields, three in a row.
+/// Three columns, or as many as leave room for a number with a button beside it, and how wide
+/// each is.
+fn columns(room: f32) -> (usize, f32) {
+    const LEAST: f32 = 78.0;
+    let wide = |n: usize| (room - (n - 1) as f32 * GAP) / n as f32;
+    let n = [3, 2].into_iter().find(|n| wide(*n) >= LEAST).unwrap_or(1);
+    (n, wide(n).clamp(48.0, 110.0))
+}
+
+/// Number fields in rows.
 fn numbers(
     ui: &mut Ui,
     salt: &str,
@@ -254,8 +333,8 @@ fn numbers(
     set: &[(&str, &str)],
     edits: &mut Vec<Edit>,
 ) {
-    let width = ((ui.available_width() - 2.0 * GAP) / 3.0).clamp(48.0, 110.0);
-    for line in set.chunks(3) {
+    let (n, width) = columns(ui.available_width());
+    for line in set.chunks(n) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             for (key, name) in line {
@@ -534,4 +613,17 @@ pub fn show(ui: &mut Ui, paragraphs: bool, texts: &Texts<'_>, edits: &mut Vec<Ed
             });
             crate::focus::follow(ui);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_keep_room_for_a_button() {
+        assert_eq!(columns(400.0), (3, 110.0));
+        assert_eq!(columns(250.0), (3, 78.0));
+        assert_eq!(columns(190.0), (2, 91.0));
+        assert_eq!(columns(120.0), (1, 110.0));
+    }
 }

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The text tool. A click makes a line of text, or picks the text under the pointer to write
-//! in; a drag makes a text in a box. The box of a selected text has handles while the tool is
-//! in use: they change its size, and the lines break anew.
+//! The text tool. A click makes a line of text, or puts the cursor into the text under the
+//! pointer; a drag makes a text in a box. Then it is written where it is (`writing`). The box of
+//! a selected text has handles while the tool is in use: they change its size, and the lines
+//! break anew.
 
-// TODO(j4sm1num): write in the viewer itself, with a cursor among the letters. For now the text
-// is written in the Properties panel, which gets the keyboard after a click or a drag.
-
+use super::writing::Writing;
 use super::*;
-use crate::text_panel::{set_text, write_next};
+use crate::text_panel::set_text;
 use mish_anim::time::is_active;
 use mish_core::{LayerKind, Time};
 
@@ -47,7 +46,7 @@ const HANDLES: [([i8; 2], &str); 8] = [
 
 /// The box of a text in its layer, as high as its lines if it has no height of its own.
 fn frame_of(l: &Layer, tau: Time) -> Option<[f64; 4]> {
-    let LayerKind::Text { text } = &l.kind else {
+    let LayerKind::Text { text, .. } = &l.kind else {
         return None;
     };
     let style = mish_render::text_style(l, tau);
@@ -55,26 +54,15 @@ fn frame_of(l: &Layer, tau: Time) -> Option<[f64; 4]> {
     mish_text::layout(text, &style).frame
 }
 
-/// The topmost text at a point of the composition: on its letters or in its box.
-fn text_at(h: &Handles<'_>, q: Point) -> Option<Id> {
+/// The topmost text at a point of the composition: on its lines or in its box.
+pub(super) fn text_at(h: &Handles<'_>, q: Point) -> Option<Id> {
     let over = |id: Id, l: &Layer| {
-        let LayerKind::Text { text } = &l.kind else {
+        let LayerKind::Text { text, .. } = &l.kind else {
             return false;
         };
-        let tau = layer_time(l, h.t);
-        let style = mish_render::text_style(l, tau);
-        let area = frame_of(l, tau).or_else(|| mish_text::bounds(text, &style));
+        let laid = mish_text::layout(text, &mish_render::text_style(l, layer_time(l, h.t)));
         let back = inverse(&affine(&h.world(id)));
-        let (Some([x0, y0, x1, y1]), Some(back)) = (area, back) else {
-            return false;
-        };
-        // A box has a width and a height, letters have their right and lower edge.
-        let (x1, y1) = match style.frame {
-            Some(_) => (x0 + x1, y0 + y1),
-            None => (x1, y1),
-        };
-        let p = back * q;
-        (x0..=x1).contains(&p.x) && (y0..=y1).contains(&p.y)
+        back.is_some_and(|back| writing::is_over(h, id, &laid, back * q))
     };
     h.comp
         .layers_in_order()
@@ -117,6 +105,7 @@ fn make(h: &mut Handles<'_>, at: Point, frame: Option<[f64; 2]>, gesture: Gestur
     };
     h.edits.push((add, Some(gesture)));
     h.st.choose([id]);
+    h.drawing.writing = Some(Writing::all(h, id, text));
     id
 }
 
@@ -132,22 +121,26 @@ pub(super) fn input(ui: &Ui, area: &Response, h: &mut Handles<'_>) -> bool {
     if area.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
     }
+    if h.drawing.grab.is_none() && writing::input(ui, area, h) {
+        return true;
+    }
     if h.drawing.grab.is_none() && finished(ui, h).1 {
         h.drawing.take(Tool::Select);
         return true;
     }
-    if area.clicked()
-        && let Some(q) = area.interact_pointer_pos()
+    // On a text the cursor is there as soon as the button is down, and a drag marks letters.
+    let down = pressed(ui, area);
+    let clicked = area.interact_pointer_pos().filter(|_| area.clicked());
+    if let Some(q) = down.or(clicked).map(|q| h.under(q))
+        && let Some(id) = text_at(h, q)
     {
+        h.st.choose([id]);
+        h.drawing.writing = Writing::at(h, id, q, down.is_some());
+        return true;
+    }
+    if let Some(q) = clicked {
         let q = h.under(q);
-        let id = match text_at(h, q) {
-            Some(id) => {
-                h.st.choose([id]);
-                id
-            }
-            None => make(h, q, None, Gesture::fresh()),
-        };
-        write_next(ui.ctx(), id);
+        make(h, q, None, Gesture::fresh());
     }
     if area.drag_started_by(PointerButton::Primary)
         && let Some(q) = ui.input(|i| i.pointer.press_origin())
@@ -162,17 +155,13 @@ pub(super) fn input(ui: &Ui, area: &Response, h: &mut Handles<'_>) -> bool {
 }
 
 /// Go on with a box that is being drawn; when the button is up, its text can be written.
-pub(super) fn draw(ui: &Ui, h: &mut Handles<'_>, d: &mut Draw, q: Pos2, m: egui::Modifiers) {
+pub(super) fn draw(h: &mut Handles<'_>, d: &mut Draw, q: Pos2, m: egui::Modifiers) {
     let (center, size) = figure::span(d.from, h.under(q), m.shift, m.alt);
     let size = size.map(|v| v.max(1.0));
-    let released = ui.input(|i| i.pointer.primary_released());
     let Some(id) = d.layer else {
         let at = Point::new(center[0], center[1]);
         let id = make(h, at, Some(size), d.gesture);
         d.layer = Some(id);
-        if released {
-            write_next(ui.ctx(), id);
-        }
         return;
     };
     let at = h.at(id);
@@ -192,9 +181,6 @@ pub(super) fn draw(ui: &Ui, h: &mut Handles<'_>, d: &mut Draw, q: Pos2, m: egui:
         let label = "cmd-text-box".into();
         h.edits
             .push((Command::Batch { label, commands }, Some(d.gesture)));
-    }
-    if released {
-        write_next(ui.ctx(), id);
     }
 }
 

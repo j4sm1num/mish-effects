@@ -424,7 +424,16 @@ impl MishApp {
         let typing =
             ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) || self.dialog.is_open();
         let pressing = crate::focus::on_control(ctx);
-        let fired = ctx.input_mut(|i| self.keymap.take_triggered(i, typing, pressing));
+        // What is written in the viewer is part of the project, and undone like all of it.
+        let undo: &[Action] = match self.drawing.is_writing(ctx) && self.drawing.keys {
+            true => &[Action::Undo, Action::Redo],
+            false => &[],
+        };
+        let fired = ctx.input_mut(|i| {
+            let mut fired = self.keymap.take_only(i, undo);
+            fired.extend(self.keymap.take_triggered(i, typing, pressing));
+            fired
+        });
         for a in fired {
             // In a dialog only the shortcut that opened it works, and closes it again.
             if self.dialog.is_open() {

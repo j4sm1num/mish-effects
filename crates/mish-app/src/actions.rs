@@ -736,6 +736,31 @@ impl Keymap {
         by_chord.into_iter().filter(|(_, v)| v.len() > 1).collect()
     }
 
+    /// Take only the presses that `wanted` stands for, also while a text is typed.
+    pub fn take_only(&self, input: &mut egui::InputState, wanted: &[Action]) -> Vec<Action> {
+        let mut fired = Vec::new();
+        input.events.retain(|e| {
+            let egui::Event::Key {
+                key,
+                physical_key,
+                pressed: true,
+                modifiers,
+                ..
+            } = e
+            else {
+                return true;
+            };
+            let chord = Chord::from_event(physical_key.unwrap_or(*key), *modifiers);
+            let action = chord.and_then(|c| self.lookup(c));
+            let Some(a) = action.filter(|a| wanted.contains(a)) else {
+                return true;
+            };
+            fired.push(a);
+            false
+        });
+        fired
+    }
+
     /// Actions triggered by this frame's key presses, in order. `typing` is true while a
     /// text field has focus, `pressing` while Space is for the focused control. Matched
     /// presses are removed so widgets do not see them too.

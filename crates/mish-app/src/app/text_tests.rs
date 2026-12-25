@@ -177,7 +177,7 @@ fn layer(b: &Bench, id: Id) -> Layer {
 
 fn written(b: &Bench, id: Id) -> String {
     match layer(b, id).kind {
-        LayerKind::Text { text } => text,
+        LayerKind::Text { text, .. } => text,
         other => panic!("{other:?}"),
     }
 }
@@ -206,7 +206,7 @@ fn font_of(b: &Bench, id: Id) -> String {
 
 /// The letters of a text in its composition: which, and where, without a parent.
 fn letters(l: &Layer) -> Vec<(u32, [f64; 2])> {
-    let LayerKind::Text { text } = &l.kind else {
+    let LayerKind::Text { text, .. } = &l.kind else {
         panic!("not a text");
     };
     let m = mish_anim::transform::transform_at(l, Time::ZERO);
@@ -416,7 +416,10 @@ fn a_text_goes_into_a_box_and_out_without_moving() {
         comp: COMP,
         layer: OTHER,
     };
-    let kind = LayerKind::Text { text: text.into() };
+    let kind = LayerKind::Text {
+        text: text.into(),
+        letters: Default::default(),
+    };
     let s = b.h.state_mut().session.as_mut().expect("session");
     assert!(s.apply_in(mish_core::Command::SetLayerKind { at, kind }, None));
     b.h.run_steps(2);

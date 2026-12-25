@@ -4,6 +4,7 @@
 use crate::Id;
 use crate::drawing::{Mask, Shape};
 use crate::effect::Effect;
+use crate::letters::Letters;
 use crate::property::{PropGroup, Property, path};
 use crate::time::Time;
 use crate::value::Value;
@@ -38,6 +39,9 @@ pub enum LayerKind {
     Shape,
     Text {
         text: String,
+        /// What parts of it have for themselves. Added in schema 12.
+        #[serde(default, skip_serializing_if = "Letters::is_empty")]
+        letters: Letters,
     },
     Camera {
         two_node: bool,
@@ -500,6 +504,7 @@ impl Layer {
             name,
             LayerKind::Text {
                 text: text.to_owned(),
+                letters: Letters::default(),
             },
             in_point,
             out_point,

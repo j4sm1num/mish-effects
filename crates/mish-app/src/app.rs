@@ -231,6 +231,8 @@ mod viewer_tests;
 mod windows;
 #[cfg(test)]
 mod workspace_tests;
+#[cfg(test)]
+mod writing_tests;
 
 impl MishApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> MishApp {

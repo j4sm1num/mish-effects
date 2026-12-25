@@ -2,7 +2,7 @@
 //! The `.mish` format: round trips, migration, bad input, journal, collect.
 
 use mish_core::testgen::{Rng, command};
-use mish_core::{Doc, Project};
+use mish_core::{Doc, Project, Value};
 use mish_project::journal::{Journal, journal_path, recover};
 use mish_project::{LoadError, from_bytes, load, save, to_bytes};
 use proptest::prelude::*;
@@ -345,7 +345,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 11,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 12,"));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 11,"));
+    assert!(text.starts_with("{\n  \"schema\": 12,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -422,16 +422,16 @@ fn older_schemas_are_read_and_newer_ones_refused() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
     let text = std::fs::read_to_string(&path).expect("read");
     let base = mish_project::base_dir(&path);
-    for schema in [5, 6, 7, 8, 9, 10] {
-        let old = text.replacen("\"schema\": 11", &format!("\"schema\": {schema}"), 1);
+    for schema in [5, 6, 7, 8, 9, 10, 11] {
+        let old = text.replacen("\"schema\": 12", &format!("\"schema\": {schema}"), 1);
         assert_ne!(old, text);
         let p = from_bytes(old.as_bytes(), &base).expect("an older one loads");
         assert_eq!(p, load(&path).expect("today's loads"));
     }
-    let newer = text.replacen("\"schema\": 11", "\"schema\": 12", 1);
+    let newer = text.replacen("\"schema\": 12", "\"schema\": 13", 1);
     assert!(matches!(
         from_bytes(newer.as_bytes(), &base),
-        Err(LoadError::NewerSchema { found: 12 })
+        Err(LoadError::NewerSchema { found: 13 })
     ));
 }
 
@@ -716,4 +716,54 @@ fn schema_10_keeps_expressions() {
     doc.undo();
     doc.undo();
     assert_eq!(*doc.project(), p);
+}
+
+#[test]
+fn schema_12_keeps_the_letters_that_differ() {
+    use mish_core::layer::{LayerKind, props};
+    use mish_core::letters::Letters;
+    let base = Path::new("/");
+    let mut letters = Letters::default();
+    letters.set(2..6, props::FONT_SIZE, Some(&Value::Scalar(40.0)));
+    let kind = LayerKind::Text {
+        text: "a Привет".into(),
+        letters,
+    };
+    let text = serde_json::to_string(&kind).expect("encode");
+    let want = r#""letters":[{"from":2,"to":6,"own":{"font_size":{"type":"scalar","v":40.0}}}]"#;
+    assert!(text.contains(want), "{text}");
+    assert_eq!(
+        serde_json::from_str::<LayerKind>(&text).expect("decode"),
+        kind
+    );
+    // Without any there is nothing about them in the file, as before.
+    let plain: LayerKind =
+        serde_json::from_str(r#"{"type":"text","text":"a"}"#).expect("schema 11");
+    let again = serde_json::to_string(&plain).expect("encode");
+    assert_eq!(again, r#"{"type":"text","text":"a"}"#);
+
+    // A file with half a letter in it is refused.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/text.mish");
+    let mut p = load(&path).expect("the example");
+    let comp = p
+        .comps()
+        .map(|(id, _, _)| id)
+        .next()
+        .expect("a composition");
+    let c = p.comp(comp).expect("a composition");
+    let text = |l: &mish_core::Layer| matches!(l.kind, LayerKind::Text { .. });
+    let layer = *c.layers.iter().find(|(_, l)| text(l)).expect("a text").0;
+    let at = mish_core::LayerRef { comp, layer };
+    mish_core::Command::SetLayerKind { at, kind }
+        .apply(&mut p)
+        .expect("a change");
+    let bytes = to_bytes(&p, base).expect("encode");
+    assert_eq!(from_bytes(&bytes, base).expect("decode"), p);
+    let cut = String::from_utf8(bytes)
+        .expect("text")
+        .replacen("\"from\": 2,", "\"from\": 3,", 1);
+    assert!(matches!(
+        from_bytes(cut.as_bytes(), base),
+        Err(LoadError::Invalid(_))
+    ));
 }

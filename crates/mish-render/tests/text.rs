@@ -4,7 +4,8 @@
 mod common;
 
 use common::*;
-use mish_core::layer::props;
+use mish_core::layer::{LayerKind, props};
+use mish_core::letters::Letters;
 use mish_core::property::path;
 use mish_core::{Command, Keyframe, Layer, Time, Value};
 use mish_render::plan::{RenderSettings, SourcePlan, plan};
@@ -90,7 +91,7 @@ fn covered(path: &BezPath) -> Vec<f32> {
 /// A 400×200 frame shows the letters in white for a layer at (40, 120), and nothing else.
 #[track_caller]
 fn assert_letters(px: &[f32], text: &str, style: &mish_text::Style) {
-    let o = mish_text::outlines(text, style, None, 1.0);
+    let o = &mish_text::outlines(text, style, &[], 1.0)[0];
     let want = covered(&o.letters.as_ref().expect("letters").path);
     let mut worst = 0.0f32;
     for (got, want) in px.chunks_exact(4).zip(&want) {
@@ -297,7 +298,7 @@ fn a_stroke_goes_around_the_letters() {
         width: 8.0,
         ..Default::default()
     };
-    let o = mish_text::outlines("Hi", &style, Some(&line), 1.0);
+    let o = &mish_text::outlines("Hi", &style, &[Some(line)], 1.0)[0];
     let letters = covered(&o.letters.as_ref().expect("letters").path);
     let around = covered(&o.line.as_ref().expect("a line").path);
     let mut check = |b: &B, what: &str, want: &dyn Fn(f32, f32) -> [f32; 2]| {
@@ -356,4 +357,92 @@ fn a_stroke_grows_over_time() {
     assert!(none < half && half < all, "{none} {half} {all}");
     let steps = (half - none) / (all - none);
     assert!((0.45..0.55).contains(&steps), "even: {steps}");
+}
+
+/// Letters with a font, a size, a colour and a stroke of their own, next to others that have
+/// those of the layer.
+#[test]
+fn parts_of_a_text_are_drawn_in_their_own_way() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let t = add_text(&mut b, comp, "Hog", 100.0, [40.0, 120.0]);
+    let red = Value::Color([1.0, 0.0, 0.0, 1.0]);
+    set(&mut b, t, props::FILL_COLOR, red);
+    let text = "Hog".to_owned();
+    let mut letters = Letters::default();
+    let mut give = |b: &mut B, name: &str, v: Value| {
+        letters.set(1..2, name, Some(&v));
+        let (text, letters) = (text.clone(), letters.clone());
+        let kind = LayerKind::Text { text, letters };
+        b.ap(Command::SetLayerKind { at: t, kind });
+    };
+    let mut style = mish_text::Style {
+        size: 100.0,
+        ..mish_text::Style::default()
+    };
+    style.parts = vec![mish_text::Part {
+        text: 1..2,
+        font: style.font.clone(),
+        size: 100.0,
+        tracking: 0.0,
+        baseline_shift: 0.0,
+        stretch: [1.0; 2],
+    }];
+    let mut check = |b: &B, what: &str, style: &mish_text::Style, width: f64| {
+        let line = mish_vector::geometry::Line {
+            width,
+            ..Default::default()
+        };
+        let all = mish_text::outlines("Hog", style, &[None, Some(line)], 1.0);
+        let of = |o: &Option<mish_text::Outline>| match o {
+            Some(o) => covered(&o.path),
+            None => vec![0.0; 400 * 200],
+        };
+        let (rest, own, line) = (of(&all[0].letters), of(&all[1].letters), of(&all[1].line));
+        let (_, px) = render(&mut e, b.p(), comp, 0);
+        let mut worst = 0.0f32;
+        for (i, got) in px.chunks_exact(4).enumerate() {
+            let blue = line[i] * (1.0 - own[i]) * (1.0 - rest[i]);
+            for (got, want) in got.iter().zip([rest[i], own[i], blue]) {
+                worst = worst.max((got - want).abs());
+            }
+        }
+        assert!(worst <= 1.0 / 128.0 + 2e-3, "{what}: {worst}");
+        px
+    };
+    let mut seen = Vec::new();
+    give(
+        &mut b,
+        props::FILL_COLOR,
+        Value::Color([0.0, 1.0, 0.0, 1.0]),
+    );
+    seen.push(check(&b, "colour", &style, 0.0));
+    give(&mut b, props::FONT_SIZE, Value::Scalar(130.0));
+    style.parts[0].size = 130.0;
+    seen.push(check(&b, "size", &style, 0.0));
+    give(
+        &mut b,
+        props::FONT,
+        Value::Text("IBM Plex Sans Bold".into()),
+    );
+    style.parts[0].font = "IBM Plex Sans Bold".into();
+    seen.push(check(&b, "font", &style, 0.0));
+    give(&mut b, props::CHAR_WIDTH, Value::Scalar(120.0));
+    give(&mut b, props::BASELINE_SHIFT, Value::Scalar(12.0));
+    give(&mut b, props::TRACKING, Value::Scalar(90.0));
+    style.parts[0].stretch[0] = 1.2;
+    style.parts[0].baseline_shift = 12.0;
+    style.parts[0].tracking = 90.0;
+    seen.push(check(&b, "place", &style, 0.0));
+    give(
+        &mut b,
+        props::STROKE_COLOR,
+        Value::Color([0.0, 0.0, 1.0, 1.0]),
+    );
+    give(&mut b, props::STROKE_WIDTH, Value::Scalar(6.0));
+    seen.push(check(&b, "stroke", &style, 6.0));
+    for pair in seen.windows(2) {
+        assert_ne!(pair[0], pair[1], "every change is seen");
+    }
 }

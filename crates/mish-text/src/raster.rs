@@ -50,7 +50,9 @@ fn path(letters: &BezPath, scale: f64) -> Option<tiny_skia::Path> {
 /// The outline's bounds in layer pixels: left, top, right, bottom. None for text without
 /// visible glyphs.
 pub fn bounds(text: &str, style: &Style) -> Option<[f64; 4]> {
-    let b = outlines(text, style, None, 1.0).letters.as_ref()?.bounds;
+    let all = outlines(text, style, &[], 1.0);
+    let letters = all.iter().filter_map(|o| Some(o.letters.as_ref()?.bounds));
+    let b = letters.reduce(|a, b| a.union(b))?;
     Some([b.x0, b.y0, b.x1, b.y1])
 }
 
@@ -65,18 +67,19 @@ pub fn rasterize(text: &str, style: &Style, scale: f64) -> Raster {
         scale,
     };
     let mut scale = scale.max(1e-3);
-    let all = outlines(text, style, None, 1.0);
-    let Some(letters) = all.letters.as_ref().map(|l| &*l.path) else {
-        return empty;
-    };
-    let Some(mut drawn) = path(letters, scale) else {
+    let all = outlines(text, style, &[], 1.0);
+    let mut letters = BezPath::new();
+    for part in all.iter().filter_map(|o| o.letters.as_ref()) {
+        letters.extend(part.path.iter());
+    }
+    let Some(mut drawn) = path(&letters, scale) else {
         return empty;
     };
     let b = drawn.bounds();
     let longest = f64::from(b.width().max(b.height()));
     if longest + 4.0 > f64::from(MAX_SIDE) {
         scale *= (f64::from(MAX_SIDE) - 4.0) / (longest + 4.0);
-        let Some(smaller) = path(letters, scale) else {
+        let Some(smaller) = path(&letters, scale) else {
             return empty;
         };
         drawn = smaller;

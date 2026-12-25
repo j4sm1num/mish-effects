@@ -114,7 +114,7 @@ pub fn source_rect(project: &Project, comp: &Comp, l: &Layer, tau: Time) -> Opti
                 f64::from(c.settings.height),
             ]
         }),
-        LayerKind::Text { text } => mish_text::bounds(text, &mish_render::text_style(l, tau)),
+        LayerKind::Text { text, .. } => mish_text::bounds(text, &mish_render::text_style(l, tau)),
         LayerKind::Null => Some([0.0, 0.0, 100.0, 100.0]),
         LayerKind::Shape => {
             mish_render::vector::shape_bounds(l, tau).map(|b| [b.x0, b.y0, b.x1, b.y1])

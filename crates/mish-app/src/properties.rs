@@ -290,8 +290,9 @@ pub fn panel(
         }
     });
     match &l.kind {
-        mish_core::LayerKind::Text { text } => {
-            text_section(ui, comp_id, layer, at, l, text, tau, encoded, edits)
+        mish_core::LayerKind::Text { text, letters } => {
+            let written = (text.as_str(), letters);
+            text_section(ui, comp_id, layer, at, l, written, tau, encoded, edits)
         }
         mish_core::LayerKind::Solid {
             color,
@@ -395,7 +396,7 @@ fn text_section(
     layer: Id,
     at: LayerRef,
     l: &Layer,
-    text: &str,
+    (text, letters): (&str, &mish_core::letters::Letters),
     tau: Time,
     encoded: bool,
     edits: &mut Vec<Edit>,
@@ -405,23 +406,20 @@ fn text_section(
     // field is left is one step to undo.
     let key = egui::Id::unique(("props-text", comp_id, layer));
     let mut draft = text.to_owned();
-    let mut field = egui::TextEdit::multiline(&mut draft)
+    let field = egui::TextEdit::multiline(&mut draft)
         .desired_rows(2)
         .desired_width(f32::INFINITY)
         .show(ui);
     let r = &field.response;
     crate::focus::name(r, tr("prop-text"));
-    if text_panel::is_next(ui.ctx(), layer) {
-        r.request_focus();
-        let all = egui::text::CCursorRange::select_all(&field.galley);
-        field.state.cursor.set_char_range(Some(all));
-        field.state.store(ui.ctx(), r.id);
-    }
     if r.changed() {
         draft.retain(|c| c != '\0');
         let gesture = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(key, Gesture::fresh));
         if draft != text {
-            let kind = mish_core::LayerKind::Text { text: draft };
+            let kind = mish_core::LayerKind::Text {
+                letters: letters.follow(text, &draft),
+                text: draft,
+            };
             edits.push((Command::SetLayerKind { at, kind }, Some(gesture)));
         }
     }
@@ -432,7 +430,9 @@ fn text_section(
         comp_id,
         layers: vec![(layer, l, tau)],
         encoded,
-    };
+        marked: None,
+    }
+    .marking(ui.ctx());
     text_panel::character(ui, "properties", &texts, edits);
     if texts.is_framed() {
         // There are more ways in a box than fit next to the name.

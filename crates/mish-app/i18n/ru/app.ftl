@@ -30,6 +30,7 @@ a11y-handle-in = Входящая ручка «{ $name }» в кадре { $fram
 a11y-handle-out = Исходящая ручка «{ $name }» в кадре { $frame }
 a11y-resize = Масштаб слоя { $name } ({ $where })
 a11y-resize-box = Рамка текста { $name } ({ $where })
+a11y-write-text = Текст в окне просмотра
 a11y-rotate = Поворот слоя { $name } ({ $where })
 a11y-path-key = Ключ пути слоя { $name } в кадре { $frame }
 a11y-tangent-in = Входящая касательная слоя { $name } в кадре { $frame }

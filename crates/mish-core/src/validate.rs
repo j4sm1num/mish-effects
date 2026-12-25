@@ -198,10 +198,11 @@ pub fn layer(p: &Project, comp_id: Id, comp: &Comp, id: Id) -> Result<(), CmdErr
                 return Err(CmdError::Cycle);
             }
         }
-        LayerKind::Text { text } => {
+        LayerKind::Text { text, letters } => {
             if text.contains('\0') {
                 return Err(invalid("text has a NUL character"));
             }
+            letters.check(text).map_err(invalid)?;
         }
         LayerKind::Null | LayerKind::Shape | LayerKind::Camera { .. } | LayerKind::Light { .. } => {
         }

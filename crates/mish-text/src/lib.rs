@@ -12,8 +12,14 @@
 //! Every line is a paragraph of its own then, so paragraph spacing goes between all lines,
 //! and the first line indent moves each of them. In a box the lines wrap at its width, the
 //! first one hangs from its top, and lines that its height has no room for are left out.
+//!
+//! Parts of a text can have a font, a size and a spacing of their own ([`Style::parts`]). A line
+//! is then as far below the last one as its largest letters ask for.
 #![forbid(unsafe_code)]
 
+use std::ops::Range;
+
+mod caret;
 mod files;
 mod fonts;
 mod frame;
@@ -22,10 +28,11 @@ mod outline;
 mod raster;
 mod specimen;
 
+pub use caret::{Caret, Step};
 pub use files::{FontFile, can_write, file_for, ships};
 pub use fonts::{DEFAULT_FONT, families, family_shown, is_available, join, split, stamp, styles};
-pub use frame::{frame_around, unframed};
-pub use layout::{Face, Laid, Line, Placed, layout};
+pub use frame::{Unframed, frame_around, unframed};
+pub use layout::{Face, Laid, Line, Placed, Spot, layout};
 pub use outline::{Outline, Outlines, outlines};
 pub use raster::{MAX_SIDE, Raster, bounds, rasterize};
 pub use specimen::{Weighted, digits_are_even, specimen, weighted, writes};
@@ -76,6 +83,19 @@ impl Justify {
     }
 }
 
+/// Letters that are set in another way than the rest of their text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    /// The bytes of the text, on whole letters.
+    pub text: Range<usize>,
+    /// What it has instead of the values of the [`Style`] with these names.
+    pub font: String,
+    pub size: f64,
+    pub tracking: f64,
+    pub baseline_shift: f64,
+    pub stretch: [f64; 2],
+}
+
 /// How a text is set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
@@ -99,6 +119,8 @@ pub struct Style {
     /// The box the text wraps in: left, top, width and height. As high as it has to be if the
     /// height is 0.
     pub frame: Option<[f64; 4]>,
+    /// In the order of the text, and none over another.
+    pub parts: Vec<Part>,
 }
 
 impl Default for Style {
@@ -114,6 +136,7 @@ impl Default for Style {
             indent: [0.0; 3],
             space: [0.0; 2],
             frame: None,
+            parts: Vec::new(),
         }
     }
 }
@@ -124,16 +147,8 @@ pub fn auto_leading(size: f64) -> f64 {
 }
 
 impl Style {
-    fn line_leading(&self) -> f64 {
-        if self.leading > 0.0 {
-            self.leading
-        } else {
-            auto_leading(self.size)
-        }
-    }
-
-    /// Everything that tells styles apart in a cache: the font and the numbers.
-    pub fn key(&self) -> (&str, [f64; 16]) {
+    /// Everything that tells styles apart in a cache: the fonts and the numbers.
+    pub fn key(&self) -> (String, Vec<f64>) {
         // Taken apart, so that a new field cannot be left out.
         let Style {
             font,
@@ -146,10 +161,12 @@ impl Style {
             indent: [left, right, first],
             space: [before, after],
             frame,
+            parts,
         } = self;
         // No box is told from any other by a width that none can have.
         let [box_x, box_y, box_w, box_h] = frame.unwrap_or([0.0, 0.0, -1.0, 0.0]);
-        let numbers = [
+        let mut fonts = font.clone();
+        let mut numbers = vec![
             *size,
             *tracking,
             f64::from(justify.index()),
@@ -167,7 +184,22 @@ impl Style {
             box_w,
             box_h,
         ];
-        (font, numbers)
+        for p in parts {
+            let Part {
+                text,
+                font,
+                size,
+                tracking,
+                baseline_shift,
+                stretch: [w, h],
+            } = p;
+            fonts.push('\0');
+            fonts.push_str(font);
+            let ends = [text.start as f64, text.end as f64];
+            numbers.extend(ends);
+            numbers.extend([*size, *tracking, *baseline_shift, *w, *h]);
+        }
+        (fonts, numbers)
     }
 }
 
@@ -536,5 +568,111 @@ mod tests {
         s.indent[2] = 50.0;
         let l = &layout("אבג", &s).lines[0];
         assert!((l.right - 260.0).abs() < 1e-6, "{l:?}");
+    }
+
+    fn part(text: Range<usize>, size: f64) -> Part {
+        Part {
+            text,
+            font: DEFAULT_FONT.to_owned(),
+            size,
+            tracking: 0.0,
+            baseline_shift: 0.0,
+            stretch: [1.0; 2],
+        }
+    }
+
+    #[test]
+    fn a_part_that_is_like_the_rest_moves_nothing() {
+        for text in ["AVAV fi\nПривет", "سلام لا\nab"] {
+            let plain = Style::default();
+            // Not within the letters that Arabic draws as one.
+            let cut = text.char_indices().map(|(i, _)| i).nth(3).expect("letters");
+            let mut parted = plain.clone();
+            parted.parts = vec![part(cut..text.len(), plain.size)];
+            let (a, b) = (layout(text, &plain), layout(text, &parted));
+            assert_eq!(a.glyphs.len(), b.glyphs.len());
+            for (a, b) in a.glyphs.iter().zip(&b.glyphs) {
+                assert_eq!((a.glyph, &a.text), (b.glyph, &b.text));
+                assert!((a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-9);
+                assert_eq!(b.part, usize::from(b.text.start >= cut));
+            }
+        }
+    }
+
+    #[test]
+    fn letters_of_another_size_take_their_room() {
+        let plain = Style::default();
+        let mut s = plain.clone();
+        s.parts = vec![part(1..2, 2.0 * plain.size)];
+        let (a, b) = (layout("oooo", &plain), layout("oooo", &s));
+        let wide = |l: &Laid, i: usize| l.glyphs[i + 1].x - l.glyphs[i].x;
+        assert!((wide(&b, 0) - wide(&a, 0)).abs() < 1e-3);
+        assert!((wide(&b, 1) - 2.0 * wide(&a, 1)).abs() < 1e-3);
+        assert!((wide(&b, 2) - wide(&a, 2)).abs() < 1e-3);
+        // The line with it is as far down as it asks for, the ones after it are not.
+        s.parts = vec![part(2..3, 2.0 * plain.size)];
+        let y: Vec<f64> = layout("a\nb\nc", &s)
+            .lines
+            .iter()
+            .map(|l| l.baseline)
+            .collect();
+        assert!((y[1] - 2.0 * auto_leading(plain.size)).abs() < 1e-9);
+        assert!((y[2] - y[1] - auto_leading(plain.size)).abs() < 1e-9);
+        s.leading = 50.0;
+        let y: Vec<f64> = layout("a\nb\nc", &s)
+            .lines
+            .iter()
+            .map(|l| l.baseline)
+            .collect();
+        assert_eq!(y, [0.0, 50.0, 100.0]);
+        // In a box the first line hangs lower, and wide letters break it sooner.
+        let boxed = |parts| Style {
+            frame: Some([0.0, 0.0, 400.0, 0.0]),
+            parts,
+            ..plain.clone()
+        };
+        let (a, b) = (
+            layout("oooo oo", &boxed(Vec::new())),
+            layout("oooo oo", &boxed(vec![part(0..4, 1.6 * plain.size)])),
+        );
+        assert_eq!([a.lines.len(), b.lines.len()], [1, 2]);
+        assert!((b.lines[0].baseline / a.lines[0].baseline - 1.6).abs() < 1e-6);
+    }
+
+    /// "fi" is one picture in the shipped font. Half of it can have a look of its own.
+    #[test]
+    fn a_ligature_is_taken_apart_where_the_look_changes() {
+        let s = Style::default();
+        let ligature = "ffi fi";
+        let whole = layout(ligature, &s).glyphs.len();
+        assert!(whole < 6, "the font joins them: {whole}");
+        let mut parted = s.clone();
+        parted.parts = vec![part(5..6, s.size)];
+        let glyphs = layout(ligature, &parted).glyphs;
+        assert_eq!(glyphs.len(), whole + 1, "only the one that is cut");
+        assert_eq!(glyphs.last().map(|g| g.part), Some(1));
+    }
+
+    #[test]
+    fn every_value_of_a_part_tells_styles_apart() {
+        let s = Style {
+            parts: vec![part(0..1, 10.0)],
+            ..Style::default()
+        };
+        let changes: [fn(&mut Part); 7] = [
+            |p| p.text = 0..2,
+            |p| p.font.push('x'),
+            |p| p.size += 1.0,
+            |p| p.tracking += 1.0,
+            |p| p.baseline_shift += 1.0,
+            |p| p.stretch[0] += 1.0,
+            |p| p.stretch[1] += 1.0,
+        ];
+        assert_ne!(s.key(), Style::default().key());
+        for change in changes {
+            let mut other = s.clone();
+            change(&mut other.parts[0]);
+            assert_ne!(other.key(), s.key());
+        }
     }
 }

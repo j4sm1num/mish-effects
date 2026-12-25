@@ -2838,6 +2838,7 @@ dependencies = [
  "parley",
  "skrifa 0.50.0",
  "tiny-skia 0.12.0",
+ "unicode-segmentation",
 ]
 
 [[package]]

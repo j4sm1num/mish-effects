@@ -153,7 +153,10 @@ fn scene() -> (World, LayerRef) {
     let null = w.layer("Parent", LayerKind::Null, [100.0, 50.0]);
     let me = w.solid("Me", [10.0, 20.0]);
     let other = w.solid("Other", [30.0, 40.0]);
-    let text = LayerKind::Text { text: "abc".into() };
+    let text = LayerKind::Text {
+        text: "abc".into(),
+        letters: Default::default(),
+    };
     w.layer("Words", text, [0.0, 0.0]);
     let turn = path(&[props::TRANSFORM, props::ROTATION_Z]);
     w.run(Command::SetValue {

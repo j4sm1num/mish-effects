@@ -151,7 +151,7 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         _ => [0.0; 2],
     };
     let ([x, y], [w, h]) = (pair(props::BOX_POSITION), pair(props::BOX_SIZE));
-    mish_text::Style {
+    let mut style = mish_text::Style {
         font,
         size: num(props::FONT_SIZE).max(0.0),
         tracking: num(props::TRACKING),
@@ -162,6 +162,37 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         indent: [props::INDENT_LEFT, props::INDENT_RIGHT, props::INDENT_FIRST].map(num),
         space: [props::SPACE_BEFORE, props::SPACE_AFTER].map(num),
         frame: (w > 0.0).then_some([x, y, w, h.max(0.0)]),
+        parts: Vec::new(),
+    };
+    if let LayerKind::Text { letters, .. } = &layer.kind {
+        let parts = letters.spans().iter().map(|s| part_of(s, &style));
+        style.parts = parts.collect();
+    }
+    style
+}
+
+/// Letters with values of their own; what they do not have they take from the whole text.
+fn part_of(s: &mish_core::letters::Span, whole: &mish_text::Style) -> mish_text::Part {
+    use mish_core::value::Value;
+    let num = |n: &str, or: f64| match s.own.get(n) {
+        Some(Value::Scalar(v)) => *v,
+        _ => or,
+    };
+    let part = |n: &str, or: f64| match s.own.get(n) {
+        Some(Value::Scalar(v)) => v.max(0.0) / 100.0,
+        _ => or,
+    };
+    let [w, h] = whole.stretch;
+    mish_text::Part {
+        text: s.from..s.to,
+        font: match s.own.get(props::FONT) {
+            Some(Value::Text(f)) => f.clone(),
+            _ => whole.font.clone(),
+        },
+        size: num(props::FONT_SIZE, whole.size).max(0.0),
+        tracking: num(props::TRACKING, whole.tracking),
+        baseline_shift: num(props::BASELINE_SHIFT, whole.baseline_shift),
+        stretch: [part(props::CHAR_WIDTH, w), part(props::CHAR_HEIGHT, h)],
     }
 }
 
@@ -588,7 +619,7 @@ pub fn host() -> mish_expr::Host {
             // NOTE: letters and shapes are as large as their keyframes make them: a size that
             // asks for the expressions of the same layer could go round in circles.
             let own = match &layer.kind {
-                LayerKind::Text { text } => mish_text::bounds(text, &text_style(layer, tau))?,
+                LayerKind::Text { text, .. } => mish_text::bounds(text, &text_style(layer, tau))?,
                 LayerKind::Shape => {
                     let b = vector::shape_bounds(layer, tau)?;
                     [b.x0, b.y0, b.x1, b.y1]
@@ -1271,7 +1302,7 @@ fn area_of_layer(project: &Project, layer: &Layer, tau: Time, aspect: f64) -> Op
             ItemKind::Footage(f) => f.meta.as_ref().map(|m| wide(m.width, m.height)),
             _ => None,
         },
-        LayerKind::Text { text } => {
+        LayerKind::Text { text, .. } => {
             vector::text_bounds(layer, text, tau).map(|b| b.inflate(2.0, 2.0))
         }
         LayerKind::Shape => vector::shape_bounds(layer, tau).map(|b| b.inflate(2.0, 2.0)),
@@ -1723,7 +1754,7 @@ fn plan_layer_alone(
                 1.0,
             )
         }
-        LayerKind::Text { text } => {
+        LayerKind::Text { text, .. } => {
             let linear = matches!(ctx.color, WorkingColor::Unmanaged { linear: true });
             let tau = layer_time(layer, center);
             let Some((plan, maps)) = vector::plan_text(layer, text, tau, &place, linear) else {
