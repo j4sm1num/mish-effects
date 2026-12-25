@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use engine::Pulse;
 
@@ -89,10 +89,13 @@ struct Worker {
 /// Threads that were given up and still run.
 static LOST: AtomicUsize = AtomicUsize::new(0);
 const MAX_LOST: usize = 16;
-/// How often to look whether the thread still gets on, and how many times it may be found at
-/// the same value. In a row, so that a computer that was asleep does not count.
+/// How often to look whether the thread still gets on, and how long it may be found at the
+/// same value.
 const LOOK: Duration = Duration::from_millis(100);
-const PATIENCE: usize = 12;
+const PATIENCE: Duration = Duration::from_millis(1200);
+/// What counts between two looks at most, for the computer may have been asleep. On a busy one
+/// they are further apart than they should be, and that does count.
+const MOST: Duration = Duration::from_millis(400);
 
 impl Worker {
     fn start(host: Host) -> Option<Worker> {
@@ -188,7 +191,7 @@ fn ask<R: Send + 'static>(
     if w.jobs.send(job).is_err() {
         return Answer::Gone;
     }
-    let (mut at, mut same) = (None, 0);
+    let (mut at, mut same, mut last) = (None, Duration::ZERO, Instant::now());
     loop {
         match answer.recv_timeout(LOOK) {
             Ok(r) => return Answer::Here(r),
@@ -196,10 +199,12 @@ fn ask<R: Send + 'static>(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         let now = w.pulse.busy();
+        let passed = last.elapsed().min(MOST);
+        last = Instant::now();
         same = if now.is_some() && now == at {
-            same + 1
+            same + passed
         } else {
-            0
+            Duration::ZERO
         };
         at = now;
         if same < PATIENCE {
