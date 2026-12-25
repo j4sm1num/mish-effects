@@ -4,6 +4,7 @@
 use super::{Launch, MishApp};
 use crate::dialogs::Dialog;
 use crate::i18n::Lang;
+use crate::panels::Panel;
 use crate::queue::Queue;
 use crate::session::Session;
 use crate::settings_window::{Page, State};
@@ -271,5 +272,56 @@ fn long_names_in_lists_end_with_dots() {
         h.hover_at(row.center());
         h.run_steps(60);
         assert!(h.query_by_role_and_label(egui::Role::Label, name).is_some());
+    }
+}
+
+#[test]
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_windows_and_dialogs() {
+    let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
+    let only = std::env::var("MISH_LOOK_LANG").expect("a language");
+    let lang = Lang::from_key(&only).expect("a language");
+    let save = |h: &mut Window, name: &str| {
+        for _ in 0..12 {
+            std::thread::sleep(std::time::Duration::from_millis(12));
+            h.step();
+        }
+        for f in faults_of(h) {
+            println!("{only} {name}: {f}");
+        }
+        let img = h.render().expect("a picture");
+        let file = dir.join(format!("{only}-{name}.png"));
+        img.save(file).expect("written");
+    };
+    let dark = Some(Theme::Graphite);
+    for (size, room) in [(LARGE, "large"), (SMALL, "small")] {
+        for (theme, shade) in [(dark, "dark"), (Some(Theme::Light), "light")] {
+            for file in ["effects", "text", "shapes"] {
+                let mut h = window(size, lang, file, theme, "");
+                save(&mut h, &format!("{room}-{shade}-{file}"));
+            }
+        }
+        for show in super::SHOWABLE {
+            let mut h = window(size, lang, "effects", dark, show);
+            save(&mut h, &format!("{room}-show-{show}"));
+        }
+        let mut h = window(size, lang, "effects", dark, "");
+        for page in Page::ALL {
+            h.state_mut().dialog = Dialog::Settings(State::at(page));
+            save(&mut h, &format!("{room}-page-{page:?}"));
+        }
+        let form = crate::precompose::Form::new("Main 1".into(), true);
+        h.state_mut().dialog = Dialog::Precompose(form);
+        save(&mut h, &format!("{room}-precompose"));
+        h.state_mut().dialog = Dialog::Stretch(crate::stretch::Form::new(100.0, 10.0));
+        save(&mut h, &format!("{room}-stretch"));
+        h.state_mut().dialog = versions();
+        save(&mut h, &format!("{room}-versions"));
+        h.state_mut().dialog = Dialog::None;
+        let a = h.state_mut();
+        a.queue = queue(a.active_comp.expect("a composition"));
+        let tab = a.dock.find_tab(&Panel::RenderQueue).expect("the panel");
+        a.dock.set_active_tab(tab).expect("the tab opens");
+        save(&mut h, &format!("{room}-queue"));
     }
 }
