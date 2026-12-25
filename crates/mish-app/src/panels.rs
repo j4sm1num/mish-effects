@@ -14,7 +14,7 @@ use crate::viewer::{self, FrameKey, View, Viewer};
 use crate::viewport;
 use crate::widgets::{self, Lead};
 use egui::{Align2, CornerRadius, FontFamily, FontId, Rect, Stroke, Vec2};
-use egui_dock::TabViewer;
+use egui_dock::{TabStyle, TabViewer};
 use mish_core::Id;
 use std::collections::HashMap;
 
@@ -129,6 +129,8 @@ pub struct Panels<'a> {
     pub closed_effects: &'a mut std::collections::HashSet<(Id, Id)>,
     /// The tab of each panel, to give it the focus.
     pub tabs: &'a mut HashMap<Panel, egui::Id>,
+    /// Their names in the room there is.
+    pub fitted: &'a HashMap<Panel, crate::tabs::Tab>,
 }
 
 /// Work a panel asks the window to do.
@@ -235,6 +237,9 @@ impl TabViewer for Panels<'_> {
     }
 
     fn title(&mut self, tab: &mut Panel) -> egui::WidgetText {
+        if let Some(t) = self.fitted.get(tab) {
+            return t.name.clone().into();
+        }
         egui::RichText::new(tr(tab.title_key()))
             .font(FontId::new(12.0, FontFamily::Name(theme::MEDIUM.into())))
             .into()
@@ -244,8 +249,19 @@ impl TabViewer for Panels<'_> {
         false
     }
 
+    fn tab_style_override(&self, tab: &Panel, usual: &TabStyle) -> Option<TabStyle> {
+        let minimum_width = Some(self.fitted.get(tab)?.width);
+        Some(TabStyle {
+            minimum_width,
+            ..usual.clone()
+        })
+    }
+
     fn on_tab_button(&mut self, tab: &mut Panel, response: &egui::Response) {
         self.tabs.insert(*tab, response.id);
+        if self.fitted.get(tab).is_some_and(|t| t.name.elided) {
+            response.clone().on_hover_text(tr(tab.title_key()));
+        }
     }
 
     fn context_menu(&mut self, ui: &mut egui::Ui, tab: &mut Panel, _path: egui_dock::NodePath) {

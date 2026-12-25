@@ -583,6 +583,8 @@ impl eframe::App for MishApp {
         let peak = self.playback.as_ref().and_then(Playback::peak_db);
         self.meter.feed(peak, now, dt);
         let can_paste = self.can_paste();
+        let rooms = crate::tabs::rooms(&self.dock);
+        let fitted = crate::tabs::fitted(&ctx, &self.dock);
         let mut viewer = Panels {
             session: self.session.as_ref(),
             active_comp: &mut self.active_comp,
@@ -607,6 +609,7 @@ impl eframe::App for MishApp {
             waves: &mut self.waves,
             drawing: &mut self.drawing,
             tabs: &mut self.tabs,
+            fitted: &fitted,
             browser: &mut self.browser,
             closed_effects: &mut self.closed_effects,
         };
@@ -618,6 +621,10 @@ impl eframe::App for MishApp {
             .show_inside(ui, &mut viewer);
         let pending = std::mem::take(&mut viewer.pending);
         let requests = std::mem::take(&mut viewer.requests);
+        if crate::tabs::rooms(&self.dock) != rooms {
+            // The names were fitted into what there was before.
+            ctx.request_repaint();
+        }
         if let Some(s) = &mut self.session {
             for (cmd, gesture) in pending {
                 s.apply_in(cmd, gesture);

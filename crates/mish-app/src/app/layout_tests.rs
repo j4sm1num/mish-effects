@@ -9,6 +9,7 @@ use crate::queue::Queue;
 use crate::session::Session;
 use crate::settings_window::{Page, State};
 use crate::theme::Theme;
+use egui::accesskit::Role;
 use egui::epaint::{ClippedShape, Shape, TextShape};
 use egui::{Rect, Vec2, vec2};
 use egui_kittest::Harness;
@@ -63,8 +64,8 @@ fn faults(shapes: &[ClippedShape], screen: Rect) -> Vec<String> {
     out
 }
 
-/// Of the window, or only of the dialog that is open over it.
-fn faults_of(h: &Window) -> Vec<String> {
+/// What was drawn of the window, or only of the dialog that is open over it.
+fn in_front(h: &Window) -> &[ClippedShape] {
     let all = &h.output().shapes;
     let screen = h.ctx.content_rect();
     let dims = |s: &ClippedShape| match &s.shape {
@@ -76,7 +77,11 @@ fn faults_of(h: &Window) -> Vec<String> {
     } else {
         0
     };
-    faults(&all[from..], screen)
+    &all[from..]
+}
+
+fn faults_of(h: &Window) -> Vec<String> {
+    faults(in_front(h), h.ctx.content_rect())
 }
 
 fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -> Window {
@@ -173,10 +178,10 @@ fn the_shortcuts_can_be_closed_and_reset_in_the_smallest_window() {
     h.run_steps(4);
     let screen = h.ctx.content_rect();
     for name in ["Close", "Reset all"] {
-        let r = h.get_by_role_and_label(egui::Role::Button, name).rect();
+        let r = h.get_by_role_and_label(Role::Button, name).rect();
         assert!(screen.contains_rect(r), "{name} at {r}");
     }
-    h.get_by_role_and_label(egui::Role::Button, "Close").click();
+    h.get_by_role_and_label(Role::Button, "Close").click();
     h.run_steps(3);
     assert!(!h.state().dialog.is_open());
 }
@@ -236,10 +241,9 @@ fn the_graph_says_and_offers_everything_in_a_small_window() {
         // The last of the tools is beyond the edge, and can be scrolled to.
         let last = crate::i18n::tr_in(lang, "action-key-hold");
         let right = h.ctx.content_rect().right();
-        let at = |h: &Window| h.get_by_role_and_label(egui::Role::Button, last).rect();
+        let at = |h: &Window| h.get_by_role_and_label(Role::Button, last).rect();
         assert!(at(&h).right() > right, "{lang:?}: there is room for all");
-        h.get_by_role_and_label(egui::Role::Button, last)
-            .scroll_to_me();
+        h.get_by_role_and_label(Role::Button, last).scroll_to_me();
         h.run_steps(30);
         assert!(at(&h).right() <= right, "{lang:?}: {}", at(&h));
     }
@@ -268,10 +272,55 @@ fn long_names_in_lists_end_with_dots() {
         h.run_steps(2);
         assert_eq!(faults(&h.output().shapes, h.ctx.content_rect()), [""; 0]);
         // The pointer over it shows it whole.
-        let row = h.get_by_role_and_label(egui::Role::ListItem, name).rect();
+        let row = h.get_by_role_and_label(Role::ListItem, name).rect();
         h.hover_at(row.center());
         h.run_steps(60);
-        assert!(h.query_by_role_and_label(egui::Role::Label, name).is_some());
+        assert!(h.query_by_role_and_label(Role::Label, name).is_some());
+    }
+}
+
+#[test]
+fn the_tabs_fit_over_narrow_panels() {
+    let panels = ["", "character", "paragraph", "info", "audio", "effects"];
+    for lang in LANGS {
+        for show in panels.into_iter().chain(["effect-controls"]) {
+            let h = window(SMALL, lang, "effects", None, show);
+            assert_eq!(faults_of(&h), [""; 0], "{lang:?} {show}");
+            let screen = h.ctx.content_rect();
+            for tab in h.get_all_by_role(Role::Tab) {
+                assert!(screen.contains_rect(tab.rect()), "{lang:?}: {}", tab.rect());
+            }
+            // So there is nothing to scroll.
+            let bars = h.query_all_by_role(Role::ScrollBar).map(|b| b.rect());
+            assert_eq!(bars.filter(|b| b.width() > b.height()).count(), 0);
+        }
+    }
+    let mut h = window(SMALL, Lang::En, "effects", None, "");
+    let name = "Effect Controls";
+    let tab = h.get_by_role_and_label(Role::Tab, name).rect();
+    h.hover_at(tab.center());
+    h.run_steps(60);
+    assert!(h.query_by_role_and_label(Role::Label, name).is_some());
+}
+
+#[test]
+fn the_tabs_follow_the_window() {
+    let shown = |h: &Window| {
+        let mut all = Vec::new();
+        for s in &h.output().shapes {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        let of = |t: &TextShape| t.galley.text() == "Effect Controls";
+        let tab = all.iter().find(|(_, t)| of(t)).expect("the tab").1;
+        !tab.galley.elided
+    };
+    let mut h = window(LARGE, Lang::En, "effects", None, "");
+    assert!(shown(&h));
+    for (size, whole) in [(SMALL, false), (LARGE, true)] {
+        h.set_size(size);
+        // Without anything else to draw for.
+        h.run_steps(4);
+        assert_eq!(shown(&h), whole, "{size}");
     }
 }
 
