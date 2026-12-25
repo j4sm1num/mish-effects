@@ -772,6 +772,31 @@ fn numbers_of_the_sound_scale_keep_apart() {
     }
 }
 
+/// The tools of the graph that are beyond its edge: a bar under them says that they are there.
+#[test]
+fn the_graph_shows_that_there_are_more_tools() {
+    let mut h = window(LARGE, Lang::Ru, "effects", None, "graph");
+    for (size, there) in [(LARGE, false), (SMALL, true)] {
+        h.set_size(size);
+        h.run_steps(20);
+        let fit = crate::i18n::tr_in(Lang::Ru, "graph-fit");
+        let tools = h.get_by_role_and_label(Role::Button, fit).rect();
+        let under = |s: &ClippedShape| match &s.shape {
+            Shape::Rect(r) => {
+                let at = r.rect;
+                r.fill.a() > 60
+                    && s.clip_rect.contains(at.center())
+                    && (2.0..4.0).contains(&at.height())
+                    && at.width() > 30.0
+                    && (tools.center().y..tools.bottom() + 6.0).contains(&at.center().y)
+            }
+            _ => false,
+        };
+        let bars = h.output().shapes.iter().filter(|s| under(s)).count();
+        assert_eq!(bars > 0, there, "{size}: {bars}");
+    }
+}
+
 /// Names of layers, effects and properties that are too long for their column.
 #[test]
 fn long_names_in_the_timeline_end_with_dots() {

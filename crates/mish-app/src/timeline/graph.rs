@@ -1212,6 +1212,11 @@ fn toolbar(
     child.spacing_mut().item_spacing.x = 4.0;
     // Next to a wide list there is less room than the tools need.
     child.style_mut().always_scroll_the_only_direction = true;
+    // The bar is thin, and always there: nothing else says that there are more.
+    let bar = &mut child.spacing_mut().scroll;
+    (bar.bar_width, bar.floating_width) = (3.0, 3.0);
+    bar.bar_outer_margin = 0.0;
+    bar.dormant_handle_opacity = bar.active_handle_opacity;
     egui::ScrollArea::horizontal()
         .id_salt("graph_tools")
         .auto_shrink([false, false])
