@@ -119,6 +119,8 @@ text-left-out = { $n ->
        *[other] { $n } linhas não cabem na caixa
     }
 prop-fill = Preenchimento
+prop-stroke-color = Cor do traçado
+text-stroke-above = Traçado sobre o preenchimento
 prop-justify = Alinhamento
 prop-solid = Sólido
 prop-color = Cor

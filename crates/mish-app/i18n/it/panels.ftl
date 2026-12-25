@@ -119,6 +119,8 @@ text-left-out = { $n ->
        *[other] { $n } righe non entrano nel riquadro
     }
 prop-fill = Riempimento
+prop-stroke-color = Colore traccia
+text-stroke-above = Traccia sopra il riempimento
 prop-justify = Allineamento
 prop-solid = Tinta unita
 prop-color = Colore
