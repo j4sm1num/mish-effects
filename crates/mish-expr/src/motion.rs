@@ -13,8 +13,8 @@ pub fn mix(v: u64) -> u64 {
     v ^ (v >> 31)
 }
 
-pub fn mix_all(all: &[u64]) -> u64 {
-    all.iter().fold(0x6D69_7368, |h, v| mix(h ^ v))
+pub fn mix_all(all: impl IntoIterator<Item = u64>) -> u64 {
+    all.into_iter().fold(0x6D69_7368, |h, v| mix(h ^ v))
 }
 
 /// Evenly in 0..1.
@@ -26,7 +26,7 @@ pub fn unit(bits: u64) -> f64 {
 fn wander(seed: u64, x: f64) -> f64 {
     let i = x.floor();
     let f = x - i;
-    let at = |k: f64| unit(mix_all(&[seed, (i + k).to_bits()])) * 2.0 - 1.0;
+    let at = |k: f64| unit(mix_all([seed, (i + k).to_bits()])) * 2.0 - 1.0;
     // Through random values, level at none of them: the slope is that of the neighbours.
     let [a, b, c, d] = [at(-1.0), at(0.0), at(1.0), at(2.0)];
     let v =
@@ -40,7 +40,7 @@ pub fn wiggle(seed: u64, freq: f64, octaves: f64, mult: f64, t: f64) -> f64 {
     let n = octaves.clamp(1.0, 16.0).ceil() as u64;
     let (mut sum, mut speed, mut strength) = (0.0, freq, 1.0);
     for k in 0..n {
-        let s = mix_all(&[seed, k]);
+        let s = mix_all([seed, k]);
         // Every line begins somewhere else, or all would turn at the same times.
         sum += strength * wander(s, t * speed + unit(mix(s)));
         speed *= 2.0;
@@ -58,7 +58,7 @@ pub fn noise(p: [f64; 3]) -> f64 {
     for corner in 0..8u32 {
         let c = [0, 1, 2].map(|i| f64::from(corner >> i & 1));
         let at = [0, 1, 2].map(|i| (base[i] + c[i]).to_bits());
-        let h = mix_all(&at);
+        let h = mix_all(at);
         // One of the twelve edges of a cube, as Ken Perlin has it.
         let d = [0, 1, 2].map(|i| f[i] - c[i]);
         let sign = |bit: u32, v: f64| if h >> bit & 1 == 0 { v } else { -v };

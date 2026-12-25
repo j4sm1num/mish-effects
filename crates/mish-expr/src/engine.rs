@@ -8,13 +8,14 @@
 //! A value is kept for the time it was worked out for; one that does not depend on time is
 //! kept for all. Both are forgotten when the project changes.
 
+use crate::fast;
 use crate::motion::{self, LoopKind, Part};
 use crate::rewrite::{self, Rewritten};
 use mish_anim::time::{comp_time, layer_time};
 use mish_anim::transform::{Mat4, Transform};
 use mish_anim::value_at;
 use mish_core::layer::{AutoOrient, LayerKind, Marker, props};
-use mish_core::property::PropNode;
+use mish_core::property::{PropGroup, PropNode};
 use mish_core::time::FLICKS_PER_SECOND;
 use mish_core::value::BezierPath;
 use mish_core::{Comp, Id, Layer, Project, Property, Time, Value, ValueKind};
@@ -22,6 +23,7 @@ use rquickjs::context::EvalOptions;
 use rquickjs::{
     Array, Context, Ctx, Exception, Function, IntoJs, Object, Persistent, Runtime, Value as Js,
 };
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -38,6 +40,8 @@ pub const MAX_ASKED: usize = 1000;
 pub(crate) const STACK: usize = 32 << 20;
 /// NOTE: rquickjs takes anything above 16 MiB for no limit at all.
 const STACK_LIMIT: usize = 16 << 20;
+/// How often a value is tried when others that it asks for are stopped.
+const MAX_TRIES: usize = 8;
 /// Values kept at most, and texts.
 const MAX_KEPT: usize = 200_000;
 const MAX_TEXTS: usize = 5000;
@@ -106,6 +110,8 @@ struct Code {
     text: String,
     made: Option<Rewritten>,
     opaque: bool,
+    /// How it is worked out without the engine, if it can be.
+    fast: Option<Rc<fast::Program>>,
 }
 
 #[derive(Clone, Debug)]
@@ -129,8 +135,11 @@ struct Running {
     lowest: usize,
 }
 
-struct State {
+pub(crate) struct State {
     host: Host,
+    /// Whether the fast path is taken, and how many values it gave.
+    quick: bool,
+    quick_count: usize,
     project: Project,
     slots: Vec<Slot>,
     slot_ids: HashMap<Slot, usize>,
@@ -140,11 +149,15 @@ struct State {
     comp_ids: HashMap<Id, usize>,
     codes: Vec<Code>,
     code_ids: HashMap<String, usize>,
+    /// The properties of a layer that have expressions, and the properties they are from.
+    lives: HashMap<(Id, Id), (PropGroup, Lives)>,
     // Until the project changes:
     found: HashMap<usize, Option<Rc<Found>>>,
     shared_layers: HashMap<usize, Rc<Layer>>,
     names: HashMap<Id, Rc<Names>>,
     kept: HashMap<(usize, Time), Got>,
+    /// Those that the fast path has failed at.
+    pub(crate) slow: HashSet<(usize, Time)>,
     constant: HashMap<usize, Got>,
     problems: BTreeMap<usize, (String, Option<(usize, usize)>)>,
     /// Who asked for whom.
@@ -154,6 +167,9 @@ struct State {
     pulse: Arc<Pulse>,
     running: Vec<Running>,
 }
+
+/// Slots and paths.
+pub(crate) type Lives = Rc<[(usize, Rc<[String]>)]>;
 
 /// The layers of a composition by name and by place.
 struct Names {
@@ -236,7 +252,7 @@ fn too_long() -> String {
 
 type Shared = Rc<RefCell<State>>;
 
-fn time_of(seconds: f64) -> Time {
+pub(crate) fn time_of(seconds: f64) -> Time {
     let f = (seconds * FLICKS_PER_SECOND as f64).round();
     Time(f.clamp(i64::MIN as f64, i64::MAX as f64) as i64)
 }
@@ -258,6 +274,8 @@ impl State {
     fn new(host: Host, pulse: Arc<Pulse>) -> State {
         State {
             host,
+            quick: true,
+            quick_count: 0,
             project: Project::new(),
             slots: Vec::new(),
             slot_ids: HashMap::new(),
@@ -267,10 +285,12 @@ impl State {
             comp_ids: HashMap::new(),
             codes: Vec::new(),
             code_ids: HashMap::new(),
+            lives: HashMap::new(),
             found: HashMap::new(),
             shared_layers: HashMap::new(),
             names: HashMap::new(),
             kept: HashMap::new(),
+            slow: HashSet::new(),
             constant: HashMap::new(),
             problems: BTreeMap::new(),
             asked: HashMap::new(),
@@ -312,12 +332,12 @@ impl State {
         c
     }
 
-    fn comp(&self, c: usize) -> Option<(Id, &Comp)> {
+    pub(crate) fn comp(&self, c: usize) -> Option<(Id, &Comp)> {
         let id = *self.comps.get(c)?;
         Some((id, self.project.comp(id)?))
     }
 
-    fn layer(&mut self, l: usize) -> Option<Rc<Layer>> {
+    pub(crate) fn layer(&mut self, l: usize) -> Option<Rc<Layer>> {
         if let Some(l) = self.shared_layers.get(&l) {
             return Some(l.clone());
         }
@@ -348,7 +368,12 @@ impl State {
             let made = rewrite::rewrite(text);
             let reads = |n: &str| made.as_ref().is_none_or(|m| m.names.contains(n));
             let c = self.codes.len();
+            let ours = |n: &str| KNOWN.with(|k| k.borrow().contains(n));
             self.codes.push(Code {
+                fast: made
+                    .as_ref()
+                    .and_then(|_| fast::read(text, &ours))
+                    .map(Rc::new),
                 text: text.to_owned(),
                 opaque: OPAQUE.iter().any(|n| reads(n)),
                 made,
@@ -391,13 +416,146 @@ impl State {
         }
     }
 
-    /// The value of the keyframes.
-    fn raw(&mut self, h: usize, t: Time) -> Option<Value> {
+    /// The value of the keyframes, and whether it may be another at another time.
+    pub(crate) fn keyed(&mut self, h: usize, t: Time) -> Option<(Value, bool)> {
         let f = self.found(h)?;
-        if f.prop.is_animated() {
+        let v = value_at(&f.prop, layer_time(&f.layer, t));
+        Some((v, f.prop.is_animated()))
+    }
+
+    fn raw(&mut self, h: usize, t: Time) -> Option<Value> {
+        let (v, moves) = self.keyed(h, t)?;
+        if moves {
             self.varies();
         }
-        Some(value_at(&f.prop, layer_time(&f.layer, t)))
+        Some(v)
+    }
+
+    // For the fast path:
+
+    pub(crate) fn program(&mut self, h: usize) -> Option<Rc<fast::Program>> {
+        if !self.quick {
+            return None;
+        }
+        let code = self.found(h)?.code?;
+        self.codes[code].fast.clone()
+    }
+
+    pub(crate) fn has_code(&mut self, h: usize) -> Option<bool> {
+        Some(self.found(h)?.code.is_some())
+    }
+
+    pub(crate) fn dims(&mut self, h: usize) -> Option<usize> {
+        Some(dims(&*self.found(h)?))
+    }
+
+    pub(crate) fn key_count(&mut self, h: usize) -> Option<usize> {
+        Some(self.found(h)?.prop.keys.len())
+    }
+
+    pub(crate) fn layer_of(&mut self, h: usize) -> Option<usize> {
+        let (comp, layer) = self.slots.get(h).map(|s| (s.comp, s.layer))?;
+        Some(self.layer_id(comp, layer))
+    }
+
+    /// The parent of a layer, if it has one.
+    pub(crate) fn parent_of(&mut self, l: usize) -> Option<Option<usize>> {
+        let comp = self.layers.get(l)?.0;
+        let parent = self.layer(l)?.parent;
+        Some(parent.map(|p| self.layer_id(comp, p)))
+    }
+
+    pub(crate) fn comp_of(&mut self, l: usize) -> Option<usize> {
+        let comp = self.layers.get(l)?.0;
+        Some(self.comp_id(comp))
+    }
+
+    pub(crate) fn comp_named(&mut self, name: &str) -> Option<usize> {
+        let id = self.project.find_comp(name)?.0;
+        Some(self.comp_id(id))
+    }
+
+    pub(crate) fn index_of(&mut self, l: usize) -> Option<usize> {
+        let (comp, id) = *self.layers.get(l)?;
+        self.names(comp).place.get(&id).copied()
+    }
+
+    pub(crate) fn transform(&mut self, l: usize, name: &str) -> Option<usize> {
+        self.prop_at(l, vec![props::TRANSFORM.to_owned(), name.to_owned()])
+    }
+
+    /// The slot of a property that is there.
+    fn prop_at(&mut self, l: usize, path: Vec<String>) -> Option<usize> {
+        let &(comp, layer) = self.layers.get(l)?;
+        let h = self.slot(Slot { comp, layer, path });
+        self.found(h).map(|_| h)
+    }
+
+    /// Nobody waits for `h` who is asked by it, and there are not too many of them.
+    pub(crate) fn may_ask(&self, h: usize, more: usize) -> bool {
+        self.running.len() + more < MAX_ASKED && self.running.iter().all(|r| r.slot != h)
+    }
+
+    pub(crate) fn asks(&mut self, by: usize, h: usize) {
+        self.asked.entry(by).or_default().insert(h);
+    }
+
+    /// What is kept of a value: nothing, that it failed, or the value and whether it may be
+    /// another at another time.
+    pub(crate) fn known_value(&self, h: usize, t: Time) -> Option<Option<(Value, bool)>> {
+        let varies = !self.constant.contains_key(&h);
+        self.known(h, t).map(|got| match got {
+            Got::Value(v) => Some((v.clone(), varies)),
+            Got::Failed(..) => None,
+        })
+    }
+
+    /// Keeps what the fast path has worked out.
+    pub(crate) fn keep(&mut self, h: usize, t: Time, v: &[f64], varies: bool) -> Option<Value> {
+        let f = self.found(h)?;
+        let v = from_numbers(&f, t, Some(v)).ok()?;
+        self.quick_count += 1;
+        self.store(h, t, Got::Value(v.clone()), varies);
+        Some(v)
+    }
+
+    fn store(&mut self, h: usize, t: Time, got: Got, varies: bool) {
+        if self.kept.len() >= MAX_KEPT {
+            self.kept.clear();
+        }
+        if varies {
+            self.kept.insert((h, t), got);
+        } else {
+            self.constant.insert(h, got);
+        }
+    }
+
+    /// A layer of a composition by its place or its name.
+    pub(crate) fn layer_in(&mut self, c: usize, which: &Which<'_>) -> Option<usize> {
+        let comp = *self.comps.get(c)?;
+        let id = match which {
+            Which::Place(n) => {
+                let i = (n.round() as usize).checked_sub(1)?;
+                self.project.comp(comp)?.order.get(i).copied()?
+            }
+            Which::Name(n) => self.names(comp).by_name.get(n.as_ref()).copied()?,
+        };
+        Some(self.layer_id(comp, id))
+    }
+
+    /// Chance is another for every property, and the same whenever the project is opened.
+    pub(crate) fn seed_of(&self, h: usize, seed: f64) -> u64 {
+        let Some(slot) = self.slots.get(h) else {
+            return 0;
+        };
+        let own = [slot.comp.0, slot.layer.0, seed.to_bits()].into_iter();
+        let path = slot.path.iter().flat_map(|p| p.bytes()).map(u64::from);
+        motion::mix_all(own.chain(path))
+    }
+
+    pub(crate) fn chance(&self, h: usize, seed: f64, t: f64, n: f64) -> f64 {
+        let own = self.seed_of(h, seed);
+        motion::unit(motion::mix_all([own, time_of(t).0 as u64, n.to_bits()]))
     }
 
     fn known(&self, h: usize, t: Time) -> Option<&Got> {
@@ -415,6 +573,14 @@ impl State {
             true => Some(why.clone()),
             false => here().cloned(),
         }
+    }
+
+    /// The fast path does not try them again.
+    pub(crate) fn leave(&mut self, all: Vec<(usize, Time)>) {
+        if self.slow.len() >= MAX_KEPT {
+            self.slow.clear();
+        }
+        self.slow.extend(all);
     }
 
     /// Its text was stopped in another property.
@@ -448,14 +614,7 @@ impl State {
         if r.lowest < place {
             return;
         }
-        if self.kept.len() >= MAX_KEPT {
-            self.kept.clear();
-        }
-        if r.varies {
-            self.kept.insert((r.slot, r.time), got);
-        } else {
-            self.constant.insert(r.slot, got);
-        }
+        self.store(r.slot, r.time, got, r.varies);
     }
 
     /// How a property is called in a message.
@@ -628,6 +787,13 @@ fn look<'js>(s: &Shared, ctx: Ctx<'js>, h: usize, t: f64) -> rquickjs::Result<Js
         }
         return throw(&ctx, "too many expressions ask for one another");
     }
+    if let Some((v, varies)) = fast::value(&mut st, h, t) {
+        if varies {
+            st.varies();
+        }
+        drop(st);
+        return show(s, &ctx, h, &v);
+    }
     st.pulse.slot.store(h, Relaxed);
     st.running.push(Running {
         slot: h,
@@ -762,7 +928,21 @@ fn from_js(st: &mut State, h: usize, t: Time, v: &Js<'_>) -> Result<Value, Strin
             }
         }
         ValueKind::Gradient => return Err("gradients have no expressions".into()),
-        ValueKind::Enum => match numbers(v).as_deref() {
+        _ => return from_numbers(&f, t, numbers(v).as_deref()),
+    };
+    if value.is_valid() {
+        Ok(value)
+    } else {
+        Err("the result is not a number".into())
+    }
+}
+
+/// The same for the kinds that are made of numbers.
+fn from_numbers(f: &Found, t: Time, all: Option<&[f64]>) -> Result<Value, String> {
+    let kind = f.prop.kind;
+    let wrong = |what: &str| Err(format!("the result has to be {what}"));
+    let value = match kind {
+        ValueKind::Enum => match all {
             // Counted from 1, like in the window.
             Some([n]) if *n >= 1.0 && *n <= f64::from(u32::MAX) => {
                 Value::Enum(n.round() as u32 - 1)
@@ -773,24 +953,23 @@ fn from_js(st: &mut State, h: usize, t: Time, v: &Js<'_>) -> Result<Value, Strin
             let least = match kind {
                 // A colour without an alpha keeps the one it has.
                 ValueKind::Color => 3,
-                _ => dims(&f),
+                _ => dims(f),
             };
-            let all = numbers(v).filter(|c| c.len() >= least);
-            let Some(mut c) = all else {
+            let Some(all) = all.filter(|c| c.len() >= least) else {
                 return match least {
                     1 => wrong("a number"),
                     n => wrong(&format!("{n} numbers")),
                 };
             };
-            let own = value_at(&f.prop, layer_time(&f.layer, t)).components();
-            let n = c.len().min(match kind {
-                ValueKind::Vec3 => dims(&f).max(c.len()),
-                k => k.dims(),
-            });
-            c.truncate(n);
-            c.extend(own.get(n..).unwrap_or_default());
+            let n = all.len().min(kind.dims());
+            let mut c = all[..n].to_vec();
+            if n < kind.dims() {
+                let own = value_at(&f.prop, layer_time(&f.layer, t)).components();
+                c.extend(own.get(n..).unwrap_or_default());
+            }
             Value::from_components(kind, &c).ok_or("the kind has no numbers")?
         }
+        _ => return Err("the kind has no numbers".into()),
     };
     if value.is_valid() {
         Ok(value)
@@ -866,33 +1045,31 @@ fn failed(s: &Shared, h: usize, why: String, stack: &str) -> String {
     format!("{title}: {why}")
 }
 
+/// Width and height of a layer.
+pub(crate) fn size_of(st: &State, l: usize, layer: &Layer) -> Option<[f64; 2]> {
+    let of = |c: Option<&Comp>| c.map(|c| [c.settings.width, c.settings.height]);
+    let own = match &layer.kind {
+        LayerKind::Solid { width, height, .. } => Some([*width, *height]),
+        LayerKind::Comp { item } => of(st.project.comp(*item)),
+        LayerKind::Footage { item } => match st.project.items.get(item).map(|i| &i.kind) {
+            Some(mish_core::project::ItemKind::Footage(f)) => {
+                f.meta.as_ref().map(|m| [m.width, m.height])
+            }
+            _ => None,
+        },
+        // Texts and shapes have no size of their own.
+        _ => of(st.project.comp(st.layers.get(l)?.0)),
+    };
+    Some(own.unwrap_or_default().map(f64::from))
+}
+
 fn layer_info<'js>(s: &Shared, ctx: Ctx<'js>, l: usize, what: String) -> rquickjs::Result<Js<'js>> {
     let mut st = s.borrow_mut();
     let Some(layer) = st.layer(l) else {
         return throw(&ctx, "the layer is not there any more");
     };
     let (comp, id) = st.layers[l];
-    let size = |st: &State| -> [f64; 2] {
-        let own = match &layer.kind {
-            LayerKind::Solid { width, height, .. } => Some([*width, *height]),
-            LayerKind::Comp { item } => {
-                let c = st.project.comp(*item);
-                c.map(|c| [c.settings.width, c.settings.height])
-            }
-            LayerKind::Footage { item } => match st.project.items.get(item).map(|i| &i.kind) {
-                Some(mish_core::project::ItemKind::Footage(f)) => {
-                    f.meta.as_ref().map(|m| [m.width, m.height])
-                }
-                _ => None,
-            },
-            // Texts and shapes have no size of their own.
-            _ => st
-                .project
-                .comp(comp)
-                .map(|c| [c.settings.width, c.settings.height]),
-        };
-        own.unwrap_or_default().map(f64::from)
-    };
+    let size = |st: &State| size_of(st, l, &layer).unwrap_or_default();
     let shown = matches!(
         layer.kind,
         LayerKind::Footage { .. } | LayerKind::Comp { .. }
@@ -990,35 +1167,92 @@ fn marker_list<'js>(
     out.into_js(&ctx)
 }
 
-/// Which of `names` is meant: a place from 1 on, or a name as it is written, or nearly so.
-fn chosen<'a>(which: &Js<'_>, names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<usize> {
-    let all: Vec<(&str, &str)> = names.collect();
-    if let Some(n) = which.as_number() {
-        let i = (n.round() as usize).checked_sub(1)?;
-        return (i < all.len()).then_some(i);
+/// One of several: by its place from 1 on, or by its name.
+pub(crate) enum Which<'a> {
+    Place(f64),
+    Name(Cow<'a, str>),
+}
+
+fn which(v: &Js<'_>) -> Option<Which<'static>> {
+    if let Some(n) = v.as_number() {
+        return Some(Which::Place(n));
     }
-    let name = which.as_string()?.to_string().ok()?;
+    let name = v.as_string()?.to_string().ok()?;
+    Some(Which::Name(name.into()))
+}
+
+/// Which of `names` is meant. A name is as it is written, or nearly so.
+fn chosen<'a>(which: &Which<'_>, names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<usize> {
+    let all: Vec<(&str, &str)> = names.collect();
+    let name = match which {
+        Which::Place(n) => {
+            let i = (n.round() as usize).checked_sub(1)?;
+            return (i < all.len()).then_some(i);
+        }
+        Which::Name(n) => n.as_ref(),
+    };
     let exact = all.iter().position(|(own, _)| *own == name);
     let near = || {
-        let name = bare(&name);
+        let name = bare(name);
         all.iter().position(|(_, kind)| bare(kind) == name)
     };
     exact.or_else(near)
 }
 
-/// The path of a property that is written `a/b/c`.
-fn prop_at(s: &Shared, l: usize, path: &str) -> f64 {
-    let mut st = s.borrow_mut();
-    let Some(&(comp, layer)) = st.layers.get(l) else {
-        return -1.0;
+/// The place of an effect in its layer.
+pub(crate) fn effect_of(layer: &Layer, which: &Which<'_>) -> Option<usize> {
+    let all = layer.effects.iter();
+    chosen(which, all.map(|e| (e.name.as_str(), e.kind.as_str())))
+}
+
+/// The slot of a parameter of an effect.
+pub(crate) fn param_of(st: &mut State, l: usize, e: usize, of: &Which<'_>) -> Option<usize> {
+    let layer = st.layer(l)?;
+    let e = layer.effects.get(e)?;
+    let id = e.id.0.to_string();
+    let known = st.host.params.map(|f| f(&e.kind)).unwrap_or_default();
+    let group = layer.props.0.get(props::EFFECTS).and_then(|g| match g {
+        PropNode::Group(g) => g.0.get(&id),
+        PropNode::Prop(_) => None,
+    });
+    // One this program does not know has its names in the project.
+    let own: Vec<&str> = match group {
+        Some(PropNode::Group(g)) if known.is_empty() => g.0.keys().map(String::as_str).collect(),
+        _ => known,
     };
-    let path = path.split('/').map(str::to_owned).collect();
-    let h = st.slot(Slot { comp, layer, path });
-    if st.found(h).is_some() {
-        h as f64
+    let i = chosen(of, own.iter().map(|n| (*n, *n)))?;
+    st.prop_at(l, vec![props::EFFECTS.to_owned(), id, own[i].to_owned()])
+}
+
+/// A value that wiggles: component `i` of it, with frequency, octaves, multiplier and time.
+pub(crate) fn wiggled(own: u64, amp: &[f64], i: usize, v: f64, how: [f64; 4]) -> f64 {
+    let a = amp.get(i).or(amp.last()).copied().unwrap_or(0.0);
+    let [freq, octaves, mult, t] = how;
+    v + a * motion::wiggle(motion::mix_all([own, i as u64]), freq, octaves, mult, t)
+}
+
+/// A property whose keys go on after the last or before the first, repeated from so many
+/// keys, or from so much time if `long` is not below 0.
+pub(crate) fn looped_of(
+    st: &mut State,
+    h: usize,
+    t: f64,
+    after: bool,
+    kind: LoopKind,
+    keys: f64,
+    long: f64,
+) -> Option<Value> {
+    let f = st.found(h)?;
+    // A reversed layer has its last key first.
+    let turned = f.layer.stretch.num < 0;
+    let part = if long >= 0.0 {
+        let stretch = f64::from(f.layer.stretch.den) / f64::from(f.layer.stretch.num);
+        Part::For(time_of(long * stretch.abs()))
     } else {
-        -1.0
-    }
+        Part::Keys(keys.max(0.0) as usize)
+    };
+    let t = layer_time(&f.layer, time_of(t));
+    Some(motion::looped(&f.prop, t, after != turned, kind, part))
 }
 
 fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
@@ -1031,6 +1265,10 @@ fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
         }};
     }
     type R<T> = rquickjs::Result<T>;
+    give!("time", |s| -> f64 {
+        let st = s.borrow();
+        st.running.last().map_or(0.0, |r| r.time.as_seconds_f64())
+    });
     give!("varying", |s| -> () { s.borrow_mut().varies() });
     give!("raw", |s, c: Ctx<'js>, h: usize, t: f64| -> R<Js<'js>> {
         raw(&s, c, h, t)
@@ -1079,86 +1317,46 @@ fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
                       l: bool|
      -> R<Js<'js>> { marker_list(&s, c, i, l) });
     give!("prop", |s, l: usize, path: String| -> f64 {
-        prop_at(&s, l, &path)
+        let path = path.split('/').map(str::to_owned).collect();
+        s.borrow_mut().prop_at(l, path).map_or(-1.0, |h| h as f64)
     });
     give!("propName", |s, h: usize| -> String {
         let st = s.borrow();
         let last = st.slots.get(h).and_then(|s| s.path.last().cloned());
         last.unwrap_or_default()
     });
-    give!("find", |s, c: usize, which: Js<'js>| -> f64 {
-        let mut st = s.borrow_mut();
-        let Some(&comp) = st.comps.get(c) else {
-            return -1.0;
-        };
-        let id = match which.as_number() {
-            Some(n) => {
-                let i = (n.round() as usize).checked_sub(1);
-                let c = st.project.comp(comp);
-                i.and_then(|i| c?.order.get(i).copied())
-            }
-            None => {
-                let name = which.as_string().and_then(|w| w.to_string().ok());
-                name.and_then(|n| st.names(comp).by_name.get(&n).copied())
-            }
-        };
-        id.map_or(-1.0, |l| st.layer_id(comp, l) as f64)
+    give!("find", |s, c: usize, name: Js<'js>| -> f64 {
+        let l = which(&name).and_then(|w| s.borrow_mut().layer_in(c, &w));
+        l.map_or(-1.0, |l| l as f64)
     });
     give!("findComp", |s, name: String| -> f64 {
-        let mut st = s.borrow_mut();
-        let id = st.project.find_comp(&name).map(|c| c.0);
-        id.map_or(-1.0, |c| st.comp_id(c) as f64)
+        let c = s.borrow_mut().comp_named(&name);
+        c.map_or(-1.0, |c| c as f64)
     });
-    give!("effect", |s, l: usize, which: Js<'js>| -> Option<String> {
+    give!("effect", |s, l: usize, name: Js<'js>| -> Option<usize> {
         let layer = s.borrow_mut().layer(l)?;
-        let all = layer
-            .effects
-            .iter()
-            .map(|e| (e.name.as_str(), e.kind.as_str()));
-        chosen(&which, all).map(|i| layer.effects[i].id.0.to_string())
+        effect_of(&layer, &which(&name)?)
     });
     give!("param", |s,
                     l: usize,
-                    effect: String,
-                    which: Js<'js>|
+                    effect: usize,
+                    name: Js<'js>|
      -> f64 {
-        let (layer, params) = {
-            let mut st = s.borrow_mut();
-            (st.layer(l), st.host.params)
-        };
-        let Some(layer) = layer else {
-            return -1.0;
-        };
-        let e = layer.effects.iter().find(|e| e.id.0.to_string() == effect);
-        let known = params.zip(e).map(|(f, e)| f(&e.kind)).unwrap_or_default();
-        let group = layer.props.0.get(props::EFFECTS).and_then(|g| match g {
-            PropNode::Group(g) => g.0.get(&effect),
-            PropNode::Prop(_) => None,
-        });
-        // One this program does not know has its names in the project.
-        let own: Vec<&str> = match group {
-            Some(PropNode::Group(g)) if known.is_empty() => {
-                g.0.keys().map(String::as_str).collect()
-            }
-            _ => known,
-        };
-        match chosen(&which, own.iter().map(|n| (*n, *n))) {
-            Some(i) => prop_at(&s, l, &format!("{}/{effect}/{}", props::EFFECTS, own[i])),
-            None => -1.0,
-        }
+        let h = which(&name).and_then(|w| param_of(&mut s.borrow_mut(), l, effect, &w));
+        h.map_or(-1.0, |h| h as f64)
     });
-    give!("mask", |s, l: usize, which: Js<'js>| -> Option<String> {
+    give!("mask", |s, l: usize, name: Js<'js>| -> Option<String> {
         let layer = s.borrow_mut().layer(l)?;
         let all = layer
             .masks
             .iter()
             .map(|m| (m.name.as_str(), m.name.as_str()));
-        chosen(&which, all).map(|i| layer.masks[i].id.0.to_string())
+        chosen(&which(&name)?, all).map(|i| layer.masks[i].id.0.to_string())
     });
     give!("shape", |s,
                     l: usize,
                     inside: Option<String>,
-                    which: Js<'js>|
+                    name: Js<'js>|
      -> Option<String> {
         let layer = s.borrow_mut().layer(l)?;
         let items = match inside {
@@ -1169,7 +1367,7 @@ fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
             }
         };
         let all = items.iter().map(|m| (m.name.as_str(), m.name.as_str()));
-        chosen(&which, all).map(|i| items[i].id.0.to_string())
+        chosen(&which(&name)?, all).map(|i| items[i].id.0.to_string())
     });
     give!("shapeName", |s, l: usize, id: String| -> Option<String> {
         let layer = s.borrow_mut().layer(l)?;
@@ -1207,8 +1405,7 @@ fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
         Ok(Some(a))
     });
     give!("random", |s, h: usize, seed: f64, t: f64, n: f64| -> f64 {
-        let own = seed_of(&s, h, seed);
-        motion::unit(motion::mix_all(&[own, time_of(t).0 as u64, n.to_bits()]))
+        s.borrow().chance(h, seed, t, n)
     });
     give!("noise", |s, x: f64, y: f64, z: f64| -> f64 {
         let _ = &s;
@@ -1221,13 +1418,9 @@ fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
      -> R<Js<'js>> {
         let n = |i: usize| all.0.get(i).and_then(Js::as_number).unwrap_or(0.0);
         let amp = all.0.get(2).and_then(numbers).unwrap_or_default();
-        let own = seed_of(&s, h, n(0));
-        let (freq, octaves, mult, t) = (n(1), n(3), n(4), n(5));
+        let own = s.borrow().seed_of(h, n(0));
         s.borrow_mut().varies();
-        let moved = |i: usize, v: f64| {
-            let a = amp.get(i).or(amp.last()).copied().unwrap_or(0.0);
-            v + a * motion::wiggle(motion::mix_all(&[own, i as u64]), freq, octaves, mult, t)
-        };
+        let moved = |i: usize, v: f64| wiggled(own, &amp, i, v, [n(1), n(3), n(4), n(5)]);
         match all.0.get(6) {
             Some(v) if v.is_array() => {
                 let v = numbers(v).unwrap_or_default();
@@ -1254,25 +1447,11 @@ fn install<'js>(ctx: &Ctx<'js>, s: &Shared) -> rquickjs::Result<Object<'js>> {
         let Some(kind) = LoopKind::from_name(&kind) else {
             return throw(&c, "a loop is a cycle, pingpong, offset or continue");
         };
-        let Some(f) = s.borrow_mut().found(h) else {
-            return throw(&c, "the property is not there");
-        };
-        // A reversed layer has its last key first.
-        let turned = f.layer.stretch.num < 0;
-        let part = if long >= 0.0 {
-            let stretch = f64::from(f.layer.stretch.den) / f64::from(f.layer.stretch.num);
-            Part::For(time_of(long * stretch.abs()))
-        } else {
-            Part::Keys(keys.max(0.0) as usize)
-        };
-        let v = motion::looped(
-            &f.prop,
-            layer_time(&f.layer, time_of(t)),
-            after != turned,
-            kind,
-            part,
-        );
-        show(&s, &c, h, &v)
+        let v = looped_of(&mut s.borrow_mut(), h, t, after, kind, keys, long);
+        match v {
+            Some(v) => show(&s, &c, h, &v),
+            None => throw(&c, "the property is not there"),
+        }
     });
     give!("rect", |s, l: usize, t: f64| -> Option<Vec<f64>> {
         let mut st = s.borrow_mut();
@@ -1317,7 +1496,7 @@ fn three(v: Option<&Vec<f64>>) -> [f64; 3] {
 }
 
 /// The point that `m`, which has no perspective, takes to `p`; a direction if `w` is 0.
-fn back(m: &Mat4, p: [f64; 3], w: f64) -> Option<[f64; 3]> {
+pub(crate) fn back(m: &Mat4, p: [f64; 3], w: f64) -> Option<[f64; 3]> {
     let [a, b, c] = [0, 1, 2].map(|i| [m[0][i], m[1][i], m[2][i]]);
     let p = [0, 1, 2].map(|i| p[i] - w * m[i][3]);
     let cross = |u: [f64; 3], v: [f64; 3]| {
@@ -1337,17 +1516,6 @@ fn back(m: &Mat4, p: [f64; 3], w: f64) -> Option<[f64; 3]> {
     (det != 0.0 && out.iter().all(|v| v.is_finite())).then_some(out)
 }
 
-/// Chance is another for every property, and the same whenever the project is opened.
-fn seed_of(s: &Shared, h: usize, seed: f64) -> u64 {
-    let st = s.borrow();
-    let Some(slot) = st.slots.get(h) else {
-        return 0;
-    };
-    let mut all = vec![slot.comp.0, slot.layer.0, seed.to_bits()];
-    all.extend(slot.path.iter().flat_map(|p| p.bytes()).map(u64::from));
-    motion::mix_all(&all)
-}
-
 /// Works out the values of properties with expressions. It belongs to one thread, which
 /// needs a stack of [`STACK`].
 pub struct Evaluator {
@@ -1358,6 +1526,7 @@ pub struct Evaluator {
     runtime: Runtime,
     state: Shared,
     deadline: Rc<Cell<Option<Instant>>>,
+    pub(crate) filled: HashMap<Id, crate::Filled>,
 }
 
 impl std::fmt::Debug for Evaluator {
@@ -1404,6 +1573,7 @@ impl Evaluator {
             runtime,
             state,
             deadline,
+            filled: HashMap::new(),
         })
     }
 
@@ -1418,17 +1588,24 @@ impl Evaluator {
         st.shared_layers.clear();
         st.names.clear();
         st.kept.clear();
+        st.slow.clear();
         st.constant.clear();
         st.problems.clear();
         st.asked.clear();
+        // Layers that are gone.
+        if st.lives.len() > MAX_TEXTS {
+            st.lives.clear();
+        }
         let all = st.codes.len() > MAX_TEXTS || st.slots.len() > MAX_KEPT;
         if all {
             // Somebody has been typing for long.
             let (host, pulse, project) = (st.host, st.pulse.clone(), project.clone());
+            let quick = st.quick;
             let shared = pulse.slots.lock();
             shared.unwrap_or_else(PoisonError::into_inner).clear();
             *st = State {
                 project,
+                quick,
                 ..State::new(host, pulse)
             };
         }
@@ -1447,14 +1624,53 @@ impl Evaluator {
             layer,
             path: path.to_vec(),
         });
+        self.value_in(h, t)
+    }
+
+    /// The properties of a layer that have expressions, which `find` finds. They are looked
+    /// for again only when its properties have changed.
+    pub(crate) fn lives(
+        &mut self,
+        comp: Id,
+        layer: Id,
+        props: &PropGroup,
+        find: impl FnOnce(&PropGroup) -> Vec<Vec<String>>,
+    ) -> Lives {
+        let mut st = self.state.borrow_mut();
+        if let Some((of, all)) = st.lives.get(&(comp, layer))
+            && of.0.ptr_eq(&props.0)
+        {
+            return all.clone();
+        }
+        let all = find(props).into_iter().map(|path| {
+            let shared = path.as_slice().into();
+            (st.slot(Slot { comp, layer, path }), shared)
+        });
+        let all: Lives = all.collect();
+        st.lives.insert((comp, layer), (props.clone(), all.clone()));
+        all
+    }
+
+    pub(crate) fn value_in(&mut self, h: usize, t: Time) -> Option<Value> {
         self.state.borrow_mut().found(h)?.code?;
         // Whoever is stopped in it is not asked again, and those who need it get an answer.
-        for _ in 0..8 {
+        for tries in 0.. {
             let known = self.state.borrow().known(h, t).cloned();
             match known {
                 Some(Got::Value(v)) => return Some(v),
                 Some(Got::Failed(..)) => break,
                 None => {}
+            }
+            if let Some((v, _)) = fast::value(&mut self.state.borrow_mut(), h, t) {
+                return Some(v);
+            }
+            if tries == MAX_TRIES {
+                // Every time another one was running when the time was over. None of them is
+                // to blame, but there is no value: that has to be told.
+                let mut st = self.state.borrow_mut();
+                st.problems.insert(h, (too_long(), None));
+                st.constant.insert(h, Got::Failed(too_long(), false));
+                break;
             }
             if !self.run(h, t) {
                 break;
@@ -1539,6 +1755,24 @@ impl Evaluator {
         let all = st.slot_ids.get(&s).and_then(|h| st.asked.get(h));
         let all = all.into_iter().flatten().map(|h| &st.slots[*h]);
         all.map(|s| (s.comp, s.layer, s.path.clone())).collect()
+    }
+
+    /// Whether common forms are worked out without the engine. For tests: the values are the
+    /// same.
+    #[doc(hidden)]
+    pub fn set_fast(&mut self, on: bool) {
+        let mut st = self.state.borrow_mut();
+        st.quick = on;
+        st.kept.clear();
+        st.slow.clear();
+        st.constant.clear();
+        st.problems.clear();
+    }
+
+    /// How many values were worked out without the engine.
+    #[doc(hidden)]
+    pub fn fast_count(&self) -> usize {
+        self.state.borrow().quick_count
     }
 
     /// Bytes the engine holds now.

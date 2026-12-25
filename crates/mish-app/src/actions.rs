@@ -313,6 +313,7 @@ actions! {
     KeyRoving = "key.roving", Anim, "action-key-roving";
     SeparatePosition = "layer.separate-position", Anim, "action-separate-position";
     AutoOrient = "layer.auto-orient", Anim, "action-auto-orient";
+    BakeExpressions = "layer.bake-expressions", Anim, "action-bake-expressions";
     PrevKey = "key.previous", Anim, "action-prev-key";
     NextKey = "key.next", Anim, "action-next-key";
     KeysEarlier = "key.earlier", Anim, "action-keys-earlier";
@@ -488,7 +489,8 @@ impl Action {
             | Action::KeyPathAuto
             | Action::KeyRoving
             | Action::SeparatePosition
-            | Action::AutoOrient => keys![],
+            | Action::AutoOrient
+            | Action::BakeExpressions => keys![],
             Action::ToggleSolo
             | Action::ToggleShy
             | Action::ToggleCollapse

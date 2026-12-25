@@ -2637,6 +2637,7 @@ dependencies = [
  "mish-core",
  "mish-effects",
  "mish-export",
+ "mish-expr",
  "mish-gpu",
  "mish-media",
  "mish-project",

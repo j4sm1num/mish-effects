@@ -63,6 +63,7 @@ action-key-path-auto = Плавно на пути
 action-key-roving = Плавающий по времени
 action-separate-position = Разделить положение на X и Y
 action-auto-orient = Поворачивать вдоль пути
+action-bake-expressions = Запечь выражения в ключи
 action-prev-key = Предыдущий ключ
 action-next-key = Следующий ключ
 action-keys-earlier = Ключи на кадр раньше

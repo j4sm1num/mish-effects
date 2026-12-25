@@ -58,6 +58,8 @@ const valueOf = (h, t) => {
 const run = (h, t) => {
   const [outer, shadowed, left] = [cur, shadow, untidy];
   const layer = host.layerOf(h);
+  // As it is kept, or the last digit would depend on who asked first.
+  t = host.time();
   cur = { h, l: layer, t, start: t, seed: 0, still: false, n: 0 };
   shadow = null;
   untidy = false;

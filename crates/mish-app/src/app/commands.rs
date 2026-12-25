@@ -78,6 +78,7 @@ impl MishApp {
             Action::KeyPathLinear | Action::KeyPathAuto | Action::KeyRoving => {
                 self.change_path_keys(a);
             }
+            Action::BakeExpressions => self.bake_expressions(),
             Action::OpenLayer => self.open_layer(),
             Action::ReplaceSource => self.replace_source(),
             Action::LayerAbove | Action::LayerBelow => self.step_layer(a == Action::LayerBelow),
@@ -279,6 +280,7 @@ impl MishApp {
             | Action::SeparatePosition
             | Action::AutoOrient => self.can_change_time(a),
             Action::KeyPathLinear | Action::KeyPathAuto | Action::KeyRoving => self.has_path_keys(),
+            Action::BakeExpressions => self.can_bake(),
             Action::OpenLayer => self.can_open_layer(),
             Action::ReplaceSource => self.can_replace(),
             Action::Undo => s.is_some_and(|s| s.doc.can_undo()),

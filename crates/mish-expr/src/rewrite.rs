@@ -68,7 +68,7 @@ struct Lost;
 type Read<T> = Result<T, Lost>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     #[default]
     End,
     Name,
@@ -80,12 +80,17 @@ enum Kind {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Token {
-    kind: Kind,
-    start: usize,
-    end: usize,
+pub(crate) struct Token {
+    pub(crate) kind: Kind,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
     /// It is on another line than what is before it.
-    newline: bool,
+    pub(crate) newline: bool,
+}
+
+/// The token at `from`. A `/` is a sign.
+pub(crate) fn scan(src: &str, from: usize) -> Option<Token> {
+    read_token(src, from).ok()
 }
 
 /// What an expression surely gives.
@@ -175,6 +180,54 @@ fn line_end(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
+fn read_token(src: &str, from: usize) -> Read<Token> {
+    let mut i = from;
+    let mut newline = false;
+    loop {
+        let rest = &src[i..];
+        if rest.starts_with("//") {
+            i += rest.find(line_end).unwrap_or(rest.len());
+        } else if let Some(inside) = rest.strip_prefix("/*") {
+            let n = inside.find("*/").ok_or(Lost)?;
+            newline |= inside[..n].contains(line_end);
+            i += n + 4;
+        } else {
+            match rest.chars().next() {
+                Some(c) if c.is_whitespace() || c == '\u{feff}' || line_end(c) => {
+                    newline |= line_end(c);
+                    i += c.len_utf8();
+                }
+                _ => break,
+            }
+        }
+    }
+    let rest = &src[i..];
+    let run = |s: &str, f: fn(char) -> bool| s.find(|c| !f(c)).unwrap_or(s.len());
+    let (kind, len) = match rest.chars().next() {
+        None => (Kind::End, 0),
+        Some(c) if name_start(c) => (Kind::Name, run(rest, name_part)),
+        Some('#') => (Kind::Private, 1 + run(&rest[1..], name_part)),
+        Some(c) if c.is_ascii_digit() => (Kind::Number, number(rest)),
+        Some('.') if rest[1..].starts_with(|c: char| c.is_ascii_digit()) => {
+            (Kind::Number, number(rest))
+        }
+        Some(q @ ('"' | '\'')) => (Kind::Text, quoted(rest, q)?),
+        Some('`') => (Kind::Template, 1),
+        Some(_) => {
+            let sign = SIGNS.iter().find(|s| rest.starts_with(**s)).ok_or(Lost)?;
+            // `a?.5:1` is a choice.
+            let choice = *sign == "?." && rest[2..].starts_with(|c: char| c.is_ascii_digit());
+            (Kind::Sign, if choice { 1 } else { sign.len() })
+        }
+    };
+    Ok(Token {
+        kind,
+        start: i,
+        end: i + len,
+        newline,
+    })
+}
+
 impl<'a> Parser<'a> {
     fn at(&self, i: usize) -> Option<char> {
         self.src.get(i..)?.chars().next()
@@ -183,51 +236,7 @@ impl<'a> Parser<'a> {
     /// Reads the token at `from`. A `/` is a sign; where an operand is expected
     /// [`Parser::operand`] reads it again.
     fn scan(&self, from: usize) -> Read<Token> {
-        let mut i = from;
-        let mut newline = false;
-        loop {
-            let rest = &self.src[i..];
-            if rest.starts_with("//") {
-                i += rest.find(line_end).unwrap_or(rest.len());
-            } else if let Some(inside) = rest.strip_prefix("/*") {
-                let n = inside.find("*/").ok_or(Lost)?;
-                newline |= inside[..n].contains(line_end);
-                i += n + 4;
-            } else {
-                match rest.chars().next() {
-                    Some(c) if c.is_whitespace() || c == '\u{feff}' || line_end(c) => {
-                        newline |= line_end(c);
-                        i += c.len_utf8();
-                    }
-                    _ => break,
-                }
-            }
-        }
-        let rest = &self.src[i..];
-        let run = |s: &str, f: fn(char) -> bool| s.find(|c| !f(c)).unwrap_or(s.len());
-        let (kind, len) = match rest.chars().next() {
-            None => (Kind::End, 0),
-            Some(c) if name_start(c) => (Kind::Name, run(rest, name_part)),
-            Some('#') => (Kind::Private, 1 + run(&rest[1..], name_part)),
-            Some(c) if c.is_ascii_digit() => (Kind::Number, number(rest)),
-            Some('.') if rest[1..].starts_with(|c: char| c.is_ascii_digit()) => {
-                (Kind::Number, number(rest))
-            }
-            Some(q @ ('"' | '\'')) => (Kind::Text, quoted(rest, q)?),
-            Some('`') => (Kind::Template, 1),
-            Some(_) => {
-                let sign = SIGNS.iter().find(|s| rest.starts_with(**s)).ok_or(Lost)?;
-                // `a?.5:1` is a choice.
-                let choice = *sign == "?." && rest[2..].starts_with(|c: char| c.is_ascii_digit());
-                (Kind::Sign, if choice { 1 } else { sign.len() })
-            }
-        };
-        Ok(Token {
-            kind,
-            start: i,
-            end: i + len,
-            newline,
-        })
+        read_token(self.src, from)
     }
 
     fn next(&mut self) -> Read<()> {

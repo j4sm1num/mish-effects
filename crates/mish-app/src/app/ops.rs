@@ -213,6 +213,7 @@ impl MishApp {
                 files::Done::Imported(batch) => self.add_imported(batch),
                 files::Done::Relinked(found, lost) => self.relinked(&found, lost),
                 files::Done::Collected(r) => self.collected(r),
+                files::Done::Baked(b) => self.baked(*b),
             }
         }
         // After the first-run questions, or whatever else is open.
