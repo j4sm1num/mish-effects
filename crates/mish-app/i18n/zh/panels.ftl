@@ -119,6 +119,7 @@ text-left-out = 有 { $n } 行放不进文本框
 prop-fill = 填充
 prop-stroke-color = 描边颜色
 text-stroke-above = 描边位于填充上方
+values-mixed = 多个
 prop-justify = 对齐
 prop-solid = 纯色
 prop-color = 颜色

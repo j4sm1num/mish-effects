@@ -119,6 +119,7 @@ text-left-out = { $n }줄이 상자에 들어가지 않습니다
 prop-fill = 칠
 prop-stroke-color = 선 색상
 text-stroke-above = 칠 위에 선 표시
+values-mixed = 여러 값
 prop-justify = 맞춤
 prop-solid = 단색
 prop-color = 색상

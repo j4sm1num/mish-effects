@@ -119,6 +119,7 @@ text-left-out = Рядків не вміщується в рамку: { $n }
 prop-fill = Заливка
 prop-stroke-color = Колір обведення
 text-stroke-above = Обведення поверх заливки
+values-mixed = Різні
 prop-justify = Вирівнювання
 prop-solid = Суцільний
 prop-color = Колір

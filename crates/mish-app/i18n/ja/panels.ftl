@@ -119,6 +119,7 @@ text-left-out = { $n } 行がボックスに収まりません
 prop-fill = 塗り
 prop-stroke-color = 線のカラー
 text-stroke-above = 線を塗りの上に描く
+values-mixed = 複数
 prop-justify = 行揃え
 prop-solid = 平面
 prop-color = カラー

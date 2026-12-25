@@ -122,6 +122,7 @@ text-left-out = { $n ->
 prop-fill = Füllung
 prop-stroke-color = Konturfarbe
 text-stroke-above = Kontur über der Füllung
+values-mixed = Verschieden
 prop-justify = Ausrichtung
 prop-solid = Farbfläche
 prop-color = Farbe

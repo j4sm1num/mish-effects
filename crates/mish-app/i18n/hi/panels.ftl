@@ -119,6 +119,7 @@ text-left-out = { $n } पंक्तियाँ बॉक्स में न
 prop-fill = भराव
 prop-stroke-color = रेखा का रंग
 text-stroke-above = भराव के ऊपर रेखा
+values-mixed = मिश्रित
 prop-justify = संरेखण
 prop-solid = ठोस
 prop-color = रंग

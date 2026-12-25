@@ -119,6 +119,7 @@ text-left-out = Жақтауға { $n } жол сыймайды
 prop-fill = Бояу
 prop-stroke-color = Жиек түсі
 text-stroke-above = Жиек бояудың үстінде
+values-mixed = Әртүрлі
 prop-justify = Туралау
 prop-solid = Тұтас түс
 prop-color = Түс

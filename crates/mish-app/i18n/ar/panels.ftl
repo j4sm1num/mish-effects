@@ -119,6 +119,7 @@ text-left-out = الأسطر التي لا يتسع لها المربع: { $n }
 prop-fill = التعبئة
 prop-stroke-color = لون الحد
 text-stroke-above = الحد فوق التعبئة
+values-mixed = متعددة
 prop-justify = المحاذاة
 prop-solid = لون
 prop-color = اللون
