@@ -2674,6 +2674,7 @@ dependencies = [
  "cpal",
  "mish-anim",
  "mish-core",
+ "mish-expr",
  "mish-media",
  "rtrb",
  "thiserror 2.0.21",
@@ -2740,6 +2741,12 @@ dependencies = [
 [[package]]
 name = "mish-expr"
 version = "0.0.0"
+dependencies = [
+ "imbl",
+ "mish-anim",
+ "mish-core",
+ "rquickjs",
+]
 
 [[package]]
 name = "mish-gpu"
@@ -2806,6 +2813,7 @@ dependencies = [
  "mish-color",
  "mish-core",
  "mish-effects",
+ "mish-expr",
  "mish-gpu",
  "mish-media",
  "mish-project",

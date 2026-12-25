@@ -18,7 +18,9 @@ use crate::project::{
     AlphaMode, BitDepth, CompSettings, FieldMode, Footage, FootageMeta, ItemKind, Project,
     ProjectSettings,
 };
-use crate::property::{Ease, Interp, Keyframe, PropGroup, PropNode, Property, path, temporal_dims};
+use crate::property::{
+    Ease, Expression, Interp, Keyframe, PropGroup, PropNode, Property, path, temporal_dims,
+};
 use crate::time::{FLICKS_PER_SECOND, FrameRate, Time};
 use crate::value::{BezierPath, Gradient, GradientStop, Value, ValueKind};
 
@@ -757,11 +759,37 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
             }
         }
         _ => {
-            if rng.chance(50) {
-                let (path, _, _) =
-                    rng.pick(&props)
-                        .unwrap_or((vec!["nope".into()], ValueKind::Scalar, false));
+            let none = (vec!["nope".into()], ValueKind::Scalar, false);
+            if rng.chance(40) {
+                let (path, _, _) = rng.pick(&props).unwrap_or(none);
                 Command::RemoveProperty { at, path }
+            } else if rng.chance(40) {
+                let (path, _, _) = rng.pick(&props).unwrap_or(none);
+                let texts = [
+                    "value",
+                    "time * 10",
+                    "wiggle(2, 30)",
+                    "",
+                    "(",
+                    "while (1);",
+                    "[value, value]",
+                    "loopOut()",
+                    "thisComp.layer(index - 1).position",
+                    "thisComp.layer(index + 1).transform.opacity.valueAtTime(time - 1)",
+                    "effect(1)(1) + 1",
+                    "toComp(anchorPoint)",
+                    "hasParent ? parent.scale : sourceRectAtTime()",
+                    "posterizeTime(2); random(100)",
+                ];
+                let expression = rng.pick(&texts).filter(|_| rng.chance(80));
+                Command::SetExpression {
+                    at,
+                    path,
+                    expression: expression.map(|t| Expression {
+                        text: t.to_owned(),
+                        enabled: rng.chance(80),
+                    }),
+                }
             } else {
                 let n = 1 + rng.below(3);
                 let commands = (0..n).map(|_| command(p, rng)).collect();

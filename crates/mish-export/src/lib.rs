@@ -180,6 +180,7 @@ pub fn export(
     media.sync(project);
     let settings = RenderSettings::default();
     let mixer = Mixer::new(RATE).map_err(|e| e.to_string())?;
+    let mixer = mixer.with_host(mish_render::plan::host());
     let audio_src = FootageAudio::new(MediaClient::new().map_err(|e| e.to_string())?, RATE);
     audio_src.sync(project);
     // A render with holes where footage should be is not a result: stop, unless asked.
@@ -195,6 +196,11 @@ pub fn export(
             "rendering without footage that cannot be read:\n  {list}"
         ));
     }
+    // What went wrong on the way does not stop it: the keyframes count there.
+    let all = |mut warnings: Vec<String>| {
+        warnings.extend(mish_render::expression_problems(project));
+        warnings
+    };
     let samples_of = |frame: i64| mixer.sample_at(fr.frame_to_time(frame));
     let mix_range = |a: i64, b: i64| {
         let mut buf = vec![0.0f32; 2 * (b - a).max(0) as usize];
@@ -243,7 +249,7 @@ pub fn export(
             progress(frames, frames);
             Ok(with_warnings(
                 format!("{} s of audio", (b - a) as f64 / f64::from(RATE)),
-                &warnings,
+                &all(warnings),
             ))
         }
         Kind::Png8 | Kind::Png16 | Kind::Exr => {
@@ -293,7 +299,7 @@ pub fn export(
                 part.finish()?;
             }
             progress(frames, frames);
-            Ok(with_warnings(format!("{frames} frames"), &warnings))
+            Ok(with_warnings(format!("{frames} frames"), &all(warnings)))
         }
         Kind::Movie(codec) => {
             let alpha = codec == VideoCodec::ProRes4444;
@@ -373,7 +379,7 @@ pub fn export(
             progress(frames, frames);
             Ok(with_warnings(
                 format!("{frames} frames with {used}"),
-                &warnings,
+                &all(warnings),
             ))
         }
     }

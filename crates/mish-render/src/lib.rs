@@ -26,6 +26,9 @@ pub use engine::{
 };
 pub use footage::FootageMedia;
 pub use frames::{Frames, Picture, Place, Stamps, frame_key};
-pub use plan::{CompPlan, Depth, RenderSettings, WorkingColor, plan, region_pixels, text_style};
+pub use plan::{
+    CompPlan, Depth, RenderSettings, WorkingColor, expression_problems, plan, region_pixels,
+    text_style,
+};
 pub use profile::{LayerTime, Profile};
 pub use window::LARGEST;

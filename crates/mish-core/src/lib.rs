@@ -24,7 +24,7 @@ pub use command::{CmdError, Command, LayerRef};
 pub use history::{Doc, Event, Gesture};
 pub use layer::{Layer, LayerKind};
 pub use project::{Comp, CompSettings, Item, ItemKind, Project};
-pub use property::{Ease, Interp, Keyframe, PropGroup, Property};
+pub use property::{Ease, Expression, Interp, Keyframe, PropGroup, Property};
 pub use time::{FrameRate, Time};
 pub use value::{Value, ValueKind};
 
