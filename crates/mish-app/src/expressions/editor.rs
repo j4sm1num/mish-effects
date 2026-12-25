@@ -22,12 +22,16 @@ use mish_expr::words::{self, Look};
 
 /// Entries of the list that are seen at once.
 const LIST: usize = 8;
+/// How high one of them is.
+const LINE: f32 = 20.0;
 
 /// Names to choose from at the cursor.
 #[derive(Clone, Debug)]
 struct List {
     choices: Choices,
     at: usize,
+    /// The one that the list was last scrolled to.
+    seen: usize,
 }
 
 /// What a key that was meant for the list or the draft does.
@@ -196,7 +200,11 @@ impl Editor {
             let host = mish_render::plan::host();
             complete(p, host, o.at, &self.draft, byte(&self.draft, self.cursor))
         });
-        self.list = choices.map(|choices| List { choices, at: 0 });
+        self.list = choices.map(|choices| List {
+            choices,
+            at: 0,
+            seen: 0,
+        });
     }
 
     /// The whole panel.
@@ -234,7 +242,10 @@ impl Editor {
                 self.toolbar(ui, &place, now_written.as_ref(), edits);
             });
             let shown = self.shown(ui.ctx(), &place);
-            let foot = 48.0;
+            // Room for a mistake that takes three lines, whether there is one or not: the text
+            // would jump while it is typed.
+            let foot = 12.0 + 3.0 * line_height(ui);
+            let foot = foot.min(ui.available_height() / 2.0);
             let height = (ui.available_height() - foot).max(40.0);
             let size = Vec2::new(ui.available_width(), height);
             ui.allocate_ui(size, |ui| {
@@ -317,7 +328,10 @@ impl Editor {
                     self.insert(text);
                 }
             });
-            if has {
+            let room = ui.available_width() - if has { 24.0 } else { 0.0 };
+            let words = decide_width(ui) <= room;
+            // Next to the signs for a draft it would be taken for the one that gives it up.
+            if has && (words || !self.changed()) {
                 let r = widgets::icon_button_small(ui, Icon::Close, tr("expression-remove"));
                 if r.clicked() {
                     self.draft.clear();
@@ -327,11 +341,11 @@ impl Editor {
                 }
             }
             if self.changed() {
-                let button = |key| egui::Button::new(egui::RichText::new(tr(key)).size(12.0));
-                if ui.add(button("expression-apply")).clicked() {
+                let [apply, cancel] = decide(ui, words);
+                if apply {
                     self.todo.push(Todo::Apply);
                 }
-                if ui.add(button("button-cancel")).clicked() {
+                if cancel {
                     self.cancel();
                 }
             }
@@ -478,13 +492,54 @@ impl Editor {
 
     /// The names to choose from, under the cursor.
     fn list_ui(&mut self, ctx: &Context, cursor: Rect) {
-        let Some(l) = &self.list else {
+        let Some(l) = &mut self.list else {
             return;
         };
         let p = widgets::palette_of(ctx);
-        let first = l.at.saturating_sub(LIST - 1);
+        let font = FontId::monospace(12.0);
+        let names = l
+            .choices
+            .all
+            .iter()
+            .map(|c| match c.name.strip_suffix('(') {
+                Some(n) => format!("{n}()"),
+                None => c.name.clone(),
+            });
+        let names: Vec<String> = names.collect();
+        let moved = std::mem::replace(&mut l.seen, l.at) != l.at;
+        let at = l.at;
         let mut taken = None;
-        egui::Area::new(list_id())
+        let list = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // As wide as the longest name, within reason.
+            let wide = |n: &String| {
+                let n = ui.painter().layout_no_wrap(n.clone(), font.clone(), p.text);
+                n.size().x + 12.0
+            };
+            let width = names.iter().map(wide).fold(220.0, f32::max).min(340.0);
+            for (i, name) in names.iter().enumerate() {
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(width, LINE), Sense::click());
+                if i == at || resp.hovered() {
+                    let bg = if i == at { p.selected } else { p.hover };
+                    ui.painter().rect_filled(r, CornerRadius::same(2), bg);
+                }
+                if i == at && moved {
+                    ui.scroll_to_rect(r, None);
+                }
+                let room = r.shrink2(Vec2::new(6.0, 0.0));
+                let cut = widgets::text_in(ui, room, name, font.clone(), p.text);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, i == at, name)
+                });
+                if resp.clicked() {
+                    taken = Some(i);
+                }
+                if cut {
+                    resp.on_hover_text(name);
+                }
+            }
+        };
+        let area = egui::Area::new(list_id())
             .order(egui::Order::Foreground)
             .fixed_pos(cursor.left_bottom() + Vec2::new(-4.0, 2.0))
             .constrain(true)
@@ -492,40 +547,15 @@ impl Editor {
                 egui::Frame::popup(ui.style())
                     .inner_margin(egui::Margin::same(2))
                     .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        let all = l.choices.all.iter().enumerate();
-                        for (i, c) in all.skip(first).take(LIST) {
-                            let size = Vec2::new(220.0, 20.0);
-                            let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-                            if i == l.at || resp.hovered() {
-                                let bg = if i == l.at { p.selected } else { p.hover };
-                                ui.painter().rect_filled(r, CornerRadius::same(2), bg);
-                            }
-                            let name = match c.name.strip_suffix('(') {
-                                Some(n) => format!("{n}()"),
-                                None => c.name.clone(),
-                            };
-                            ui.painter().with_clip_rect(r).text(
-                                r.left_center() + Vec2::new(6.0, 0.0),
-                                Align2::LEFT_CENTER,
-                                &name,
-                                FontId::monospace(12.0),
-                                p.text,
-                            );
-                            resp.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::ListBoxOption,
-                                    true,
-                                    i == l.at,
-                                    &name,
-                                )
-                            });
-                            if resp.clicked() {
-                                taken = Some(i);
-                            }
-                        }
+                        let most = LIST as f32 * LINE;
+                        crate::dialogs::scrolled(ui).max_height(most).show(ui, list);
                     });
             });
+        // A click on the bar is none elsewhere: the text keeps the focus, and the list stays.
+        let clicked = ctx.input(|i| i.pointer.any_click());
+        if clicked && area.response.contains_pointer() {
+            ctx.memory_mut(|m| m.request_focus(text_id()));
+        }
         if let (Some(i), Some(l)) = (taken, self.list.take_if(|_| taken.is_some())) {
             self.replace(l.choices.from, &l.choices.all[i].text);
             self.focus = true;
@@ -553,7 +583,12 @@ impl Editor {
                 ),
                 None => wrong.message.clone(),
             };
-            let r = line(ui, text, p.error).on_hover_text(&wrong.message);
+            // As many lines as there is room for: the reason is at the end.
+            let font = FontId::proportional(12.0);
+            let mut job = LayoutJob::simple(text, font, p.error, ui.available_width());
+            let rows = ui.available_height() / line_height(ui);
+            job.wrap.max_rows = (rows as usize).max(1);
+            let r = ui.add(egui::Label::new(job)).on_hover_text(&wrong.message);
             if let Some((n, column)) = wrong.place
                 && r.interact(Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -581,6 +616,11 @@ impl Editor {
             }
         }
     }
+}
+
+/// Of a line under the text.
+fn line_height(ui: &Ui) -> f32 {
+    ui.fonts_mut(|f| f.row_height(&FontId::proportional(12.0)))
 }
 
 fn list_id() -> egui::Id {
@@ -661,6 +701,39 @@ fn layout(text: &str, p: &Palette) -> LayoutJob {
     }
     put(&text[end..], Look::Plain);
     job
+}
+
+/// What is done with a draft: it counts, or it is given up.
+const DECIDE: [(&str, Icon); 2] = [
+    ("expression-apply", Icon::Check),
+    ("button-cancel", Icon::Undo),
+];
+
+/// How wide the buttons for a draft are with words on them.
+fn decide_width(ui: &Ui) -> f32 {
+    let space = ui.spacing();
+    let around = 2.0 * space.button_padding.x + space.item_spacing.x;
+    let font = FontId::proportional(12.0);
+    let wide = |(key, _): (&str, Icon)| {
+        let text = tr(key).to_owned();
+        let text = ui
+            .painter()
+            .layout_no_wrap(text, font.clone(), Color32::WHITE);
+        text.size().x + around
+    };
+    DECIDE.map(wide).iter().sum()
+}
+
+/// The buttons for a draft, with `words` or with signs, and which was clicked.
+fn decide(ui: &mut Ui, words: bool) -> [bool; 2] {
+    DECIDE.map(|(key, icon)| {
+        let r = if words {
+            ui.button(egui::RichText::new(tr(key)).size(12.0))
+        } else {
+            widgets::icon_button_small(ui, icon, tr(key))
+        };
+        r.clicked()
+    })
 }
 
 /// What can be written, by what it belongs to.

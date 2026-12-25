@@ -6,6 +6,7 @@ use crate::colour::{from_display, to_display};
 use crate::dialogs::{Outcome, body, buttons, frame, section, title};
 use crate::i18n::tr;
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::RichText;
 use mish_core::command::Command;
 use mish_core::project::{BitDepth, ItemKind, ProjectSettings};
@@ -64,6 +65,63 @@ fn recoloured(p: &Property, f: impl Fn([f64; 4]) -> [f64; 4]) -> Option<Property
     any.then_some(p)
 }
 
+/// Footage whose colour space is a guess. A file can say what space it is in, as HDR video
+/// does, but projects without colour management do not keep that at import.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Guess {
+    pub item: Id,
+    pub file: String,
+    pub sequence: Option<[u32; 2]>,
+    /// The usual space for a file of its kind.
+    pub space: &'static str,
+}
+
+/// What has to be guessed to change the settings of a project like this. The files are asked
+/// afterwards, see [`corrected`]: that takes as long as they need to open.
+pub fn guesses(p: &Project, next: &ProjectSettings) -> Vec<Guess> {
+    if p.settings.working_space.is_some() || next.working_space.is_none() {
+        return Vec::new();
+    }
+    let guess = |(id, item): (&Id, &mish_core::Item)| match &item.kind {
+        ItemKind::Footage(f)
+            if f.color_space.is_none() && f.meta.as_ref().is_none_or(|m| m.has_video) =>
+        {
+            Some(Guess {
+                item: *id,
+                file: f.path.clone(),
+                sequence: f.sequence,
+                space: mish_media::source::usual_color_space(&f.path),
+            })
+        }
+        _ => None,
+    };
+    p.items.iter().filter_map(guess).collect()
+}
+
+/// Commands for what the files said, each with its guess. Footage that was changed in the
+/// meantime stays as it is, and so does all of it if the project does not manage colour any
+/// more.
+pub fn corrected(p: &Project, told: &[(Guess, String)]) -> Vec<Command> {
+    if p.settings.working_space.is_none() {
+        return Vec::new();
+    }
+    let correct = |(g, space): &(Guess, String)| {
+        let ItemKind::Footage(f) = &p.items.get(&g.item)?.kind else {
+            return None;
+        };
+        let same = f.path == g.file && f.color_space.as_deref() == Some(g.space);
+        (same && *space != g.space).then(|| {
+            let mut footage = f.clone();
+            footage.color_space = Some(space.clone());
+            Command::SetFootage {
+                id: g.item,
+                footage,
+            }
+        })
+    };
+    told.iter().filter_map(correct).collect()
+}
+
 /// Commands that change the settings of a project. Turning colour management on or off
 /// changes what the numbers of a colour mean, so colours are converted to look the same,
 /// and footage that does not say what space it is in gets the usual one of its kind.
@@ -81,20 +139,18 @@ pub fn commands(p: &Project, next: &ProjectSettings) -> Vec<Command> {
     }
     let turn = |c: [f64; 4]| from_display(to_display(c, !was), !is);
     for (id, item) in &p.items {
-        match &item.kind {
-            ItemKind::Comp(c) => colours_of(*id, c, &turn, &mut out),
-            ItemKind::Footage(f) if is && f.color_space.is_none() => {
-                if f.meta.as_ref().is_some_and(|m| !m.has_video) {
-                    continue;
-                }
-                // TODO: ask the file again. It can say something else, as HDR video does,
-                // but projects without colour management do not keep that at import.
-                let space = mish_media::source::usual_color_space(&f.path);
-                let mut footage = f.clone();
-                footage.color_space = Some(space.to_owned());
-                out.push(Command::SetFootage { id: *id, footage });
-            }
-            _ => {}
+        if let ItemKind::Comp(c) = &item.kind {
+            colours_of(*id, c, &turn, &mut out);
+        }
+    }
+    for g in guesses(p, next) {
+        if let Some(ItemKind::Footage(f)) = p.items.get(&g.item).map(|i| &i.kind) {
+            let mut footage = f.clone();
+            footage.color_space = Some(g.space.to_owned());
+            out.push(Command::SetFootage {
+                id: g.item,
+                footage,
+            });
         }
     }
     out
@@ -150,7 +206,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                         (BitDepth::Sixteen, "project-depth-16"),
                         (BitDepth::ThirtyTwo, "project-depth-32"),
                     ] {
-                        ui.radio_value(&mut f.now.bit_depth, depth, tr(key));
+                        ui.choice_of(&mut f.now.bit_depth, depth, tr(key));
                     }
                 });
                 let managed = f.now.working_space.is_some();
@@ -165,9 +221,9 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 );
                 section(ui, tr("project-colour"));
                 let mut on = managed;
-                let manage = egui::Checkbox::new(&mut on, tr("project-colour-manage"));
                 let can = !f.spaces.is_empty();
-                if ui.add_enabled(can, manage).changed() {
+                let manage = ui.check_if(can, &mut on, tr("project-colour-manage"));
+                if manage.changed() {
                     f.now.working_space = on.then(|| f.spaces[0].clone());
                 }
                 if let Some(space) = &mut f.now.working_space {
@@ -188,8 +244,8 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 let managed = f.now.working_space.is_some();
                 // Working spaces are linear, so with colour management it is always so.
                 let mut linear = managed || f.now.linear_blending;
-                let mix = egui::Checkbox::new(&mut linear, tr("project-mixing-linear"));
-                if ui.add_enabled(!managed, mix).changed() {
+                let mix = ui.check_if(!managed, &mut linear, tr("project-mixing-linear"));
+                if mix.changed() {
                     f.now.linear_blending = linear;
                 }
                 note(
@@ -306,6 +362,42 @@ mod tests {
         for (now, was) in c.settings.background.iter().zip([0.5, 0.25, 0.0]) {
             assert!((now - was).abs() < 1e-12);
         }
+    }
+
+    /// What the files say comes later, when some of the footage may be another one.
+    #[test]
+    fn a_guess_is_corrected_where_it_still_stands() {
+        const PQ: &str = "Rec.2100-PQ - Display";
+        let mut d = doc();
+        let plain = d.project().settings.clone();
+        let mut next = plain.clone();
+        next.working_space = Some(USUAL.into());
+        let all = guesses(d.project(), &next);
+        let files: Vec<&str> = all.iter().map(|g| g.file.as_str()).collect();
+        assert_eq!(files, ["a.png", "b.exr", "c.mov"]);
+        assert_eq!(guesses(d.project(), &plain), [], "nothing is turned on");
+        let told: Vec<(Guess, String)> = all.into_iter().map(|g| (g, PQ.to_owned())).collect();
+        assert_eq!(corrected(d.project(), &told), [], "not managed yet");
+        set(&mut d, &next);
+
+        // One was given another space by hand, one another file.
+        let mut own = Footage::file("a.png");
+        own.color_space = Some("ACES2065-1".into());
+        let mut other = Footage::file("d.exr");
+        other.color_space = Some("Linear Rec.709 (sRGB)".into());
+        for (id, footage) in [(Id(3), own), (Id(4), other)] {
+            d.apply(Command::SetFootage { id, footage }).expect("set");
+        }
+        for c in corrected(d.project(), &told) {
+            d.apply(c).expect("applies");
+        }
+        let space = |id: u64| match &d.project().items[&Id(id)].kind {
+            ItemKind::Footage(f) => f.color_space.clone().unwrap_or_default(),
+            _ => String::new(),
+        };
+        let spaces = [3, 4, 5].map(space);
+        assert_eq!(spaces, ["ACES2065-1", "Linear Rec.709 (sRGB)", PQ]);
+        assert_eq!(corrected(d.project(), &told), [], "once is enough");
     }
 
     #[test]

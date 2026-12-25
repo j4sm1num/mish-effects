@@ -214,6 +214,7 @@ impl MishApp {
                 files::Done::Relinked(found, lost) => self.relinked(&found, lost),
                 files::Done::Collected(r) => self.collected(r),
                 files::Done::Baked(b) => self.baked(*b),
+                files::Done::Told(t) => self.spaces_told(&t),
             }
         }
         // After the first-run questions, or whatever else is open.

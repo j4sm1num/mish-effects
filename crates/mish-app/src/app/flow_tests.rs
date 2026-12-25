@@ -91,8 +91,7 @@ fn dropped_footage_becomes_a_composition_that_saves_and_opens() {
     if !tools() {
         return;
     }
-    let dir = std::env::temp_dir().join("mish-app-flow");
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = super::scenario::Folder::new("mish-app-flow");
     let clip = dir.join("drop clip.mp4");
     let o = std::process::Command::new("ffmpeg")
         .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
@@ -296,8 +295,7 @@ fn the_render_queue_writes_a_movie_in_the_background() {
     {
         return;
     }
-    let dir = std::env::temp_dir().join("mish-app-queue");
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = super::scenario::Folder::new("mish-app-queue");
     let mut w = Window::new(Session::untitled());
     w.step(egui::RawInput::default());
     w.app.run(crate::actions::Action::NewComp);
@@ -351,8 +349,7 @@ fn the_waveform_of_a_layer_is_read_in_the_background() {
     if !tools() {
         return;
     }
-    let dir = std::env::temp_dir().join("mish-app-wave");
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = super::scenario::Folder::new("mish-app-wave");
     let song = dir.join("half.wav");
     // A tone for one second, then a second of silence.
     let o = std::process::Command::new("ffmpeg")

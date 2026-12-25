@@ -772,8 +772,8 @@ pub(crate) mod tests {
             "menu_button(",
             "on_hover_text(",
             ".heading(",
-            ".radio(",
-            ".checkbox(",
+            ".choice(",
+            ".check(",
             ".selectable_label(",
             "hint_text(",
         ];
@@ -789,10 +789,10 @@ pub(crate) mod tests {
                     && before
                         .rfind("empty(ui,")
                         .is_some_and(|e| !before[e..].contains(';') && !before[e..].contains(')'));
-                // `.radio(on, "...")`: a label after the state.
+                // `.choice(on, "...")`: a label after the state.
                 let radio_label = before.ends_with(',')
                     && before
-                        .rfind(".radio(")
+                        .rfind(".choice(")
                         .is_some_and(|e| !before[e..].contains(';') && !before[e..].contains(')'));
                 if calls.iter().any(|c| before.ends_with(c)) || empty_arg || radio_label {
                     found.push(format!("{}: \"{lit}\"", path.display()));

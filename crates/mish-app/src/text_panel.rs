@@ -11,6 +11,7 @@ use crate::icons::Icon;
 use crate::properties::{format_of, picker_gesture, set_command};
 use crate::timeline::Edit;
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::{Ui, Vec2};
 use mish_anim::eval::value_at;
 use mish_anim::time::layer_time;
@@ -641,8 +642,8 @@ fn stroke(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
     });
     let (above, mixed) = texts.choice(props::STROKE_ORDER).unwrap_or_default();
     let mut above = above != 0 && !mixed;
-    let check = egui::Checkbox::new(&mut above, tr("text-stroke-above"));
-    if ui.add(check.indeterminate(mixed)).changed() {
+    let text = tr("text-stroke-above");
+    if ui.check_all(&mut above, mixed, text).changed() {
         texts.set(props::STROKE_ORDER, Value::Enum(above.into()), None, edits);
     }
 }
@@ -684,8 +685,8 @@ fn text_box(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
     let frames: Vec<Option<[f64; 4]>> = frames.collect();
     let mixed = frames.iter().any(|f| f.is_some() != now);
     let mut on = now && !mixed;
-    let check = egui::Checkbox::new(&mut on, tr("text-in-box")).indeterminate(mixed);
-    let switch = ui.add(check).on_hover_text(tr("text-in-box-tip"));
+    let switch = ui.check_all(&mut on, mixed, tr("text-in-box"));
+    let switch = switch.on_hover_text(tr("text-in-box-tip"));
     if switch.changed() {
         texts.change("cmd-text-box", None, edits, |at, l, tau| {
             framed(at, l, tau, on)

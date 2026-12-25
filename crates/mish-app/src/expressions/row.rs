@@ -11,6 +11,9 @@ use egui::{Align2, CornerRadius, FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_core::{Gesture, LayerRef, Property, Value};
 use mish_effects::ParamKind;
 
+/// The room for [`mark`].
+pub const MARK: f32 = 20.0;
+
 /// A property as its row knows it.
 #[derive(Clone, Copy)]
 pub struct Row<'a> {
@@ -240,10 +243,10 @@ impl Row<'_> {
                 Some((Value::Enum(self.pick(ui, id, all, *now, width)?), None))
             }
             (Some(ParamKind::Layer), Value::Layer(own)) => {
-                let seen = now(ui.ctx());
-                let c = seen.as_ref().and_then(|n| n.project.comp(self.at.comp));
+                let seen = now(ui.ctx())?;
+                let c = seen.project.comp(self.at.comp)?;
                 let mut all = vec![(None, tr("effects-no-layer").to_owned())];
-                let layers = c.into_iter().flat_map(|c| c.layers_in_order()).enumerate();
+                let layers = c.layers_in_order().enumerate();
                 all.extend(layers.map(|(i, (id, l))| (Some(id), format!("{}. {}", i + 1, l.name))));
                 Some((Value::Layer(self.pick(ui, id, all, *own, width)?), None))
             }
@@ -266,9 +269,8 @@ impl Row<'_> {
     ) -> Option<T> {
         let text = all.iter().find(|a| a.0 == now).map_or("", |a| &a.1);
         let mut chosen = None;
-        crate::properties::in_row(ui, width, |ui| {
-            let text = widgets::chosen(ui, text, width - 8.0);
-            let list = egui::ComboBox::from_id_salt(id)
+        let list = crate::properties::level(ui, width, |ui| {
+            egui::ComboBox::from_id_salt(id)
                 .selected_text(text)
                 .width(width - 8.0)
                 .truncate()
@@ -278,9 +280,9 @@ impl Row<'_> {
                             chosen = Some(*one);
                         }
                     }
-                });
-            crate::focus::name(&list.response, tr(self.key));
+                })
         });
+        crate::focus::name(&list.response, tr(self.key));
         chosen
     }
 
@@ -295,9 +297,8 @@ impl Row<'_> {
     ) -> Option<(Value, Option<Gesture>)> {
         let text = now.lines().collect::<Vec<_>>().join(", ");
         let button = egui::Button::new(egui::RichText::new(text).size(12.0)).truncate();
-        let resp = crate::properties::in_row(ui, width, |ui| {
-            ui.add_sized([width, crate::fields::HEIGHT], button)
-        });
+        let size = [width, crate::fields::HEIGHT];
+        let resp = crate::properties::level(ui, width, |ui| ui.add_sized(size, button));
         crate::focus::name(&resp, tr(self.key));
         let key = id.with("names-gesture");
         let mut out = None;
@@ -325,22 +326,16 @@ impl Row<'_> {
     }
 }
 
-/// Whether [`mark`] shows something on the row of this layer.
-pub fn marked(ui: &Ui, at: LayerRef) -> bool {
-    let now = now(ui.ctx());
-    let seen = now.as_ref().and_then(|n| n.seen.as_ref());
-    seen.is_some_and(|s| s.wrong(at).is_some())
-}
-
-/// On the row of a layer: something is wrong with an expression of it. A click opens it.
-pub fn mark(ui: &Ui, id: egui::Id, center: egui::Pos2, at: LayerRef) {
+/// On the row of a layer: something is wrong with an expression of it. A click opens it. True
+/// if there is such a mark, [`MARK`] wide.
+pub fn mark(ui: &Ui, id: egui::Id, center: egui::Pos2, at: LayerRef) -> bool {
     let Some(seen) = now(ui.ctx()).and_then(|n| n.seen.clone()) else {
-        return;
+        return false;
     };
     let Some((place, problem, n)) = seen.wrong(at) else {
-        return;
+        return false;
     };
-    let r = Rect::from_center_size(center, Vec2::splat(18.0));
+    let r = Rect::from_center_size(center, Vec2::splat(MARK - 2.0));
     let resp = ui.interact(r, id, Sense::click());
     icons::paint(ui, Icon::Warning, r.shrink(2.0), widgets::palette(ui).error);
     let label = trf("expression-problems", &[("n", (n as i64).into())]);
@@ -349,4 +344,5 @@ pub fn mark(ui: &Ui, id: egui::Id, center: egui::Pos2, at: LayerRef) {
         open(ui.ctx(), place.clone());
     }
     resp.on_hover_text(format!("{label}\n{}", problem.message));
+    true
 }

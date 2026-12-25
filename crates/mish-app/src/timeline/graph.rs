@@ -9,6 +9,7 @@
 //! single undo step.
 
 use super::*;
+use crate::widgets::Marks as _;
 use egui::Pos2;
 use mish_anim::eval::{segment_sides, speed_at, value_at};
 use mish_core::property::{Ease, Interp, Keyframe};
@@ -1245,7 +1246,7 @@ fn tools(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, curves: &[Curve<
     }
     let mut auto = st.graph.auto;
     if ui
-        .checkbox(&mut auto, tr("graph-auto-height"))
+        .check(&mut auto, tr("graph-auto-height"))
         .on_hover_text(tr("graph-auto-height-tip"))
         .changed()
     {

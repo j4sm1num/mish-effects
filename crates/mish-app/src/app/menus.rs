@@ -8,6 +8,7 @@ use crate::icons::Icon;
 use crate::panels::Panel;
 use crate::theme::{self, Theme};
 use crate::widgets;
+use crate::widgets::Marks as _;
 use crate::workspace::{Preset, Workspace, Workspaces};
 use egui::{CornerRadius, FontFamily, FontId, Vec2};
 
@@ -244,10 +245,7 @@ impl MishApp {
                             let text = format!("{} %", crate::scale::percent(v));
                             let on = (now - v).abs() < 0.005;
                             let there = v <= most + 0.005;
-                            if ui
-                                .add_enabled(there, egui::RadioButton::new(on, text))
-                                .clicked()
-                            {
+                            if ui.choice_if(there, on, text).clicked() {
                                 self.settings.scale = v;
                                 ui.close();
                             }
@@ -272,7 +270,7 @@ impl MishApp {
                             if t == Theme::KNOWN[0] {
                                 ui.separator();
                             }
-                            if ui.radio(self.theme() == t, t.name()).clicked() {
+                            if ui.choice(self.theme() == t, t.name()).clicked() {
                                 self.settings.theme = t;
                                 ui.close();
                             }
@@ -280,7 +278,7 @@ impl MishApp {
                     });
                     ui.menu_button(tr("settings-language"), |ui| {
                         for l in Lang::offered().iter().copied() {
-                            if ui.radio(i18n::lang() == l, l.native_name()).clicked() {
+                            if ui.choice(i18n::lang() == l, l.native_name()).clicked() {
                                 self.settings.language = Some(l);
                                 ui.close();
                             }
@@ -350,7 +348,7 @@ impl MishApp {
         ui.menu_button(tr("menu-workspace"), |ui| {
             let current = self.settings.workspaces.current.clone();
             for p in Preset::ALL {
-                if ui.radio(current == p.key(), tr(p.name_key())).clicked() {
+                if ui.choice(current == p.key(), tr(p.name_key())).clicked() {
                     self.open_workspace(p.key());
                     ui.close();
                 }
@@ -361,7 +359,7 @@ impl MishApp {
             }
             for name in &own {
                 let key = Workspaces::own_key(name);
-                if ui.radio(current == key, name).clicked() {
+                if ui.choice(current == key, name).clicked() {
                     self.open_workspace(&key);
                     ui.close();
                 }
@@ -394,7 +392,7 @@ impl MishApp {
         let shown = Workspace::of(&self.dock);
         for p in Panel::ALL {
             let mut on = shown.has(p);
-            if ui.checkbox(&mut on, tr(p.title_key())).clicked() {
+            if ui.check(&mut on, tr(p.title_key())).clicked() {
                 self.show_panel(p, on);
                 ui.close();
             }

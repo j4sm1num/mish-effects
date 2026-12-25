@@ -20,6 +20,8 @@ menu-workspace = Робочий простір
 menu-help = Довідка
 
 a11y-stopwatch = Анімувати: { $name }
+a11y-expression = Вираз: { $name }
+a11y-expression-value = { $name } за виразом: { $value }
 a11y-rename = Нова назва: { $name }
 a11y-layer-control = { $what }: { $name }
 a11y-marker = Маркер на кадрі { $frame }

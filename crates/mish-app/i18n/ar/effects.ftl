@@ -5,6 +5,7 @@
 effects-category-blur = التمويه والحدة
 effects-category-channel = القنوات
 effects-category-color = اللون
+effects-category-control = عناصر تحكم التعبيرات
 effects-category-distort = التشويه
 effects-category-generate = التوليد
 effects-category-noise = التشويش والحبيبات
@@ -20,7 +21,7 @@ effects-reset = إعادة ضبط
 effects-pick-layer = حدد طبقة لها صورة لإضافة تأثيرات إليها
 effects-none = لا توجد تأثيرات
 effects-none-hint = اسحب تأثيرًا إلى هنا أو أضفه بزر الزائد
-effects-no-picture = ليس لهذه الطبقة صورة لتغييرها
+effects-no-picture = ليس لهذه الطبقة صورة لتغييرها، لكن يمكن أن تكون لها عناصر تحكم للتعبيرات
 effects-locked = الطبقة مقفلة
 effects-unknown = لا يوجد هذا التأثير في هذا الإصدار من البرنامج. سيبقى في المشروع كما هو
 effects-preset-title = حفظ الإعداد المسبق
@@ -274,3 +275,30 @@ effect-fractal_noise-evolution = التطور
 effect-fractal_noise-cycle = التكرار بالدورات
 effect-fractal_noise-seed = البذرة العشوائية
 effect-fractal_noise-amount = المقدار
+
+effects-no-layer = بلا
+effects-is-on = مفعّل
+effects-off = معطّل
+effects-names-hint = واحد في كل سطر
+
+effect-angle_control = التحكم بالزاوية
+effect-angle_control-angle = الزاوية
+
+effect-checkbox_control = التحكم بخانة الاختيار
+effect-checkbox_control-checkbox = خانة الاختيار
+
+effect-color_control = التحكم باللون
+effect-color_control-color = اللون
+
+effect-dropdown_menu_control = التحكم بالقائمة
+effect-dropdown_menu_control-menu = القائمة
+effect-dropdown_menu_control-items = العناصر
+
+effect-layer_control = التحكم بالطبقة
+effect-layer_control-layer = الطبقة
+
+effect-point_control = التحكم بالنقطة
+effect-point_control-point = النقطة
+
+effect-slider_control = التحكم بشريط التمرير
+effect-slider_control-slider = شريط التمرير

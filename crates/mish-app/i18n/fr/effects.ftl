@@ -5,6 +5,7 @@
 effects-category-blur = Flou et netteté
 effects-category-channel = Couches
 effects-category-color = Couleur
+effects-category-control = Contrôles pour expressions
 effects-category-distort = Distorsion
 effects-category-generate = Génération
 effects-category-noise = Bruit et grain
@@ -20,7 +21,7 @@ effects-reset = Réinitialiser
 effects-pick-layer = Sélectionnez un calque avec une image
 effects-none = Aucun effet
 effects-none-hint = Faites-en glisser un ici ou ajoutez-le avec le plus
-effects-no-picture = Ce calque n’a pas d’image à modifier
+effects-no-picture = Ce calque n’a pas d’image à modifier, mais il peut avoir des contrôles pour expressions
 effects-locked = Le calque est verrouillé
 effects-unknown = Cette version du programme n’a pas cet effet. Il reste tel quel dans le projet
 effects-preset-title = Enregistrer le préréglage
@@ -275,3 +276,30 @@ effect-fractal_noise-evolution = Évolution
 effect-fractal_noise-cycle = Boucle en tours
 effect-fractal_noise-seed = Générateur aléatoire
 effect-fractal_noise-amount = Quantité
+
+effects-no-layer = Aucun
+effects-is-on = Activé
+effects-off = Désactivé
+effects-names-hint = Un par ligne
+
+effect-angle_control = Contrôle d’angle
+effect-angle_control-angle = Angle
+
+effect-checkbox_control = Contrôle de case
+effect-checkbox_control-checkbox = Case à cocher
+
+effect-color_control = Contrôle de couleur
+effect-color_control-color = Couleur
+
+effect-dropdown_menu_control = Contrôle de menu
+effect-dropdown_menu_control-menu = Menu
+effect-dropdown_menu_control-items = Éléments
+
+effect-layer_control = Contrôle de calque
+effect-layer_control-layer = Calque
+
+effect-point_control = Contrôle de point
+effect-point_control-point = Point
+
+effect-slider_control = Contrôle de curseur
+effect-slider_control-slider = Curseur

@@ -6,8 +6,8 @@ use crate::actions::Chord;
 use crate::icons::{self, Icon};
 use crate::theme::{Palette, SEMIBOLD};
 use egui::{
-    Color32, CornerRadius, FontFamily, FontId, Galley, Rect, Response, Sense, Stroke, Ui, Vec2,
-    pos2,
+    Color32, CornerRadius, FontFamily, FontId, Galley, IntoAtoms, Rect, Response, Sense, Stroke,
+    Ui, Vec2, pos2,
 };
 use std::borrow::Cow;
 
@@ -173,6 +173,87 @@ pub fn toggle_small(ui: &mut Ui, icon: Icon, on: bool, enabled: bool, tooltip: &
     }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, tooltip));
     resp.on_hover_text(tooltip)
+}
+
+/// Check marks and choices with an outline. In egui they would have the one that buttons have,
+/// and that is none; then nothing shows where an empty one is, least of all in a menu.
+pub trait Marks {
+    fn check<'a>(&mut self, on: &'a mut bool, text: impl IntoAtoms<'a>) -> Response {
+        self.check_if(true, on, text)
+    }
+
+    fn check_if<'a>(&mut self, may: bool, on: &'a mut bool, text: impl IntoAtoms<'a>) -> Response;
+
+    /// With a line in it if it stands for several that are not the same.
+    fn check_all<'a>(
+        &mut self,
+        on: &'a mut bool,
+        mixed: bool,
+        text: impl IntoAtoms<'a>,
+    ) -> Response;
+
+    fn choice<'a>(&mut self, on: bool, text: impl IntoAtoms<'a>) -> Response {
+        self.choice_if(true, on, text)
+    }
+
+    fn choice_if<'a>(&mut self, may: bool, on: bool, text: impl IntoAtoms<'a>) -> Response;
+
+    /// The choice of `value` for `now`.
+    fn choice_of<'a, T: PartialEq>(
+        &mut self,
+        now: &mut T,
+        value: T,
+        text: impl IntoAtoms<'a>,
+    ) -> Response {
+        let mut r = self.choice(*now == value, text);
+        if r.clicked() && *now != value {
+            *now = value;
+            r.mark_changed();
+        }
+        r
+    }
+}
+
+/// Add something with the outline of a check mark. Not in a `Ui` of its own, which would not
+/// go on in the next line where there is no room.
+fn outlined(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> Response) -> Response {
+    let p = palette(ui);
+    let before = ui.visuals().widgets.clone();
+    let all = &mut ui.visuals_mut().widgets;
+    for (state, color) in [
+        (&mut all.noninteractive, p.text_faint),
+        (&mut all.inactive, p.mark()),
+        (&mut all.hovered, p.text_dim),
+        (&mut all.active, p.accent),
+    ] {
+        state.bg_fill = p.base;
+        state.bg_stroke = Stroke::new(1.5, color);
+    }
+    let r = add(ui);
+    ui.visuals_mut().widgets = before;
+    r
+}
+
+impl Marks for Ui {
+    fn check_if<'a>(&mut self, may: bool, on: &'a mut bool, text: impl IntoAtoms<'a>) -> Response {
+        let check = egui::Checkbox::new(on, text);
+        outlined(self, |ui| ui.add_enabled(may, check))
+    }
+
+    fn check_all<'a>(
+        &mut self,
+        on: &'a mut bool,
+        mixed: bool,
+        text: impl IntoAtoms<'a>,
+    ) -> Response {
+        let check = egui::Checkbox::new(on, text).indeterminate(mixed);
+        outlined(self, |ui| ui.add(check))
+    }
+
+    fn choice_if<'a>(&mut self, may: bool, on: bool, text: impl IntoAtoms<'a>) -> Response {
+        let choice = egui::RadioButton::new(on, text);
+        outlined(self, |ui| ui.add_enabled(may, choice))
+    }
 }
 
 /// Mark all the text of a field, so that typing replaces it.
@@ -559,6 +640,113 @@ pub fn menu_item(ui: &mut Ui, text: &str, keys: Option<Chord>, enabled: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Check marks and choices as they are drawn in every theme: on a panel, on the bars and in
+    /// a menu, with the pointer over them and without. The outline and the mark can be told
+    /// from what is behind them, by 3 at the least, as WCAG asks of controls.
+    #[test]
+    fn empty_boxes_can_be_seen_in_every_theme() {
+        use crate::theme::{Theme, apply, contrast, install_fonts};
+        let settings = crate::settings::Settings::default();
+        for t in Theme::all() {
+            let p = t.palette();
+            for (place, bg) in [("panel", p.panel), ("bar", p.base), ("menu", p.raised)] {
+                for pointer in [false, true] {
+                    let ctx = egui::Context::default();
+                    install_fonts(&ctx, crate::i18n::Lang::En, &settings.letters);
+                    let mut shapes = Vec::new();
+                    // Where they are is known from the frame before.
+                    for _ in 0..3 {
+                        let mut input = egui::RawInput::default();
+                        if pointer {
+                            let at = pos2(16.0, 16.0);
+                            input.events.push(egui::Event::PointerMoved(at));
+                        }
+                        let mut out = ctx.run_ui(input, |ui| {
+                            apply(ui.ctx(), t, &settings);
+                            if place == "menu" {
+                                egui::containers::menu::menu_style(ui.style_mut());
+                            }
+                            for on in [false, true] {
+                                ui.check(&mut on.clone(), "check");
+                                ui.choice(on, "choice");
+                            }
+                        });
+                        out.textures_delta.clear();
+                        shapes = out.shapes;
+                    }
+                    let mut boxes = 0;
+                    for s in &shapes {
+                        let (fill, line) = match &s.shape {
+                            egui::Shape::Rect(r) if r.rect.width() < 20.0 => (r.fill, r.stroke),
+                            egui::Shape::Circle(c) if c.stroke.width > 0.0 => (c.fill, c.stroke),
+                            _ => continue,
+                        };
+                        boxes += 1;
+                        let what = format!("{t:?} on a {place}, pointer {pointer}");
+                        assert!(line.width >= 1.0, "{what}: {line:?}");
+                        assert!(contrast(line.color, bg) >= 3.0, "{what}: {line:?}");
+                        assert!(
+                            contrast(line.color, fill) >= 3.0,
+                            "{what}: {line:?} {fill:?}"
+                        );
+                        assert!(contrast(p.text, fill) >= 3.0, "{what}: the mark");
+                    }
+                    assert_eq!(boxes, 4, "{t:?} {place}");
+                }
+            }
+        }
+    }
+
+    /// The same for a slider: how far it goes, and where it is.
+    #[test]
+    fn sliders_can_be_seen_in_every_theme() {
+        use crate::theme::{Theme, apply, contrast, install_fonts};
+        let settings = crate::settings::Settings::default();
+        for t in Theme::all() {
+            let p = t.palette();
+            for pointer in [false, true] {
+                let ctx = egui::Context::default();
+                install_fonts(&ctx, crate::i18n::Lang::En, &settings.letters);
+                let mut shapes = Vec::new();
+                for _ in 0..3 {
+                    let mut input = egui::RawInput::default();
+                    if pointer {
+                        input
+                            .events
+                            .push(egui::Event::PointerMoved(pos2(60.0, 18.0)));
+                    }
+                    let mut out = ctx.run_ui(input, |ui| {
+                        apply(ui.ctx(), t, &settings);
+                        ui.spacing_mut().slider_width = 200.0;
+                        ui.add(egui::Slider::new(&mut 50.0, 0.0..=100.0).show_value(false));
+                    });
+                    out.textures_delta.clear();
+                    shapes = out.shapes;
+                }
+                let rects = shapes.iter().filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) => Some(r),
+                    _ => None,
+                });
+                let (rails, handles): (Vec<_>, Vec<_>) =
+                    rects.partition(|r| r.rect.width() > 100.0);
+                let what = format!("{t:?}, pointer {pointer}");
+                let [rail] = rails[..] else {
+                    panic!("{what}: {} rails", rails.len());
+                };
+                for bg in [p.panel, p.base, p.raised] {
+                    assert!(contrast(rail.fill, bg) >= 3.0, "{what}: {:?}", rail.fill);
+                }
+                let line = handles.iter().map(|h| h.stroke.color).next();
+                let line = line.unwrap_or_else(|| panic!("{what}: no handle"));
+                // It is higher than the rail, so it is seen against the panel.
+                assert!(
+                    contrast(line, p.panel) >= 3.0,
+                    "{what}: the handle {line:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_name_that_does_not_fit_is_cut() {

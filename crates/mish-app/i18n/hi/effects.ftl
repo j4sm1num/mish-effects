@@ -5,6 +5,7 @@
 effects-category-blur = धुंधलापन और तीक्ष्णता
 effects-category-channel = चैनल
 effects-category-color = रंग
+effects-category-control = एक्सप्रेशन कंट्रोल
 effects-category-distort = विकृति
 effects-category-generate = निर्माण
 effects-category-noise = नॉइज़ और ग्रेन
@@ -20,7 +21,7 @@ effects-reset = रीसेट करें
 effects-pick-layer = प्रभाव लगाने के लिए चित्र वाली लेयर चुनें
 effects-none = कोई प्रभाव नहीं
 effects-none-hint = यहाँ खींचकर लाएँ या प्लस से जोड़ें
-effects-no-picture = इस लेयर में बदलने के लिए कोई चित्र नहीं है
+effects-no-picture = इस लेयर में बदलने के लिए कोई चित्र नहीं है, पर इसमें एक्सप्रेशन के कंट्रोल हो सकते हैं
 effects-locked = लेयर लॉक है
 effects-unknown = प्रोग्राम के इस संस्करण में यह प्रभाव नहीं है। प्रोजेक्ट में यह वैसा ही रहेगा
 effects-preset-title = प्रीसेट सहेजें
@@ -275,3 +276,30 @@ effect-fractal_noise-evolution = विकास
 effect-fractal_noise-cycle = लूप, चक्कर
 effect-fractal_noise-seed = यादृच्छिक बीज
 effect-fractal_noise-amount = मात्रा
+
+effects-no-layer = कोई नहीं
+effects-is-on = चालू
+effects-off = बंद
+effects-names-hint = हर पंक्ति में एक
+
+effect-angle_control = कोण कंट्रोल
+effect-angle_control-angle = कोण
+
+effect-checkbox_control = चेकबॉक्स कंट्रोल
+effect-checkbox_control-checkbox = चेकबॉक्स
+
+effect-color_control = रंग कंट्रोल
+effect-color_control-color = रंग
+
+effect-dropdown_menu_control = मेनू कंट्रोल
+effect-dropdown_menu_control-menu = मेनू
+effect-dropdown_menu_control-items = आइटम
+
+effect-layer_control = लेयर कंट्रोल
+effect-layer_control-layer = लेयर
+
+effect-point_control = बिंदु कंट्रोल
+effect-point_control-point = बिंदु
+
+effect-slider_control = स्लाइडर कंट्रोल
+effect-slider_control-slider = स्लाइडर

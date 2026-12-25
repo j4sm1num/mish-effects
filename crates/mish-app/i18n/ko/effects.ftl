@@ -5,6 +5,7 @@
 effects-category-blur = 흐림 및 선명
 effects-category-channel = 채널
 effects-category-color = 색상
+effects-category-control = 표현식 컨트롤
 effects-category-distort = 왜곡
 effects-category-generate = 생성
 effects-category-noise = 노이즈 및 그레인
@@ -20,7 +21,7 @@ effects-reset = 초기화
 effects-pick-layer = 효과를 적용하려면 화면이 있는 레이어를 선택하세요
 effects-none = 효과 없음
 effects-none-hint = 여기로 끌어오거나 더하기 단추로 추가하세요
-effects-no-picture = 이 레이어에는 바꿀 화면이 없습니다
+effects-no-picture = 이 레이어에는 바꿀 화면이 없지만 표현식용 컨트롤을 추가할 수 있습니다
 effects-locked = 레이어가 잠겨 있습니다
 effects-unknown = 이 버전의 프로그램에는 이 효과가 없습니다. 프로젝트에는 그대로 남습니다
 effects-preset-title = 사전 설정 저장
@@ -274,3 +275,30 @@ effect-fractal_noise-evolution = 전개
 effect-fractal_noise-cycle = 반복(회전수)
 effect-fractal_noise-seed = 임의 시드
 effect-fractal_noise-amount = 양
+
+effects-no-layer = 없음
+effects-is-on = 켜짐
+effects-off = 꺼짐
+effects-names-hint = 한 줄에 하나씩
+
+effect-angle_control = 각도 컨트롤
+effect-angle_control-angle = 각도
+
+effect-checkbox_control = 체크박스 컨트롤
+effect-checkbox_control-checkbox = 체크박스
+
+effect-color_control = 색상 컨트롤
+effect-color_control-color = 색상
+
+effect-dropdown_menu_control = 메뉴 컨트롤
+effect-dropdown_menu_control-menu = 메뉴
+effect-dropdown_menu_control-items = 항목
+
+effect-layer_control = 레이어 컨트롤
+effect-layer_control-layer = 레이어
+
+effect-point_control = 점 컨트롤
+effect-point_control-point = 점
+
+effect-slider_control = 슬라이더 컨트롤
+effect-slider_control-slider = 슬라이더

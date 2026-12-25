@@ -20,6 +20,8 @@ menu-workspace = कार्यस्थान
 menu-help = सहायता
 
 a11y-stopwatch = { $name } को ऐनिमेट करें
+a11y-expression = { $name } का एक्सप्रेशन
+a11y-expression-value = { $name }, एक्सप्रेशन से: { $value }
 a11y-rename = { $name } का नया नाम
 a11y-layer-control = { $what }: { $name }
 a11y-marker = फ़्रेम { $frame } पर मार्कर

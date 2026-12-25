@@ -208,33 +208,6 @@ effect-glow-mode-add = Add
 effect-glow-mode-screen = Screen
 effect-glow-only = Glow Only
 
-effects-no-layer = None
-effects-is-on = On
-effects-off = Off
-effects-names-hint = One in each line
-
-effect-angle_control = Angle Control
-effect-angle_control-angle = Angle
-
-effect-checkbox_control = Checkbox Control
-effect-checkbox_control-checkbox = Checkbox
-
-effect-color_control = Colour Control
-effect-color_control-color = Colour
-
-effect-dropdown_menu_control = Menu Control
-effect-dropdown_menu_control-menu = Menu
-effect-dropdown_menu_control-items = Items
-
-effect-layer_control = Layer Control
-effect-layer_control-layer = Layer
-
-effect-point_control = Point Control
-effect-point_control-point = Point
-
-effect-slider_control = Slider Control
-effect-slider_control-slider = Slider
-
 effect-mirror = Mirror
 effect-mirror-center = Centre
 effect-mirror-angle = Angle
@@ -303,3 +276,30 @@ effect-fractal_noise-evolution = Evolution
 effect-fractal_noise-cycle = Loop, Turns
 effect-fractal_noise-seed = Random Seed
 effect-fractal_noise-amount = Amount
+
+effects-no-layer = None
+effects-is-on = On
+effects-off = Off
+effects-names-hint = One in each line
+
+effect-angle_control = Angle Control
+effect-angle_control-angle = Angle
+
+effect-checkbox_control = Checkbox Control
+effect-checkbox_control-checkbox = Checkbox
+
+effect-color_control = Colour Control
+effect-color_control-color = Colour
+
+effect-dropdown_menu_control = Menu Control
+effect-dropdown_menu_control-menu = Menu
+effect-dropdown_menu_control-items = Items
+
+effect-layer_control = Layer Control
+effect-layer_control-layer = Layer
+
+effect-point_control = Point Control
+effect-point_control-point = Point
+
+effect-slider_control = Slider Control
+effect-slider_control-slider = Slider

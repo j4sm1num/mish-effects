@@ -5,6 +5,7 @@ use crate::dialogs::{self, Outcome};
 use crate::fields::{self, Format};
 use crate::i18n::{tr, trf};
 use crate::widgets;
+use crate::widgets::Marks as _;
 use egui::{Color32, Vec2};
 
 /// What stays in place.
@@ -61,7 +62,7 @@ pub fn dialog(ctx: &egui::Context, f: &mut Form) -> Outcome {
                 (Anchor::Now, "stretch-hold-now"),
                 (Anchor::End, "stretch-hold-end"),
             ] {
-                ui.radio_value(&mut f.anchor, anchor, tr(key));
+                ui.choice_of(&mut f.anchor, anchor, tr(key));
             }
             ui.add_space(12.0);
             crate::dialogs::last_row(ui, |ui| {

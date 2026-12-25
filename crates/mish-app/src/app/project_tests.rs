@@ -7,7 +7,7 @@ use crate::dialogs::Dialog;
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use mish_core::layer::props;
-use mish_core::project::{BitDepth, ProjectSettings};
+use mish_core::project::{BitDepth, Footage, ItemKind, ProjectSettings};
 use mish_core::{Command, Value};
 
 const KEYS: Modifiers = Modifiers {
@@ -124,4 +124,85 @@ fn the_settings_fit_into_a_low_window() {
         click(&mut h, "Cancel");
         assert!(!h.state().dialog.is_open());
     }
+}
+
+/// HDR video says what it is. Without colour management the project does not keep that, so
+/// the file is asked again when it is turned on, in the background and in the same step.
+///
+/// Needs ffmpeg, the media helper and a GPU, see `scenario`.
+#[test]
+fn files_are_asked_for_their_colour_when_it_starts_to_matter() {
+    let _turn = super::viewer_tests::gpu_turn();
+    if !super::scenario::ready() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("mish-spaces-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let clip = |name: &str, tags: &str| {
+        let file = dir.join(name);
+        // By a filter: newer versions do not take all of it from options of the encoder.
+        let picture = format!("color=c=gray:s=64x36:r=25:d=0.2{tags}");
+        let o = std::process::Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i", &picture])
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+            .arg(&file)
+            .output()
+            .expect("ffmpeg");
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        file.to_string_lossy().into_owned()
+    };
+    let pq = ",setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc";
+    let files = [
+        clip("hdr.mp4", pq),
+        clip("plain.mp4", ""),
+        "/nowhere/gone.mov".to_owned(),
+    ];
+
+    let mut h = window();
+    let mut items = Vec::new();
+    for file in &files {
+        let s = h.state_mut().session.as_mut().expect("session");
+        let id = s.doc.project().peek_id();
+        let add = Command::AddFootage {
+            id,
+            name: "clip".into(),
+            parent: None,
+            footage: Footage::file(file.as_str()),
+        };
+        assert!(s.apply_in(add, None));
+        items.push(id);
+    }
+    h.run_steps(2);
+    let spaces = |h: &Window| -> Vec<Option<String>> {
+        let s = h.state().session.as_ref().expect("session");
+        let space = |id| match &s.doc.project().items[id].kind {
+            ItemKind::Footage(f) => f.color_space.clone(),
+            _ => None,
+        };
+        items.iter().map(space).collect()
+    };
+    let turn_on = |h: &mut Window| {
+        press(h, KEYS, Key::J);
+        click(h, "Manage colour (ACES 2.0)");
+        click(h, "OK");
+    };
+    let usual = Some("Rec.1886 Rec.709 - Display".to_owned());
+    let said = Some("Rec.2100-PQ - Display".to_owned());
+
+    assert_eq!(spaces(&h), [None, None, None]);
+    turn_on(&mut h);
+    // At once, whatever the files will say.
+    assert!(settings(&h).working_space.is_some());
+    assert_eq!(spaces(&h)[1..], [usual.clone(), usual.clone()]);
+    let limit = std::time::Duration::from_secs(30);
+    super::scenario::wait(&mut h, limit, |a| !a.jobs.busy());
+    assert_eq!(spaces(&h), [said.clone(), usual.clone(), usual.clone()]);
+
+    // One step to undo, with the answers in it.
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(settings(&h), ProjectSettings::default());
+    assert_eq!(spaces(&h), [None, None, None]);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert_eq!(spaces(&h)[0], said);
+    let _ = std::fs::remove_dir_all(&dir);
 }

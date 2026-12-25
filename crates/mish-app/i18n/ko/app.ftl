@@ -20,6 +20,8 @@ menu-workspace = 작업 영역
 menu-help = 도움말
 
 a11y-stopwatch = { $name } 애니메이션
+a11y-expression = { $name } 표현식
+a11y-expression-value = { $name }, 표현식 값: { $value }
 a11y-rename = { $name }의 새 이름
 a11y-layer-control = { $what }: { $name }
 a11y-marker = 프레임 { $frame }의 마커

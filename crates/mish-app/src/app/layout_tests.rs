@@ -3,6 +3,7 @@
 
 use super::{Launch, MishApp};
 use crate::dialogs::Dialog;
+use crate::expressions::Place;
 use crate::i18n::Lang;
 use crate::panels::Panel;
 use crate::queue::Queue;
@@ -13,7 +14,8 @@ use egui::accesskit::Role;
 use egui::epaint::{ClippedShape, Shape, TextShape};
 use egui::{Rect, Vec2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use mish_core::{Command, Expression, LayerRef};
 
 type Window = Harness<'static, MishApp>;
 
@@ -93,6 +95,7 @@ fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -
     let layer = match file {
         "effects" => "Two colours",
         "text" => "Title",
+        "expressions" => "Label",
         _ => "Shapes",
     };
     // Some dialogs take more frames than usual to come to rest, on Windows six.
@@ -648,6 +651,11 @@ fn values_are_level_with_the_names_of_their_properties() {
             });
         h.run_steps(2);
         for p in &effect.params {
+            // There are no layers to choose from without a project. It is the list that menus
+            // have.
+            if p.param.kind == mish_effects::ParamKind::Layer {
+                continue;
+            }
             let name = [("name", crate::i18n::tr(p.key).into())];
             let name = crate::i18n::trf("a11y-stopwatch", &name);
             // It is in the middle of the row, as the name is.
@@ -687,8 +695,8 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     let mut found = 0;
     for field in h.query_all_by_role(Role::Slider) {
         let r = field.rect();
-        // Only the timeline has the stopwatch behind the numbers, after the button of the
-        // expression.
+        // Only the timeline has the stopwatch behind the numbers, with the button of the
+        // expression between them.
         let behind =
             |w: &&Rect| (0.0..40.0).contains(&(w.left() - r.right())) && off(r, **w) < 12.0;
         if let Some(w) = watches.iter().find(behind) {
@@ -1223,28 +1231,36 @@ fn the_dividers_between_panels_have_a_name() {
     }
 }
 
-#[test]
-#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
-fn pictures_of_windows_and_dialogs() {
-    let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
-    let only = std::env::var("MISH_LOOK_LANG").expect("a language");
-    let lang = Lang::from_key(&only).expect("a language");
-    // How large everything is drawn, and the letters alone, in percent.
-    let percent = |name: &str| {
-        let given = std::env::var(name).map_or(100.0, |v| v.parse().expect("a number"));
-        given / 100.0
-    };
-    let (scale, letters) = (percent("MISH_LOOK_SCALE"), percent("MISH_LOOK_LETTERS"));
-    let save = |h: &mut Window, name: &str| {
-        // The window stays as large on the screen.
-        let size = h.ctx.content_rect().size() * h.ctx.zoom_factor();
-        let set = &mut h.state_mut().settings;
-        (set.scale, set.letters.size) = (scale, letters);
-        for _ in 0..12 {
-            std::thread::sleep(std::time::Duration::from_millis(12));
-            h.set_size(size / h.ctx.zoom_factor());
-            h.step();
+/// Takes pictures of windows to look at, into the folder `MISH_LOOK`.
+struct Camera {
+    dir: std::path::PathBuf,
+    lang: Lang,
+    /// How large everything is drawn, and the letters alone.
+    scale: f32,
+    letters: f32,
+}
+
+impl Camera {
+    /// `MISH_LOOK_LANG` says the language, `MISH_LOOK_SCALE` and `MISH_LOOK_LETTERS` the sizes
+    /// in percent.
+    fn new() -> Camera {
+        let percent = |name: &str| {
+            let given = std::env::var(name).map_or(100.0, |v| v.parse().expect("a number"));
+            given / 100.0
+        };
+        let lang = std::env::var("MISH_LOOK_LANG").expect("a language");
+        Camera {
+            dir: std::env::var_os("MISH_LOOK").expect("a folder").into(),
+            lang: Lang::from_key(&lang).expect("a language"),
+            scale: percent("MISH_LOOK_SCALE"),
+            letters: percent("MISH_LOOK_LETTERS"),
         }
+    }
+
+    /// A picture, and what is wrong with the texts in it.
+    fn take(&self, h: &mut Window, name: &str) {
+        let only = self.lang.key();
+        enlarge(h, self.scale, self.letters);
         for f in faults_of(h) {
             println!("{only} {name}: {f}");
         }
@@ -1256,12 +1272,372 @@ fn pictures_of_windows_and_dialogs() {
             println!("{only} {name}: dots {:?}", t.galley.text());
         }
         let img = h.render().expect("a picture");
-        let file = dir.join(format!("{only}-{name}.png"));
+        let file = self.dir.join(format!("{only}-{name}.png"));
         img.save(file).expect("written");
+    }
+}
+
+/// Where expressions are seen and written.
+#[derive(Clone, Copy, Debug)]
+enum Scene {
+    /// One of three lines, with what it gives.
+    Written,
+    /// The values in the panel of properties and in the timeline.
+    Values,
+    /// One that is being written, with a mistake in its second line.
+    Mistake,
+    /// Names to choose from while typing: those of members, and those of layers.
+    Names,
+    Layers,
+    /// The menu of what can be written.
+    Insert,
+    /// A layer with a long name, whose expression does not work.
+    Broken,
+    /// The effects that hold values for expressions.
+    Controls,
+    /// No property.
+    Nothing,
+}
+
+const LONG: &str = "Opening titles, second version with the longer music";
+
+impl Scene {
+    const ALL: [Scene; 9] = [
+        Scene::Written,
+        Scene::Values,
+        Scene::Mistake,
+        Scene::Names,
+        Scene::Layers,
+        Scene::Insert,
+        Scene::Broken,
+        Scene::Controls,
+        Scene::Nothing,
+    ];
+
+    /// `large` is how large everything is drawn, and the letters alone.
+    fn window(self, size: Vec2, lang: Lang, look: Option<Theme>, large: [f32; 2]) -> Window {
+        let show = match self {
+            Scene::Values | Scene::Broken => "",
+            Scene::Controls => "effect-controls",
+            _ => "expression",
+        };
+        // There is room for the transform where the values are.
+        let more = if show.is_empty() { 400.0 } else { 0.0 };
+        let size = size + vec2(0.0, more);
+        let mut h = window(size, lang, "expressions", look, show);
+        // First, as a person has it: a menu that is open keeps the size it has.
+        enlarge(&mut h, large[0], large[1]);
+        let comp = h.state().active_comp.expect("a composition");
+        let layer = |h: &Window, name: &str| {
+            let c = project(h).comp(comp).expect("the composition");
+            let own = c.layers.iter().find(|(_, l)| l.name == name);
+            LayerRef {
+                comp,
+                layer: *own.expect("the layer").0,
+            }
+        };
+        let label = layer(&h, "Label");
+        let position = Place::new(label, &["transform", "position"].map(str::to_owned));
+        let write = |h: &mut Window, text: &str| {
+            let p = project(h).clone();
+            let editor = &mut h.state_mut().expressions.editor;
+            editor.open(position.clone(), &p, true);
+            h.run_steps(2);
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+            h.event(egui::Event::Text(text.to_owned()));
+        };
+        match self {
+            Scene::Written => {}
+            Scene::Values => {
+                // It has no text, whose settings would stand above the values.
+                let card = layer(&h, "Loose card").layer;
+                let st = h.state_mut().timelines.entry(comp).or_default();
+                st.selected = [card].into();
+                h.run_steps(2);
+                unfold(&mut h);
+            }
+            Scene::Mistake => write(
+                &mut h,
+                "card = thisComp.layer('Loose card');\ncard.position + lost.value",
+            ),
+            Scene::Names | Scene::Layers => {
+                let to = layer(&h, "Follower 1");
+                let name = LONG.to_owned();
+                run(&mut h, Command::RenameLayer { at: to, name });
+                let begun = match self {
+                    Scene::Names => "wiggle(2, 30) + thisComp.",
+                    _ => "wiggle(2, 30) + thisComp.layer(\"",
+                };
+                write(&mut h, begun);
+            }
+            Scene::Insert => {
+                h.run_steps(4);
+                h.get_by_label(crate::i18n::tr_in(lang, "expression-insert"))
+                    .click();
+            }
+            Scene::Broken => {
+                let name = LONG.to_owned();
+                run(&mut h, Command::RenameLayer { at: label, name });
+                let expression = Some(Expression::new("lost.value"));
+                let Place { at, path } = position.clone();
+                let set = Command::SetExpression {
+                    at,
+                    path,
+                    expression,
+                };
+                run(&mut h, set);
+                unfold(&mut h);
+            }
+            Scene::Controls => {
+                let all = mish_effects::ALL.iter().map(|e| e.id);
+                for kind in all.filter(|k| k.ends_with("_control")) {
+                    let what = crate::effects::What::Effect(kind);
+                    h.state_mut().apply_effect(what, None);
+                }
+            }
+            Scene::Nothing => {
+                h.state_mut().expressions.editor = Default::default();
+            }
+        }
+        // Until the values have come.
+        h.run_steps(3);
+        let start = std::time::Instant::now();
+        while h.state().expressions.watch.busy() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.step();
+        }
+        h.run_steps(2);
+        h
+    }
+}
+
+/// Show the properties of the selected layer at the top of the timeline.
+fn unfold(h: &mut Window) {
+    expand(h);
+    let comp = h.state().active_comp.expect("a composition");
+    let above = {
+        let c = project(h).comp(comp).expect("the composition");
+        let chosen = &h.state().timelines[&comp].selected;
+        c.order.iter().take_while(|l| !chosen.contains(l)).count()
     };
+    let st = h.state_mut().timelines.entry(comp).or_default();
+    st.scroll = above as f32 * 24.0;
+    h.run_steps(2);
+}
+
+fn project(h: &Window) -> &mish_core::Project {
+    h.state().session.as_ref().expect("open").doc.project()
+}
+
+fn run(h: &mut Window, c: Command) {
+    let s = h.state_mut().session.as_mut().expect("open");
+    assert!(s.apply_in(c, None));
+    h.run_steps(2);
+}
+
+/// Draw everything as large as this, and the letters alone, in a window that stays as large
+/// on the screen.
+fn enlarge(h: &mut Window, scale: f32, letters: f32) {
+    let size = h.ctx.content_rect().size() * h.ctx.zoom_factor();
+    let set = &mut h.state_mut().settings;
+    (set.scale, set.letters.size) = (scale, letters);
+    for _ in 0..12 {
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        h.set_size(size / h.ctx.zoom_factor());
+        h.step();
+    }
+}
+
+/// The rooms and shades that everything is looked at in.
+const ROOMS: [(Vec2, &str); 2] = [(LARGE, "large"), (SMALL, "small")];
+const SHADES: [(Theme, &str); 2] = [(Theme::Graphite, "dark"), (Theme::Light, "light")];
+
+/// Windows in which the panels are narrow: the smallest one, and a usual one with everything
+/// larger; how large everything is drawn, and the letters alone.
+const NARROW: [(Vec2, [f32; 2]); 3] = [
+    (SMALL, [1.0, 1.0]),
+    (SMALL, [1.0, 1.3]),
+    (LARGE, [1.5, 1.3]),
+];
+
+/// The text, the buttons and what is wrong stay in the panel, and the reason is all there.
+#[test]
+fn a_mistake_can_be_read_in_a_narrow_panel() {
+    for lang in LANGS.into_iter().chain([Lang::Ar]) {
+        for (size, large) in NARROW {
+            let h = Scene::Mistake.window(size, lang, None, large);
+            let what = format!("{lang:?} {size} {large:?}");
+            let faults = faults_of(&h);
+            assert!(faults.is_empty(), "{what}: {faults:#?}");
+            let mut all = Vec::new();
+            for s in in_front(&h) {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let reason = all
+                .iter()
+                .map(|(_, t)| t)
+                .find(|t| t.galley.text().contains("ReferenceError"));
+            let reason = reason.expect("the reason");
+            let rows: Vec<String> = reason.galley.rows.iter().map(|r| r.text()).collect();
+            assert!(!reason.galley.elided, "{what}: {rows:?}");
+            let screen = h.ctx.content_rect();
+            for key in ["expression-apply", "button-cancel"] {
+                let button = button(&h, lang, key).expect("the button").rect();
+                assert!(screen.contains_rect(button), "{what}: {key} at {button}");
+            }
+            // It looks like the sign that gives a draft up, but takes the expression away.
+            let remove = button(&h, lang, "expression-remove");
+            assert!(remove.is_none(), "{what}");
+        }
+    }
+}
+
+/// The mark of a layer with a broken expression stands behind its name, not on it.
+#[test]
+fn a_broken_expression_does_not_hide_the_name_of_its_layer() {
+    for (size, large) in NARROW {
+        let h = Scene::Broken.window(size, Lang::En, None, large);
+        let mark = "1 expression does not work";
+        let mark = h.get_by_role_and_label(Role::Button, mark).rect();
+        let mut all = Vec::new();
+        for s in in_front(&h) {
+            texts(&s.shape, s.clip_rect, &mut all);
+        }
+        let names = all.iter().filter(|(_, t)| t.galley.text() == LONG);
+        let names = names.map(|(clip, t)| t.visual_bounding_rect().intersect(*clip));
+        // The panel of properties has it too.
+        let own: Vec<Rect> = names.filter(|r| off(*r, mark) < 6.0).collect();
+        assert_eq!(own.len(), 1, "{size} {large:?}");
+        let ends = own[0].right();
+        assert!(ends < mark.left(), "{size} {large:?}: {ends}, {mark}");
+    }
+}
+
+/// The names to choose from while typing: a long one ends with dots, and the others can be got
+/// at with the wheel, the bar and the keys.
+#[test]
+fn all_names_to_choose_from_can_be_seen() {
+    // The list, and which of the names are in view.
+    let list = |h: &Window| {
+        let area = egui::Id::unique("expression-list");
+        let area = h.ctx.memory(|m| m.area_rect(area)).expect("the list");
+        let all = h.query_all_by_role(Role::ListBoxOption);
+        let seen = all.filter(|n| area.contains(n.rect().center()));
+        let seen = seen.map(|n| n.accesskit_node().label().expect("a name"));
+        (area, seen.collect::<Vec<String>>())
+    };
+    for (size, large) in NARROW {
+        let what = format!("{size} {large:?}");
+        let mut h = Scene::Layers.window(size, Lang::En, None, large);
+        let cut = |f: &String| f.starts_with("cut") && f.contains(LONG);
+        assert!(!faults_of(&h).iter().any(cut), "{what}");
+        let (area, first) = list(&h);
+        assert_eq!((first.len(), first[1].as_str()), (8, LONG), "{what}");
+
+        // The wheel.
+        h.hover_at(area.center());
+        h.step();
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -2000.0),
+            source: egui::MouseWheelSource::Wheel,
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(40);
+        let last = "Bar 10".to_owned();
+        assert!(list(&h).1.contains(&last), "{what}: {:?}", list(&h).1);
+
+        // The bar, back to the top; a click on it closes nothing.
+        let bar = egui::pos2(area.right() - 6.0, area.bottom() - 30.0);
+        h.hover_at(bar);
+        h.step();
+        h.drag_at(bar);
+        h.step();
+        h.drop_at(bar);
+        h.run_steps(3);
+        h.drag_at(bar);
+        h.step();
+        let top = egui::pos2(bar.x, area.top() - 100.0);
+        h.hover_at(top);
+        h.run_steps(3);
+        h.drop_at(top);
+        h.run_steps(3);
+        assert_eq!(list(&h).1, first, "{what}");
+
+        // The keys: up from the first one is the last.
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(40);
+        assert!(list(&h).1.contains(&last), "{what}: {:?}", list(&h).1);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+        let text = h.state().expressions.editor.text().to_owned();
+        assert!(text.contains("layer(\"Bar 10"), "{what}: {text}");
+    }
+}
+
+/// In a narrow panel the button of the expression left nothing of the names but their dots.
+#[test]
+fn names_of_properties_can_be_read_in_a_narrow_panel() {
+    let names = [
+        (Scene::Values, ["prop-position", "prop-rotation"]),
+        (
+            Scene::Controls,
+            // Not the check box: in German it is longer than the panel.
+            ["effect-angle_control-angle", "effect-color_control-color"],
+        ),
+    ];
+    for lang in [Lang::De, Lang::Ru] {
+        for (size, large) in NARROW {
+            for (scene, keys) in names {
+                let h = scene.window(size, lang, None, large);
+                let what = format!("{lang:?} {size} {large:?} {scene:?}");
+                let mut all = Vec::new();
+                for s in in_front(&h) {
+                    texts(&s.shape, s.clip_rect, &mut all);
+                }
+                // The panels on the right.
+                let left = h.ctx.content_rect().right() - 210.0;
+                for key in keys {
+                    let name = crate::i18n::tr_in(lang, key);
+                    let mut own = all.iter().map(|(_, t)| t);
+                    let own = own.find(|t| t.pos.x > left && t.galley.text() == name);
+                    let own = own.unwrap_or_else(|| panic!("{what}: no {name}"));
+                    assert!(!own.galley.elided, "{what}: {name}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_expressions() {
+    let camera = Camera::new();
+    // All of them, or those that are named.
+    let only = std::env::var("MISH_LOOK_SCENE").unwrap_or_default();
+    let asked = |s: &Scene| only.is_empty() || only.contains(&format!("{s:?}"));
+    for (size, room) in ROOMS {
+        for (theme, shade) in SHADES {
+            for scene in Scene::ALL.into_iter().filter(asked) {
+                let large = [camera.scale, camera.letters];
+                let mut h = scene.window(size, camera.lang, Some(theme), large);
+                camera.take(&mut h, &format!("{room}-{shade}-expression-{scene:?}"));
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_windows_and_dialogs() {
+    let camera = Camera::new();
+    let lang = camera.lang;
+    let save = |h: &mut Window, name: &str| camera.take(h, name);
     let dark = Some(Theme::Graphite);
-    for (size, room) in [(LARGE, "large"), (SMALL, "small")] {
-        for (theme, shade) in [(dark, "dark"), (Some(Theme::Light), "light")] {
+    for (size, room) in ROOMS {
+        for (theme, shade) in SHADES.map(|(t, name)| (Some(t), name)) {
             for file in ["effects", "text", "shapes"] {
                 let mut h = window(size, lang, file, theme, "");
                 save(&mut h, &format!("{room}-{shade}-{file}"));

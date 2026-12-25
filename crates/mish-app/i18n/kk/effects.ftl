@@ -5,6 +5,7 @@
 effects-category-blur = Бұлдырату және айқындық
 effects-category-channel = Арналар
 effects-category-color = Түс
+effects-category-control = Өрнектерді басқару
 effects-category-distort = Бұрмалау
 effects-category-generate = Генерация
 effects-category-noise = Шу және түйіршік
@@ -20,7 +21,7 @@ effects-reset = Қалпына келтіру
 effects-pick-layer = Кескіні бар қабатты таңдаңыз
 effects-none = Эффектілер жоқ
 effects-none-hint = Эффектіні осында сүйреңіз немесе «плюс» түймесімен қосыңыз
-effects-no-picture = Бұл қабатта кескін жоқ
+effects-no-picture = Бұл қабатта кескін жоқ, бірақ оған өрнектерді басқару элементтерін қосуға болады
 effects-locked = Қабат құлыптаулы
 effects-unknown = Бағдарламаның бұл нұсқасында мұндай эффект жоқ. Жобада ол сол күйінде сақталады
 effects-preset-title = Үлгіні сақтау
@@ -275,3 +276,30 @@ effect-fractal_noise-evolution = Дамуы
 effect-fractal_noise-cycle = Цикл, айналым
 effect-fractal_noise-seed = Кездейсоқ сан
 effect-fractal_noise-amount = Шамасы
+
+effects-no-layer = Жоқ
+effects-is-on = Қосулы
+effects-off = Өшірулі
+effects-names-hint = Әр жолға біреуден
+
+effect-angle_control = Бұрышты басқару
+effect-angle_control-angle = Бұрыш
+
+effect-checkbox_control = Құсбелгіні басқару
+effect-checkbox_control-checkbox = Құсбелгі
+
+effect-color_control = Түсті басқару
+effect-color_control-color = Түс
+
+effect-dropdown_menu_control = Мәзірді басқару
+effect-dropdown_menu_control-menu = Мәзір
+effect-dropdown_menu_control-items = Тармақтар
+
+effect-layer_control = Қабатты басқару
+effect-layer_control-layer = Қабат
+
+effect-point_control = Нүктені басқару
+effect-point_control-point = Нүкте
+
+effect-slider_control = Жүгірткіні басқару
+effect-slider_control-slider = Жүгірткі
