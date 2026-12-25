@@ -4,6 +4,7 @@
 use super::{Launch, MishApp};
 use crate::dialogs::Dialog;
 use crate::i18n::Lang;
+use crate::queue::Queue;
 use crate::session::Session;
 use crate::settings_window::{Page, State};
 use crate::theme::Theme;
@@ -111,6 +112,21 @@ fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -
     h
 }
 
+/// Three renders: a usual one, one with a long name under way, and one that failed.
+fn queue(comp: mish_core::Id) -> Queue {
+    let mut q = Queue::new(egui::Context::default());
+    let long = "Opening titles, second version with the longer music";
+    q.add(comp, "Main".into(), "/films/Main.mp4".into(), [0, 250]);
+    let file = format!("/films/{long}.mov");
+    q.add(comp, long.into(), file.into(), [0, 12_500]);
+    q.add(comp, "Failed".into(), "/films/failed.mov".into(), [0, 250]);
+    let (done, total) = (1200, 12_500);
+    q.items[1].state = crate::queue::State::Rendering { done, total };
+    let why = "the disk is full, nothing more can be written to it";
+    q.items[2].state = crate::queue::State::Failed(why.into());
+    q
+}
+
 fn versions() -> Dialog {
     let one = |n: u64| mish_project::store::Version {
         path: format!("{n}.mish").into(),
@@ -161,6 +177,23 @@ fn the_shortcuts_can_be_closed_and_reset_in_the_smallest_window() {
     h.get_by_role_and_label(egui::Role::Button, "Close").click();
     h.run_steps(3);
     assert!(!h.state().dialog.is_open());
+}
+
+#[test]
+fn the_render_queue_keeps_its_columns_apart() {
+    let shown = |width: f32| {
+        let mut h = Harness::builder()
+            .with_size(vec2(width, 260.0))
+            .build_ui_state(
+                |ui, q: &mut Queue| crate::queue_panel::show(ui, q, None),
+                queue(mish_core::Id(1)),
+            );
+        h.run_steps(3);
+        faults(&h.output().shapes, h.ctx.content_rect())
+    };
+    for width in [320.0, 480.0, 610.0, 1100.0, 2000.0] {
+        assert_eq!(shown(width), [""; 0], "{width}");
+    }
 }
 
 #[test]

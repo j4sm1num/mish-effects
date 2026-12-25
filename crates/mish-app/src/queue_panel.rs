@@ -5,7 +5,7 @@ use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::queue::{Preset, Queue, State};
 use crate::widgets::{self, ROW};
-use egui::{Align2, CornerRadius, FontId, Rect, Sense, Ui, Vec2, pos2};
+use egui::{CornerRadius, FontId, Rect, Sense, Ui, Vec2, pos2};
 use mish_core::Project;
 use mish_export::Unfit;
 
@@ -49,41 +49,45 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                 );
                 let painter = ui.painter().clone();
                 painter.rect_filled(rect, CornerRadius::same(4), p.raised);
-                let top = rect.top() + 4.0 + ROW / 2.0;
-                painter.text(
-                    pos2(rect.left() + 10.0, top),
-                    Align2::LEFT_CENTER,
-                    &item.name,
-                    FontId::proportional(13.0),
-                    p.text,
+                // The format and the state have a column at the right, the frames one beside
+                // it, and the names what is left.
+                let left = rect.left() + 10.0;
+                let column = rect.right() - 270.0_f32.min(rect.width() * 0.5);
+                let line = |from: f32, to: f32, n: f32| {
+                    let top = rect.top() + 4.0 + ROW * n;
+                    Rect::from_min_max(pos2(from, top), pos2(to, top + ROW))
+                };
+                let frames = trf(
+                    "rq-frames",
+                    &[
+                        ("from", item.range[0].into()),
+                        ("to", (item.range[1] - 1).into()),
+                    ],
                 );
-                painter.text(
-                    pos2(rect.left() + 220.0, top),
-                    Align2::LEFT_CENTER,
-                    trf(
-                        "rq-frames",
-                        &[
-                            ("from", item.range[0].into()),
-                            ("to", (item.range[1] - 1).into()),
-                        ],
-                    ),
-                    FontId::proportional(11.0),
-                    p.text_dim,
-                );
+                let small = FontId::proportional(11.0);
+                let frames = painter.layout_no_wrap(frames, small, p.text_dim);
+                let wide = frames.size().x.max(110.0) + 16.0;
+                // They give way to the name.
+                let there = column - wide - left >= 120.0;
+                let end = if there { column - wide } else { column } - 10.0;
+                if there {
+                    let y = line(left, end, 0.0).center().y - frames.size().y / 2.0;
+                    painter.galley(pos2(column - wide, y), frames, p.text_dim);
+                }
+                let id = egui::Id::unique(("rq_name", item.id));
+                widgets::name_in(ui, line(left, end, 0.0), id, &item.name, 13.0, p.text);
                 let idle = matches!(
                     item.state,
                     State::Queued | State::Done(_) | State::Failed(_) | State::Stopped
                 );
                 // Preset, while it can still change.
-                let preset_rect = Rect::from_min_size(
-                    pos2(rect.left() + 360.0, rect.top() + 4.0),
-                    Vec2::new(220.0, ROW),
-                );
+                let preset_rect = line(column, rect.right() - 36.0, 0.0);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(preset_rect));
                 child.add_enabled_ui(item.state == State::Queued, |ui| {
-                    egui::ComboBox::from_id_salt(("rq_preset", item.id))
+                    let format = egui::ComboBox::from_id_salt(("rq_preset", item.id))
                         .selected_text(tr(item.preset.label_key()))
-                        .width(210.0)
+                        .width(preset_rect.width().min(210.0))
+                        .truncate()
                         .show_ui(ui, |ui| {
                             for pr in Preset::ALL {
                                 if ui
@@ -95,12 +99,10 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                                 }
                             }
                         });
+                    crate::focus::name(&format.response, tr("rq-format"));
                 });
                 // Output file: its name, the whole path on hover, click to choose another.
-                let out_rect = Rect::from_min_max(
-                    pos2(rect.left() + 10.0, rect.top() + 4.0 + ROW),
-                    pos2(rect.right() - 280.0, rect.bottom() - 4.0),
-                );
+                let out_rect = line(left, column - 10.0, 1.0);
                 let name = item
                     .out
                     .file_name()
@@ -117,13 +119,8 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                         item.out.display(),
                         tr("rq-change-output")
                     ));
-                painter.with_clip_rect(out_rect).text(
-                    pos2(out_rect.left(), out_rect.center().y),
-                    Align2::LEFT_CENTER,
-                    name,
-                    FontId::monospace(12.0),
-                    if r.hovered() { p.text } else { p.text_dim },
-                );
+                let color = if r.hovered() { p.text } else { p.text_dim };
+                widgets::text_in(ui, out_rect, &name, FontId::monospace(12.0), color);
                 if r.clicked()
                     && item.state == State::Queued
                     && let Some(path) = crate::files::pick_export(&item.name)
@@ -132,10 +129,8 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                     item.out = path;
                 }
                 // State: a progress bar while rendering, a line of text otherwise.
-                let state_rect = Rect::from_min_max(
-                    pos2(rect.right() - 270.0, rect.top() + 4.0 + ROW),
-                    pos2(rect.right() - 36.0, rect.bottom() - 4.0),
-                );
+                let state_rect = line(column + 8.0, rect.right() - 36.0, 1.0);
+                let state_id = egui::Id::unique(("rq_state", item.id));
                 match &item.state {
                     State::Rendering { done, total } if *total > 0 => {
                         let bar = Rect::from_min_size(
@@ -149,16 +144,10 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                             CornerRadius::same(3),
                             p.accent,
                         );
-                        painter.text(
-                            pos2(bar.right() + 8.0, state_rect.center().y),
-                            Align2::LEFT_CENTER,
-                            trf(
-                                "rq-progress",
-                                &[("done", (*done).into()), ("total", (*total).into())],
-                            ),
-                            FontId::proportional(11.0),
-                            p.text_dim,
-                        );
+                        let counts = [("done", (*done).into()), ("total", (*total).into())];
+                        let text = trf("rq-progress", &counts);
+                        let room = state_rect.with_min_x(bar.right() + 8.0);
+                        widgets::name_in(ui, room, state_id, &text, 11.0, p.text_dim);
                     }
                     state => {
                         let unfit = project.and_then(|p| item.unfit(p));
@@ -177,19 +166,7 @@ pub fn show(ui: &mut Ui, q: &mut Queue, project: Option<&Project>) {
                             }
                             State::Stopped => (tr("rq-stopped").to_owned(), p.text_dim),
                         };
-                        let resp = ui.interact(
-                            state_rect,
-                            egui::Id::unique(("rq_state", item.id)),
-                            Sense::hover(),
-                        );
-                        painter.with_clip_rect(state_rect).text(
-                            pos2(state_rect.left(), state_rect.center().y),
-                            Align2::LEFT_CENTER,
-                            &text,
-                            FontId::proportional(11.0),
-                            color,
-                        );
-                        resp.on_hover_text(text);
+                        widgets::name_in(ui, state_rect, state_id, &text, 11.0, color);
                     }
                 }
                 // Remove, unless it is being rendered.

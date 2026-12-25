@@ -17,6 +17,7 @@ rq-missing = some footage cannot be read: { $files }
 rq-odd-sides = Needs even sides, not { $w } × { $h }
 rq-stopped = Stopped
 rq-frames = frames { $from }–{ $to }
+rq-format = Format
 rq-preset-h264 = H.264 (MP4)
 rq-preset-hevc = HEVC (MP4)
 rq-preset-prores422 = ProRes 422 HQ (MOV)
