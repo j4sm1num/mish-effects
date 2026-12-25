@@ -344,6 +344,36 @@ fn the_lists_of_the_preview_fit_into_its_panel() {
 }
 
 #[test]
+fn hints_of_empty_panels_keep_off_the_edges() {
+    for lang in LANGS {
+        for size in [vec2(170.0, 200.0), vec2(170.0, 70.0), vec2(400.0, 200.0)] {
+            let of = |key| crate::i18n::tr_in(lang, key);
+            let (title, hint) = (of("empty-no-comp"), of("empty-pick-comp"));
+            let mut h = Harness::builder().with_size(size).build_ui(move |ui| {
+                crate::widgets::empty(ui, crate::icons::Icon::Layers, title, hint);
+            });
+            h.run_steps(2);
+            let screen = h.ctx.content_rect();
+            assert_eq!(
+                faults(&h.output().shapes, screen),
+                [""; 0],
+                "{lang:?} {size}"
+            );
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            assert_eq!(all.len(), 2);
+            for (_, t) in all {
+                let r = t.visual_bounding_rect();
+                let room = screen.shrink2(vec2(10.0, 0.0));
+                assert!(room.contains_rect(r), "{lang:?} {size}: {r}");
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_windows_and_dialogs() {
     let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
