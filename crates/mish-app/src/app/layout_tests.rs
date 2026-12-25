@@ -3,6 +3,7 @@
 
 use super::{Launch, MishApp};
 use crate::dialogs::Dialog;
+use crate::expressions::Place;
 use crate::i18n::Lang;
 use crate::panels::Panel;
 use crate::queue::Queue;
@@ -14,6 +15,7 @@ use egui::epaint::{ClippedShape, Shape, TextShape};
 use egui::{Rect, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
+use mish_core::{Command, Expression, LayerRef};
 
 type Window = Harness<'static, MishApp>;
 
@@ -93,6 +95,7 @@ fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -
     let layer = match file {
         "effects" => "Two colours",
         "text" => "Title",
+        "expressions" => "Label",
         _ => "Shapes",
     };
     // Some dialogs take more frames than usual to come to rest, on Windows six.
@@ -1228,28 +1231,36 @@ fn the_dividers_between_panels_have_a_name() {
     }
 }
 
-#[test]
-#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
-fn pictures_of_windows_and_dialogs() {
-    let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
-    let only = std::env::var("MISH_LOOK_LANG").expect("a language");
-    let lang = Lang::from_key(&only).expect("a language");
-    // How large everything is drawn, and the letters alone, in percent.
-    let percent = |name: &str| {
-        let given = std::env::var(name).map_or(100.0, |v| v.parse().expect("a number"));
-        given / 100.0
-    };
-    let (scale, letters) = (percent("MISH_LOOK_SCALE"), percent("MISH_LOOK_LETTERS"));
-    let save = |h: &mut Window, name: &str| {
-        // The window stays as large on the screen.
-        let size = h.ctx.content_rect().size() * h.ctx.zoom_factor();
-        let set = &mut h.state_mut().settings;
-        (set.scale, set.letters.size) = (scale, letters);
-        for _ in 0..12 {
-            std::thread::sleep(std::time::Duration::from_millis(12));
-            h.set_size(size / h.ctx.zoom_factor());
-            h.step();
+/// Takes pictures of windows to look at, into the folder `MISH_LOOK`.
+struct Camera {
+    dir: std::path::PathBuf,
+    lang: Lang,
+    /// How large everything is drawn, and the letters alone.
+    scale: f32,
+    letters: f32,
+}
+
+impl Camera {
+    /// `MISH_LOOK_LANG` says the language, `MISH_LOOK_SCALE` and `MISH_LOOK_LETTERS` the sizes
+    /// in percent.
+    fn new() -> Camera {
+        let percent = |name: &str| {
+            let given = std::env::var(name).map_or(100.0, |v| v.parse().expect("a number"));
+            given / 100.0
+        };
+        let lang = std::env::var("MISH_LOOK_LANG").expect("a language");
+        Camera {
+            dir: std::env::var_os("MISH_LOOK").expect("a folder").into(),
+            lang: Lang::from_key(&lang).expect("a language"),
+            scale: percent("MISH_LOOK_SCALE"),
+            letters: percent("MISH_LOOK_LETTERS"),
         }
+    }
+
+    /// A picture, and what is wrong with the texts in it.
+    fn take(&self, h: &mut Window, name: &str) {
+        let only = self.lang.key();
+        enlarge(h, self.scale, self.letters);
         for f in faults_of(h) {
             println!("{only} {name}: {f}");
         }
@@ -1261,12 +1272,204 @@ fn pictures_of_windows_and_dialogs() {
             println!("{only} {name}: dots {:?}", t.galley.text());
         }
         let img = h.render().expect("a picture");
-        let file = dir.join(format!("{only}-{name}.png"));
+        let file = self.dir.join(format!("{only}-{name}.png"));
         img.save(file).expect("written");
+    }
+}
+
+/// Where expressions are seen and written.
+#[derive(Clone, Copy, Debug)]
+enum Scene {
+    /// One of three lines, with what it gives.
+    Written,
+    /// The values in the panel of properties and in the timeline.
+    Values,
+    /// One that is being written, with a mistake in its second line.
+    Mistake,
+    /// Names to choose from while typing: those of members, and those of layers.
+    Names,
+    Layers,
+    /// The menu of what can be written.
+    Insert,
+    /// A layer with a long name, whose expression does not work.
+    Broken,
+    /// The effects that hold values for expressions.
+    Controls,
+    /// No property.
+    Nothing,
+}
+
+const LONG: &str = "Opening titles, second version with the longer music";
+
+impl Scene {
+    const ALL: [Scene; 9] = [
+        Scene::Written,
+        Scene::Values,
+        Scene::Mistake,
+        Scene::Names,
+        Scene::Layers,
+        Scene::Insert,
+        Scene::Broken,
+        Scene::Controls,
+        Scene::Nothing,
+    ];
+
+    /// `large` is how large everything is drawn, and the letters alone.
+    fn window(self, size: Vec2, lang: Lang, look: Option<Theme>, large: [f32; 2]) -> Window {
+        let show = match self {
+            Scene::Values | Scene::Broken => "",
+            Scene::Controls => "effect-controls",
+            _ => "expression",
+        };
+        // There is room for the transform where the values are.
+        let more = if show.is_empty() { 400.0 } else { 0.0 };
+        let size = size + vec2(0.0, more);
+        let mut h = window(size, lang, "expressions", look, show);
+        // First, as a person has it: a menu that is open keeps the size it has.
+        enlarge(&mut h, large[0], large[1]);
+        let comp = h.state().active_comp.expect("a composition");
+        let layer = |h: &Window, name: &str| {
+            let c = project(h).comp(comp).expect("the composition");
+            let own = c.layers.iter().find(|(_, l)| l.name == name);
+            LayerRef {
+                comp,
+                layer: *own.expect("the layer").0,
+            }
+        };
+        let label = layer(&h, "Label");
+        let position = Place::new(label, &["transform", "position"].map(str::to_owned));
+        let write = |h: &mut Window, text: &str| {
+            let p = project(h).clone();
+            let editor = &mut h.state_mut().expressions.editor;
+            editor.open(position.clone(), &p, true);
+            h.run_steps(2);
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+            h.event(egui::Event::Text(text.to_owned()));
+        };
+        match self {
+            Scene::Written => {}
+            Scene::Values => unfold(&mut h),
+            Scene::Mistake => write(
+                &mut h,
+                "card = thisComp.layer('Loose card');\ncard.position + lost.value",
+            ),
+            Scene::Names | Scene::Layers => {
+                let to = layer(&h, "Follower 1");
+                let name = LONG.to_owned();
+                run(&mut h, Command::RenameLayer { at: to, name });
+                let begun = match self {
+                    Scene::Names => "wiggle(2, 30) + thisComp.",
+                    _ => "wiggle(2, 30) + thisComp.layer(\"",
+                };
+                write(&mut h, begun);
+            }
+            Scene::Insert => {
+                h.run_steps(4);
+                h.get_by_label(crate::i18n::tr_in(lang, "expression-insert"))
+                    .click();
+            }
+            Scene::Broken => {
+                let name = LONG.to_owned();
+                run(&mut h, Command::RenameLayer { at: label, name });
+                let expression = Some(Expression::new("lost.value"));
+                let Place { at, path } = position.clone();
+                let set = Command::SetExpression {
+                    at,
+                    path,
+                    expression,
+                };
+                run(&mut h, set);
+                unfold(&mut h);
+            }
+            Scene::Controls => {
+                let all = mish_effects::ALL.iter().map(|e| e.id);
+                for kind in all.filter(|k| k.ends_with("_control")) {
+                    let what = crate::effects::What::Effect(kind);
+                    h.state_mut().apply_effect(what, None);
+                }
+            }
+            Scene::Nothing => {
+                h.state_mut().expressions.editor = Default::default();
+            }
+        }
+        // Until the values have come.
+        h.run_steps(3);
+        let start = std::time::Instant::now();
+        while h.state().expressions.watch.busy() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.step();
+        }
+        h.run_steps(2);
+        h
+    }
+}
+
+/// Show the properties of the selected layer at the top of the timeline.
+fn unfold(h: &mut Window) {
+    expand(h);
+    let comp = h.state().active_comp.expect("a composition");
+    let above = {
+        let c = project(h).comp(comp).expect("the composition");
+        let chosen = &h.state().timelines[&comp].selected;
+        c.order.iter().take_while(|l| !chosen.contains(l)).count()
     };
+    let st = h.state_mut().timelines.entry(comp).or_default();
+    st.scroll = above as f32 * 24.0;
+    h.run_steps(2);
+}
+
+fn project(h: &Window) -> &mish_core::Project {
+    h.state().session.as_ref().expect("open").doc.project()
+}
+
+fn run(h: &mut Window, c: Command) {
+    let s = h.state_mut().session.as_mut().expect("open");
+    assert!(s.apply_in(c, None));
+    h.run_steps(2);
+}
+
+/// Draw everything as large as this, and the letters alone, in a window that stays as large
+/// on the screen.
+fn enlarge(h: &mut Window, scale: f32, letters: f32) {
+    let size = h.ctx.content_rect().size() * h.ctx.zoom_factor();
+    let set = &mut h.state_mut().settings;
+    (set.scale, set.letters.size) = (scale, letters);
+    for _ in 0..12 {
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        h.set_size(size / h.ctx.zoom_factor());
+        h.step();
+    }
+}
+
+/// The rooms and shades that everything is looked at in.
+const ROOMS: [(Vec2, &str); 2] = [(LARGE, "large"), (SMALL, "small")];
+const SHADES: [(Theme, &str); 2] = [(Theme::Graphite, "dark"), (Theme::Light, "light")];
+
+#[test]
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_expressions() {
+    let camera = Camera::new();
+    for (size, room) in ROOMS {
+        for (theme, shade) in SHADES {
+            for scene in Scene::ALL {
+                let large = [camera.scale, camera.letters];
+                let mut h = scene.window(size, camera.lang, Some(theme), large);
+                camera.take(&mut h, &format!("{room}-{shade}-expression-{scene:?}"));
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_windows_and_dialogs() {
+    let camera = Camera::new();
+    let lang = camera.lang;
+    let save = |h: &mut Window, name: &str| camera.take(h, name);
     let dark = Some(Theme::Graphite);
-    for (size, room) in [(LARGE, "large"), (SMALL, "small")] {
-        for (theme, shade) in [(dark, "dark"), (Some(Theme::Light), "light")] {
+    for (size, room) in ROOMS {
+        for (theme, shade) in SHADES.map(|(t, name)| (Some(t), name)) {
             for file in ["effects", "text", "shapes"] {
                 let mut h = window(size, lang, file, theme, "");
                 save(&mut h, &format!("{room}-{shade}-{file}"));
