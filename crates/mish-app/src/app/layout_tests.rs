@@ -551,6 +551,117 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     assert!(found >= 4, "{found} numbers");
 }
 
+/// The search of the Project panel, which is narrow in a small window.
+fn search(h: &Window, lang: Lang) -> egui_kittest::Node<'_> {
+    let name = crate::i18n::tr_in(lang, "project-search");
+    h.get_by_role_and_label(Role::TextInput, name)
+}
+
+fn button<'a>(h: &'a Window, lang: Lang, key: &str) -> Option<egui_kittest::Node<'a>> {
+    h.query_by_role_and_label(Role::Button, crate::i18n::tr_in(lang, key))
+}
+
+#[test]
+fn the_search_of_a_narrow_project_panel_has_room() {
+    let apart = ["action-new-folder", "action-import"];
+    for lang in LANGS {
+        for (size, narrow) in [(SMALL, true), (LARGE, false)] {
+            let mut h = window(size, lang, "effects", None, "");
+            let name = format!("{lang:?} {size}");
+            let hint = crate::i18n::tr_in(lang, "project-search");
+            let mut all = Vec::new();
+            for s in &h.output().shapes {
+                texts(&s.shape, s.clip_rect, &mut all);
+            }
+            let hint = all.iter().find(|(_, t)| t.galley.text() == hint);
+            assert!(!hint.expect("the hint").1.galley.elided, "{name}");
+            let field = search(&h, lang).rect();
+            assert!(field.width() > 60.0, "{name}: {field}");
+
+            // The panel ends where the viewer begins.
+            let viewer = crate::i18n::tr_in(lang, "panel-composition");
+            let edge = h.get_by_role_and_label(Role::Tab, viewer).rect().left();
+            let fits = |r: Rect| r.left() >= field.right() && r.right() <= edge;
+            let add = button(&h, lang, "project-add").map(|b| b.rect());
+            assert_eq!(add.is_some(), narrow, "{name}");
+            for key in apart {
+                let r = button(&h, lang, key).map(|b| b.rect());
+                assert_eq!(r.is_some(), !narrow, "{name} {key}");
+                assert!(r.or(add).is_some_and(fits), "{name} {key}: {r:?} {edge}");
+            }
+
+            // While something is looked for, the cross is there, and the field stays as it is.
+            h.state_mut().project.search = "a".into();
+            h.run_steps(3);
+            assert_eq!(search(&h, lang).rect(), field, "{name}");
+            let cross = button(&h, lang, "project-search-clear").expect("the cross");
+            assert!(fits(cross.rect()), "{name}: {} {edge}", cross.rect());
+            assert!(button(&h, lang, "project-add").is_none(), "{name}");
+            if narrow {
+                assert_eq!(Some(cross.rect()), add, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_narrow_project_panel_is_used_from_the_keyboard() {
+    use egui::{Event, Key};
+    let (lang, clear) = (Lang::En, "project-search-clear");
+    let mut h = window(SMALL, lang, "effects", None, "");
+    let press = |h: &mut Window, key: Key| {
+        h.key_press(key);
+        h.run_steps(3);
+    };
+    let write = |h: &mut Window, text: &str| {
+        h.event(Event::Text(text.into()));
+        h.run_steps(3);
+    };
+    search(&h, lang).click();
+    h.run_steps(3);
+    write(&mut h, "zzz");
+    press(&mut h, Key::Tab);
+    assert!(button(&h, lang, clear).expect("the cross").is_focused());
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().project.search, "");
+    // What is written next goes into the search again. With the mouse it is the same.
+    write(&mut h, "yy");
+    assert_eq!(h.state().project.search, "yy");
+    button(&h, lang, clear).expect("the cross").click();
+    h.run_steps(3);
+    assert!(search(&h, lang).is_focused());
+    assert_eq!(h.state().project.search, "");
+
+    press(&mut h, Key::Tab);
+    assert!(button(&h, lang, "project-add").expect("+").is_focused());
+    let entries = |h: &Window| {
+        let named = |n: &&str| h.query_by_role_and_label(Role::MenuItem, n).is_some();
+        ["New Folder", "Import…", "Import Folder…"]
+            .iter()
+            .filter(|n| named(n))
+            .count()
+    };
+    assert_eq!(entries(&h), 0);
+    press(&mut h, Key::Enter);
+    assert_eq!(entries(&h), 3);
+    press(&mut h, Key::Escape);
+    assert_eq!(entries(&h), 0, "Escape closes it");
+
+    h.state_mut().project.selected.clear();
+    let items = |h: &Window| {
+        let s = h.state().session.as_ref().expect("open");
+        s.doc.project().items.len()
+    };
+    let before = items(&h);
+    button(&h, lang, "project-add").expect("+").focus();
+    h.run_steps(3);
+    press(&mut h, Key::Enter);
+    press(&mut h, Key::ArrowDown);
+    press(&mut h, Key::Enter);
+    assert_eq!(items(&h), before + 1, "the first entry makes a folder");
+    assert_eq!(entries(&h), 0);
+}
+
 #[test]
 fn the_dividers_between_panels_have_a_name() {
     for lang in LANGS {
