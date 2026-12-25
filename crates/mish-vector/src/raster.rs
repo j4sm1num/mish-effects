@@ -21,6 +21,9 @@ pub const FLATNESS: f64 = 0.0002;
 const SHARE: usize = 1 << 19;
 const SHARE_PARTS: usize = 1 << 10;
 
+/// So many crossings are looked up in a band; what is left of it is cut into as many slices.
+const MOST: usize = 64;
+
 /// A line that goes through more rows than this is looked up by each of them.
 const TALL: i64 = 16;
 
@@ -121,9 +124,10 @@ pub fn coverage(
         near(left.floor(), clip[0], clip[2]),
         near(right.ceil(), clip[0], clip[2]),
     );
+    // A point on a curve can be out of the box around it by the last bit of its number.
     let (y0, y1) = (
-        near(top.floor(), clip[1], clip[3]),
-        near(bottom.ceil(), clip[1], clip[3]),
+        near(top.floor(), rows[0], rows[1]),
+        near(bottom.ceil(), rows[0], rows[1]),
     );
     if x0 >= x1 || y0 >= y1 {
         return None;
@@ -483,7 +487,17 @@ impl<'a> Row<'a> {
         }
         // Closer than this to an end, what is lost is less than a float can tell.
         let least = 1e-9;
-        if cross < to - least && depth < 64 {
+        if cross < to - least && depth >= MOST {
+            // Where so many cross, one after the other takes too long. In thin slices the order
+            // is wrong only for a moment.
+            self.order = order;
+            let at = |i: usize| from + (to - from) * i as f64 / MOST as f64;
+            for i in 0..MOST {
+                self.band_uncrossed(lines, at(i), at(i + 1), inside);
+            }
+            return;
+        }
+        if cross < to - least {
             self.order = order;
             // Right at the crossing both are at one place, in either order.
             let cross = cross.max(from + least);
@@ -769,6 +783,27 @@ mod tests {
                 assert_eq!(at(&whole, x, y), at(&strip, x, y), "{x} {y}");
             }
         }
+    }
+
+    /// Points of this curve are lower than its end by the last bit, and that one is where a
+    /// row of pixels ends.
+    #[test]
+    fn a_curve_may_leave_its_box_by_the_last_bit() {
+        let mut level = BezPath::new();
+        level.move_to((0.0, 10.0));
+        level.curve_to((-15.0, 10.0), (0.0, 10.0), (0.0, 10.0));
+        level.close_path();
+        let mut lines = Vec::new();
+        flatten(&level, 0..level.elements().len(), 0, &mut lines);
+        assert!(lines.iter().any(|l| l.b.y > 10.0), "{lines:?}");
+        assert!(one(&level, FillRule::NonZero).map_or(0.0, |c| area(&c)) < 1e-9);
+        let square = polygon(&[[2.0, 4.0], [9.0, 4.0], [9.0, 10.0], [2.0, 10.0]]);
+        let parts = [&square, &level].map(|path| Part {
+            path,
+            rule: FillRule::NonZero,
+        });
+        let c = coverage(&parts, Affine::IDENTITY, ALL, |i| i[0] || i[1]).expect("a square");
+        assert!((area(&c) - 42.0).abs() < 1e-6);
     }
 
     #[test]
