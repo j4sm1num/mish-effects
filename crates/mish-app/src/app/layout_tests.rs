@@ -1348,7 +1348,14 @@ impl Scene {
         };
         match self {
             Scene::Written => {}
-            Scene::Values => unfold(&mut h),
+            Scene::Values => {
+                // It has no text, whose settings would stand above the values.
+                let card = layer(&h, "Loose card").layer;
+                let st = h.state_mut().timelines.entry(comp).or_default();
+                st.selected = [card].into();
+                h.run_steps(2);
+                unfold(&mut h);
+            }
             Scene::Mistake => write(
                 &mut h,
                 "card = thisComp.layer('Loose card');\ncard.position + lost.value",
@@ -1567,6 +1574,42 @@ fn all_names_to_choose_from_can_be_seen() {
         h.run_steps(3);
         let text = h.state().expressions.editor.text().to_owned();
         assert!(text.contains("layer(\"Bar 10"), "{what}: {text}");
+    }
+}
+
+/// In a narrow panel the button of the expression left nothing of the names but their dots.
+#[test]
+fn names_of_properties_can_be_read_in_a_narrow_panel() {
+    let names = [
+        (Scene::Values, ["prop-position", "prop-rotation"]),
+        (
+            Scene::Controls,
+            [
+                "effect-angle_control-angle",
+                "effect-checkbox_control-checkbox",
+            ],
+        ),
+    ];
+    for lang in [Lang::De, Lang::Ru] {
+        for (size, large) in NARROW {
+            for (scene, keys) in names {
+                let h = scene.window(size, lang, None, large);
+                let what = format!("{lang:?} {size} {large:?} {scene:?}");
+                let mut all = Vec::new();
+                for s in in_front(&h) {
+                    texts(&s.shape, s.clip_rect, &mut all);
+                }
+                // The panels on the right.
+                let left = h.ctx.content_rect().right() - 210.0;
+                for key in keys {
+                    let name = crate::i18n::tr_in(lang, key);
+                    let mut own = all.iter().map(|(_, t)| t);
+                    let own = own.find(|t| t.pos.x > left && t.galley.text() == name);
+                    let own = own.unwrap_or_else(|| panic!("{what}: no {name}"));
+                    assert!(!own.galley.elided, "{what}: {name}");
+                }
+            }
+        }
     }
 }
 

@@ -507,6 +507,11 @@ fn solid_section(
     });
 }
 
+/// Where the name of a property begins, behind its stopwatch.
+const NAME: f32 = 26.0;
+/// A panel with less room than this has the values under the names.
+const NARROW: f32 = 250.0;
+
 /// One property: stopwatch, name, fields. The same property may be in two panels at once:
 /// `owner` has the panel, the composition and the layer.
 #[allow(clippy::too_many_arguments)]
@@ -523,11 +528,15 @@ pub fn property_row(
     let p = widgets::palette(ui);
     let value = mish_anim::eval::value_at(prop, tau);
     let mut out = None;
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), widgets::ROW),
-        Sense::hover(),
-    );
-    let cy = rect.center().y;
+    // In a narrow panel the value stands under the name. Beside it there would be no room for
+    // more than the dots of the name.
+    let width = ui.available_width();
+    let below = width < NARROW;
+    let height = if below { 2.0 } else { 1.0 } * widgets::ROW;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let [first, last] = [rect.top(), rect.bottom() - widgets::ROW]
+        .map(|y| egui::Rect::from_x_y_ranges(rect.x_range(), y..=y + widgets::ROW));
+    let cy = first.center().y;
     let sw = egui::Rect::from_center_size(pos2(rect.left() + 10.0, cy), Vec2::splat(20.0));
     let resp = ui
         .interact(
@@ -559,23 +568,30 @@ pub fn property_row(
     if resp.clicked() {
         out = Some((stopwatch(at, path, prop, tau, value.clone()), None));
     }
-    let fields_w = (rect.width() * 0.55).min(180.0);
+    let fields_w = if below { width - NAME } else { width * 0.55 };
+    let fields_w = fields_w.min(180.0);
     let row = crate::expressions::row::Row {
         at,
         path,
         key,
         prop,
     };
-    let expression = pos2(rect.right() - fields_w - 14.0, cy);
+    let left = if below {
+        rect.left() + NAME
+    } else {
+        rect.right() - fields_w
+    };
+    let expression = if below { rect.right() + 4.0 } else { left };
+    let expression = pos2(expression - 14.0, cy);
     let uid = egui::Id::unique(("props-expression", owner, path.join("/")));
     row.button(ui, uid, expression);
     let fr = egui::Rect::from_min_max(
-        pos2(rect.right() - fields_w, rect.top() + 2.0),
-        pos2(rect.right(), rect.bottom() - 2.0),
+        pos2(left, last.top() + 2.0),
+        pos2(left + fields_w, last.bottom() - 2.0),
     );
     let room = egui::Rect::from_min_max(
-        pos2(rect.left() + 26.0, rect.top()),
-        pos2(expression.x - 12.0, rect.bottom()),
+        pos2(rect.left() + NAME, first.top()),
+        pos2(expression.x - 12.0, first.bottom()),
     );
     let id = egui::Id::unique(("props-name", owner, path.join("/")));
     widgets::name_in(ui, room, id, tr(key), 12.0, p.text_dim);
