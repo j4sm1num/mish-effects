@@ -97,6 +97,8 @@ fn window(size: Vec2, lang: Lang, file: &str, look: Option<Theme>, show: &str) -
     };
     // Some dialogs take more frames than usual to come to rest, on Windows six.
     let b = Harness::builder().with_size(size).with_max_steps(20);
+    // The runners have no fonts for some of the languages: there are boxes, as in the program.
+    let b = b.allow_missing_glyphs();
     let light = look.is_some_and(|t| t.palette().light);
     let b = b.with_theme(if light {
         egui::Theme::Light
