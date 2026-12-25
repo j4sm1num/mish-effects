@@ -695,6 +695,19 @@ fn numbers_in_the_timeline_are_level_with_their_names() {
     assert!(found >= 4, "{found} numbers");
 }
 
+#[test]
+fn names_of_themes_keep_apart() {
+    for size in [SMALL, LARGE] {
+        for letters in [1.0, crate::settings::TEXT_MAX] {
+            let mut h = window(size, Lang::Ru, "effects", None, "");
+            h.state_mut().settings.letters.size = letters;
+            h.state_mut().dialog = Dialog::Settings(State::at(Page::Look));
+            h.run_steps(8);
+            assert_eq!(faults_of(&h), [""; 0], "{size} {letters}");
+        }
+    }
+}
+
 /// Names of layers, effects and properties that are too long for their column.
 #[test]
 fn long_names_in_the_timeline_end_with_dots() {

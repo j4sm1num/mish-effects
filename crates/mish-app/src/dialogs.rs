@@ -586,13 +586,12 @@ fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
         outline,
         egui::StrokeKind::Outside,
     );
-    painter.text(
-        egui::pos2(rect.left() + 2.0, rect.bottom() - 10.0),
-        Align2::LEFT_CENTER,
-        t.name(),
-        FontId::proportional(12.0),
-        if selected { p.text } else { p.text_dim },
-    );
+    let under = rect.with_min_y(rect.bottom() - 20.0);
+    let color = if selected { p.text } else { p.text_dim };
+    let name = under.shrink2(Vec2::new(2.0, 0.0));
+    if widgets::text_in(ui, name, t.name(), FontId::proportional(12.0), color) {
+        return resp.on_hover_text(t.name());
+    }
     resp
 }
 
