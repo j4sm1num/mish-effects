@@ -54,7 +54,9 @@ jobs:
   ci:
     needs: start
     if: needs.start.outputs.new == 'true'
-    timeout-minutes: 60
+    # The Intel Mac takes most of an hour when its build cache is not there, as after every new
+    # build of FFmpeg. The cache is saved at the end: cut off before, it would never be there.
+    timeout-minutes: 90
     name: ${{ matrix.name }}
     # GitHub may find no machine of one kind for a quarter of an hour and give the job up;
     # started again (retry.yml), it asks for the other kind, if there is one.
