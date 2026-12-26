@@ -13,7 +13,7 @@ const WAITING: [(&str, &str); 0] = [];
 /// Commands that `mish-anim` makes, and the function the interface calls for them.
 const MADE_BY: [(&str, &str); 9] = [
     ("MoveLayer", "reorder_layers("),
-    ("SetParent", "set_parent("),
+    ("SetParent", "set_parent_drawn("),
     ("SetPositionSeparated", "separate_dimensions("),
     ("RemoveMask", "drawing::remove("),
     ("RemoveShape", "drawing::remove("),
