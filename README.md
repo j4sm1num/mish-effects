@@ -120,4 +120,9 @@ MISH Effects is free software under the [GNU General Public License v3.0 only](L
 
 ---
 
-<sub>MISH Effects is an independent project, not affiliated with or endorsed by Adobe. After Effects is a trademark of Adobe.</sub>
+**MISH Effects is an independent project.** So independent that it does not even have a subscription. No monthly fee, no cancellation fee, no “are you sure you want to leave?”.
+
+Adobe did not make it, did not endorse it and was not asked. We are not affiliated with them, and we sleep like babies. After Effects is a trademark of Adobe. They can keep it, we have effects of our own. 💅
+
+> [!IMPORTANT]
+> <h1 align="center">🖕 Adobe fuck you! 🖕</h1>
