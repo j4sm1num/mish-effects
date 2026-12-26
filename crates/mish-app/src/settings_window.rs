@@ -12,7 +12,7 @@ use crate::dialogs::{
 use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, Icon};
 use crate::settings::{
-    Letters, SCALE_MIN, Settings, Surround, TEXT_MAX, TEXT_MIN, Tips, VERSION_MINUTES,
+    Letters, SCALE_MIN, Settings, Surround, TEXT_MAX, TEXT_MIN, TEXT_POINTS, Tips, VERSION_MINUTES,
 };
 use crate::widgets::Marks as _;
 use crate::{font_picker, scale, theme, widgets};
@@ -259,23 +259,53 @@ fn look(ui: &mut Ui, s: &mut Settings) {
     ui.check(&mut s.scroll_bars, tr("settings-scroll-bars"));
 }
 
-/// A slider in percent. What it is dragged to is in `held` until it is let go.
-fn percent(ui: &mut Ui, name: &str, held: &mut Option<f32>, value: &mut f32, range: [f32; 2]) {
-    let mut n = (held.unwrap_or(*value) * 100.0).round();
-    let slider = egui::Slider::new(&mut n, range[0] * 100.0..=range[1] * 100.0)
-        .step_by(5.0)
-        .max_decimals(0)
+/// How a size is shown on its slider.
+struct Unit {
+    /// What a size of 1 is called.
+    one: f32,
+    step: f32,
+    suffix: &'static str,
+}
+
+const PERCENT: Unit = Unit {
+    one: 100.0,
+    step: 5.0,
+    suffix: " %",
+};
+
+const POINTS: Unit = Unit {
+    one: TEXT_POINTS,
+    step: 0.5,
+    suffix: " pt",
+};
+
+/// A slider for a size. What it is dragged to is in `held` until it is let go.
+fn size(
+    ui: &mut Ui,
+    name: &str,
+    held: &mut Option<f32>,
+    value: &mut f32,
+    range: [f32; 2],
+    unit: &Unit,
+) {
+    // Whole percents, and tenths of a point.
+    let fine = if unit.step < 1.0 { 10.0 } else { 1.0 };
+    let shown = |v: f32| (v * unit.one * fine).round() / fine;
+    let mut n = shown(held.unwrap_or(*value));
+    let slider = egui::Slider::new(&mut n, shown(range[0])..=shown(range[1]))
+        .step_by(f64::from(unit.step))
+        .max_decimals(usize::from(unit.step < 1.0))
         .update_while_editing(false)
-        .suffix(" %");
+        .suffix(unit.suffix);
     ui.spacing_mut().slider_width = 240.0;
     let r = ui.add_enabled(range[1] > range[0], slider);
     crate::focus::name(&r, name);
     if r.dragged() {
-        *held = Some(n / 100.0);
+        *held = Some(n / unit.one);
     } else if let Some(v) = held.take() {
         *value = v;
     } else if r.changed() {
-        *value = n / 100.0;
+        *value = n / unit.one;
     }
 }
 
@@ -294,12 +324,13 @@ fn sizes(ui: &mut Ui, st: &mut State, s: &mut Settings, most: f32) {
     section(ui, tr("settings-scale"));
     let drawn = s.scale.min(most);
     let mut scale = drawn;
-    percent(
+    size(
         ui,
         tr("settings-scale"),
         &mut st.scale,
         &mut scale,
         [SCALE_MIN, most],
+        &PERCENT,
     );
     if scale != drawn {
         s.scale = scale;
@@ -316,12 +347,13 @@ fn sizes(ui: &mut Ui, st: &mut State, s: &mut Settings, most: f32) {
     }
 
     section(ui, tr("settings-text-size"));
-    percent(
+    size(
         ui,
         tr("settings-text-size"),
         &mut st.text,
         &mut s.letters.size,
         [TEXT_MIN, TEXT_MAX],
+        &POINTS,
     );
     hint(ui, tr("settings-text-size-hint"));
 
@@ -373,7 +405,7 @@ fn sizes(ui: &mut Ui, st: &mut State, s: &mut Settings, most: f32) {
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let size = 13.0 * larger;
+            let size = TEXT_POINTS * larger;
             let text = RichText::new(tr("settings-sample-text")).size(size);
             ui.add(egui::Label::new(text.color(p.text)).wrap());
             let numbers = FontId::monospace(12.0 * larger);

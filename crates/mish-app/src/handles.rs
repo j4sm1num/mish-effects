@@ -9,6 +9,7 @@
 
 use crate::drawing::{self, Drawing, Tool};
 use crate::properties::set_command;
+use crate::text_panel::resized;
 use crate::theme::{LEMON, ON_IMAGE};
 use crate::timeline::{Edit, KeyRef, TimelineState};
 use egui::{CornerRadius, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
@@ -913,13 +914,21 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
             // is what keeps it.
             let text = matches!(layer.kind, LayerKind::Text { .. });
             let keep = shift != (text && *axes == (true, true));
-            let k = scale_factors(*around, *handle, p, *axes, keep);
+            let mut k = scale_factors(*around, *handle, p, *axes, keep);
             let Some(prop) = layer.props.get(&tr(props::SCALE)) else {
                 return;
             };
             let s = vec3_at(prop, tau);
             let next = with_xy(&prop.value, s[0] * k[0], s[1] * k[1]);
             let mut commands = vec![set_command(h.at(*id), &tr(props::SCALE), prop, tau, next)];
+            // Letters as a whole get another size in points, not a part of the one they have.
+            if text
+                && k[0] == k[1]
+                && !prop.is_animated()
+                && let Some((grown, all)) = resized(h.at(*id), layer, tau, k[0])
+            {
+                (k, commands) = ([grown; 2], all);
+            }
             // A layer grows from its anchor point: put what is to stay back in its place. Not
             // where that would change what is seen at other times.
             if around != anchor && is_still(layer) {

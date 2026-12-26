@@ -407,6 +407,89 @@ pub fn set_text(at: LayerRef, l: &Layer, name: &str, tau: Time, value: Value) ->
     }
 }
 
+/// The least and the largest size of letters that can be set, in points.
+pub const SIZES: [f64; 2] = [1.0, 2000.0];
+
+/// What is measured in pixels in a text and grows with its letters. The space between them is a
+/// part of their size and grows by itself.
+const GROWS: [&str; 13] = [
+    props::FONT_SIZE,
+    props::LEADING,
+    props::BASELINE_SHIFT,
+    props::STROKE_WIDTH,
+    props::INDENT_LEFT,
+    props::INDENT_RIGHT,
+    props::INDENT_FIRST,
+    props::SPACE_BEFORE,
+    props::SPACE_AFTER,
+    props::BOX_SIZE,
+    props::BOX_POSITION,
+    props::FIRST_MARGIN,
+    props::LAST_MARGIN,
+];
+
+/// Make the letters of a text about `k` times as large, and all that is measured in pixels with
+/// them, so that it looks the same but for its size. Its anchor point stays at the same letter.
+/// Gives how much larger it gets, as sizes are kept to a tenth of a point.
+///
+/// None if that would not look the same: next to a mask, a path or an animator, which have
+/// pixels of their own, and where something has keyframes or an expression.
+pub fn resized(at: LayerRef, l: &Layer, tau: Time, k: f64) -> Option<(f64, Vec<Command>)> {
+    let LayerKind::Text { text, letters } = &l.kind else {
+        return None;
+    };
+    if !l.masks.is_empty() || !l.animators.is_empty() || l.text_path.is_some() {
+        return None;
+    }
+    let anchor = path(&[props::TRANSFORM, props::ANCHOR]);
+    let still = |p: &Property| !p.is_animated() && p.expression.as_ref().is_none_or(|e| !e.enabled);
+    let texts = GROWS.map(|name| path(&[props::TEXT, name]));
+    let mut own = texts.iter().chain([&anchor]).filter_map(|p| l.props.get(p));
+    if !own.all(still) {
+        return None;
+    }
+    let (Value::Scalar(size), _) = of_layer(l, tau, props::FONT_SIZE)? else {
+        return None;
+    };
+    let new = ((size * k).clamp(SIZES[0], SIZES[1]) * 10.0).round() / 10.0;
+    let k = new / size;
+    if !k.is_finite() || k <= 0.0 {
+        return None;
+    }
+    let grown = |v: &Value| match v {
+        Value::Scalar(a) => Value::Scalar(a * k),
+        Value::Vec2(a) => Value::Vec2(a.map(|v| v * k)),
+        Value::Vec3([x, y, z]) => Value::Vec3([x * k, y * k, *z]),
+        other => other.clone(),
+    };
+    // The size is there also if the layer does not say it.
+    let mut out = vec![set_text(at, l, props::FONT_SIZE, tau, Value::Scalar(new))];
+    for path in texts[1..].iter().chain([&anchor]) {
+        if let Some(prop) = l.props.get(path) {
+            let value = grown(&prop.value);
+            if value != prop.value {
+                out.push(set_command(at, path, prop, tau, value));
+            }
+        }
+    }
+    let mut changed = letters.clone();
+    for (piece, look) in letters.pieces(text.len()) {
+        for (name, value) in look.into_iter().flatten() {
+            if GROWS.contains(&name.as_str()) {
+                changed.set(piece.clone(), name, Some(&grown(value)));
+            }
+        }
+    }
+    if changed != *letters {
+        let kind = LayerKind::Text {
+            text: text.clone(),
+            letters: changed,
+        };
+        out.push(Command::SetLayerKind { at, kind });
+    }
+    Some((k, out))
+}
+
 /// The command that writes a text into a layer: into its keyframe at `tau`, if it is animated.
 pub fn written(at: LayerRef, l: &Layer, tau: Time, text: String, letters: Letters) -> Command {
     let mut commands = mish_anim::text::write(at, l, tau, text, letters);

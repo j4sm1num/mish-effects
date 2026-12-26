@@ -534,6 +534,24 @@ fn handle_of_line(b: &Bench, name: &str) -> Pos2 {
     b.at(&format!("Resize Line ({name})"))
 }
 
+fn layer_of_line(b: &Bench) -> Layer {
+    let s = b.h.state().session.as_ref().expect("session");
+    let c = s.doc.project().comp(COMP).expect("comp");
+    c.layers.get(&OTHER).expect("the line").clone()
+}
+
+fn text_value(l: &Layer, name: &str) -> Option<Value> {
+    let p = l.props.get(&path(&[props::TEXT, name]))?;
+    Some(p.value.clone())
+}
+
+fn size_of_line(b: &Bench) -> f64 {
+    match text_value(&layer_of_line(b), props::FONT_SIZE) {
+        Some(Value::Scalar(v)) => v,
+        other => panic!("{other:?}"),
+    }
+}
+
 /// The anchor point of a text is at its first letter, on the line: next to some of the
 /// handles. Pulling one of those a little must not blow the text up.
 #[test]
@@ -550,11 +568,13 @@ fn a_text_grows_with_its_corner_and_keeps_its_form() {
             // Half as large again, along the diagonal.
             let to = fixed + (from - fixed) * 1.5;
             b.drag(from, to, Modifiers::NONE);
-            b.assert_value(OTHER, props::SCALE, &[150.0, 150.0, 100.0]);
+            // The letters are larger, in points; the layer is not scaled.
+            assert_eq!(size_of_line(&b), 60.0, "{name}, {turned}°");
+            b.assert_value(OTHER, props::SCALE, &[100.0, 100.0, 100.0]);
             near(handle_of_line(&b, name), to, "the handle is at the pointer");
             near(handle_of_line(&b, across), fixed, "the one across stays");
             b.undo();
-            b.assert_value(OTHER, props::SCALE, &[100.0, 100.0, 100.0]);
+            assert_eq!(size_of_line(&b), 40.0);
             b.assert_value(OTHER, props::POSITION, &[100.0, 100.0, 0.0]);
 
             // Straight down the 45° of the screen, away from the text: larger, by about as
@@ -564,9 +584,8 @@ fn a_text_grows_with_its_corner_and_keeps_its_form() {
                 (from.y - fixed.y).signum() * 30.0,
             );
             b.drag(from, from + away, Modifiers::NONE);
-            let s = b.prop(OTHER, props::SCALE).value.components();
-            assert!((s[0] - s[1]).abs() < 1e-6, "{name}, {turned}°: {s:?}");
-            assert!(s[0] > 105.0 && s[0] < 250.0, "{name}, {turned}°: {s:?}");
+            let size = size_of_line(&b);
+            assert!((42.0..100.0).contains(&size), "{name}, {turned}°: {size}");
             b.undo();
         }
     }
@@ -640,4 +659,105 @@ fn a_handle_taken_beside_its_middle_does_not_jump() {
     let from = b.at("Resize Box (right)") + Vec2::new(4.0, 0.0);
     b.drag(from, from + Vec2::new(50.0, 0.0) * b.scale, Modifiers::NONE);
     b.assert_value(BOX, props::SCALE, &[150.0, 100.0, 100.0]);
+}
+
+/// Everything in a text that is measured in pixels grows with its letters, so that it breaks
+/// into the same lines and looks the same, only larger.
+#[test]
+fn what_belongs_to_a_text_grows_with_it() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut line = super::writing_tests::line("Small and LARGE letters in a box", 0.0);
+    for (name, v) in [
+        (props::BOX_SIZE, Value::Vec2([200.0, 0.0])),
+        (props::BOX_POSITION, Value::Vec2([-20.0, -10.0])),
+        (props::LEADING, Value::Scalar(50.0)),
+        (props::TRACKING, Value::Scalar(30.0)),
+    ] {
+        line.props
+            .insert(&path(&[props::TEXT, name]), Property::new(v));
+    }
+    let LayerKind::Text { letters, .. } = &mut line.kind else {
+        panic!("a text");
+    };
+    letters.set(10..15, props::FONT_SIZE, Some(&Value::Scalar(20.0)));
+    let lines = |l: &Layer| {
+        let LayerKind::Text { text, .. } = &l.kind else {
+            panic!("a text");
+        };
+        let laid = mish_text::layout(text, &mish_render::text_style(l, Time::ZERO));
+        laid.lines.len()
+    };
+    let mut b = Bench::new(vec![(OTHER, line), (BOX, the_box())]);
+    b.select(&[OTHER]);
+    let before = layer_of_line(&b);
+    let (from, fixed) = (
+        handle_of_line(&b, "bottom right"),
+        handle_of_line(&b, "top left"),
+    );
+    b.drag(from, fixed + (from - fixed) * 1.5, Modifiers::NONE);
+    let l = layer_of_line(&b);
+    assert_eq!(size_of_line(&b), 60.0);
+    for (name, want) in [
+        (props::BOX_SIZE, Value::Vec2([300.0, 0.0])),
+        (props::BOX_POSITION, Value::Vec2([-30.0, -15.0])),
+        (props::LEADING, Value::Scalar(75.0)),
+        // In thousandths of the size.
+        (props::TRACKING, Value::Scalar(30.0)),
+    ] {
+        assert_eq!(text_value(&l, name), Some(want), "{name}");
+    }
+    let LayerKind::Text { letters, .. } = &l.kind else {
+        panic!("a text");
+    };
+    let own = letters.at(12).and_then(|o| o.get(props::FONT_SIZE));
+    assert_eq!(own, Some(&Value::Scalar(30.0)));
+    assert_eq!(lines(&l), lines(&before));
+    near(handle_of_line(&b, "top left"), fixed, "the one across");
+    // All of it is one step.
+    b.undo();
+    assert_eq!(layer_of_line(&b), before);
+
+    // Smaller than a point it does not get, and it does not turn over.
+    b.drag(from, fixed + (fixed - from) * 0.5, Modifiers::NONE);
+    assert_eq!(size_of_line(&b), 1.0);
+}
+
+/// A mask has pixels of its own, which would not grow with the letters: then the layer is
+/// scaled as a whole.
+#[test]
+fn a_text_with_a_mask_is_scaled_with_it() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let line = super::writing_tests::line("Hello", 0.0);
+    let mut b = Bench::new(vec![(OTHER, line), (BOX, the_box())]);
+    let mask = mish_core::drawing::Mask::new(Id(50), "Mask");
+    let rect = mish_core::value::BezierPath {
+        vertices: vec![[0.0, -40.0], [80.0, -40.0], [80.0, 20.0], [0.0, 20.0]],
+        in_tangents: vec![[0.0; 2]; 4],
+        out_tangents: vec![[0.0; 2]; 4],
+        closed: true,
+        ..Default::default()
+    };
+    let add = Command::AddMask {
+        at: mish_core::command::LayerRef {
+            comp: COMP,
+            layer: OTHER,
+        },
+        index: 0,
+        mask,
+        props: mish_core::drawing::Mask::props(rect),
+    };
+    let s = b.h.state_mut().session.as_mut().expect("session");
+    s.apply_in(add, None);
+    b.select(&[OTHER]);
+    let (from, fixed) = (
+        handle_of_line(&b, "bottom right"),
+        handle_of_line(&b, "top left"),
+    );
+    b.drag(from, fixed + (from - fixed) * 1.5, Modifiers::NONE);
+    assert_eq!(size_of_line(&b), 40.0);
+    b.assert_value(OTHER, props::SCALE, &[150.0, 150.0, 100.0]);
 }

@@ -35,7 +35,11 @@ pub fn format_of(key: &str) -> Format {
         "prop-opacity" => Format::plain(0.5).suffix(" %").range(0.0, 100.0),
         "prop-audio-levels" => Format::plain(0.1).suffix(" dB").range(-96.0, 48.0),
         "prop-time-remap" => Format::plain(0.02).suffix(tr("unit-seconds")),
-        "prop-font-size" => Format::plain(0.5).suffix(" px").range(1.0, 2000.0),
+        // A point is a pixel of the composition, as in other programs for motion.
+        "prop-font-size" => {
+            let [least, most] = text_panel::SIZES;
+            Format::plain(0.5).suffix(" pt").range(least, most)
+        }
         "prop-leading" => Format::plain(0.5).range(0.1, 5000.0),
         "prop-tracking" => Format::plain(1.0).range(-1000.0, 5000.0),
         "prop-baseline-shift" => Format::plain(0.5).suffix(" px").range(-5000.0, 5000.0),

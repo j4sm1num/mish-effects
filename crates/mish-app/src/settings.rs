@@ -22,10 +22,12 @@ const OLD_THEME_KEY: &str = "theme";
 pub const SCALE_MIN: f32 = 1.0;
 pub const SCALE_MAX: f32 = 3.0;
 
-/// How large the text of the interface can be beside everything else. More does not fit the
-/// rows: then the scale is what to change.
-pub const TEXT_MIN: f32 = 0.8;
-pub const TEXT_MAX: f32 = 1.3;
+/// The size of most of the text of the interface, in points.
+pub const TEXT_POINTS: f32 = 13.0;
+/// How large it can be beside everything else, as a part of that: from 10 to 17 points. More
+/// does not fit the rows: then the scale is what to change.
+pub const TEXT_MIN: f32 = 10.0 / TEXT_POINTS;
+pub const TEXT_MAX: f32 = 17.0 / TEXT_POINTS;
 
 /// Minutes between earlier versions of a project that can be chosen; 0 keeps only those
 /// that were saved.
