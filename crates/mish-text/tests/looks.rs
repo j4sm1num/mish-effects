@@ -328,7 +328,9 @@ fn coloured_letters_stand_among_the_others() {
 /// Whatever the emoji font of the computer, if it has one: it is found, and in colours.
 #[test]
 fn the_emoji_of_this_computer_have_colours() {
-    let text = "\u{1F600}\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{1F44D}\u{1F3FD}";
+    // One of several characters that are drawn as one is an astronaut: a family would be the
+    // better test, but on Linux families are grey.
+    let text = "\u{1F600}\u{1F468}\u{200D}\u{1F680}\u{1F44D}\u{1F3FD}";
     let all = outlines(text, &style("IBM Plex Sans", Look::default()), &[], 1.0);
     let found = &all[0].colored;
     if found.is_empty() {
@@ -337,11 +339,12 @@ fn the_emoji_of_this_computer_have_colours() {
         eprintln!("skipped: there is no font with emoji");
         return;
     }
-    for c in found {
+    assert_eq!(found.len(), 3, "joined into three");
+    for (i, c) in found.iter().enumerate() {
         let p = c.picture(100.0, [1.0; 4]).expect("a picture");
         let gray = |p: &[u8]| p[0].abs_diff(p[1]) < 24 && p[1].abs_diff(p[2]) < 24;
         let seen = p.rgba.chunks_exact(4).filter(|p| p[3] > 128);
         let (gray, bright): (Vec<_>, Vec<_>) = seen.partition(|p| gray(p));
-        assert!(bright.len() > 200, "{} {}", gray.len(), bright.len());
+        assert!(bright.len() > 200, "{i}: {} {}", gray.len(), bright.len());
     }
 }
