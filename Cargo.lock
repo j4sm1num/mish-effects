@@ -1348,7 +1348,7 @@ dependencies = [
 
 [[package]]
 name = "exp-hdr"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "pollster 0.4.0",
  "wgpu",
@@ -1357,28 +1357,28 @@ dependencies = [
 
 [[package]]
 name = "exp-ocio"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "ocio",
 ]
 
 [[package]]
 name = "exp-quickjs"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rquickjs",
 ]
 
 [[package]]
 name = "exp-shm"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "memmap2",
 ]
 
 [[package]]
 name = "exp-timeline"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "egui",
 ]
@@ -2625,7 +2625,7 @@ dependencies = [
 
 [[package]]
 name = "mish-anim"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mish-core",
  "proptest",
@@ -2633,7 +2633,7 @@ dependencies = [
 
 [[package]]
 name = "mish-app"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
@@ -2670,7 +2670,7 @@ dependencies = [
 
 [[package]]
 name = "mish-audio"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "cpal",
  "mish-anim",
@@ -2683,7 +2683,7 @@ dependencies = [
 
 [[package]]
 name = "mish-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "image",
  "mish-audio",
@@ -2701,7 +2701,7 @@ dependencies = [
 
 [[package]]
 name = "mish-color"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "ocio",
  "thiserror 2.0.21",
@@ -2709,7 +2709,7 @@ dependencies = [
 
 [[package]]
 name = "mish-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "imbl",
  "mish-core",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "mish-effects"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mish-core",
  "wgpu",
@@ -2729,7 +2729,7 @@ dependencies = [
 
 [[package]]
 name = "mish-export"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "image",
  "mish-audio",
@@ -2741,7 +2741,7 @@ dependencies = [
 
 [[package]]
 name = "mish-expr"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "imbl",
  "mish-anim",
@@ -2751,7 +2751,7 @@ dependencies = [
 
 [[package]]
 name = "mish-gpu"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "pollster 0.4.0",
  "thiserror 2.0.21",
@@ -2760,11 +2760,11 @@ dependencies = [
 
 [[package]]
 name = "mish-interop"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "mish-media"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "landlock",
  "libc",
@@ -2781,7 +2781,7 @@ dependencies = [
 
 [[package]]
 name = "mish-media-helper"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "ffmpeg-next",
  "mish-core",
@@ -2792,11 +2792,11 @@ dependencies = [
 
 [[package]]
 name = "mish-plugin"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "mish-project"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mish-core",
  "proptest",
@@ -2807,7 +2807,7 @@ dependencies = [
 
 [[package]]
 name = "mish-render"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "image",
@@ -2829,11 +2829,11 @@ dependencies = [
 
 [[package]]
 name = "mish-scene3d"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "mish-text"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "fontique",
  "mish-core",
@@ -2846,11 +2846,11 @@ dependencies = [
 
 [[package]]
 name = "mish-track"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "mish-vector"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "i_overlay",
  "kurbo",
@@ -6075,7 +6075,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "icns",
  "ico",

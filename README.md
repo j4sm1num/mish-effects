@@ -11,10 +11,10 @@
   <a href="https://github.com/j4sm1num/mish-effects/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/check-runs/j4sm1num/mish-effects/main?label=CI"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-0E2A2B"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-0E2A2B">
-  <img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-E6FF5C">
+  <img alt="Status" src="https://img.shields.io/badge/status-alpha-E6FF5C">
 </p>
 
-> **Status: pre-alpha.** You can import footage, cut and stack it, draw shapes and masks and animate their paths, blend and matte layers, put effects of colour and light on them, animate all of it and your titles with keyframes and curves, play the result with sound and export a movie. Blurs, distortion and most other effects are still to come, and there has been no release. The [roadmap](docs/ROADMAP.md) says what comes when, the [parity table](docs/PARITY.md) what exists today.
+> **Status: alpha.** You can import footage, cut and stack it, draw shapes and masks and animate their paths, blend and matte layers, put effects on them, animate all of it with keyframes, curves and expressions, letters one by one too, play the result with sound and export a movie. Keying, distortion, tracking and 3D are still to come. Version 0.1.0 is on its way. The [roadmap](docs/ROADMAP.md) says what comes when, the [parity table](docs/PARITY.md) what exists today.
 
 ![The MISH Effects window: a title with its motion path in the viewer, its keyframes in the timeline](docs/screenshots/window.png)
 
@@ -46,12 +46,13 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 
 - **Layers:** footage, solids, text, null and adjustment layers, compositions in compositions; 38 blending modes, track mattes, parents, motion blur that gets finer with speed; copying, reordering, splitting, trimming, snapping, aligning.
 - **Shapes and masks:** rectangles, ellipses, polygons, stars and a pen, with fills, strokes, dashes and gradients; masks in every mode with feather, also vertex by vertex, and expansion; paths change shape over time. Figures become paths, and several vertices are scaled and turned together. Edges are exact at any size.
-- **Effects:** curves, levels, hue and saturation, exposure, colour balance, photo filter, tint, tritone and LUT files; glow, drop shadow, fill and gradients of two and four colours. Every number, colour and curve has keyframes. Effects are found by name, dragged onto a layer or put on an adjustment layer, and kept as presets.
-- **Text:** the fonts of the system with a search and the shipped IBM Plex; lines of text and paragraphs in a box, aligned or justified, with indents and spacing; from right to left too, and letters a font lacks come from another. A project says which of its fonts are missing.
+- **Effects:** curves, levels, hue and saturation, exposure, colour balance, photo filter, tint, tritone and LUT files; glow, drop shadow, fill and gradients of two and four colours; six blurs, one of them by the brightness of another layer, and sharpening; wipes, mirror, offset, tiles and fractal noise. Every number, colour and curve has keyframes. Effects are found by name, dragged onto a layer or put on an adjustment layer, and kept as presets.
+- **Text:** the fonts of the system with a search and the shipped IBM Plex; lines of text and paragraphs in a box, aligned or justified, with indents and spacing; from right to left too, and letters a font lacks come from another; vertical text, emoji in colour, small capitals, OpenType features and the axes of variable fonts. Marked letters have a look of their own. A project says which of its fonts are missing.
+- **Text in motion:** letters, words or lines move, turn, fade and take colours one after another, by a range or at random, with eleven ready animations; text along a path, text that changes over time, and shapes made of text.
 - **Operations on paths:** trim paths, repeater, merge, offset, round corners, zig zag, pucker and bloat, twist, and two kinds of wiggle.
 - **Project:** folders, search, whole folders imported at once, image sequences found by themselves.
 - **Time:** stretch, reverse, freeze frame and time remapping with keyframes; markers on compositions and layers.
-- **Viewer:** rendered on the GPU and never read back; zoom, region of interest, guides, safe zones, channels, exposure, comparison with a snapshot.
+- **Viewer:** rendered on the GPU and never read back; zoom, region of interest, guides, safe zones, channels, exposure, comparison with a snapshot, and the whole screen for the picture alone.
 - **Colour:** 8, 16 or 32 bits, mixing in linear light, colour management with ACES 2.0 and a colour space for every file.
 - **Media:** H.264, HEVC, AV1, VP9, ProRes, DNxHR and more, decoded in hardware where possible, in a process of its own, so a broken file does not take the project down. Frame-accurate, also with a variable frame rate.
 - **Sound:** plays in step with the picture, with keyframed levels, meters and waveforms in the timeline.
@@ -60,7 +61,7 @@ It aims to differ in five ways: the preview stays on the GPU end to end, video i
 - **Safety:** every edit goes into a journal and is there again after a crash, also in a project that was never saved. Earlier versions are kept while you work and with every save. A project open in another window opens as a copy.
 - **Languages:** English, Russian, Ukrainian, Kazakh, German, Spanish, French, Italian, Portuguese, Chinese, Japanese, Korean, Hindi and Arabic. Except for the first two, nobody who speaks them has read the translations yet: corrections in `crates/mish-app/i18n` are welcome.
 
-Planned: keying and more effects, text animators, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
+Planned: keying and more effects, 3D, tracking, After Effects migration, OpenFX. See the [roadmap](docs/ROADMAP.md).
 
 ## Download
 

@@ -16,6 +16,7 @@ MISH Effects распространяется под GPL-3.0-only (файл `LIC
 | ureq, rustls, rustls-platform-verifier | MIT OR Apache-2.0 (rustls ещё ISC) | проверка обновлений по HTTPS |
 | aws-lc-rs, aws-lc-sys (AWS-LC) | ISC, Apache-2.0, MIT, BSD-3-Clause | шифрование соединения для проверки обновлений |
 | IBM Plex Sans, IBM Plex Mono (`assets/fonts`) | OFL-1.1, текст лицензии в `assets/fonts/OFL.txt` | шрифты интерфейса, буквы надписи |
+| Урезанные Noto Sans (арабский, иврит, деванагари, бенгальский, тамильский, тайский), M PLUS 1p, ZCOOL XiaoWei, Gowun Dodum (`crates/mish-render/tests/scripts`) | OFL-1.1, текст и авторы в `OFL.txt` рядом | только тесты, в установщики не входят |
 | imbl, imbl-sized-chunks | MPL-2.0+ | модель проекта (неизменяемые коллекции для undo) |
 
 Знак MISH Effects и иконки интерфейса (`assets/icons`) нарисованы в этом репозитории (`tools/brand/brand.py`). Кривая знака построена по формуле Mish: f(x) = x · tanh(ln(1 + eˣ)). Буквы надписи взяты из IBM Plex Sans и переведены в кривые (`tools/brand/ttf.py`); сам шрифт не изменялся, файлы шрифтов распространяются без изменений вместе с лицензией OFL-1.1 (имя «Plex» зарезервировано за IBM).
