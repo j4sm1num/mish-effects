@@ -395,8 +395,10 @@ mod tests {
     use super::*;
 
     fn wait(q: &mut Queue) {
+        // NOTE: a panic prints where it came from, and to find that out took 16 s on a busy
+        // Windows runner. This is only here so that a queue that hangs does not hang the test.
         let start = std::time::Instant::now();
-        while q.rendering() && start.elapsed().as_secs() < 10 {
+        while q.rendering() && start.elapsed().as_secs() < 90 {
             std::thread::sleep(std::time::Duration::from_millis(2));
             q.poll();
         }

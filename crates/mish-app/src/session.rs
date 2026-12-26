@@ -741,6 +741,9 @@ mod tests {
         }
     }
 
+    // FIXME(TopNots): this goes by the clock, and fails when the machine stands still for longer
+    // than the second it allows: on Linux on 25.12.2026, on Windows on 26.12.2026 ("1 of 20 are
+    // back"). It could count from what the child says it has written instead.
     #[test]
     fn killed_before_the_first_save_loses_less_than_a_second() {
         use std::io::BufRead;
