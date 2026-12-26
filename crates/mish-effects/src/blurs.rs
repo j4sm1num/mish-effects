@@ -506,6 +506,51 @@ mod tests {
         }
     }
 
+    /// Drawn thousands of times larger, or wider than high, lengths are as many times longer in
+    /// the picture, and still no pass reads a pixel more than about a hundred times.
+    #[test]
+    fn no_pass_is_too_long_on_a_layer_of_any_size() {
+        let picture = Picture {
+            size: [2048, 2048],
+            scale: [1.0; 2],
+        };
+        for d in crate::ALL.iter().filter(|d| d.id != "layer_control") {
+            for part in [0.02, 1.0] {
+                let most = |p: &Param| match p.kind {
+                    ParamKind::Number { range, .. } => (p.id, Value::Scalar(range[1] * part)),
+                    _ => (p.id, p.default_value([200.0, 100.0])),
+                };
+                let v = with(d, &d.params.iter().map(most).collect::<Vec<_>>());
+                for [x, y] in [
+                    [50.0, 50.0],
+                    [1e4, 1.0],
+                    [1.0, 1e6],
+                    [1e-6, 300.0],
+                    [1e9, 1e9],
+                ] {
+                    let v = v.in_picture([x, 0.0, 0.0, 0.0, y, 0.0]);
+                    let passes = (d.passes)(&v, &picture);
+                    let what = format!("{} {part} at {x} by {y}", d.id);
+                    for p in &passes {
+                        assert!(
+                            p.work <= 200.0 && p.numbers.iter().all(|n| n.is_finite()),
+                            "{what}: {p:?}"
+                        );
+                    }
+                    let all: f64 = passes
+                        .iter()
+                        .map(|p| p.work / f64::from(p.shrink.pow(2)))
+                        .sum();
+                    assert!(
+                        passes.len() < 160 && all < 8000.0,
+                        "{what}: {} passes, {all}",
+                        passes.len()
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_opening_has_its_corners_where_it_is_turned_to() {
         let six = [("shape", Value::Enum(4)), ("radius", Value::Scalar(8.0))];

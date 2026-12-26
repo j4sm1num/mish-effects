@@ -40,6 +40,8 @@ const PROBES: usize = 9;
 const MAX_PROBED: usize = 20_000;
 /// A nested composition is drawn at most this many times while the shutter is open.
 const MAX_MOMENTS: usize = 16;
+/// The picture of a layer for the effect of another may always have so many pixels a side.
+const LEAST_MAP: f64 = 256.0;
 /// How far, in render pixels, a layer and what is in it both move between those times.
 const MOMENT_STEP: f64 = 2.0;
 /// Nesting deeper than this is refused (validation forbids cycles; this bounds the work).
@@ -1574,7 +1576,11 @@ fn plan_map(
         }
         // As many pixels as this layer has in the picture of the effect, but not more than the
         // other one has: made larger it would be clear along its edges.
-        let most = effects::near(ctx.settings.largest, frame.now.view.map(f64::from));
+        // Nor much more than the whole composition, however large this layer is drawn; not than the
+        // part of it that is drawn, or parts would have maps of their own.
+        let whole = comp.settings.width.max(comp.settings.height);
+        let most = (2.0 * f64::from(whole) / f).ceil().max(LEAST_MAP) as u32;
+        let most = most.min(ctx.settings.largest);
         let has = match layer.kind {
             LayerKind::Text { .. } | LayerKind::Shape => [f64::INFINITY; 2],
             _ => [sides[2] / aspect / f, sides[3] / f].map(f64::floor),
