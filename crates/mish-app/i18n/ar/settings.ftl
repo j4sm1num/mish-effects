@@ -65,6 +65,16 @@ cache-hint = تُشغَّل الإطارات المرسومة من قبل فور
 theme-graphite = غرافيت
 theme-black = أسود
 theme-light = فاتح
+theme-festive = الأعياد
+theme-loud = بانك
+theme-new-year = رأس السنة
+theme-lunar-new-year = رأس السنة القمرية
+theme-valentine = عيد الحب
+theme-mimosa = 8 مارس
+theme-halloween = هالوين
+theme-zine = مجلة يدوية
+theme-safety-pin = دبوس أمان
+theme-acid = حمض
 
 shortcuts-title = اختصارات لوحة المفاتيح
 shortcuts-reset-all = إعادة ضبط الكل

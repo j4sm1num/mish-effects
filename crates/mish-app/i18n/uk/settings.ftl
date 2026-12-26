@@ -65,6 +65,16 @@ cache-hint = Кадри, які вже намальовано, відтворю�
 theme-graphite = Графіт
 theme-black = Чорна
 theme-light = Світла
+theme-festive = Свята
+theme-loud = Панк
+theme-new-year = Новий рік
+theme-lunar-new-year = Місячний Новий рік
+theme-valentine = День закоханих
+theme-mimosa = 8 Березня
+theme-halloween = Гелловін
+theme-zine = Самвидав
+theme-safety-pin = Шпилька
+theme-acid = Кислота
 
 shortcuts-title = Комбінації клавіш
 shortcuts-reset-all = Скинути все

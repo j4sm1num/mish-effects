@@ -28,6 +28,7 @@ action-save-preset = حفظ التأثيرات كإعداد مسبق
 action-group-shapes = تجميع الأشكال
 action-ungroup-shapes = فك تجميع الأشكال
 action-shapes-to-paths = تحويل إلى مسارات
+action-text-to-shapes = إنشاء أشكال من النص
 action-precompose = تركيب مسبق
 action-open-layer = فتح تركيب الطبقة
 action-replace-source = استبدال المصدر بالمحدد في المشروع

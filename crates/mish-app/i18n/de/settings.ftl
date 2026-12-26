@@ -65,6 +65,16 @@ cache-hint = Einmal gezeichnete Frames werden sofort abgespielt. Die auf der Fes
 theme-graphite = Graphit
 theme-black = Schwarz
 theme-light = Hell
+theme-festive = Feiertage
+theme-loud = Punk
+theme-new-year = Neujahr
+theme-lunar-new-year = Mondneujahr
+theme-valentine = Valentinstag
+theme-mimosa = 8. März
+theme-halloween = Halloween
+theme-zine = Fanzine
+theme-safety-pin = Sicherheitsnadel
+theme-acid = Säure
 
 shortcuts-title = Tastaturkürzel
 shortcuts-reset-all = Alle zurücksetzen

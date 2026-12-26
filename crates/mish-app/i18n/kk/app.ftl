@@ -146,3 +146,5 @@ why-unsupported = пішімге қолдау жоқ немесе файл бү�
 why-picture-too-large = { $w } × { $h } бейнекарта сала алатын өлшемнен үлкен
 why-too-deep = композициялар тым терең кірістірілген
 why-too-many-layers = кадрда қабат тым көп
+status-no-letters = Мұнда фигура жасайтын әріптер жоқ
+text-shapes-name = { $name }, контурлар

@@ -28,6 +28,7 @@ action-save-preset = Enregistrer les effets comme préréglage
 action-group-shapes = Grouper les formes
 action-ungroup-shapes = Dissocier les formes
 action-shapes-to-paths = Convertir en tracés
+action-text-to-shapes = Créer des formes à partir du texte
 action-precompose = Précomposer
 action-open-layer = Ouvrir la composition du calque
 action-replace-source = Remplacer la source par la sélection du projet

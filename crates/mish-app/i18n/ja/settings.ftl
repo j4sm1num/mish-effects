@@ -65,6 +65,16 @@ cache-hint = 一度描画したフレームはすぐに再生されます。デ�
 theme-graphite = グラファイト
 theme-black = ブラック
 theme-light = ライト
+theme-festive = 祝日
+theme-loud = パンク
+theme-new-year = 新年
+theme-lunar-new-year = 旧正月
+theme-valentine = バレンタインデー
+theme-mimosa = 3月8日
+theme-halloween = ハロウィン
+theme-zine = ZINE
+theme-safety-pin = 安全ピン
+theme-acid = アシッド
 
 shortcuts-title = キーボードショートカット
 shortcuts-reset-all = すべてリセット

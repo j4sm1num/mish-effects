@@ -28,6 +28,7 @@ action-save-preset = 효과를 사전 설정으로 저장
 action-group-shapes = 모양 그룹화
 action-ungroup-shapes = 모양 그룹 해제
 action-shapes-to-paths = 패스로 변환
+action-text-to-shapes = 텍스트에서 모양 만들기
 action-precompose = 사전 구성
 action-open-layer = 레이어의 컴포지션 열기
 action-replace-source = 소스를 프로젝트 선택 항목으로 바꾸기

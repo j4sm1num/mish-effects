@@ -152,3 +152,5 @@ why-unsupported = التنسيق غير مدعوم أو أن الملف تالف
 why-picture-too-large = حجم { $w } × { $h } أكبر مما يمكن لبطاقة الرسوميات رسمه
 why-too-deep = التراكيب متداخلة بعمق زائد
 why-too-many-layers = في الإطار طبقات كثيرة جدًا
+status-no-letters = لا توجد حروف يمكن صنع أشكال منها
+text-shapes-name = حدود { $name }

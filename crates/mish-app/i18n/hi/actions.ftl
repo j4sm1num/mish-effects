@@ -28,6 +28,7 @@ action-save-preset = प्रभाव को प्रीसेट के र�
 action-group-shapes = आकृतियों का समूह बनाएँ
 action-ungroup-shapes = आकृतियों का समूह हटाएँ
 action-shapes-to-paths = पथ में बदलें
+action-text-to-shapes = टेक्स्ट से आकृतियाँ बनाएँ
 action-precompose = प्रीकंपोज़ करें
 action-open-layer = लेयर की कंपोज़िशन खोलें
 action-replace-source = स्रोत को प्रोजेक्ट के चयन से बदलें

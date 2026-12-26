@@ -146,3 +146,5 @@ why-unsupported = 格式不受支持，或文件已损坏
 why-picture-too-large = { $w } × { $h } 超出了显卡的绘制能力
 why-too-deep = 合成嵌套过深
 why-too-many-layers = 帧中的图层过多
+status-no-letters = 这里没有可以转换为形状的文字
+text-shapes-name = { $name }轮廓

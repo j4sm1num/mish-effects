@@ -65,6 +65,16 @@ cache-hint = Бір рет салынған кадрлар бірден ойна
 theme-graphite = Графит
 theme-black = Қара
 theme-light = Ашық
+theme-festive = Мерекелер
+theme-loud = Панк
+theme-new-year = Жаңа жыл
+theme-lunar-new-year = Ай күнтізбесінің жаңа жылы
+theme-valentine = Ғашықтар күні
+theme-mimosa = 8 наурыз
+theme-halloween = Хэллоуин
+theme-zine = Самиздат
+theme-safety-pin = Түйреуіш
+theme-acid = Қышқыл
 
 shortcuts-title = Пернелер тіркесімдері
 shortcuts-reset-all = Барлығын қалпына келтіру

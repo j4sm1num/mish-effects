@@ -65,6 +65,16 @@ cache-hint = Quadros já desenhados são reproduzidos na hora. Os do disco conti
 theme-graphite = Grafite
 theme-black = Preto
 theme-light = Claro
+theme-festive = Datas festivas
+theme-loud = Punk
+theme-new-year = Ano-Novo
+theme-lunar-new-year = Ano-Novo lunar
+theme-valentine = Dia dos Namorados
+theme-mimosa = 8 de março
+theme-halloween = Halloween
+theme-zine = Fanzine
+theme-safety-pin = Alfinete
+theme-acid = Ácido
 
 shortcuts-title = Atalhos do teclado
 shortcuts-reset-all = Redefinir todos

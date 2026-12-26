@@ -28,6 +28,7 @@ action-save-preset = Effekte als Vorlage speichern
 action-group-shapes = Formen gruppieren
 action-ungroup-shapes = Formen-Gruppierung aufheben
 action-shapes-to-paths = In Pfade umwandeln
+action-text-to-shapes = Formen aus Text erstellen
 action-precompose = Unterkomposition erstellen
 action-open-layer = Komposition der Ebene öffnen
 action-replace-source = Quelle durch Projektauswahl ersetzen

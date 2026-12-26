@@ -65,6 +65,16 @@ cache-hint = I fotogrammi già disegnati vengono riprodotti subito. Quelli su di
 theme-graphite = Grafite
 theme-black = Nero
 theme-light = Chiaro
+theme-festive = Feste
+theme-loud = Punk
+theme-new-year = Capodanno
+theme-lunar-new-year = Capodanno lunare
+theme-valentine = San Valentino
+theme-mimosa = 8 marzo
+theme-halloween = Halloween
+theme-zine = Fanzine
+theme-safety-pin = Spilla da balia
+theme-acid = Acido
 
 shortcuts-title = Scelte rapide da tastiera
 shortcuts-reset-all = Ripristina tutto

@@ -146,3 +146,5 @@ why-unsupported = 対応していない形式か、ファイルが壊れてい�
 why-picture-too-large = { $w } × { $h } はグラフィックカードで描画できる大きさを超えています
 why-too-deep = コンポジションの入れ子が深すぎます
 why-too-many-layers = フレーム内のレイヤーが多すぎます
+status-no-letters = シェイプにできる文字がありません
+text-shapes-name = { $name }のアウトライン

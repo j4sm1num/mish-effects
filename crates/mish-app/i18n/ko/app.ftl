@@ -146,3 +146,5 @@ why-unsupported = 지원되지 않는 형식이거나 파일이 손상되었습�
 why-picture-too-large = { $w } × { $h }은(는) 그래픽 카드가 그릴 수 있는 크기를 넘습니다
 why-too-deep = 컴포지션이 너무 깊게 중첩되어 있습니다
 why-too-many-layers = 프레임에 레이어가 너무 많습니다
+status-no-letters = 모양으로 만들 글자가 없습니다
+text-shapes-name = { $name } 윤곽선

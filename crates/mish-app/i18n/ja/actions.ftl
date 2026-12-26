@@ -28,6 +28,7 @@ action-save-preset = エフェクトをプリセットとして保存
 action-group-shapes = シェイプをグループ化
 action-ungroup-shapes = シェイプのグループを解除
 action-shapes-to-paths = パスに変換
+action-text-to-shapes = テキストからシェイプを作成
 action-precompose = プリコンポーズ
 action-open-layer = レイヤーのコンポジションを開く
 action-replace-source = ソースをプロジェクトの選択項目で置き換え

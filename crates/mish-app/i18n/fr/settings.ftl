@@ -65,6 +65,16 @@ cache-hint = Les images déjà dessinées sont lues aussitôt. Celles du disque 
 theme-graphite = Graphite
 theme-black = Noir
 theme-light = Clair
+theme-festive = Fêtes
+theme-loud = Punk
+theme-new-year = Nouvel An
+theme-lunar-new-year = Nouvel An lunaire
+theme-valentine = Saint-Valentin
+theme-mimosa = 8 mars
+theme-halloween = Halloween
+theme-zine = Fanzine
+theme-safety-pin = Épingle à nourrice
+theme-acid = Acide
 
 shortcuts-title = Raccourcis clavier
 shortcuts-reset-all = Tout réinitialiser

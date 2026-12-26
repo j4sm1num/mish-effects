@@ -65,6 +65,16 @@ cache-hint = एक बार बने फ़्रेम तुरंत च�
 theme-graphite = ग्रेफ़ाइट
 theme-black = काली
 theme-light = हल्की
+theme-festive = त्योहार
+theme-loud = पंक
+theme-new-year = नया साल
+theme-lunar-new-year = चंद्र नववर्ष
+theme-valentine = वैलेंटाइन डे
+theme-mimosa = 8 मार्च
+theme-halloween = हैलोवीन
+theme-zine = फ़ैनज़ीन
+theme-safety-pin = सेफ़्टी पिन
+theme-acid = एसिड
 
 shortcuts-title = कीबोर्ड शॉर्टकट
 shortcuts-reset-all = सभी रीसेट करें

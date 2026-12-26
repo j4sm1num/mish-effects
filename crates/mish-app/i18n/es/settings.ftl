@@ -65,6 +65,16 @@ cache-hint = Los fotogramas ya dibujados se reproducen al instante. Los del disc
 theme-graphite = Grafito
 theme-black = Negro
 theme-light = Claro
+theme-festive = Fiestas
+theme-loud = Punk
+theme-new-year = Año Nuevo
+theme-lunar-new-year = Año Nuevo lunar
+theme-valentine = San Valentín
+theme-mimosa = 8 de marzo
+theme-halloween = Halloween
+theme-zine = Fanzine
+theme-safety-pin = Imperdible
+theme-acid = Ácido
 
 shortcuts-title = Atajos de teclado
 shortcuts-reset-all = Restablecer todo

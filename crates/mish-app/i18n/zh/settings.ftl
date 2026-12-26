@@ -65,6 +65,16 @@ cache-hint = 绘制过的帧可以立即播放。磁盘上的帧在重新启动�
 theme-graphite = 石墨
 theme-black = 黑色
 theme-light = 浅色
+theme-festive = 节日
+theme-loud = 朋克
+theme-new-year = 新年
+theme-lunar-new-year = 农历新年
+theme-valentine = 情人节
+theme-mimosa = 三八节
+theme-halloween = 万圣节
+theme-zine = 独立小志
+theme-safety-pin = 安全别针
+theme-acid = 酸液
 
 shortcuts-title = 键盘快捷键
 shortcuts-reset-all = 全部重置

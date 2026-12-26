@@ -146,3 +146,5 @@ why-unsupported = फ़ॉर्मेट समर्थित नहीं �
 why-picture-too-large = { $w } × { $h } ग्राफ़िक्स कार्ड की क्षमता से बड़ा है
 why-too-deep = कंपोज़िशन बहुत गहराई तक एक-दूसरे के अंदर हैं
 why-too-many-layers = फ़्रेम में बहुत ज़्यादा लेयर हैं
+status-no-letters = यहाँ ऐसे अक्षर नहीं हैं जिनसे आकृतियाँ बनें
+text-shapes-name = { $name } की रूपरेखा

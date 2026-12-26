@@ -28,6 +28,7 @@ action-save-preset = Эффектілерді үлгі ретінде сақта
 action-group-shapes = Фигураларды топтау
 action-ungroup-shapes = Фигуралар тобын тарату
 action-shapes-to-paths = Контурға айналдыру
+action-text-to-shapes = Мәтіннен фигуралар жасау
 action-precompose = Прекомпозиция
 action-open-layer = Қабаттың композициясын ашу
 action-replace-source = Көзді жобада таңдалғанмен ауыстыру

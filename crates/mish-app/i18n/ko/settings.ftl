@@ -65,6 +65,16 @@ cache-hint = 한 번 그린 프레임은 바로 재생됩니다. 디스크에 �
 theme-graphite = 그래파이트
 theme-black = 검정
 theme-light = 밝게
+theme-festive = 기념일
+theme-loud = 펑크
+theme-new-year = 새해
+theme-lunar-new-year = 음력설
+theme-valentine = 밸런타인데이
+theme-mimosa = 3월 8일
+theme-halloween = 핼러윈
+theme-zine = 팬진
+theme-safety-pin = 옷핀
+theme-acid = 애시드
 
 shortcuts-title = 키보드 단축키
 shortcuts-reset-all = 모두 초기화

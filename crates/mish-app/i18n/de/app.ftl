@@ -170,3 +170,5 @@ why-unsupported = das Format wird nicht unterstützt, oder die Datei ist beschä
 why-picture-too-large = { $w } × { $h } ist mehr, als die Grafikkarte zeichnen kann
 why-too-deep = die Kompositionen sind zu tief verschachtelt
 why-too-many-layers = das Bild hat zu viele Ebenen
+status-no-letters = Hier gibt es keine Buchstaben, aus denen Formen werden können
+text-shapes-name = { $name }, Umrisse

@@ -28,6 +28,7 @@ action-save-preset = 将效果保存为预设
 action-group-shapes = 将形状编组
 action-ungroup-shapes = 取消形状编组
 action-shapes-to-paths = 转换为路径
+action-text-to-shapes = 从文本创建形状
 action-precompose = 预合成
 action-open-layer = 打开图层的合成
 action-replace-source = 用项目中的选择替换源
