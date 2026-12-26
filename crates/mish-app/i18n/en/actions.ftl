@@ -28,6 +28,7 @@ action-save-preset = Save Effects as Preset
 action-group-shapes = Group Shapes
 action-ungroup-shapes = Ungroup Shapes
 action-shapes-to-paths = Convert to Paths
+action-text-to-shapes = Create Shapes from Text
 action-precompose = Precompose
 action-open-layer = Open Composition of Layer
 action-replace-source = Replace Source with Project Selection

@@ -926,3 +926,90 @@ fn a_text_is_put_on_a_mask_and_written_there() {
     writing::write(&mut b, "X");
     assert_eq!(writing::written(&b, OTHER).0, "GoXing down");
 }
+
+/// Shapes made of texts on their way look the same as the texts did, and one step takes them
+/// back.
+#[test]
+fn shapes_made_of_a_text_look_like_it() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut one = text("Shape it", 60.0);
+    one.props
+        .get_mut(&path(&[props::TRANSFORM, props::POSITION]))
+        .expect("a position")
+        .value = Value::Vec3([60.0, 200.0, 0.0]);
+    for (name, v) in [
+        (props::STROKE_WIDTH, Value::Scalar(5.0)),
+        (props::STROKE_COLOR, Value::Color([0.9, 0.3, 0.1, 1.0])),
+        (props::LETTER_CASE, Value::Enum(1)),
+    ] {
+        let prop = mish_core::Property::new(v);
+        one.props.insert(&path(&[props::TEXT, name]), prop);
+    }
+    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, one)]);
+    b.select(&[OTHER]);
+    b.go_to(0);
+    let look = |b: &Bench| {
+        let color = std::sync::Arc::new(mish_color::Ocio::new());
+        let mut e = mish_render::Engine::new(mish_gpu::AdapterChoice::Auto, color).expect("a GPU");
+        let p =
+            b.h.state()
+                .session
+                .as_ref()
+                .expect("a project")
+                .doc
+                .project();
+        let how = mish_render::RenderSettings::default();
+        let out = e.render_rgba8(p, COMP, 0, &how, &mish_render::NoMedia);
+        out.expect("a frame").2
+    };
+    // Letters on their way: some are moved, faded and painted.
+    let next =
+        b.h.state()
+            .session
+            .as_ref()
+            .expect("s")
+            .doc
+            .project()
+            .peek_id();
+    let l = {
+        let s = b.h.state().session.as_ref().expect("a project");
+        s.doc.project().comp(COMP).expect("comp").layers[&OTHER].clone()
+    };
+    let at = mish_core::LayerRef {
+        comp: COMP,
+        layer: OTHER,
+    };
+    let wave = crate::animators::New::Preset(crate::animators::Preset::RiseLetters);
+    let half = Time(-FLICKS_PER_SECOND / 2);
+    let (add, _) = crate::animators::add(next, at, &l, None, wave, half).expect("an animator");
+    let s = b.h.state_mut().session.as_mut().expect("a project");
+    assert!(s.apply_in(add, None));
+    let before = look(&b);
+    b.h.state_mut().run(crate::actions::Action::TextToShapes);
+    b.h.run_steps(3);
+    let c = {
+        let s = b.h.state().session.as_ref().expect("a project");
+        s.doc.project().comp(COMP).expect("comp").clone()
+    };
+    assert_eq!(c.order.len(), 3);
+    let made = &c.layers[c.order.iter().nth(1).expect("above the text")];
+    let made = if made.kind == LayerKind::Shape {
+        made
+    } else {
+        &c.layers[&c.order[0]]
+    };
+    assert_eq!(made.name, "Shape it outlines");
+    let after = look(&b);
+    let far = before.iter().zip(&after).map(|(a, b)| a.abs_diff(*b)).max();
+    let lit = before.chunks_exact(4).filter(|p| p[2] > 100).count();
+    assert!(lit > 300, "there are letters: {lit}");
+    // Where letters lie over each other, a line of one is above the fill of the next now.
+    let off = before.chunks_exact(4).zip(after.chunks_exact(4));
+    let off = off.filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 2));
+    let off = off.count();
+    assert!(off < 60, "{off} pixels differ, by {far:?} at most");
+    b.undo();
+    assert_eq!(look(&b), before);
+}

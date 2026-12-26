@@ -183,3 +183,5 @@ why-unsupported = формат не поддерживается, или фай�
 why-picture-too-large = { $w } × { $h } больше, чем может нарисовать видеокарта
 why-too-deep = композиции вложены слишком глубоко
 why-too-many-layers = в кадре слишком много слоёв
+status-no-letters = Здесь нет букв, из которых можно сделать фигуры
+text-shapes-name = { $name }, контуры

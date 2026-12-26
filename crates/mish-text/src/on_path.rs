@@ -62,19 +62,21 @@ impl Rails {
             Justify::Right => end,
             _ => first,
         };
+        let closed = track.path.elements().last() == Some(&PathEl::ClosePath);
         let spread = |line: &crate::Line| {
             let spots = &line.spots;
             let (Some(a), Some(z)) = (spots.first(), spots.last()) else {
                 return Vec::new();
             };
-            let gaps = (spots.len() - 1).max(1) as f64;
+            // Around a loop there is one more, between the last letter and the first.
+            let gaps = (spots.len() - usize::from(!closed)).max(1) as f64;
             let more = (end - first - (z.right - a.left)) / gaps;
             let each = spots.iter().enumerate();
             each.map(|(i, s)| [s.left, s.right, first + s.left - a.left + more * i as f64])
                 .collect()
         };
         Some(Rails {
-            closed: track.path.elements().last() == Some(&PathEl::ClosePath),
+            closed,
             segs,
             long,
             upright: track.upright,
@@ -305,6 +307,16 @@ mod tests {
         }
         assert!(first > 200.0, "they stand on the outside");
         let long = t.path.perimeter(1e-6);
+        // Spread around it, the last one is as far from the first as all are from each other.
+        let even = Track {
+            spread: true,
+            ..t.clone()
+        };
+        let even = boxes("HHHHHHHH", &s, Some(&even));
+        let apart = |i: usize| (even[i].center() - even[(i + 1) % 8].center()).hypot();
+        for i in 0..8 {
+            assert!((apart(i) - apart(0)).abs() < 1.0, "{i}: {}", apart(i));
+        }
         let later = Track {
             margins: [long, 0.0],
             ..t

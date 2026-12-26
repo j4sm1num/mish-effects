@@ -55,6 +55,7 @@ cmd-group-shapes = Group Shapes
 cmd-ungroup-shapes = Ungroup Shapes
 cmd-mask-soft = Mask Softness
 cmd-shapes-to-paths = Convert to Paths
+cmd-text-to-shapes = Create Shapes from Text
 cmd-reorder-items = Order of Masks and Shapes
 cmd-path = Path
 cmd-delete-vertices = Delete Vertices

@@ -55,6 +55,7 @@ cmd-group-shapes = Группировка фигур
 cmd-ungroup-shapes = Разгруппировка фигур
 cmd-mask-soft = Растушёвка маски
 cmd-shapes-to-paths = Преобразование в контуры
+cmd-text-to-shapes = Фигуры из текста
 cmd-reorder-items = Порядок масок и фигур
 cmd-path = Контур
 cmd-delete-vertices = Удаление вершин

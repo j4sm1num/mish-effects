@@ -89,6 +89,10 @@ impl Tint {
 pub struct Moved {
     /// As in [`crate::Placed`].
     pub part: usize,
+    /// Where the letter begins in the text. Several can be of the same.
+    pub byte: usize,
+    /// How wide the line along it is.
+    pub width: f64,
     /// Its outline and the line along it. None for a letter with colours of its own.
     pub letter: Option<Arc<BezPath>>,
     pub line: Option<Arc<BezPath>>,
@@ -228,6 +232,8 @@ pub fn animated(
         }
         let mut one = Moved {
             part: p.part,
+            byte: p.byte,
+            width: width.max(0.0),
             letter: None,
             line: None,
             colored: None,

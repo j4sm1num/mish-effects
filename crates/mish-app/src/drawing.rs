@@ -29,6 +29,7 @@ mod paths;
 mod pen;
 pub mod soft;
 mod text;
+pub mod text_shapes;
 mod writing;
 
 pub use figure::{empty_layer, full_mask};

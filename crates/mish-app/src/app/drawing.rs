@@ -98,6 +98,59 @@ impl MishApp {
         });
     }
 
+    /// The selected texts that can be changed.
+    pub(super) fn texts_to_shape(&self) -> Vec<Id> {
+        let found = self.active_comp.and_then(|id| {
+            let c = self.session.as_ref()?.doc.project().comp(id)?;
+            let chosen = &self.timelines.get(&id)?.selected;
+            let text = |l: &mish_core::Layer| {
+                !l.switches.lock && matches!(l.kind, mish_core::LayerKind::Text { .. })
+            };
+            let all = c
+                .layers_in_order()
+                .filter(|(id, l)| chosen.contains(id) && text(l));
+            Some(all.map(|(id, _)| id).collect())
+        });
+        found.unwrap_or_default()
+    }
+
+    /// Make a shape layer of each selected text, with a figure for every letter as it is now. The
+    /// texts stay, hidden.
+    pub(super) fn text_to_shapes(&mut self) {
+        let texts = self.texts_to_shape();
+        let Some(comp) = self.active_comp.filter(|_| !texts.is_empty()) else {
+            return;
+        };
+        let frame = self.times.get(&comp).copied().unwrap_or(0);
+        let Some(s) = &mut self.session else {
+            return;
+        };
+        let mut p = s.doc.project().clone();
+        let drawn = p.comp(comp);
+        let drawn = drawn.and_then(|c| crate::expressions::drawn(&self.ctx, comp, c));
+        let (mut commands, mut made) = (Vec::new(), Vec::new());
+        for text in texts {
+            let at = LayerRef { comp, layer: text };
+            let now = drawn.as_ref().and_then(|c| c.layers.get(&text));
+            let Some((own, new)) = crate::drawing::text_shapes::to_shapes(&p, at, frame, now)
+            else {
+                continue;
+            };
+            let own = batch("cmd-text-to-shapes", own);
+            if own.apply(&mut p).is_ok() {
+                commands.push(own);
+                made.push(new);
+            }
+        }
+        if commands.is_empty() {
+            self.notice = Some(tr("status-no-letters").to_owned());
+            return;
+        }
+        if s.apply_in(batch("cmd-text-to-shapes", commands), None) {
+            self.timelines.entry(comp).or_default().choose(made);
+        }
+    }
+
     /// Whether figures are selected that are no paths yet.
     pub(super) fn can_be_paths(&self) -> bool {
         let c = self.active_comp.and_then(|id| {

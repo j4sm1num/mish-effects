@@ -60,6 +60,7 @@ impl MishApp {
             Action::GroupShapes => self.group_shapes(),
             Action::UngroupShapes => self.ungroup_shapes(),
             Action::ShapesToPaths => self.shapes_to_paths(),
+            Action::TextToShapes => self.text_to_shapes(),
             Action::ToolSelect
             | Action::ToolPen
             | Action::ToolRectangle
@@ -274,6 +275,7 @@ impl MishApp {
             Action::GroupShapes => self.can_group(false),
             Action::UngroupShapes => self.can_group(true),
             Action::ShapesToPaths => self.can_be_paths(),
+            Action::TextToShapes => !self.texts_to_shape().is_empty(),
             Action::Precompose => self.can_precompose(),
             Action::StretchLayer
             | Action::ReverseLayer

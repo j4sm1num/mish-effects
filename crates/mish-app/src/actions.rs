@@ -273,6 +273,7 @@ actions! {
     GroupShapes = "layer.group-shapes", Layer, "action-group-shapes";
     UngroupShapes = "layer.ungroup-shapes", Layer, "action-ungroup-shapes";
     ShapesToPaths = "layer.shapes-to-paths", Layer, "action-shapes-to-paths";
+    TextToShapes = "layer.text-to-shapes", Layer, "action-text-to-shapes";
     RenameLayer = "layer.rename", Layer, "action-rename-layer";
     SplitLayer = "layer.split", Layer, "action-split-layer";
     Precompose = "layer.precompose", Layer, "action-precompose";
@@ -450,7 +451,7 @@ impl Action {
             Action::NewMask => keys![Chord::primary(M).alt()],
             // F for finding; without Shift it is left for a search of everything.
             Action::FindEffect => keys![Chord::primary(F).shift()],
-            Action::SavePreset => keys![],
+            Action::SavePreset | Action::TextToShapes => keys![],
             Action::GroupShapes => keys![Chord::primary(G)],
             Action::UngroupShapes => keys![Chord::primary(G).shift()],
             Action::ShapesToPaths => keys![Chord::primary(B).alt()],

@@ -28,6 +28,7 @@ action-save-preset = Сохранить эффекты как пресет
 action-group-shapes = Сгруппировать фигуры
 action-ungroup-shapes = Разгруппировать фигуры
 action-shapes-to-paths = Преобразовать в контуры
+action-text-to-shapes = Создать фигуры из текста
 action-precompose = Собрать в композицию
 action-open-layer = Открыть композицию слоя
 action-replace-source = Заменить источник на выбранный в проекте

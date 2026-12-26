@@ -678,13 +678,81 @@ fn animators_of(layer: &Layer, tau: Time) -> Vec<mish_text::Animator> {
         .collect()
 }
 
-/// The letters of a text with its animators, none if it has none that are on.
+/// The letters of a text with its animators and on its path, none if it has neither.
 fn moved(layer: &Layer, text: &str, tau: Time, scale: f64) -> Option<Vec<mish_text::Moved>> {
     let animators = animators_of(layer, tau);
     let track = track_of(layer, tau);
     if animators.is_empty() && track.is_none() {
         return None;
     }
+    Some(moved_by(
+        layer,
+        text,
+        tau,
+        scale,
+        &animators,
+        track.as_ref(),
+    ))
+}
+
+/// A letter of a text as a figure: what it is made of and painted with.
+#[derive(Clone, Debug)]
+pub struct LetterShape {
+    /// Where it begins in the text.
+    pub byte: usize,
+    /// In the space of the layer.
+    pub path: BezPath,
+    pub fill: [f64; 4],
+    pub stroke: [f64; 4],
+    /// 0 without a line along it.
+    pub width: f64,
+}
+
+/// The letters of a text one by one as they are at layer time `tau`, in the order of the text.
+/// Those with colours of their own have no path and are not among them.
+pub fn letter_shapes(layer: &Layer, text: &str, tau: Time) -> Vec<LetterShape> {
+    let (animators, track) = (animators_of(layer, tau), track_of(layer, tau));
+    let all = moved_by(layer, text, tau, 1.0, &animators, track.as_ref());
+    let colors = |name: &str| -> Vec<[f64; 4]> {
+        let each = values_of(layer, name, tau).into_iter().map(|v| match v {
+            Some(Value::Color(c)) => c,
+            _ => [0.0; 4],
+        });
+        each.collect()
+    };
+    let (fill, stroke) = (colors(props::FILL_COLOR), colors(props::STROKE_COLOR));
+    let mut out: Vec<LetterShape> = Vec::new();
+    for m in &all {
+        let path = m.letter.as_ref().filter(|p| !p.elements().is_empty());
+        let Some(path) = path.map(|p| m.to_layer * &**p) else {
+            continue;
+        };
+        let paint = |own: [f64; 4]| [own[0], own[1], own[2], own[3].clamp(0.0, 1.0) * m.opacity];
+        let of = |all: &[[f64; 4]]| all.get(m.part).copied().unwrap_or_default();
+        match out.last_mut().filter(|l| l.byte == m.byte) {
+            // A mark belongs to its letter.
+            Some(l) => l.path.extend(path.iter()),
+            None => out.push(LetterShape {
+                byte: m.byte,
+                path,
+                fill: paint(m.fill.of(of(&fill))),
+                stroke: paint(m.stroke.of(of(&stroke))),
+                width: m.width * m.to_layer.determinant().abs().sqrt(),
+            }),
+        }
+    }
+    out.sort_by_key(|l| l.byte);
+    out
+}
+
+fn moved_by(
+    layer: &Layer,
+    text: &str,
+    tau: Time,
+    scale: f64,
+    animators: &[mish_text::Animator],
+    track: Option<&mish_text::Track>,
+) -> Vec<mish_text::Moved> {
     let join = join_of(layer, tau);
     let widths = values_of(layer, props::STROKE_WIDTH, tau).into_iter();
     let lines = widths.map(|v| Line {
@@ -697,10 +765,7 @@ fn moved(layer: &Layer, text: &str, tau: Time, scale: f64) -> Option<Vec<mish_te
     });
     let lines: Vec<Line> = lines.collect();
     let style = text_style(layer, tau);
-    let track = track.as_ref();
-    Some(mish_text::animated(
-        text, &style, &lines, scale, &animators, track,
-    ))
+    mish_text::animated(text, &style, &lines, scale, animators, track)
 }
 
 /// The path that a text goes along at layer time `tau`, if it has one.
