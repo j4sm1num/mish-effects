@@ -15,6 +15,7 @@ cmd-delete-effect = Delete Effect
 cmd-apply-preset = Apply Preset
 cmd-reset-effect = Reset Effect
 cmd-effect = Effect
+cmd-text-path = Text on a Path
 cmd-new-animator = New Animator
 cmd-delete-animator = Delete Animator
 cmd-animator = Animator Settings

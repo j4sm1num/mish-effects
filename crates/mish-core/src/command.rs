@@ -10,7 +10,7 @@ use crate::animator::Animator;
 use crate::drawing::{self, Mask, Shape, ShapeKind};
 use crate::effect::Effect;
 use crate::layer::{
-    AutoOrient, BlendMode, Layer, LayerKind, Marker, Stretch, Switch, TrackMatte, props,
+    AutoOrient, BlendMode, Layer, LayerKind, Marker, Stretch, Switch, TextPath, TrackMatte, props,
 };
 use crate::project::{
     Comp, CompSettings, Footage, Guide, Item, ItemKind, Project, ProjectSettings,
@@ -293,6 +293,12 @@ pub enum Command {
         props: PropGroup,
     },
 
+    /// Put a text on a mask of its layer, or back on a straight line.
+    SetTextPath {
+        at: LayerRef,
+        path: Option<TextPath>,
+    },
+
     /// Several commands as one undo step. All apply or none.
     Batch {
         label: String,
@@ -378,6 +384,7 @@ impl Command {
             AddEffect { .. } => "cmd-new-effect",
             RemoveEffect { .. } => "cmd-delete-effect",
             MoveEffect { .. } | SetEffect { .. } => "cmd-effect",
+            SetTextPath { .. } => "cmd-text-path",
             AddAnimator { .. } => "cmd-new-animator",
             RemoveAnimator { .. } => "cmd-delete-animator",
             MoveAnimator { .. } | SetAnimator { .. } => "cmd-animator",
@@ -864,6 +871,10 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             })?;
             after_ids(p, animator.ids());
         }
+        SetTextPath { at, path } => edit_layer(p, *at, |l| {
+            l.text_path = *path;
+            Ok(())
+        })?,
         Batch { label: _, commands } => {
             for c in commands {
                 apply_one(c, p)?;

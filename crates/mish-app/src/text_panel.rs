@@ -27,6 +27,7 @@ use mish_core::{Id, Layer, Time};
 use std::ops::Range;
 
 pub mod looks;
+mod on_path;
 
 /// The text layers being set.
 pub struct Texts<'a> {
@@ -818,6 +819,12 @@ fn paragraph(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) 
         ("prop-space-after", props::SPACE_AFTER),
     ];
     numbers(ui, salt, texts, &set, edits);
+    along_mask(ui, salt, texts, edits);
+}
+
+/// The mask that the text goes along.
+pub fn along_mask(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
+    on_path::show(ui, salt, texts, edits);
 }
 
 /// The Paragraph panel if `paragraphs`, the Character panel otherwise.

@@ -850,3 +850,79 @@ fn animators_are_made_and_set_in_the_timeline() {
     assert!(layer(&b).animators.is_empty());
     assert_eq!(a.selectors[0].unit, Unit::LettersWithoutSpaces);
 }
+
+/// A mask on a text is chosen as its path in the panel, does not cut it, and a click on a letter
+/// there puts the cursor in front of it.
+#[test]
+fn a_text_is_put_on_a_mask_and_written_there() {
+    use mish_core::drawing::{Mask, MaskMode};
+    use mish_core::value::BezierPath;
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    // A line that goes down through the frame.
+    let mut l = writing::line("Going down", 0.0);
+    let mask = Mask::new(Id(50), "Way");
+    let way = BezierPath {
+        vertices: vec![[200.0, -40.0], [200.0, 220.0]],
+        in_tangents: vec![[0.0; 2]; 2],
+        out_tangents: vec![[0.0; 2]; 2],
+        ..BezierPath::default()
+    };
+    l.masks.push_back(mask);
+    let own = Mask::props(way);
+    for (p, prop) in own.walk() {
+        l.props.insert(&Mask::prop(Id(50), &p[0]), prop.clone());
+    }
+    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, l)]);
+    let dock = &mut b.h.state_mut().dock;
+    let tab = dock.find_tab(&Panel::Paragraph).expect("the panel");
+    let _ = dock.set_active_tab(tab);
+    b.select(&[OTHER]);
+    let layer = |b: &Bench| -> Layer {
+        let s = b.h.state().session.as_ref().expect("a project");
+        let c = s.doc.project().comps().next().expect("a composition").2;
+        c.layers[&OTHER].clone()
+    };
+    b.h.get_all_by_role_and_label(Role::ComboBox, "Along a mask")
+        .find(|n| n.rect().center().x < 400.0)
+        .expect("the choice of a path")
+        .scroll_to_me();
+    b.h.run_steps(5);
+    b.click(control(&b, Role::ComboBox, "Along a mask"), Modifiers::NONE);
+    b.h.get_all_by_label("Way")
+        .find(|n| n.rect().center().x < 400.0)
+        .expect("the mask in the list")
+        .click();
+    b.h.run_steps(4);
+    let now = layer(&b);
+    assert_eq!(now.text_path.map(|p| p.mask), Some(Id(50)));
+    assert_eq!(
+        now.masks[0].mode,
+        MaskMode::None,
+        "it does not cut the text"
+    );
+    // One step for both.
+    b.undo();
+    assert_eq!(
+        (layer(&b).text_path, layer(&b).masks[0].mode),
+        (None, MaskMode::Add)
+    );
+    b.h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    b.h.run_steps(3);
+    let now = layer(&b);
+    assert!(now.text_path.is_some());
+
+    // The third letter is on the way down, to the right of the line.
+    let text = "Going down";
+    let laid = mish_text::layout(text, &mish_render::text_style(&now, Time::ZERO));
+    let rails = mish_render::vector::rails_of(&now, &laid, Time::ZERO).expect("a path");
+    let x = laid.caret(text, 2).expect("a place").x;
+    let p = rails.place(0, x) * mish_vector::kurbo::Point::new(x, -10.0);
+    b.h.key_press(Key::T);
+    b.h.run_steps(2);
+    let at = b.screen(100.0 + p.x, 100.0 + p.y);
+    b.click(at, Modifiers::NONE);
+    writing::write(&mut b, "X");
+    assert_eq!(writing::written(&b, OTHER).0, "GoXing down");
+}

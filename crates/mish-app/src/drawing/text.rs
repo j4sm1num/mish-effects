@@ -62,7 +62,10 @@ pub(super) fn text_at(h: &Handles<'_>, q: Point) -> Option<Id> {
         };
         let laid = mish_text::layout(text, &mish_render::text_style(l, layer_time(l, h.t)));
         let back = inverse(&affine(&h.world(id)));
-        back.is_some_and(|back| writing::is_over(h, id, &laid, back * q))
+        back.is_some_and(|back| {
+            let p = writing::straight(h, l, &laid, back * q);
+            writing::is_over(h, id, &laid, p)
+        })
     };
     h.drawn
         .layers_in_order()

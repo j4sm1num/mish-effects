@@ -345,7 +345,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 14,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 15,"));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 14,"));
+    assert!(text.starts_with("{\n  \"schema\": 15,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -422,16 +422,16 @@ fn older_schemas_are_read_and_newer_ones_refused() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
     let text = std::fs::read_to_string(&path).expect("read");
     let base = mish_project::base_dir(&path);
-    for schema in [5, 6, 7, 8, 9, 10, 11, 12, 13] {
-        let old = text.replacen("\"schema\": 14", &format!("\"schema\": {schema}"), 1);
+    for schema in [5, 6, 7, 8, 9, 10, 11, 12, 13, 14] {
+        let old = text.replacen("\"schema\": 15", &format!("\"schema\": {schema}"), 1);
         assert_ne!(old, text);
         let p = from_bytes(old.as_bytes(), &base).expect("an older one loads");
         assert_eq!(p, load(&path).expect("today's loads"));
     }
-    let newer = text.replacen("\"schema\": 14", "\"schema\": 15", 1);
+    let newer = text.replacen("\"schema\": 15", "\"schema\": 16", 1);
     assert!(matches!(
         from_bytes(newer.as_bytes(), &base),
-        Err(LoadError::NewerSchema { found: 15 })
+        Err(LoadError::NewerSchema { found: 16 })
     ));
 }
 
@@ -775,7 +775,7 @@ fn schema_13_keeps_how_letters_are_set() {
     use mish_core::property::path;
     use mish_core::{Command, Keyframe, Property, Time};
     let now = include_str!("../../../examples/text.mish");
-    let older = now.replacen("\"schema\": 14", "\"schema\": 12", 1);
+    let older = now.replacen("\"schema\": 15", "\"schema\": 12", 1);
     let load = |text: &str| from_bytes(text.as_bytes(), Path::new("/"));
     let p = load(now).expect("loads");
     assert_eq!(load(&older).expect("schema 12"), p);
@@ -908,4 +908,35 @@ fn schema_14_keeps_animators() {
         doc.undo();
     }
     assert_eq!(*doc.project(), before);
+}
+
+#[test]
+fn schema_15_keeps_the_path_of_a_text() {
+    use mish_core::layer::TextPath;
+    use mish_core::{Command, Id, LayerKind, LayerRef};
+    let now = include_str!("../../../examples/text.mish");
+    assert!(!now.contains("text_path"));
+    let p = from_bytes(now.as_bytes(), Path::new("/")).expect("loads");
+    let (comp, _, c) = p.comps().next().expect("a composition");
+    let text = |l: &mish_core::Layer| matches!(l.kind, LayerKind::Text { .. });
+    let layer = *c.layers.iter().find(|(_, l)| text(l)).expect("a text").0;
+    let at = LayerRef { comp, layer };
+    let mut doc = Doc::new(p);
+    // The mask does not have to be there: then the text is straight.
+    let path = Some(TextPath {
+        spread: true,
+        ..TextPath::new(Id(77))
+    });
+    doc.apply(Command::SetTextPath { at, path })
+        .expect("applies");
+    let bytes = to_bytes(doc.project(), Path::new("/")).expect("encode");
+    let back = from_bytes(&bytes, Path::new("/")).expect("loads");
+    assert_eq!(back, *doc.project());
+    assert_eq!(
+        back.comp(comp).expect("comp").layers[&layer].text_path,
+        path
+    );
+    // Only texts have one.
+    let kind = LayerKind::Null;
+    assert!(doc.apply(Command::SetLayerKind { at, kind }).is_err());
 }

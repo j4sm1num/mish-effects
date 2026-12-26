@@ -153,7 +153,12 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         Some(mish_core::value::Value::Vec2(v)) => v,
         _ => [0.0; 2],
     };
-    let ([x, y], [w, h]) = (pair(props::BOX_POSITION), pair(props::BOX_SIZE));
+    let ([x, y], [mut w, h]) = (pair(props::BOX_POSITION), pair(props::BOX_SIZE));
+    // On a path there is no box.
+    let on = layer.text_path.map(|p| p.mask);
+    if on.is_some_and(|mask| layer.masks.iter().any(|m| m.id == mask)) {
+        w = 0.0;
+    }
     let mut style = mish_text::Style {
         font,
         size: num(props::FONT_SIZE).max(0.0),
@@ -682,7 +687,7 @@ pub fn host() -> mish_expr::Host {
             // NOTE: letters and shapes are as large as their keyframes make them: a size that
             // asks for the expressions of the same layer could go round in circles.
             let own = match &layer.kind {
-                LayerKind::Text { text, .. } => mish_text::bounds(text, &text_style(layer, tau))?,
+                LayerKind::Text { text, .. } => vector::still_bounds(layer, text, tau)?,
                 LayerKind::Shape => {
                     let b = vector::shape_bounds(layer, tau)?;
                     [b.x0, b.y0, b.x1, b.y1]

@@ -15,6 +15,7 @@ cmd-delete-effect = Удаление эффекта
 cmd-apply-preset = Применение пресета
 cmd-reset-effect = Сброс эффекта
 cmd-effect = Эффект
+cmd-text-path = Текст по пути
 cmd-new-animator = Новый аниматор
 cmd-delete-animator = Удаление аниматора
 cmd-animator = Настройка аниматора

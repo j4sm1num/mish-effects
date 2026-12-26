@@ -13,7 +13,7 @@ use crate::drawing::{
 use crate::effect::Effect;
 use crate::layer::{
     AutoOrient, BlendMode, Layer, LayerKind, LightType, Marker, MatteMode, Stretch, Switch,
-    TrackMatte, props,
+    TextPath, TrackMatte, props,
 };
 use crate::letters::Letters;
 use crate::project::{
@@ -450,6 +450,18 @@ fn animator(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> 
         }
         out
     };
+    if rng.chance(15) {
+        let masks: Vec<Id> =
+            layer.map_or_else(Vec::new, |l| l.masks.iter().map(|m| m.id).collect());
+        let mask = rng.pick(&masks).unwrap_or(Id(new + 7));
+        let path = rng.chance(80).then(|| TextPath {
+            reversed: rng.chance(50),
+            upright: rng.chance(50),
+            spread: rng.chance(50),
+            ..TextPath::new(mask)
+        });
+        return Command::SetTextPath { at, path };
+    }
     match rng.below(6) {
         0..=2 => {
             let a = change(rng, Animator::new(Id(new), Id(new + 1)), new);

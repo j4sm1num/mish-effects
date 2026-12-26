@@ -65,6 +65,9 @@ pub fn format_of(key: &str) -> Format {
         "prop-axis-width" => Format::plain(0.2).range(0.0, 1000.0),
         "prop-axis-optical-size" => Format::plain(0.1).range(0.0, 1000.0),
         "prop-axis-slant" | "prop-axis-italic" => Format::plain(0.05).range(-90.0, 90.0),
+        "prop-first-margin" | "prop-last-margin" => Format::plain(1.0)
+            .suffix(" px")
+            .range(-100_000.0, 100_000.0),
         "prop-stroke-width" => Format::plain(0.1).suffix(" px").range(0.0, 10_000.0),
         "prop-expansion" | "prop-dash-offset" | "prop-box-position" => {
             Format::plain(0.5).suffix(" px")
@@ -509,6 +512,10 @@ fn text_section(
         row(ui, "prop-justify", |ui| {
             text_panel::justify(ui, &texts, edits)
         });
+    }
+    // Without a mask there is nothing to go along; the Paragraph panel says so.
+    if !l.masks.is_empty() {
+        text_panel::along_mask(ui, "properties", &texts, edits);
     }
 }
 

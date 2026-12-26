@@ -443,6 +443,10 @@ pub mod props {
     pub const LETTER_POSITION: &str = "letter_position";
     /// Which of the features of the font are on or off, "ss01 liga=0".
     pub const FONT_FEATURES: &str = "font_features";
+    // Added in schema 15.
+    /// How far from the ends of its path a text begins and ends, in pixels along it.
+    pub const FIRST_MARGIN: &str = "first_margin";
+    pub const LAST_MARGIN: &str = "last_margin";
     /// Before the tag of an axis of a variable font. Its property is a number that stands in
     /// for what the style of the font says.
     pub const AXIS: &str = "axis_";
@@ -482,10 +486,36 @@ pub fn text_default(name: &str) -> Option<Value> {
         | props::INDENT_RIGHT
         | props::INDENT_FIRST
         | props::SPACE_BEFORE
-        | props::SPACE_AFTER => Value::Scalar(0.0),
+        | props::SPACE_AFTER
+        | props::FIRST_MARGIN
+        | props::LAST_MARGIN => Value::Scalar(0.0),
         props::BOX_SIZE | props::BOX_POSITION => Value::Vec2([0.0; 2]),
         _ => return None,
     })
+}
+
+/// The path that the lines of a text go along: that of one of the masks of its layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextPath {
+    /// If the layer does not have it any more, the text is straight.
+    pub mask: Id,
+    /// From the end of the path to its start, and so on its other side.
+    pub reversed: bool,
+    /// The letters do not turn with the path.
+    pub upright: bool,
+    /// The letters are spread over all of the path.
+    pub spread: bool,
+}
+
+impl TextPath {
+    pub fn new(mask: Id) -> TextPath {
+        TextPath {
+            mask,
+            reversed: false,
+            upright: false,
+            spread: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -529,6 +559,9 @@ pub struct Layer {
     /// Of a text, from the top, in the order they are applied.
     #[serde(default, skip_serializing_if = "Vector::is_empty")]
     pub animators: Vector<Animator>,
+    // Added in schema 15.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_path: Option<TextPath>,
     pub props: PropGroup,
 }
 
@@ -601,6 +634,7 @@ impl Layer {
             shapes: Vector::new(),
             effects: Vector::new(),
             animators: Vector::new(),
+            text_path: None,
             props,
         }
     }

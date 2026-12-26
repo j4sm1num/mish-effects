@@ -681,7 +681,8 @@ fn animators_of(layer: &Layer, tau: Time) -> Vec<mish_text::Animator> {
 /// The letters of a text with its animators, none if it has none that are on.
 fn moved(layer: &Layer, text: &str, tau: Time, scale: f64) -> Option<Vec<mish_text::Moved>> {
     let animators = animators_of(layer, tau);
-    if animators.is_empty() {
+    let track = track_of(layer, tau);
+    if animators.is_empty() && track.is_none() {
         return None;
     }
     let join = join_of(layer, tau);
@@ -696,7 +697,61 @@ fn moved(layer: &Layer, text: &str, tau: Time, scale: f64) -> Option<Vec<mish_te
     });
     let lines: Vec<Line> = lines.collect();
     let style = text_style(layer, tau);
-    Some(mish_text::animated(text, &style, &lines, scale, &animators))
+    let track = track.as_ref();
+    Some(mish_text::animated(
+        text, &style, &lines, scale, &animators, track,
+    ))
+}
+
+/// The path that a text goes along at layer time `tau`, if it has one.
+fn track_of(layer: &Layer, tau: Time) -> Option<mish_text::Track> {
+    let on = layer.text_path?;
+    let mask = layer.masks.iter().find(|m| m.id == on.mask)?;
+    let v = Values {
+        layer,
+        group: props::MASKS,
+        id: mask.id,
+        defaults: Mask::defaults().into(),
+        tau,
+    };
+    let path = geometry::bezier(&v.path());
+    let margin = |name: &str| match text_value(layer, name, tau) {
+        Some(Value::Scalar(v)) => v,
+        _ => 0.0,
+    };
+    Some(mish_text::Track {
+        path: match on.reversed {
+            true => path.reverse_subpaths(),
+            false => path,
+        },
+        margins: [margin(props::FIRST_MARGIN), margin(props::LAST_MARGIN)],
+        upright: on.upright,
+        spread: on.spread,
+    })
+}
+
+/// A text on its path at layer time `tau`, `laid` being the straight one: for what goes from the
+/// letters to their places in the layer and back. None for a straight text.
+pub fn rails_of(layer: &Layer, laid: &mish_text::Laid, tau: Time) -> Option<mish_text::Rails> {
+    let track = track_of(layer, tau)?;
+    mish_text::Rails::new(&track, laid, text_style(layer, tau).justify)
+}
+
+/// The box around the letters of a text on its path, without its animators and the lines along
+/// them: left, top, right and bottom.
+pub fn still_bounds(layer: &Layer, text: &str, tau: Time) -> Option<[f64; 4]> {
+    let style = text_style(layer, tau);
+    let Some(track) = track_of(layer, tau) else {
+        return mish_text::bounds(text, &style);
+    };
+    let bare = Line {
+        width: 0.0,
+        ..Line::default()
+    };
+    let lines = vec![bare; style.parts.len() + 1];
+    let all = mish_text::animated(text, &style, &lines, 1.0, &[], Some(&track));
+    let b = all.iter().filter_map(box_of).reduce(|a, b| a.union(b))?;
+    Some([b.x0, b.y0, b.x1, b.y1])
 }
 
 /// The box around a letter and the line along it.

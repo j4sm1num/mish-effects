@@ -106,7 +106,8 @@ impl Writing {
         let mut w = Writing::all(h, layer, text);
         w.letters = letters.clone();
         let p = inverse(&affine(&h.world(layer)))? * q;
-        w.caret = w.laid(h, l).nearest(text, [p.x, p.y]);
+        let laid = w.laid(h, l);
+        w.caret = laid.nearest(text, straight(h, l, &laid, p));
         w.anchor = w.caret;
         w.pulling = down;
         Some(w)
@@ -316,9 +317,15 @@ impl Writing {
     }
 }
 
+/// Where a point of the layer is in its text as if that were straight: it can be on a path.
+pub(super) fn straight(h: &Handles<'_>, l: &Layer, laid: &Laid, p: Point) -> [f64; 2] {
+    let rails = mish_render::vector::rails_of(l, laid, layer_time(l, h.t));
+    rails.map_or([p.x, p.y], |r| r.straight([p.x, p.y], laid))
+}
+
 /// If a point of the layer is on the lines of its text or in its box, with some room around: the
 /// cursor also goes behind the last letter.
-pub(super) fn is_over(h: &Handles<'_>, layer: Id, laid: &Laid, p: Point) -> bool {
+pub(super) fn is_over(h: &Handles<'_>, layer: Id, laid: &Laid, [x, y]: [f64; 2]) -> bool {
     let Some(back) = inverse(&affine(&h.world(layer))) else {
         return false;
     };
@@ -329,7 +336,7 @@ pub(super) fn is_over(h: &Handles<'_>, layer: Id, laid: &Laid, p: Point) -> bool
     let lines = laid.lines.iter();
     let lines = lines.map(|l| [l.left, l.baseline - l.above, l.right, l.baseline + l.below]);
     lines.chain(framed).any(|[x0, y0, x1, y1]| {
-        (x0 - room..=x1 + room).contains(&p.x) && (y0 - room..=y1 + room).contains(&p.y)
+        (x0 - room..=x1 + room).contains(&x) && (y0 - room..=y1 + room).contains(&y)
     })
 }
 
@@ -353,7 +360,8 @@ impl Writing {
             return self.pulling;
         };
         let laid = self.laid(h, l);
-        let near = laid.nearest(&self.text, [p.x, p.y]);
+        let p = straight(h, l, &laid, p);
+        let near = laid.nearest(&self.text, p);
         if press {
             if !is_over(h, self.layer, &laid, p) {
                 self.leaving = true;
@@ -367,7 +375,7 @@ impl Writing {
             let r = if area.triple_clicked() {
                 0..self.text.len()
             } else {
-                laid.word(&self.text, [p.x, p.y])
+                laid.word(&self.text, p)
             };
             self.to(r.end, true);
             self.anchor = r.start;
@@ -495,13 +503,36 @@ pub(super) fn show(ui: &Ui, h: &Handles<'_>) {
     };
     let laid = w.laid(h, l);
     let place = h.to_screen() * affine(&h.world(w.layer));
-    let at = |x: f64, y: f64| on_screen(place * Point::new(x, y));
+    let rails = mish_render::vector::rails_of(l, &laid, layer_time(l, h.t));
+    // From the straight text, on the line with this number.
+    let on = |line: usize, x: f64, y: f64| {
+        let own = rails
+            .as_ref()
+            .map_or(Affine::IDENTITY, |r| r.place(line, x));
+        on_screen(place * own * Point::new(x, y))
+    };
     let painter = ui
         .painter()
         .with_clip_rect(h.img.expand(24.0).intersect(ui.clip_rect()));
     let focused = has_keys(ui.ctx(), w);
     let lemon = crate::theme::LEMON;
-    for [x0, y0, x1, y1] in laid.marked(&w.text, w.marked()) {
+    let marked = laid.marked(&w.text, w.marked()).into_iter();
+    let marked = marked.flat_map(|[x0, y0, x1, y1]| {
+        let line = laid.lines.iter().position(|l| y0 < l.baseline + l.below);
+        // On a curve what is marked is bent with it.
+        let n = if rails.is_some() {
+            ((x1 - x0) / (y1 - y0).max(1.0) * 4.0)
+                .ceil()
+                .clamp(1.0, 400.0)
+        } else {
+            1.0
+        };
+        let x = move |i: f64| x0 + (x1 - x0) * i / n;
+        let all = (0..n as usize).map(move |i| [x(i as f64), y0, x(i as f64 + 1.0), y1]);
+        all.map(move |b| (line.unwrap_or(0), b))
+    });
+    for (line, [x0, y0, x1, y1]) in marked {
+        let at = |x: f64, y: f64| on(line, x, y);
         if w.composing {
             // It is not marked, only not finished.
             let line = Stroke::new(1.5, lemon);
@@ -515,7 +546,7 @@ pub(super) fn show(ui: &Ui, h: &Handles<'_>) {
     let Some(c) = laid.caret(&w.text, w.caret) else {
         return;
     };
-    let ends = [at(c.x, c.top), at(c.x, c.bottom)];
+    let ends = [on(c.line, c.x, c.top), on(c.line, c.x, c.bottom)];
     let around = Rect::from_two_pos(ends[0], ends[1]);
     let resp = ui.interact(around, w.id(), Sense::focusable_noninteractive());
     let name = tr("a11y-write-text");

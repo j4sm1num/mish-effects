@@ -243,6 +243,9 @@ fn masks_and_shapes(l: &Layer) -> Result<(), CmdError> {
     if !l.animators.is_empty() && !matches!(l.kind, LayerKind::Text { .. }) {
         return Err(invalid("animators on a layer that is not a text"));
     }
+    if l.text_path.is_some() && !matches!(l.kind, LayerKind::Text { .. }) {
+        return Err(invalid("a path for a text on a layer without one"));
+    }
     if l.animators.len() > MAX_ANIMATORS {
         return Err(invalid("too many animators on a text"));
     }

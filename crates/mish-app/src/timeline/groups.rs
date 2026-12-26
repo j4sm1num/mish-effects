@@ -81,7 +81,7 @@ pub(super) fn is_list(group: &str) -> bool {
 
 /// The font, the alignment and what the stroke is like at its corners are chosen in the panels
 /// and do not change over time.
-const TEXT: [(&str, &str); 16] = [
+const TEXT: [(&str, &str); 18] = [
     ("prop-font-size", props::FONT_SIZE),
     ("prop-fill", props::FILL_COLOR),
     ("prop-stroke-color", props::STROKE_COLOR),
@@ -98,6 +98,8 @@ const TEXT: [(&str, &str); 16] = [
     ("prop-space-after", props::SPACE_AFTER),
     ("prop-box-size", props::BOX_SIZE),
     ("prop-box-position", props::BOX_POSITION),
+    ("prop-first-margin", props::FIRST_MARGIN),
+    ("prop-last-margin", props::LAST_MARGIN),
 ];
 
 /// The properties of masks and shapes.

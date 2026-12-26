@@ -7,7 +7,7 @@
 
 use crate::outline::{Ink, Piece, pieces};
 use crate::select::{Places, Selector, Unit, selected};
-use crate::{Colored, Laid, Style, layout};
+use crate::{Colored, Laid, Rails, Style, Track, layout};
 use mish_vector::geometry::{Line, outline};
 use mish_vector::kurbo::{Affine, BezPath};
 use mish_vector::scene::GroupTransform;
@@ -157,7 +157,8 @@ fn still(text: &str, style: &Style, lines: &[Line], scale: f64) -> Arc<Still> {
     made
 }
 
-/// The letters of a text with its animators. `lines` are the lines along those of each part,
+/// The letters of a text with its animators, on its path if it has one: what an animator does
+/// goes by the path then. `lines` are the lines along those of each part,
 /// the letters that are in none first; one without a width can get it from an animator. `scale`
 /// is how many pixels a unit of the layer will be drawn at.
 pub fn animated(
@@ -166,8 +167,12 @@ pub fn animated(
     lines: &[Line],
     scale: f64,
     animators: &[Animator],
+    track: Option<&Track>,
 ) -> Vec<Moved> {
     let still = still(text, style, lines, scale);
+    let rails = track.and_then(|t| Rails::new(t, &still.laid, style.justify));
+    // The line each letter is on and its middle there, before any tracking.
+    let own_middles = rails.is_some().then(|| middles(&still, Unit::Letters, &[]));
     let places = &still.places;
     let how: Vec<Vec<[f64; 2]>> = animators
         .iter()
@@ -213,6 +218,13 @@ pub fn animated(
             fill = fill.towards(a.fill, x.abs());
             stroke = stroke.towards(a.stroke, x.abs());
             width += a.stroke_width * x;
+        }
+        if let (Some(rails), Some(own)) = (&rails, &own_middles) {
+            let further = along.get(i).copied().unwrap_or(0.0);
+            let x = own.get(i).copied().unwrap_or(0.0);
+            // Where the letter would stand without tracking, moved along the path by it.
+            let line = places.unit(i, Unit::Lines);
+            map = rails.place_further(line, x, further) * map;
         }
         let mut one = Moved {
             part: p.part,
@@ -313,7 +325,8 @@ fn middles(still: &Still, around: Unit, along: &[f64]) -> Vec<f64> {
             if space && ends.contains_key(&(n, unit)) {
                 continue;
             }
-            let (a, b) = (s.left + along[i], s.right + along[i]);
+            let by = along.get(i).copied().unwrap_or(0.0);
+            let (a, b) = (s.left + by, s.right + by);
             let e = ends.entry((n, unit)).or_insert([a, b]);
             *e = [e[0].min(a), e[1].max(b)];
         }
@@ -358,6 +371,7 @@ mod tests {
             }],
             1.0,
             a,
+            None,
         );
         let seen = all.iter().filter_map(|m| {
             let path = m.to_layer * &**m.letter.as_ref()?;
@@ -492,7 +506,7 @@ mod tests {
             width: 2.0,
             ..Line::default()
         };
-        let all = animated("HH", &style(), &[line], 1.0, &[a]);
+        let all = animated("HH", &style(), &[line], 1.0, &[a], None);
         assert!((all[0].opacity - 0.2).abs() < 1e-9 && (all[1].opacity - 0.6).abs() < 1e-9);
         let white = [1.0; 4];
         assert_eq!(all[0].fill.of(white), red);

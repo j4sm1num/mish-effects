@@ -116,6 +116,8 @@ pub const TEXT: &[&str] = &[
     "spaceAfter",
     "boxSize",
     "boxPosition",
+    "firstMargin",
+    "lastMargin",
     "axis(",
 ];
 

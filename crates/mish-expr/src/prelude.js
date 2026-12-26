@@ -297,6 +297,7 @@ const SHAPE = [
 const TEXT = [
   'fontSize', 'fillColor', 'tracking', 'leading', 'baselineShift', 'characterWidth', 'characterHeight',
   'indentLeft', 'indentRight', 'indentFirst', 'spaceBefore', 'spaceAfter', 'boxSize', 'boxPosition',
+  'firstMargin', 'lastMargin',
 ];
 
 // An object whose members are properties, found when they are asked for.

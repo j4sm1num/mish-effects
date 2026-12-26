@@ -659,6 +659,78 @@ fn an_animator_changes_the_letters_it_selects() {
     check(at(240, 122), [0.0; 3], "below it");
 }
 
+/// A text goes along a mask that moves, without being cut by it, and is straight again when the
+/// mask is gone.
+#[test]
+fn a_text_goes_along_a_mask() {
+    use mish_core::drawing::{Mask, MaskMode};
+    use mish_core::layer::TextPath;
+    use mish_core::value::BezierPath;
+    let Some(mut e) = engine() else { return };
+    boxes();
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    // Boxes 60 wide and 70 high, 80 apart.
+    let t = add_text(&mut b, comp, "AA", 100.0, [40.0, 120.0]);
+    set(&mut b, t, props::FONT, Value::Text(AXES.into()));
+    let line = |x: f64| {
+        let vertices = vec![[x, -100.0], [x, 100.0]];
+        Value::Path(BezierPath {
+            in_tangents: vec![[0.0; 2]; 2],
+            out_tangents: vec![[0.0; 2]; 2],
+            vertices,
+            ..BezierPath::default()
+        })
+    };
+    let id = b.p().peek_id();
+    let mut mask = Mask::new(id, "m");
+    mask.mode = MaskMode::None;
+    let Value::Path(path) = line(100.0) else {
+        return;
+    };
+    b.ap(Command::AddMask {
+        at: t,
+        index: 0,
+        mask,
+        props: Mask::props(path),
+    });
+    let mut lit = |b: &B, frame: i64| {
+        let (_, px) = render(&mut e, b.p(), comp, frame);
+        let on = |x: usize, y: usize| px[4 * (y * 400 + x)] > 0.5;
+        let all = (0..200).flat_map(|y| (0..400).map(move |x| (x, y)));
+        let all: Vec<(usize, usize)> = all.filter(|(x, y)| on(*x, *y)).collect();
+        let xs = || all.iter().map(|p| p.0);
+        let ys = || all.iter().map(|p| p.1);
+        [xs().min(), ys().min(), xs().max(), ys().max()].map(Option::unwrap_or_default)
+    };
+    assert_eq!(lit(&b, 0), [50, 50, 189, 119], "straight");
+    let path = Some(TextPath::new(id));
+    b.ap(Command::SetTextPath { at: t, path });
+    // Down along x = 140: what was up is to the right, and the first begins 10 below 20.
+    assert_eq!(lit(&b, 0), [140, 30, 209, 169]);
+    // From its end up, on the other side.
+    let path = path.map(|p| TextPath {
+        reversed: true,
+        ..p
+    });
+    b.ap(Command::SetTextPath { at: t, path });
+    assert_eq!(lit(&b, 0), [70, 70, 139, 199]);
+    let path = Some(TextPath::new(id));
+    b.ap(Command::SetTextPath { at: t, path });
+    // The path has keyframes, and the text goes with it.
+    for (at, x) in [(Time::ZERO, 100.0), (Time(S), 200.0)] {
+        b.ap(Command::SetKey {
+            at: t,
+            path: Mask::prop(id, props::PATH),
+            key: Keyframe::linear(at, line(x), 1),
+        });
+    }
+    let frames = b.p().comp(comp).expect("comp").settings.frame_rate;
+    assert_eq!(lit(&b, frames.time_to_frame(Time(S)))[0], 240);
+    b.ap(Command::RemoveMask { at: t, mask: id });
+    assert_eq!(lit(&b, 0), [50, 50, 189, 119], "straight again");
+}
+
 /// Two thousand letters with three animators that move in every frame, in HD.
 /// `cargo test --release -p mish-render --test text -- --ignored --nocapture time_of`
 #[test]
