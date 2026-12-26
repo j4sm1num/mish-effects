@@ -312,7 +312,11 @@ pub(super) fn row_ui(
                 pos2(fields_left, r.top() + 2.0),
                 pos2(end - 56.0, r.bottom() - 2.0),
             );
+            let free = !l.switches.lock;
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(fr_rect));
+            if !free {
+                child.disable();
+            }
             let encoded = cx.project.settings.working_space.is_none();
             let at = cx.at(row.layer);
             let own = crate::expressions::row::Row {
@@ -335,13 +339,13 @@ pub(super) fn row_ui(
                 .interact(
                     sw,
                     egui::Id::unique(("tl-sw", cx.comp_id, row.layer, i)),
-                    Sense::click(),
+                    if free { Sense::click() } else { Sense::hover() },
                 )
                 .on_hover_text(tr("timeline-stopwatch"));
             resp.widget_info(|| {
                 egui::WidgetInfo::selected(
                     egui::Role::CheckBox,
-                    true,
+                    free,
                     prop.is_animated(),
                     crate::i18n::trf("a11y-stopwatch", &[("name", tr(key).into())]),
                 )
@@ -352,7 +356,7 @@ pub(super) fn row_ui(
                 sw.shrink(3.0),
                 if prop.is_animated() {
                     p.accent
-                } else if resp.hovered() {
+                } else if resp.hovered() && free {
                     p.text
                 } else {
                     p.text_faint

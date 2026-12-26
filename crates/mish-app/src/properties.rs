@@ -322,6 +322,11 @@ pub fn panel(
         layer,
     };
     let tau = layer_time(l, comp.settings.frame_rate.frame_to_time(frame));
+    if l.switches.lock {
+        // Everything can be read, and says why it cannot be changed.
+        widgets::label(ui, tr("effects-locked"), 12.0, p.text_dim);
+        ui.disable();
+    }
     // The layer's name, editable.
     let name_id = egui::Id::unique(("props-name", comp_id, layer));
     let mut name: String = ui

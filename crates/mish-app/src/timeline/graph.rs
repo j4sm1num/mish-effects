@@ -599,19 +599,6 @@ fn grid(ui: &Ui, plot: &Plot, cx: &Ctx<'_>) {
     }
 }
 
-fn snapshot(comp: &Comp, sel: &BTreeSet<KeyRef>) -> Orig {
-    let mut orig: Orig = Vec::new();
-    for r in sel {
-        if orig.iter().any(|(a, b, _)| *a == r.layer && *b == r.path) {
-            continue;
-        }
-        if let Some(pr) = comp.layers.get(&r.layer).and_then(|l| l.props.get(&r.path)) {
-            orig.push((r.layer, r.path.clone(), pr.clone()));
-        }
-    }
-    orig
-}
-
 /// The box around the selected keys, whose sides scale them in time and value.
 fn selection_box(
     ui: &mut Ui,
@@ -696,7 +683,7 @@ fn selection_box(
                 anchor,
                 from,
                 last: 1.0,
-                orig: snapshot(cx.comp, &sel),
+                orig: super::keyboard::with_selected_keys(cx.comp, &sel),
                 sel,
                 dims: dims.clone(),
                 gesture: Gesture::fresh(),
@@ -788,7 +775,7 @@ fn keys(
                 st.graph.drag = Some(GDrag::Keys {
                     at: q,
                     last: (0, 0.0),
-                    orig: snapshot(cx.comp, &sel),
+                    orig: super::keyboard::with_selected_keys(cx.comp, &sel),
                     sel,
                     grabbed: (c.layer, c.path.clone(), c.dim),
                     gesture: Gesture::fresh(),
@@ -825,7 +812,7 @@ fn keys(
                         ),
                     )
                 });
-                if resp.drag_started() {
+                if resp.drag_started() && !c.l.switches.lock {
                     st.graph.drag = Some(GDrag::Handle {
                         layer: c.layer,
                         path: c.path.clone(),
@@ -959,11 +946,12 @@ fn drags(
                 st.keys = sel
                     .iter()
                     .map(|r| match comp.layers.get(&r.layer) {
-                        Some(l) => KeyRef {
+                        // Those of a locked layer stayed where they were.
+                        Some(l) if !l.switches.lock => KeyRef {
                             time: shift_key(l, r.time, df, fr),
                             ..r.clone()
                         },
-                        None => r.clone(),
+                        _ => r.clone(),
                     })
                     .collect();
             }

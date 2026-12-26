@@ -68,7 +68,8 @@ pub fn key_frame(comp: &Comp, st: &TimelineState, frame: i64, forward: bool) -> 
     }
 }
 
-/// Every property with a selected key, as it is now.
+/// Every property with a selected key, as it is now. Those of locked layers stay out of it: one
+/// of them would have the whole change refused, also for the others.
 pub(super) fn with_selected_keys(
     comp: &Comp,
     keys: &BTreeSet<KeyRef>,
@@ -78,7 +79,8 @@ pub(super) fn with_selected_keys(
         if out.iter().any(|(a, b, _)| *a == r.layer && *b == r.path) {
             continue;
         }
-        if let Some(p) = comp.layers.get(&r.layer).and_then(|l| l.props.get(&r.path)) {
+        let layer = comp.layers.get(&r.layer).filter(|l| !l.switches.lock);
+        if let Some(p) = layer.and_then(|l| l.props.get(&r.path)) {
             out.push((r.layer, r.path.clone(), p.clone()));
         }
     }

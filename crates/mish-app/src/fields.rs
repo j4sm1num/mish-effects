@@ -300,7 +300,7 @@ pub fn number(
     let size = Vec2::new(width, HEIGHT);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     resp.widget_info(|| {
-        let mut info = egui::WidgetInfo::slider(true, value, label);
+        let mut info = egui::WidgetInfo::slider(ui.is_enabled(), value, label);
         if fmt.mixed {
             info.value = None;
             info.current_text_value = Some(tr("values-mixed").to_owned());

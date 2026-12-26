@@ -103,7 +103,10 @@ fn harness(w: World) -> Harness<'static, World> {
                     },
                 );
                 for (cmd, gesture) in edits {
-                    w.doc.apply_in(cmd, gesture).expect("command applies");
+                    let what = format!("{cmd:?}");
+                    if let Err(e) = w.doc.apply_in(cmd, gesture) {
+                        panic!("{e:?}: {what}");
+                    }
                 }
             },
             w,
@@ -1213,4 +1216,228 @@ fn the_view_goes_along_with_what_plays() {
     let before = h.state().st.start;
     h.run_steps(2);
     assert_eq!(h.state().st.start, before);
+}
+
+/// Layers with everything that can be pulled at: keys on three of them, markers, one that
+/// begins late and one that is locked; the first two are open.
+fn busy_world() -> World {
+    let mut w = world(5);
+    let fr = FrameRate::FPS_25;
+    let at = |layer: u64| LayerRef {
+        comp: COMP,
+        layer: Id(layer),
+    };
+    for (id, frames) in [(1, [5, 20, 45]), (2, [0, 1, 60]), (4, [10, 30, 90])] {
+        for (i, f) in frames.into_iter().enumerate() {
+            let v = Value::Scalar([0.0, 100.0, 40.0][i]);
+            w.doc
+                .apply(Command::SetKey {
+                    at: at(id),
+                    path: opacity(),
+                    key: Keyframe::linear(fr.frame_to_time(f), v, 1),
+                })
+                .expect("key");
+        }
+        w.st.expanded.insert(Id(id));
+    }
+    w.doc
+        .apply(Command::SetTiming {
+            at: at(3),
+            in_point: fr.frame_to_time(30),
+            out_point: fr.frame_to_time(140),
+            start_time: fr.frame_to_time(-10),
+            stretch: mish_core::layer::Stretch::NORMAL,
+        })
+        .expect("timing");
+    lock(&mut w, 5);
+    w.st.snap = true;
+    w
+}
+
+/// Presses, drags, turns of the wheel and changes of the time anywhere in the timeline, one after
+/// another. Every command it gives can be carried out, the view stays where something is, and
+/// undoing all of it gives the project back as it was. Gives how many changes there were.
+fn anything_goes(seed: u64, steps: usize) -> usize {
+    let mut w = busy_world();
+    if seed.is_multiple_of(3) {
+        w.st.graph.on = true;
+        w.st.selected.insert(Id(1));
+    }
+    let before = w.doc.project().clone();
+    let undone = w.doc.undo_labels().count();
+    let mut h = harness(w);
+    h.run_steps(2);
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut roll = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as usize % n
+    };
+    for step in 0..steps {
+        // A menu that is still open would take what comes next.
+        h.key_press(egui::Key::Escape);
+        h.step();
+        let (a, w) = (h.state().area, h.state());
+        let mut place = || {
+            // Mostly on the bars and keys, else anywhere.
+            if roll(10) < 7 {
+                let frame = [0, 1, 5, 10, 20, 30, 45, 60, 90, roll(100)][roll(10)];
+                return aim(w, frame as f64, roll(14));
+            }
+            let [x, y] = [roll(1000), roll(1000)].map(|v| v as f32 / 1000.0);
+            pos2(a.left() + a.width() * x, a.top() + a.height() * y)
+        };
+        let (from, to) = (place(), place());
+        let m = [
+            egui::Modifiers::NONE,
+            egui::Modifiers::NONE,
+            egui::Modifiers::SHIFT,
+            egui::Modifiers::COMMAND,
+            egui::Modifiers::ALT,
+        ][roll(5)];
+        h.event(egui::Event::ModifiersChanged(m));
+        match roll(10) {
+            9 => {
+                // Locked or free again, with whatever is selected in it.
+                let at = LayerRef {
+                    comp: COMP,
+                    layer: Id(1 + roll(5) as u64),
+                };
+                let doc = &mut h.state_mut().doc;
+                let on = !doc.project().comp(COMP).expect("comp").layers[&at.layer]
+                    .switches
+                    .lock;
+                let switch = Switch::Lock;
+                doc.apply(Command::SetSwitch { at, switch, on })
+                    .expect("lock");
+                h.step();
+            }
+            0..=4 => drag(&mut h, from, to),
+            5 | 6 => {
+                h.hover_at(from);
+                h.drag_at(from);
+                h.drop_at(from);
+                h.step();
+            }
+            7 => {
+                let turns = roll(9) as f32 - 4.0;
+                h.hover_at(from);
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: Vec2::new(roll(9) as f32 - 4.0, turns),
+                    source: egui::MouseWheelSource::Wheel,
+                    phase: egui::TouchPhase::Move,
+                    modifiers: m,
+                });
+                h.run_steps(8);
+            }
+            _ => {
+                let to = roll(100) as i64;
+                let w = h.state_mut();
+                w.st.follow = Some(w.frame);
+                w.frame = to;
+                h.step();
+            }
+        }
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        h.step();
+        let w = h.state();
+        let what = format!("seed {seed}, step {step}");
+        assert!((0..100).contains(&w.frame), "{what}: frame {}", w.frame);
+        let st = &w.st;
+        assert!(
+            st.px_per_frame.is_finite() && st.px_per_frame > 0.0,
+            "{what}"
+        );
+        assert!(st.start.is_finite() && st.scroll.is_finite(), "{what}");
+        let c = w.doc.project().comp(COMP).expect("comp");
+        for (id, l) in &c.layers {
+            assert!(l.in_point < l.out_point, "{what}: {id:?} is empty");
+        }
+        for k in &st.keys {
+            let there = c.layers.get(&k.layer).and_then(|l| l.props.get(&k.path));
+            let there = there.is_some_and(|p| p.keys.iter().any(|o| o.time == k.time));
+            assert!(there, "{what}: a selected key that is not there: {k:?}");
+        }
+    }
+    let doc = &mut h.state_mut().doc;
+    let changes = doc.undo_labels().count() - undone;
+    while doc.undo_labels().count() > undone {
+        assert!(doc.undo());
+    }
+    assert!(
+        *doc.project() == before,
+        "seed {seed}: undone, but not as before"
+    );
+    changes
+}
+
+#[test]
+fn whatever_is_done_to_the_timeline_can_be_undone() {
+    let seeds: u64 = std::env::var("MISH_SEEDS").map_or(6, |v| v.parse().expect("a number"));
+    let from: u64 = std::env::var("MISH_SEED_FROM").map_or(1, |v| v.parse().expect("a number"));
+    let changes: usize = (from..from + seeds).map(|s| anything_goes(s, 40)).sum();
+    println!("{changes} changes");
+    assert!(changes as u64 > 2 * seeds, "too little was done: {changes}");
+}
+
+/// A locked layer keeps its values and keys, whatever is pulled at, and does not hold back the
+/// others that are selected with it.
+#[test]
+fn a_locked_layer_keeps_what_it_has() {
+    let opacity_of = |w: &World, id: u64| {
+        let l = &w.doc.project().comp(COMP).expect("comp").layers[&Id(id)];
+        l.props.get(&opacity()).expect("opacity").clone()
+    };
+    let frames = |p: &Property| -> Vec<i64> {
+        let of = |k: &Keyframe| FrameRate::FPS_25.time_to_frame(k.time);
+        p.keys.iter().map(of).collect()
+    };
+    for graph in [false, true] {
+        let mut w = busy_world();
+        lock(&mut w, 1);
+        w.st.snap = false;
+        w.st.graph.on = graph;
+        for (id, f) in [(1, 20), (2, 60)] {
+            w.st.selected.insert(Id(id));
+            let layer = Id(id);
+            w.st.keys.insert(KeyRef { layer, ..key_at(f) });
+        }
+        let kept = opacity_of(&w, 1);
+        let mut h = harness(w);
+        h.run_steps(3);
+        // The key at frame 60 is that of the free layer, the one at 20 of the locked one.
+        for (at, moved) in [(60, vec![0, 1, 65]), (20, vec![0, 1, 70])] {
+            let key = format!("Opacity keyframe at frame {at}");
+            let mut all = h.get_all_by_label(&key);
+            let from = all.next().expect("the key").rect().center();
+            drop(all);
+            let by = 5.0 * h.state().st.px_per_frame;
+            drag(&mut h, from, from + Vec2::new(by, 0.0));
+            let w = h.state();
+            assert!(opacity_of(w, 1) == kept, "the locked one, graph {graph}");
+            assert_eq!(frames(&opacity_of(w, 2)), moved, "graph {graph}, from {at}");
+            // Both are still selected, where they are now.
+            assert_eq!(w.st.keys.len(), 2);
+            assert!(w.st.keys.contains(&key_at(20)));
+        }
+    }
+
+    // Its values do not follow the pointer, and its stopwatches do not go off.
+    let mut w = busy_world();
+    lock(&mut w, 1);
+    let mut h = harness(w);
+    h.run_steps(3);
+    let before = h.state().doc.project().clone();
+    let field = h.get_all_by_label("Scale X").next().expect("a field");
+    let field = field.rect().center();
+    drag(&mut h, field, field + Vec2::new(40.0, 0.0));
+    let watch = h.get_all_by_label("Animate Scale").next();
+    let watch = watch.expect("a stopwatch").rect().center();
+    h.hover_at(watch);
+    h.drag_at(watch);
+    h.drop_at(watch);
+    h.run_steps(2);
+    assert!(*h.state().doc.project() == before);
 }
