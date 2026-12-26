@@ -239,6 +239,8 @@ mod split_tests;
 mod status;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod tracking_tests;
 mod transport;
 #[cfg(test)]
 mod update_tests;
