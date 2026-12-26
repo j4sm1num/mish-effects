@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Thirteen scenes, the same pixels on every backend.
+//! Fourteen scenes, the same pixels on every backend.
 //!
 //! `examples/compositing.mish` uses every feature of the compositor: blending modes, a
 //! track matte from a lower layer, a collapsed and a minified nested composition, an
@@ -18,7 +18,8 @@
 //! and gradients, and a composition with motion blur: a fast layer, and one that turns in a
 //! composition that moves. `examples/blurs.mish` has every blur and the sharpening on the same
 //! card. `examples/motion.mish` has the wipes on their way, and what shows a picture elsewhere:
-//! mirror, offset, tiles and transform; and fractal noise.
+//! mirror, offset, tiles and transform; and fractal noise. `examples/letters.mish` has capitals,
+//! letters off the line and features of the shipped font.
 //!
 //! A reference changes only in its own commit that says why. To write one:
 //! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden -- <name of the test>`.
@@ -79,6 +80,11 @@ fn light_example_matches_the_reference_on_this_backend() {
 #[test]
 fn text_example_matches_the_reference_on_this_backend() {
     matches("text", "Text", "text");
+}
+
+#[test]
+fn letters_example_matches_the_reference_on_this_backend() {
+    matches("letters", "Letters", "letters");
 }
 
 #[test]
