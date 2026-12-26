@@ -98,6 +98,37 @@ fn origins(prop: &Property, picked: impl Fn(Time) -> bool) -> Vec<Option<Time>> 
     prop.keys.iter().zip(times).map(from).collect()
 }
 
+/// How far the keys `picked` can go of `delta` frames: none leaves the composition. One that is
+/// outside already may come nearer, but goes no farther.
+pub(super) fn within(
+    comp: &Comp,
+    orig: &[(Id, Vec<String>, Property)],
+    picked: &BTreeSet<KeyRef>,
+    delta: i64,
+) -> i64 {
+    let fr = comp.settings.frame_rate;
+    let last = (comp.settings.duration_frames() - 1).max(0);
+    let mut ends: Option<[i64; 2]> = None;
+    for (layer, path, prop) in orig {
+        let Some(l) = comp.layers.get(layer) else {
+            continue;
+        };
+        let picked = |t: Time| {
+            let own = |r: &&KeyRef| r.layer == *layer && &r.path == path && r.time == t;
+            picked.iter().any(|r| own(&r))
+        };
+        for from in origins(prop, picked).into_iter().flatten() {
+            let f = fr.time_to_frame(comp_time(l, from));
+            let [a, b] = ends.unwrap_or([f, f]);
+            ends = Some([a.min(f), b.max(f)]);
+        }
+    }
+    let Some([first, end]) = ends else {
+        return delta;
+    };
+    delta.clamp((-first).min(0), (last - end).max(0))
+}
+
 /// The command that moves the keys `picked` in `orig` by `delta` frames. Moved keys land
 /// on top of others at the same time, as in a paste.
 pub(super) fn moved_keys(
@@ -175,6 +206,10 @@ pub fn nudge_keys(comp_id: Id, comp: &Comp, st: &mut TimelineState, delta: i64) 
     let mut keys = st.keys.clone();
     keys.retain(|r| comp.layers.get(&r.layer).is_some_and(|l| !l.switches.lock));
     let orig = with_selected_keys(comp, &keys);
+    let delta = within(comp, &orig, &keys, delta);
+    if delta == 0 {
+        return None;
+    }
     let command = moved_keys(comp_id, comp, &orig, &keys, delta)?;
     st.keys = follow_keys(comp, &st.keys, &orig, &keys, delta);
     Some(command)

@@ -810,6 +810,117 @@ fn keys_drag_together_and_stay_selected() {
     );
 }
 
+/// Keyframes stop at the ends of the composition, together, however far the pointer goes: with
+/// the pointer, with the keys, and in the graph.
+#[test]
+fn keys_stay_in_the_composition() {
+    let frames = |w: &World| -> Vec<i64> {
+        let keys = opacity_keys(w).into_iter();
+        keys.map(|k| FrameRate::FPS_25.time_to_frame(k.time))
+            .collect()
+    };
+    let mut w = world(1);
+    let p = path(&[props::TRANSFORM, props::OPACITY]);
+    for (f, v) in [(10, 0.0), (20, 100.0)] {
+        let key = Keyframe::linear(FrameRate::FPS_25.frame_to_time(f), Value::Scalar(v), 1);
+        let (at, path) = (at(1), p.clone());
+        w.doc.apply(Command::SetKey { at, path, key }).expect("key");
+    }
+    w.st.expanded.insert(Id(1));
+    let both = |f: i64| KeyRef {
+        layer: Id(1),
+        path: p.clone(),
+        time: FrameRate::FPS_25.frame_to_time(f),
+    };
+    w.st.keys = [both(10), both(20)].into();
+    let mut h = harness(w);
+    h.run_steps(2);
+    let (from, right) = (aim(h.state(), 20.0, 5), h.state().area.right());
+    drag(&mut h, from, pos2(right + 300.0, from.y));
+    // The composition has 100 frames.
+    assert_eq!(frames(h.state()), [89, 99]);
+    let picked: Vec<i64> = {
+        let keys = h.state().st.keys.iter();
+        keys.map(|k| FrameRate::FPS_25.time_to_frame(k.time))
+            .collect()
+    };
+    assert_eq!(picked, [89, 99], "they stay selected");
+    let from = aim(h.state(), 89.0, 5);
+    drag(&mut h, from, pos2(0.0, from.y));
+    assert_eq!(frames(h.state()), [0, 10]);
+    let nudge = |h: &mut Harness<'static, World>, delta: i64| {
+        let w = h.state_mut();
+        let comp = w.doc.project().comp(COMP).expect("comp").clone();
+        let c = nudge_keys(COMP, &comp, &mut w.st, delta);
+        let there = c.is_some();
+        if let Some(c) = c {
+            w.doc.apply(c).expect("nudge");
+        }
+        there
+    };
+    assert!(!nudge(&mut h, -1), "there is nowhere to go");
+    assert!(nudge(&mut h, 200));
+    assert_eq!(frames(h.state()), [89, 99]);
+
+    // One that is outside, from another program or a longer composition, comes back in.
+    let key = Keyframe::linear(FrameRate::FPS_25.frame_to_time(130), Value::Scalar(5.0), 1);
+    let (at, path) = (at(1), p.clone());
+    let w = h.state_mut();
+    w.doc.apply(Command::SetKey { at, path, key }).expect("key");
+    w.st.keys = [both(130)].into();
+    assert!(!nudge(&mut h, 5), "not farther");
+    // It can be scrolled to.
+    let mid = aim(h.state(), 40.0, 0);
+    wheel(&mut h, mid, 8.0);
+    pan(&mut h, mid, -90_000.0);
+    assert!(aim(h.state(), 130.0, 0).x < h.state().area.right());
+    assert!(nudge(&mut h, -35));
+    assert_eq!(frames(h.state()), [89, 95, 99]);
+}
+
+/// Held past the edge of what is in view, the playhead takes the view along, to the ends of the
+/// composition and no farther.
+#[test]
+fn the_view_goes_along_with_a_drag() {
+    let mut h = harness(world(1));
+    h.run_steps(2);
+    h.state_mut().st.px_per_frame *= 8.0;
+    h.state_mut().st.start = 0.0;
+    h.run_steps(2);
+    let mut at = aim(h.state(), 5.0, 0);
+    at.y = h.state().area.top() + 10.0;
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.step();
+    let area = h.state().area;
+    let hold = |h: &mut Harness<'static, World>, x: f32, steps: usize| {
+        for _ in 0..steps {
+            h.hover_at(pos2(x, at.y));
+            h.step();
+            let w = h.state();
+            let playhead = aim(w, w.frame as f64, 0).x;
+            assert!(
+                playhead <= area.right() + 1.0 && playhead >= aim(w, w.st.start, 0).x - 1.0,
+                "frame {} is out of view",
+                w.frame
+            );
+        }
+    };
+    hold(&mut h, area.right() + 60.0, 5);
+    let soon = h.state().st.start;
+    assert!(soon > 0.0, "it has begun to move");
+    hold(&mut h, area.right() + 60.0, 1200);
+    assert_eq!(h.state().frame, 99, "the last frame");
+    let end = aim(h.state(), 100.0, 0).x;
+    assert!((area.right() - end - 12.0).abs() < 1.0, "and no farther");
+    hold(&mut h, area.left(), 1200);
+    assert_eq!(h.state().frame, 0);
+    assert!((gaps(h.state())[0] - 12.0).abs() < 1.0);
+    h.drop_at(pos2(area.left(), at.y));
+    h.run_steps(2);
+}
+
 #[test]
 fn the_ruler_moves_the_playhead() {
     let mut h = harness(world(1));

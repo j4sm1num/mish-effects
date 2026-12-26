@@ -47,6 +47,9 @@ pub(super) enum BarPart {
     Out,
 }
 
+/// How many times its distance from the edge the view goes in a second with a pointer beyond it.
+const GO_ALONG: f32 = 8.0;
+
 /// The candidate closest to `x` within `limit`, if any.
 pub fn snap_to(x: f64, candidates: &[f64], limit: f64) -> Option<f64> {
     candidates
@@ -54,6 +57,27 @@ pub fn snap_to(x: f64, candidates: &[f64], limit: f64) -> Option<f64> {
         .copied()
         .filter(|c| (c - x).abs() <= limit)
         .min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs()))
+}
+
+/// Past an edge of the time area the view goes along with the pointer, faster the farther it is.
+fn go_along(ui: &Ui, st: &mut TimelineState, geo: &Geo, x: f32, comp: &Comp, len: i64) {
+    let past = (x - geo.time.right()).max(0.0) + (x - geo.time.left()).min(0.0);
+    if past == 0.0 {
+        return;
+    }
+    let before = st.start;
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    st.start += f64::from(past.clamp(-200.0, 200.0) * GO_ALONG * dt / geo.ppf);
+    // Not farther than one can scroll, but not back from where the view is.
+    st.hold(geo.time.width(), extent(comp, len));
+    if past > 0.0 {
+        st.start = st.start.max(before);
+    } else {
+        st.start = st.start.min(before);
+    }
+    if st.start != before {
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Continue the drag in progress: send its command, end it when the button is up.
@@ -103,6 +127,17 @@ pub(super) fn drags(
             _ => {}
         }
         return;
+    }
+    let in_time = matches!(
+        drag,
+        Drag::Scrub
+            | Drag::Keys { .. }
+            | Drag::Bar { .. }
+            | Drag::WorkArea { .. }
+            | Drag::Marker(_)
+    );
+    if in_time {
+        go_along(ui, st, geo, q.x, cx.comp, len);
     }
     match &mut drag {
         Drag::Scrub => {}
@@ -197,6 +232,7 @@ pub(super) fn drags(
             gesture,
         } => {
             let delta = (frame_now - *from).round() as i64;
+            let delta = keyboard::within(cx.comp, orig, &st.keys, delta);
             if delta != *last {
                 *last = delta;
                 let command = keyboard::moved_keys(cx.comp_id, cx.comp, orig, &st.keys, delta);

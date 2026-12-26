@@ -234,7 +234,15 @@ pub(super) fn ruler_ui(ui: &mut Ui, st: &mut TimelineState, geo: &Geo, cx: &mut 
     }
     let scrub = resp.clicked() && !on_handle || matches!(st.drag, Some(Drag::Scrub));
     if scrub && let Some(q) = ui.input(|i| i.pointer.interact_pos()) {
-        *cx.frame = (geo.frame_at(q.x).round() as i64).clamp(0, (len - 1).max(0));
+        // Past an edge it stays at the last frame in view, and the view goes along.
+        let frame = if q.x > ruler.right() {
+            geo.frame_at(ruler.right()).floor()
+        } else if q.x < ruler.left() {
+            geo.frame_at(ruler.left()).ceil()
+        } else {
+            geo.frame_at(q.x).round()
+        };
+        *cx.frame = (frame as i64).clamp(0, (len - 1).max(0));
     }
     // Over the ruler, so that they are what is clicked and dragged.
     markers_ui(ui, st, geo, cx, Owner::Comp, ruler.top() + 2.0, ruler);

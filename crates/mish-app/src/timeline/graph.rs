@@ -901,6 +901,7 @@ fn drags(
                 }
             }
             let df = f64::from(dx / plot.geo.ppf).round() as i64;
+            let df = super::keyboard::within(comp, orig, sel, df);
             let dv = if speed {
                 0.0
             } else {
@@ -1010,7 +1011,10 @@ fn drags(
         } => {
             let horizontal = matches!(edge, Edge::Left | Edge::Right);
             let extent = if horizontal {
-                *from + f64::from((q.x - at.x) / plot.geo.ppf)
+                // Not out of the composition.
+                let last = (comp.settings.duration_frames() - 1).max(0) as f64;
+                let to = *from + f64::from((q.x - at.x) / plot.geo.ppf);
+                to.clamp(from.min(0.0), from.max(last))
             } else {
                 *from + plot.value_at_y(q.y) - plot.value_at_y(at.y)
             };
