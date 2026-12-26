@@ -1163,3 +1163,54 @@ fn the_view_goes_as_far_as_there_is_something() {
         gaps(h.state())
     );
 }
+
+/// While it plays, the current time is followed to where it goes out of view, but not when
+/// the view was taken elsewhere.
+#[test]
+fn the_view_goes_along_with_what_plays() {
+    let mut h = harness(world(1));
+    h.run_steps(2);
+    let seen = |w: &World| {
+        let x = aim(w, w.frame as f64, 0).x;
+        x >= aim(w, w.st.start, 0).x && x <= w.area.right()
+    };
+    let play = |h: &mut Harness<'static, World>, to: i64| {
+        let w = h.state_mut();
+        w.st.follow = Some(w.frame);
+        w.frame = to;
+        h.step();
+    };
+    // Eight times as near: some twelve of the hundred frames are in view.
+    h.state_mut().st.px_per_frame *= 8.0;
+    h.state_mut().st.start = 0.0;
+    h.run_steps(2);
+    let mut pages = 0;
+    for f in 1..100 {
+        let before = h.state().st.start;
+        play(&mut h, f);
+        assert!(seen(h.state()), "frame {f} from {}", h.state().st.start);
+        pages += usize::from(h.state().st.start != before);
+    }
+    assert!((5..=12).contains(&pages), "by the page: {pages}");
+    // Round again to the beginning.
+    play(&mut h, 0);
+    assert!(seen(h.state()), "back at the start");
+
+    // Taken elsewhere, the view stays there until the current time comes by.
+    h.state_mut().st.start = 50.0;
+    h.run_steps(1);
+    for f in 1..45 {
+        play(&mut h, f);
+        assert_eq!(h.state().st.start, 50.0, "frame {f}");
+    }
+    for f in 45..80 {
+        play(&mut h, f);
+    }
+    assert!(seen(h.state()), "and then goes along again");
+
+    // Standing still is not playing.
+    h.state_mut().frame = 0;
+    let before = h.state().st.start;
+    h.run_steps(2);
+    assert_eq!(h.state().st.start, before);
+}

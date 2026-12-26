@@ -140,6 +140,9 @@ pub struct TimelineState {
     reveal_item: Option<(Id, Item)>,
     /// Bring the current time into view on the next draw.
     pub reveal_time: bool,
+    /// While it plays: the frame before the current one. If that was in view, the view goes
+    /// along on the next draw.
+    pub follow: Option<i64>,
     drag: Option<Drag>,
     renaming: Option<Rename>,
     /// A marker whose window opens on the next draw.
@@ -168,6 +171,7 @@ impl Default for TimelineState {
             reveal: None,
             reveal_item: None,
             reveal_time: false,
+            follow: None,
             drag: None,
             renaming: None,
             open_marker: None,
@@ -358,6 +362,17 @@ pub fn show(ui: &mut Ui, st: &mut TimelineState, mut cx: Ctx<'_>) {
         let at = *cx.frame as f64 - st.start;
         if at < 0.0 || at > span {
             st.start = *cx.frame as f64 - span * 0.5;
+            st.hold(time.width(), [0.0, len as f64]);
+        }
+    }
+    // What plays takes the view along, a page at a time, unless the view was taken elsewhere.
+    if let Some(before) = st.follow.take()
+        && st.drag.is_none()
+    {
+        let span = f64::from(time.width() / st.px_per_frame);
+        let seen = |f: i64| (0.0..=span).contains(&(f as f64 - st.start));
+        if seen(before) && !seen(*cx.frame) {
+            st.start = *cx.frame as f64 - f64::from(MARGIN / st.px_per_frame);
             st.hold(time.width(), [0.0, len as f64]);
         }
     }

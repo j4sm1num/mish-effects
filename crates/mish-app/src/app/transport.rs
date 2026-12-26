@@ -28,6 +28,7 @@ impl MishApp {
         };
         self.playback = Some(Playback::start(p, id, from, o));
         self.played_revision = s.doc.revision();
+        self.timelines.entry(id).or_default().reveal_time = true;
         self.say_no_sound();
     }
 
@@ -63,6 +64,8 @@ impl MishApp {
         let opts = self.settings.preview;
         pb.set_repeat(opts.repeat);
         let now = pb.now();
+        let before = self.times.get(&id).copied().unwrap_or(0);
+        self.timelines.entry(id).or_default().follow = Some(before);
         if now == Some(None) {
             // Played once: stay on the last frame.
             let [first, end] = pb.options().range.map(|t| fr.time_to_frame(t));
@@ -105,5 +108,6 @@ impl MishApp {
             _ => last,
         }
         .clamp(0, last);
+        self.timelines.entry(id).or_default().reveal_time = true;
     }
 }

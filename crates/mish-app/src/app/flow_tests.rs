@@ -446,3 +446,64 @@ fn recovered_changes_wait_for_an_answer() {
     drop(w);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Near enough to see single frames, only a part of the composition is in view: what plays
+/// takes the view along, and so do the keys that move the time.
+#[test]
+fn the_timeline_keeps_the_playhead_in_view() {
+    let mut w = Window::new(Session::untitled());
+    w.step(egui::RawInput::default());
+    w.app.run(crate::actions::Action::NewComp);
+    let crate::dialogs::Dialog::Comp(form) = &w.app.dialog else {
+        panic!("the composition window opens");
+    };
+    let form = form.clone();
+    w.app.dialog = crate::dialogs::Dialog::None;
+    w.app.accept_comp(&form);
+    // Without a layer there is no timeline.
+    w.app.run(crate::actions::Action::NewNull);
+    w.step(egui::RawInput::default());
+    let comp = w.app.active_comp.expect("comp");
+    w.app.settings.preview.sound = false;
+    let st = w.app.timelines.get_mut(&comp).expect("its timeline");
+    // At 64 points a frame no screen of a test has more than some twenty.
+    (st.px_per_frame, st.start) = (64.0, 0.0);
+    w.step(egui::RawInput::default());
+    let place = |w: &Window| {
+        let st = &w.app.timelines[&comp];
+        w.app.times.get(&comp).copied().unwrap_or(0) as f64 - st.start
+    };
+    w.app.run(crate::actions::Action::Play);
+    let start = Instant::now();
+    let mut far = 0;
+    while start.elapsed() < Duration::from_secs(10) && far < 60 {
+        std::thread::sleep(Duration::from_millis(10));
+        w.step(egui::RawInput::default());
+        far = w.app.times[&comp];
+        let at = place(&w);
+        assert!(
+            (0.0..=22.0).contains(&at),
+            "frame {far}: {at} from the left"
+        );
+    }
+    assert!(far >= 60, "it played: {far}");
+    w.app.run(crate::actions::Action::Play);
+    for (a, what) in [
+        (crate::actions::Action::FirstFrame, "the first frame"),
+        (crate::actions::Action::LastFrame, "the last frame"),
+        (crate::actions::Action::Back10, "ten back"),
+        (crate::actions::Action::Back10, "twenty back"),
+        (crate::actions::Action::Back10, "thirty back"),
+    ] {
+        w.app.run(a);
+        w.step(egui::RawInput::default());
+        let at = place(&w);
+        assert!((0.0..=22.0).contains(&at), "{what}: {at} from the left");
+    }
+    // Playing from a place out of view brings it into view.
+    w.app.timelines.get_mut(&comp).expect("timeline").start = 0.0;
+    w.app.run(crate::actions::Action::Play);
+    w.step(egui::RawInput::default());
+    let at = place(&w);
+    assert!((0.0..=22.0).contains(&at), "playing: {at} from the left");
+}
