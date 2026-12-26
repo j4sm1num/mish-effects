@@ -340,6 +340,8 @@ fn edit_at_random(
             assert_eq!(f.get(k), Some(picture));
         }
         assert!(e.cache_bytes() <= vram);
+        let frame = u64::from(plan.width) * u64::from(plan.height) * 8;
+        assert!(e.spare_bytes() <= (256 * MB).max(8 * frame));
         full |= e.cache_bytes() > vram / 2;
         assert!(f.usage().memory <= MB && f.usage().disk <= MB / 2);
         assert_eq!(f.usage().disk, dir.bytes());

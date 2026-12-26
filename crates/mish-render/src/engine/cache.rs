@@ -14,7 +14,7 @@ pub(super) struct Cache {
     budget: Budget,
 }
 
-fn texture_bytes(t: &wgpu::Texture) -> u64 {
+pub(super) fn texture_bytes(t: &wgpu::Texture) -> u64 {
     let px = u64::from(t.width()) * u64::from(t.height());
     let bpp = u64::from(t.format().block_copy_size(None).unwrap_or(16));
     // A full mip chain adds a third.

@@ -21,7 +21,7 @@ pub use picture::{Image, Pixels, Planes};
 use crate::blend::BlendParams;
 use crate::plan::{CompPlan, Depth, LayerPlan, MAX_SAMPLES, SourcePlan};
 use crate::profile::{Clock, Profile};
-use cache::Cache;
+use cache::{Cache, texture_bytes};
 pub(crate) use large::piece_side;
 use mish_color::{ColorEngine, Conversion, LutFormat};
 use mish_core::Id;
@@ -289,6 +289,43 @@ struct Pool {
     /// Size of the last frame. Another size drops the spare textures: they would hardly
     /// be used again, and every region drawn in the viewer would leave its own behind.
     frame: [u32; 2],
+    /// What the spare textures take.
+    bytes: u64,
+}
+
+impl Pool {
+    fn clear(&mut self) {
+        self.free.clear();
+        self.bytes = 0;
+    }
+
+    fn take(&mut self, key: &TexKey) -> Option<wgpu::Texture> {
+        let t = self.free.get_mut(key).and_then(Vec::pop)?;
+        self.bytes = self.bytes.saturating_sub(texture_bytes(&t));
+        Some(t)
+    }
+
+    fn give(&mut self, t: wgpu::Texture) {
+        let key = TexKey {
+            width: t.width(),
+            height: t.height(),
+            format: t.format(),
+            levels: t.mip_level_count(),
+        };
+        // Of 16 bits, as most are.
+        let frame = self.frame.iter().map(|n| u64::from(*n)).product::<u64>() * 8;
+        let own = texture_bytes(&t);
+        let most = POOL_BYTES.max(POOL_FRAMES * frame);
+        let many = self.free.len() >= POOL_KEYS && !self.free.contains_key(&key);
+        if many || self.bytes + own > most {
+            self.clear();
+        }
+        let v = self.free.entry(key).or_default();
+        if v.len() < POOL_PER_KEY && own <= most {
+            v.push(t);
+            self.bytes += own;
+        }
+    }
 }
 
 /// Passes over a frame that are handed to the graphics card together. The memory of a list of
@@ -304,6 +341,10 @@ const POOL_PER_KEY: usize = 8;
 /// Spare textures of more sizes than this are dropped: moving shapes and masks leave one of
 /// another size behind with every frame.
 const POOL_KEYS: usize = 48;
+/// Spare textures take at most as much memory as this many frames, or as this many bytes if that is
+/// more. Compositions in each other, each of a large size of its own, would leave gigabytes.
+const POOL_FRAMES: u64 = 8;
+const POOL_BYTES: u64 = 256 << 20;
 
 /// A texture this render holds: back to the pool when done, unless the cache owns it.
 #[derive(Debug)]
@@ -816,7 +857,7 @@ impl Engine {
             format,
             levels,
         };
-        if let Some(t) = self.pool.free.get_mut(&key).and_then(Vec::pop) {
+        if let Some(t) = self.pool.take(&key) {
             return t;
         }
         self.stats.textures_created += 1;
@@ -841,19 +882,7 @@ impl Engine {
 
     fn release(&mut self, h: Held) {
         if let Held::Pooled(t) = h {
-            let key = TexKey {
-                width: t.width(),
-                height: t.height(),
-                format: t.format(),
-                levels: t.mip_level_count(),
-            };
-            if self.pool.free.len() >= POOL_KEYS && !self.pool.free.contains_key(&key) {
-                self.pool.free.clear();
-            }
-            let v = self.pool.free.entry(key).or_default();
-            if v.len() < POOL_PER_KEY {
-                v.push(t);
-            }
+            self.pool.give(t);
         }
     }
 
@@ -929,7 +958,7 @@ impl Engine {
         }
         if self.pool.frame != [plan.width, plan.height] {
             self.pool.frame = [plan.width, plan.height];
-            self.pool.free.clear();
+            self.pool.clear();
         }
         let mut run = Run {
             enc: self.gpu.device.create_command_encoder(&Default::default()),
@@ -1662,7 +1691,12 @@ impl Engine {
 
     /// Give back the memory of textures that wait to be used again.
     pub fn drop_spares(&mut self) {
-        self.pool.free.clear();
+        self.pool.clear();
+    }
+
+    /// The memory of textures that wait in the pool to be used again.
+    pub fn spare_bytes(&self) -> u64 {
+        self.pool.bytes
     }
 
     /// How many textures wait in the pool to be used again.
