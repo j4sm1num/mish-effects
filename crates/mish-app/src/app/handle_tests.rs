@@ -515,3 +515,129 @@ fn a_locked_layer_stays_put() {
     b.drag(from, b.screen(60.0, 220.0), Modifiers::NONE);
     assert_eq!(b.prop(OTHER, props::POSITION), before);
 }
+
+/// How far a point on screen is from where it should be, in points.
+#[track_caller]
+fn near(got: Pos2, want: Pos2, what: &str) {
+    assert!((got - want).length() < 1.0, "{what}: {got:?}, not {want:?}");
+}
+
+/// The corners of a text by the names of their handles, each with the one across from it.
+const CORNERS: [(&str, &str); 4] = [
+    ("top left", "bottom right"),
+    ("top right", "bottom left"),
+    ("bottom right", "top left"),
+    ("bottom left", "top right"),
+];
+
+fn handle_of_line(b: &Bench, name: &str) -> Pos2 {
+    b.at(&format!("Resize Line ({name})"))
+}
+
+/// The anchor point of a text is at its first letter, on the line: next to some of the
+/// handles. Pulling one of those a little must not blow the text up.
+#[test]
+fn a_text_grows_with_its_corner_and_keeps_its_form() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    for turned in [0.0, 45.0] {
+        let line = super::writing_tests::line("Hello", turned);
+        let mut b = Bench::new(vec![(OTHER, line), (BOX, the_box())]);
+        b.select(&[OTHER]);
+        for (name, across) in CORNERS {
+            let (from, fixed) = (handle_of_line(&b, name), handle_of_line(&b, across));
+            // Half as large again, along the diagonal.
+            let to = fixed + (from - fixed) * 1.5;
+            b.drag(from, to, Modifiers::NONE);
+            b.assert_value(OTHER, props::SCALE, &[150.0, 150.0, 100.0]);
+            near(handle_of_line(&b, name), to, "the handle is at the pointer");
+            near(handle_of_line(&b, across), fixed, "the one across stays");
+            b.undo();
+            b.assert_value(OTHER, props::SCALE, &[100.0, 100.0, 100.0]);
+            b.assert_value(OTHER, props::POSITION, &[100.0, 100.0, 0.0]);
+
+            // Straight down the 45° of the screen, away from the text: larger, by about as
+            // much as the pointer went, and still with its form.
+            let away = Vec2::new(
+                (from.x - fixed.x).signum() * 30.0,
+                (from.y - fixed.y).signum() * 30.0,
+            );
+            b.drag(from, from + away, Modifiers::NONE);
+            let s = b.prop(OTHER, props::SCALE).value.components();
+            assert!((s[0] - s[1]).abs() < 1e-6, "{name}, {turned}°: {s:?}");
+            assert!(s[0] > 105.0 && s[0] < 250.0, "{name}, {turned}°: {s:?}");
+            b.undo();
+        }
+    }
+}
+
+#[test]
+fn a_text_is_stretched_by_its_edges_and_with_shift() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let line = super::writing_tests::line("Hello", 0.0);
+    let mut b = Bench::new(vec![(OTHER, line), (BOX, the_box())]);
+    b.select(&[OTHER]);
+    for (name, across, want) in [
+        ("left", "right", [150.0, 100.0, 100.0]),
+        ("right", "left", [150.0, 100.0, 100.0]),
+        ("top", "bottom", [100.0, 150.0, 100.0]),
+        ("bottom", "top", [100.0, 150.0, 100.0]),
+    ] {
+        let (from, fixed) = (handle_of_line(&b, name), handle_of_line(&b, across));
+        b.drag(from, fixed + (from - fixed) * 1.5, Modifiers::NONE);
+        b.assert_value(OTHER, props::SCALE, &want);
+        near(handle_of_line(&b, across), fixed, "the edge across stays");
+        b.undo();
+    }
+    // Shift lets a corner go where it likes.
+    let (from, fixed) = (
+        handle_of_line(&b, "bottom right"),
+        handle_of_line(&b, "top left"),
+    );
+    let to = fixed + (from - fixed) * Vec2::new(1.5, 2.0);
+    b.drag(from, to, Modifiers::SHIFT);
+    b.assert_value(OTHER, props::SCALE, &[150.0, 200.0, 100.0]);
+    near(handle_of_line(&b, "bottom right"), to, "the handle");
+}
+
+/// Where the place or the size of a text is animated, scaling leaves its place alone: a key
+/// or a value of it would change what is seen at other times.
+#[test]
+fn scaling_an_animated_text_does_not_move_it() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut line = super::writing_tests::line("Hello", 0.0);
+    let mut scale = Property::new(Value::Vec3([100.0; 3]));
+    scale.set_key(Keyframe::linear(frame(0), Value::Vec3([100.0; 3]), 3));
+    line.props.insert(&tr(props::SCALE), scale);
+    let mut b = Bench::new(vec![(OTHER, line), (BOX, the_box())]);
+    b.go_to(10);
+    b.select(&[OTHER]);
+    let place = b.prop(OTHER, props::POSITION);
+    let (from, fixed) = (
+        handle_of_line(&b, "bottom left"),
+        handle_of_line(&b, "top right"),
+    );
+    b.drag(from, fixed + (from - fixed) * 1.5, Modifiers::NONE);
+    assert_eq!(b.prop(OTHER, props::POSITION), place);
+    let keys = b.prop(OTHER, props::SCALE).keys;
+    assert_eq!(keys.len(), 2);
+    close(&keys[1].value.components(), &[150.0, 150.0, 100.0], "scale");
+}
+
+/// A handle can be taken beside its middle: the layer must not jump by that much.
+#[test]
+fn a_handle_taken_beside_its_middle_does_not_jump() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(vec![(BOX, the_box())]);
+    b.select(&[BOX]);
+    let from = b.at("Resize Box (right)") + Vec2::new(4.0, 0.0);
+    b.drag(from, from + Vec2::new(50.0, 0.0) * b.scale, Modifiers::NONE);
+    b.assert_value(BOX, props::SCALE, &[150.0, 100.0, 100.0]);
+}

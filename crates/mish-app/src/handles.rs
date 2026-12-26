@@ -300,12 +300,15 @@ enum Grab {
         gesture: Gesture,
     },
     Scale {
+        press: Pos2,
         id: Id,
         layer: Layer,
-        /// The handle and the anchor in layer pixels, and the directions it scales.
+        /// The handle and what the pointer is measured from, in layer pixels, and the
+        /// directions it scales.
         handle: [f64; 2],
-        anchor: [f64; 2],
+        around: [f64; 2],
         axes: (bool, bool),
+        anchor: [f64; 2],
         world: Affine2,
         gesture: Gesture,
     },
@@ -633,19 +636,19 @@ fn layer_box(
             Stroke::new(1.0, LEMON),
             egui::StrokeKind::Inside,
         );
-        let cursor = match (axes, i) {
-            ((true, false), _) => egui::CursorIcon::ResizeHorizontal,
-            ((false, true), _) => egui::CursorIcon::ResizeVertical,
-            (_, 0 | 4) => egui::CursorIcon::ResizeNwSe,
-            _ => egui::CursorIcon::ResizeNeSw,
+        // Which way the handle goes on screen, also on a layer that is turned.
+        let arm = |on: bool, p: [f64; 2]| match on {
+            true => (h.screen(world.apply(p)) - centre).normalized(),
+            false => Vec2::ZERO,
         };
+        let way = arm(axes.0, [hp[0], cy]) + arm(axes.1, [cx, hp[1]]);
         let resp = ui
             .interact(
                 Rect::from_center_size(s, Vec2::splat(2.0 * GRAB)),
                 egui::Id::unique(("viewer_scale", h.comp_id, id, i)),
                 Sense::DRAG,
             )
-            .on_hover_cursor(cursor);
+            .on_hover_cursor(resize_cursor(way));
         resp.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::Role::Button,
@@ -659,11 +662,20 @@ fn layer_box(
                 ),
             )
         });
-        if resp.drag_started() {
+        if resp.drag_started()
+            && let Some(press) = ui.input(|i| i.pointer.press_origin())
+        {
             *grab = Some(Grab::Scale {
+                press,
                 id,
                 layer: l.clone(),
                 handle: *hp,
+                // The anchor of a text is at its first letter, right beside some of the
+                // handles: measured from there, a few pixels would be many times its size.
+                around: match l.kind {
+                    LayerKind::Text { .. } => [r[0] + r[2] - hp[0], r[1] + r[3] - hp[1]],
+                    _ => anchor,
+                },
                 anchor,
                 axes: *axes,
                 world,
@@ -671,6 +683,31 @@ fn layer_box(
             });
         }
     }
+}
+
+/// The pointer over a handle that is pulled this way on screen.
+fn resize_cursor(way: Vec2) -> egui::CursorIcon {
+    // To the nearest eighth of a circle; there and back look the same.
+    let eighth = (way.angle() / std::f32::consts::FRAC_PI_4).round() as i32;
+    match eighth.rem_euclid(4) {
+        0 => egui::CursorIcon::ResizeHorizontal,
+        1 => egui::CursorIcon::ResizeNwSe,
+        2 => egui::CursorIcon::ResizeVertical,
+        _ => egui::CursorIcon::ResizeNeSw,
+    }
+}
+
+/// The layer has one place and one size, whatever the time.
+fn is_still(l: &Layer) -> bool {
+    let place: &[&str] = if l.position_separated {
+        &[props::POSITION_X, props::POSITION_Y]
+    } else {
+        &[props::POSITION]
+    };
+    place.iter().chain(&[props::SCALE]).all(|n| {
+        let p = l.props.get(&path(&[props::TRANSFORM, n]));
+        p.is_none_or(|p| p.keys.is_empty() && p.expression.as_ref().is_none_or(|e| !e.enabled))
+    })
 }
 
 /// The motion path of an animated position: a dot per frame, the keys, which drag, and
@@ -854,11 +891,13 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
             push(h, commands, *gesture);
         }
         Grab::Scale {
+            press,
             id,
             layer,
             handle,
-            anchor,
+            around,
             axes,
+            anchor,
             world,
             gesture,
         } => {
@@ -866,15 +905,29 @@ fn drag(h: &mut Handles<'_>, g: &mut Grab, q: Pos2, shift: bool) {
                 return;
             };
             let tau = layer_time(layer, h.t);
-            let p = inv.apply(h.comp_point(q));
-            let k = scale_factors(*anchor, *handle, p, *axes, shift);
+            // How far the pointer went counts: the handle may be taken beside its middle.
+            let d = (q - *press) / h.scale;
+            let d = inv.linear([f64::from(d.x), f64::from(d.y)]);
+            let p = [handle[0] + d[0], handle[1] + d[1]];
+            // Letters keep their form at a corner, and Shift lets go of it; elsewhere Shift
+            // is what keeps it.
+            let text = matches!(layer.kind, LayerKind::Text { .. });
+            let keep = shift != (text && *axes == (true, true));
+            let k = scale_factors(*around, *handle, p, *axes, keep);
             let Some(prop) = layer.props.get(&tr(props::SCALE)) else {
                 return;
             };
             let s = vec3_at(prop, tau);
             let next = with_xy(&prop.value, s[0] * k[0], s[1] * k[1]);
-            let cmd = set_command(h.at(*id), &tr(props::SCALE), prop, tau, next);
-            push(h, vec![cmd], *gesture);
+            let mut commands = vec![set_command(h.at(*id), &tr(props::SCALE), prop, tau, next)];
+            // A layer grows from its anchor point: put what is to stay back in its place. Not
+            // where that would change what is seen at other times.
+            if around != anchor && is_still(layer) {
+                let off = [0, 1].map(|i| (around[i] - anchor[i]) * (1.0 - k[i]));
+                let by = world.linear(off);
+                commands.extend(move_by(h.comp_id, h.drawn, h.t, *id, layer, by));
+            }
+            push(h, commands, *gesture);
         }
         Grab::Turn {
             last,
@@ -1068,6 +1121,26 @@ mod tests {
             scale_factors(a, [50.0, 100.0], [80.0, 100.0], (true, true), false),
             [1.0, 1.0]
         );
+    }
+
+    #[test]
+    fn the_pointer_shows_which_way_a_handle_goes() {
+        use egui::CursorIcon as C;
+        let at = |deg: f32| resize_cursor(Vec2::angled(deg.to_radians()));
+        // y grows downwards.
+        for (deg, want) in [
+            (0.0, C::ResizeHorizontal),
+            (180.0, C::ResizeHorizontal),
+            (-179.0, C::ResizeHorizontal),
+            (45.0, C::ResizeNwSe),
+            (-135.0, C::ResizeNwSe),
+            (90.0, C::ResizeVertical),
+            (-90.0, C::ResizeVertical),
+            (-45.0, C::ResizeNeSw),
+            (135.0, C::ResizeNeSw),
+        ] {
+            assert_eq!(at(deg), want, "{deg}°");
+        }
     }
 
     #[test]
