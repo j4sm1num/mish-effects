@@ -10,7 +10,7 @@ use fontique::{
     FontStyle, FontWeight, FontWidth, SourceCache, SourceKind,
 };
 use parley::{FontContext, LayoutContext};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -206,6 +206,8 @@ pub(crate) struct Fonts {
     names: HashMap<String, Resolved>,
     /// How far they reach above and below the baseline, as `layout` finds it.
     pub reaches: HashMap<String, (f64, f64)>,
+    /// The letters that fonts have small capitals for.
+    pub small: HashMap<String, Arc<HashSet<char>>>,
 }
 
 impl Fonts {
@@ -233,6 +235,7 @@ impl Fonts {
             layouts: LayoutContext::new(),
             names: HashMap::new(),
             reaches: HashMap::new(),
+            small: HashMap::new(),
         }
     }
 
@@ -291,6 +294,27 @@ pub(crate) fn fonts() -> MutexGuard<'static, Fonts> {
         .get_or_init(|| Mutex::new(Fonts::new()))
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Adds a font that is not installed, under the name `family`, for as long as the program runs.
+/// It has to come before anything is asked about that name. False if it is no font.
+pub fn add_font(data: Vec<u8>, family: &str) -> bool {
+    let named = FontInfoOverride {
+        family_name: Some(family),
+        ..FontInfoOverride::default()
+    };
+    let mut all = fonts();
+    let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
+    let added = all
+        .fonts
+        .collection
+        .register_fonts(Blob::new(data), Some(named));
+    let there = !added.is_empty();
+    // What was found under a name may be another font now.
+    all.names.clear();
+    all.reaches.clear();
+    all.small.clear();
+    there
 }
 
 /// The font families there are, by name. They are looked up once: a font that is installed

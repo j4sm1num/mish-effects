@@ -3,7 +3,7 @@
 
 use crate::engine::{Host, Which, effect_of};
 use mish_core::drawing::Shape;
-use mish_core::layer::props;
+use mish_core::layer::{axis_tag, props};
 use mish_core::value::ValueKind;
 use mish_core::{Id, Layer, LayerRef, Project};
 
@@ -102,7 +102,18 @@ fn inside(l: &Layer, path: &[String]) -> Option<String> {
         }),
         [props::TIME_REMAP] => Some("timeRemap".into()),
         [props::AUDIO, props::AUDIO_LEVELS] => Some("audio.audioLevels".into()),
-        [props::TEXT, props::JUSTIFY | props::FONT] => None,
+        [
+            props::TEXT,
+            props::JUSTIFY
+            | props::FONT
+            | props::LETTER_CASE
+            | props::LETTER_POSITION
+            | props::FONT_FEATURES,
+        ] => None,
+        [props::TEXT, name] if axis_tag(name).is_some() => {
+            let tag = axis_tag(name).unwrap_or_default();
+            Some(format!("text.axis({})", quoted(tag)))
+        }
         [props::TEXT, name] => Some(format!("text.{}", camel(name))),
         [props::MASKS, id, name] => {
             let i = l.masks.iter().position(|m| m.id.0.to_string() == id)?;

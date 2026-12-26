@@ -32,6 +32,8 @@ env:
   MISH_REQUIRE_FFMPEG: "1"
   # Tests of the sandbox around the media helper fail instead of skipping when it is not there.
   MISH_REQUIRE_SANDBOX: "1"
+  # Every system there has a font with emoji.
+  MISH_REQUIRE_EMOJI: "1"
 
 jobs:
   # Before the long part: is there anything to test, and could it go to `main` afterwards?
@@ -79,7 +81,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-tools \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libasound2-dev
+            libasound2-dev fonts-noto-color-emoji
 
       - name: FFmpeg 9.1 (media helper libraries, reference ffmpeg for tests)
         shell: bash

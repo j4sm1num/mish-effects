@@ -4,9 +4,11 @@
 //! belongs to them below.
 
 use super::*;
+use crate::text_panel::looks;
 use mish_anim::drawing::Item;
 use mish_core::LayerKind;
 use mish_core::drawing::{Mask, Shape};
+use mish_core::layer::axis_tag;
 
 /// The translation key of a property's name, and its path.
 pub type Named = (&'static str, Vec<String>);
@@ -181,6 +183,16 @@ pub fn groups(l: &Layer) -> Vec<Group> {
         let names = known.iter().flat_map(|n| &n.params).map(|p| p.param.id);
         item_lines(l, Item::Effect(e.id), 0, names, &mut effects);
     }
+    let mut text = there(props::TEXT, &TEXT);
+    // Axes come after the size, as they are about the font.
+    let font = looks::font_of(l);
+    let axes = looks::axes_of(l).into_iter().filter_map(|n| {
+        let key = looks::axis_key(font, axis_tag(n)?);
+        Some((key, path(&[props::TEXT, n])))
+    });
+    let axes: Vec<Named> = axes.collect();
+    let first = text.len().min(1);
+    text.splice(first..first, axes);
     let levels = [("prop-audio-levels", props::AUDIO_LEVELS)];
     let all = [
         Group::of("prop-time-remap", remap.into_iter().collect()),
@@ -192,7 +204,7 @@ pub fn groups(l: &Layer) -> Vec<Group> {
             name: "prop-contents",
             lines: contents,
         },
-        Group::of("prop-text", there(props::TEXT, &TEXT)),
+        Group::of("prop-text", text),
         Group {
             name: "prop-effects",
             lines: effects,
@@ -330,6 +342,9 @@ pub(super) fn key_name(l: &Layer, p: &[String]) -> &'static str {
         let known = effect.and_then(|e| crate::effects::find(&e.kind));
         let param = known.and_then(|n| n.params.iter().find(|p| p.param.id == last));
         return param.map_or("prop-effects", |p| p.key);
+    }
+    if let Some(tag) = axis_tag(last) {
+        return looks::axis_key(looks::font_of(l), tag);
     }
     let is = |(_, n): &&(&'static str, &str)| n == last;
     let own = Item::of(p).and_then(|_| DRAWN.iter().find(is));

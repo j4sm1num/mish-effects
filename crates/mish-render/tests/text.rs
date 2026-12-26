@@ -359,6 +359,115 @@ fn a_stroke_grows_over_time() {
     assert!((0.45..0.55).contains(&steps), "even: {steps}");
 }
 
+const COLORS: &str = "Mish Test Colors";
+const AXES: &str = "Mish Test Axes";
+
+/// The small fonts of `mish-text`, whose letters are boxes.
+fn boxes() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let colors = include_bytes!("../../mish-text/tests/fonts/colors.ttf");
+        let axes = include_bytes!("../../mish-text/tests/fonts/axes.ttf");
+        assert!(mish_text::add_font(colors.to_vec(), COLORS));
+        assert!(mish_text::add_font(axes.to_vec(), AXES));
+    });
+}
+
+fn give(b: &mut B, at: mish_core::LayerRef, name: &str, prop: mish_core::Property) {
+    b.ap(Command::InsertProperty {
+        at,
+        path: path(&[props::TEXT, name]),
+        prop,
+    });
+}
+
+/// Emoji have the colours of their font, in the space that the project works in, and are as
+/// clear as the fill. The letters next to them keep theirs.
+#[test]
+fn letters_with_colours_of_their_own_are_drawn() {
+    let Some(mut e) = engine() else { return };
+    boxes();
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    // A ring of green, 100 pixels to an em, and an area whose right half is like the text.
+    let t = add_text(&mut b, comp, "\u{1F604}\u{1F600}", 100.0, [40.0, 120.0]);
+    set(&mut b, t, props::FONT, Value::Text(COLORS.into()));
+    let sky = Value::Color([0.0, 0.5, 1.0, 1.0]);
+    set(&mut b, t, props::FILL_COLOR, sky);
+    let at = |px: &[f32], x: usize, y: usize| {
+        let i = 4 * (y * 400 + x);
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    let check = |got: [f32; 3], want: [f32; 3], what: &str| {
+        let far = got.iter().zip(want).map(|(a, b)| (a - b).abs());
+        assert!(
+            far.fold(0.0, f32::max) < 0.012,
+            "{what}: {got:?}, not {want:?}"
+        );
+    };
+    let (_, plain) = render(&mut e, b.p(), comp, 0);
+    check(at(&plain, 50, 30), [0.0, 1.0, 0.0], "the ring");
+    check(at(&plain, 90, 70), [0.0; 3], "its hole");
+    check(at(&plain, 160, 70), [1.0, 0.0, 0.0], "the left half");
+    check(at(&plain, 220, 70), [0.0, 0.5, 1.0], "the right half");
+    check(at(&plain, 36, 70), [0.0; 3], "before it");
+    check(at(&plain, 220, 124), [0.0; 3], "below it");
+    // Their edges are where the em ends, not half a pixel further.
+    let row: f32 = (30..150).map(|x| at(&plain, x, 30)[1]).sum();
+    assert!((row - 100.0).abs() < 0.6, "{row} pixels are green");
+
+    let clear = Value::Color([0.0, 0.5, 1.0, 0.25]);
+    set(&mut b, t, props::FILL_COLOR, clear);
+    let (_, px) = render(&mut e, b.p(), comp, 0);
+    check(at(&px, 50, 30), [0.0, 0.25, 0.0], "a quarter");
+    // In linear light a colour of the font is the light it stands for.
+    let mut settings = b.p().settings.clone();
+    settings.linear_blending = true;
+    b.ap(Command::SetProjectSettings { settings });
+    set(
+        &mut b,
+        t,
+        props::FILL_COLOR,
+        Value::Color([0.0, 0.5, 1.0, 1.0]),
+    );
+    let (_, px) = render(&mut e, b.p(), comp, 0);
+    check(at(&px, 220, 70), [0.0, 0.5, 1.0], "there and back");
+}
+
+/// The axes of a font have keyframes like everything else, and case and place are drawn.
+#[test]
+fn an_axis_is_animated() {
+    let Some(mut e) = engine() else { return };
+    boxes();
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    let t = add_text(&mut b, comp, "A", 100.0, [40.0, 120.0]);
+    set(&mut b, t, props::FONT, Value::Text(AXES.into()));
+    let mut weight = mish_core::Property::new(Value::Scalar(400.0));
+    weight.set_key(Keyframe::linear(Time::ZERO, Value::Scalar(400.0), 1));
+    weight.set_key(Keyframe::linear(Time(S), Value::Scalar(900.0), 1));
+    give(&mut b, t, "axis_wght", weight);
+    // How wide the box is in a row of the frame, in pixels.
+    let mut wide = |b: &B, frame: i64, y: usize| {
+        let (_, px) = render(&mut e, b.p(), comp, frame);
+        px.chunks_exact(4)
+            .skip(400 * y)
+            .take(400)
+            .map(|p| p[0])
+            .sum::<f32>()
+    };
+    let frames = b.p().comp(comp).expect("comp").settings.frame_rate;
+    let last = frames.time_to_frame(Time(S));
+    assert!((wide(&b, 0, 90) - 60.0).abs() < 0.05);
+    assert!((wide(&b, last / 2, 90) - 70.0).abs() < 0.8);
+    assert!((wide(&b, last, 90) - 80.0).abs() < 0.05);
+    // Below the line, and smaller.
+    let below = mish_core::Property::new(Value::Enum(2));
+    give(&mut b, t, props::LETTER_POSITION, below);
+    assert!((wide(&b, 0, 130) - 60.0 * 0.583).abs() < 0.05);
+    assert_eq!(wide(&b, 0, 90), 0.0);
+}
+
 /// Letters with a font, a size, a colour and a stroke of their own, next to others that have
 /// those of the layer.
 #[test]
@@ -388,6 +497,7 @@ fn parts_of_a_text_are_drawn_in_their_own_way() {
         tracking: 0.0,
         baseline_shift: 0.0,
         stretch: [1.0; 2],
+        look: mish_text::Look::default(),
     }];
     let mut check = |b: &B, what: &str, style: &mish_text::Style, width: f64| {
         let line = mish_vector::geometry::Line {

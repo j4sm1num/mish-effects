@@ -307,6 +307,7 @@ mod tests {
                 tracking: 0.0,
                 baseline_shift: 0.0,
                 stretch: [1.0; 2],
+                look: crate::Look::default(),
             }],
             ..style()
         };

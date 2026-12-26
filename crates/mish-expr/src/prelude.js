@@ -404,6 +404,10 @@ class Layer {
     const l = this;
     return this.#keep('text', () => {
       const g = group(TEXT, (n) => l.#find('text/' + camel(n), n));
+      Object.defineProperty(g, 'axis', {
+        value: (tag) => l.#find(`text/axis_${plain(tag)}`, `axis "${plain(tag)}"`),
+        enumerable: true,
+      });
       Object.defineProperty(g, 'sourceText', {
         get: () => {
           const t = host.layer(l.#l, 'text');

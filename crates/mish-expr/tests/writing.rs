@@ -93,7 +93,11 @@ fn names_lead_to_their_properties() {
     let mut w = World::new();
     let main = w.comp;
     let other = World::comp(&mut w.doc, "Other \\ one");
-    let text = Layer::text("Words", "abc", "f", 20.0, Time::ZERO, secs(10.0)).with_audio();
+    let mut text = Layer::text("Words", "abc", "f", 20.0, Time::ZERO, secs(10.0)).with_audio();
+    for axis in ["axis_wght", "axis_GRAD"] {
+        let prop = mish_core::Property::new(Value::Scalar(0.0));
+        text.props.insert(&path(&["text", axis]), prop);
+    }
     let figure = put(&mut w, main, drawn());
     let words_ = put(&mut w, main, text);
     // The second of its name is found by its place.

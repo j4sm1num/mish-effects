@@ -18,13 +18,15 @@ use mish_anim::time::layer_time;
 use mish_core::command::{Command, LayerRef};
 use mish_core::drawing::Mask;
 use mish_core::history::Gesture;
-use mish_core::layer::{LayerKind, props, text_default};
-use mish_core::letters;
+use mish_core::layer::{LayerKind, axis_name, axis_tag, props, text_default};
+use mish_core::letters::{self, Letters};
 use mish_core::project::Comp;
 use mish_core::property::{Property, path};
 use mish_core::value::Value;
 use mish_core::{Id, Layer, Time};
 use std::ops::Range;
+
+pub mod looks;
 
 /// The text layers being set.
 pub struct Texts<'a> {
@@ -94,14 +96,14 @@ impl<'a> Texts<'a> {
     /// The marked letters of a layer, if the property is one that letters can have.
     fn marked_in(&self, id: Id, name: &str) -> Option<Range<usize>> {
         let (layer, range) = self.marked.as_ref()?;
-        (*layer == id && letters::NAMES.contains(&name)).then(|| range.clone())
+        (*layer == id && letters::can_have(name)).then(|| range.clone())
     }
 
     /// The values of a text property, each once, and whether one of them is animated: in the
     /// letters that are marked, or else in all letters of the layers, as these are what is set.
     /// With `most` of them it looks into no other layer.
     fn values(&self, name: &str, most: usize) -> (Vec<Value>, bool) {
-        let own = letters::NAMES.contains(&name);
+        let own = letters::can_have(name);
         let marked = self.marked.as_ref().filter(|_| own);
         let (mut all, mut animated) = (Vec::new(), false);
         for (id, l, tau) in &self.layers {
@@ -125,7 +127,16 @@ impl<'a> Texts<'a> {
                 }
                 let found = match look.and_then(|own| own.get(name)) {
                     Some(v) => Some((v.clone(), false)),
-                    None => of_layer(l, *tau, name),
+                    None => of_layer(l, *tau, name).or_else(|| {
+                        // The style of the font these letters are in says where they are.
+                        let font = look.and_then(|own| own.get(props::FONT)).cloned();
+                        let font = font.or_else(|| Some(of_layer(l, *tau, props::FONT)?.0));
+                        let Some(Value::Text(font)) = font else {
+                            return None;
+                        };
+                        let at = looks::own_place(&font, axis_tag(name)?)?;
+                        Some((Value::Scalar(at), false))
+                    }),
                 };
                 if let Some((value, moves)) = found {
                     animated |= moves;
@@ -204,43 +215,90 @@ impl<'a> Texts<'a> {
         });
     }
 
-    /// Give the marked letters, or else all of them, a style of the font family they have.
+    /// Give the marked letters, or else all of them, a style of the font family they have. They
+    /// leave the axes that the style speaks of, or it would change nothing; one with keyframes
+    /// stays.
     fn restyle(&self, style: &str, edits: &mut Vec<Edit>) {
         let styled = |font: &Value| match font {
             Value::Text(f) => Value::Text(mish_text::join(&mish_text::split(f).0, style)),
             other => other.clone(),
         };
+        self.rewrite_with(props::FONT, edits, styled, |at, l, range, new| {
+            let mut out = Vec::new();
+            for tag in looks::OF_STYLE {
+                let name = axis_name(tag);
+                let path = path(&[props::TEXT, &name]);
+                let whole = l.props.get(&path);
+                let marked = self.marked.is_some();
+                if marked && whole.is_some() {
+                    // What the layer has would count for them again.
+                    let before = new.clone();
+                    for (piece, look) in before.pieces(range.end) {
+                        let part = piece.start.max(range.start)..piece.end.min(range.end);
+                        let font = look.and_then(|own| own.get(props::FONT));
+                        let Some(Value::Text(font)) = font.cloned() else {
+                            continue;
+                        };
+                        let place = looks::own_place(&font, tag).map(Value::Scalar);
+                        new.set(part, &name, place.as_ref());
+                    }
+                    continue;
+                }
+                new.set(range.clone(), &name, None);
+                if !marked && whole.is_some_and(|p| !p.is_animated()) {
+                    out.push(Command::RemoveProperty { at, path });
+                }
+            }
+            out
+        });
+    }
+
+    /// Change a value of the marked letters, or else of all of them, each from what it is.
+    fn rewrite(&self, name: &str, edits: &mut Vec<Edit>, f: impl Fn(&Value) -> Value) {
+        self.rewrite_with(name, edits, f, |_, _, _, _| Vec::new());
+    }
+
+    /// The same, and `more` that is done with the letters that are changed.
+    fn rewrite_with(
+        &self,
+        name: &str,
+        edits: &mut Vec<Edit>,
+        f: impl Fn(&Value) -> Value,
+        more: impl Fn(LayerRef, &Layer, Range<usize>, &mut Letters) -> Vec<Command>,
+    ) {
         self.change("cmd-text-style", None, edits, |at, l, tau| {
-            let marked = self.marked_in(at.layer, props::FONT);
+            let marked = self.marked_in(at.layer, name);
             if self.marked.is_some() && marked.is_none() {
                 return Vec::new();
             }
             let (LayerKind::Text { text, letters }, Some((whole, _))) =
-                (&l.kind, of_layer(l, tau, props::FONT))
+                (&l.kind, of_layer(l, tau, name))
             else {
                 return Vec::new();
             };
             let mut new = letters.clone();
             for (piece, look) in letters.pieces(text.len()) {
-                let own = look.and_then(|own| own.get(props::FONT));
+                let own = look.and_then(|own| own.get(name));
                 match (&marked, own) {
                     (Some(r), own) => {
                         let part = piece.start.max(r.start)..piece.end.min(r.end);
-                        let font = styled(own.unwrap_or(&whole));
-                        new.set(part, props::FONT, Some(&font));
+                        let value = f(own.unwrap_or(&whole));
+                        new.set(part, name, Some(&value));
                     }
                     (None, Some(own)) => {
-                        let font = styled(own);
-                        let differs = font != styled(&whole);
-                        new.set(piece, props::FONT, differs.then_some(&font));
+                        let value = f(own);
+                        let differs = value != f(&whole);
+                        new.set(piece, name, differs.then_some(&value));
                     }
                     (None, None) => {}
                 }
             }
             let mut out = Vec::new();
             if marked.is_none() {
-                out.push(set_text(at, l, props::FONT, tau, styled(&whole)));
+                out.push(set_text(at, l, name, tau, f(&whole)));
             }
+            let range = marked.unwrap_or(0..text.len());
+            out.extend(more(at, l, range, &mut new));
             if new != *letters {
                 let kind = LayerKind::Text {
                     text: text.clone(),
@@ -566,9 +624,9 @@ pub fn character(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edi
     if let Some(style) = font_picker::style(ui, salt, &fonts, width) {
         texts.restyle(&style, edits);
     }
-    if let Some(font) = fonts.into_iter().find(|f| !mish_text::is_available(f)) {
-        let shown = mish_text::family_shown(&font);
-        let names = [("font", font.into()), ("shown", shown.into())];
+    if let Some(font) = fonts.iter().find(|f| !mish_text::is_available(f)) {
+        let shown = mish_text::family_shown(font);
+        let names = [("font", font.as_str().into()), ("shown", shown.into())];
         warning(ui, trf("font-missing", &names));
     }
     ui.add_space(4.0);
@@ -581,6 +639,7 @@ pub fn character(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edi
         ("prop-char-height", props::CHAR_HEIGHT),
     ];
     numbers(ui, salt, texts, &set, edits);
+    looks::show(ui, salt, texts, &fonts, edits);
     stroke(ui, salt, texts, edits);
 }
 

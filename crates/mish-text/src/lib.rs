@@ -19,20 +19,29 @@
 
 use std::ops::Range;
 
+mod abilities;
 mod caret;
+mod colored;
 mod files;
 mod fonts;
 mod frame;
 mod layout;
+mod look;
 mod outline;
 mod raster;
 mod specimen;
+mod written;
 
+pub use abilities::{Abilities, Axis, FEATURES, Feature, abilities};
 pub use caret::{Caret, Step};
+pub use colored::{Colored, Picture};
 pub use files::{FontFile, can_write, file_for, ships};
-pub use fonts::{DEFAULT_FONT, families, family_shown, is_available, join, split, stamp, styles};
+pub use fonts::{
+    DEFAULT_FONT, add_font, families, family_shown, is_available, join, split, stamp, styles,
+};
 pub use frame::{Unframed, frame_around, unframed};
 pub use layout::{Face, Laid, Line, Placed, Spot, layout};
+pub use look::{Case, Look, Place, is_on, switch};
 pub use outline::{Outline, Outlines, outlines};
 pub use raster::{MAX_SIDE, Raster, bounds, rasterize};
 pub use specimen::{Weighted, digits_are_even, specimen, weighted, writes};
@@ -94,6 +103,7 @@ pub struct Part {
     pub tracking: f64,
     pub baseline_shift: f64,
     pub stretch: [f64; 2],
+    pub look: Look,
 }
 
 /// How a text is set.
@@ -112,6 +122,7 @@ pub struct Style {
     pub baseline_shift: f64,
     /// Width and height of the characters, 1 as designed. Tracking widens with them.
     pub stretch: [f64; 2],
+    pub look: Look,
     /// Indents from the left and the right, and of a paragraph's first line, in pixels.
     pub indent: [f64; 3],
     /// Space before and after a paragraph, in pixels; none before the first one.
@@ -133,6 +144,7 @@ impl Default for Style {
             leading: 0.0,
             baseline_shift: 0.0,
             stretch: [1.0; 2],
+            look: Look::default(),
             indent: [0.0; 3],
             space: [0.0; 2],
             frame: None,
@@ -158,6 +170,7 @@ impl Style {
             leading,
             baseline_shift,
             stretch: [w, h],
+            look,
             indent: [left, right, first],
             space: [before, after],
             frame,
@@ -184,6 +197,7 @@ impl Style {
             box_w,
             box_h,
         ];
+        look.key(&mut fonts, &mut numbers);
         for p in parts {
             let Part {
                 text,
@@ -192,12 +206,14 @@ impl Style {
                 tracking,
                 baseline_shift,
                 stretch: [w, h],
+                look,
             } = p;
             fonts.push('\0');
             fonts.push_str(font);
             let ends = [text.start as f64, text.end as f64];
             numbers.extend(ends);
             numbers.extend([*size, *tracking, *baseline_shift, *w, *h]);
+            look.key(&mut fonts, &mut numbers);
         }
         (fonts, numbers)
     }
@@ -578,6 +594,7 @@ mod tests {
             tracking: 0.0,
             baseline_shift: 0.0,
             stretch: [1.0; 2],
+            look: Look::default(),
         }
     }
 
@@ -659,7 +676,7 @@ mod tests {
             parts: vec![part(0..1, 10.0)],
             ..Style::default()
         };
-        let changes: [fn(&mut Part); 7] = [
+        let changes: [fn(&mut Part); 11] = [
             |p| p.text = 0..2,
             |p| p.font.push('x'),
             |p| p.size += 1.0,
@@ -667,6 +684,10 @@ mod tests {
             |p| p.baseline_shift += 1.0,
             |p| p.stretch[0] += 1.0,
             |p| p.stretch[1] += 1.0,
+            |p| p.look.case = Case::Small,
+            |p| p.look.place = Place::Above,
+            |p| p.look.features = "ss01".into(),
+            |p| p.look.axes = vec![(*b"wght", 0.0)],
         ];
         assert_ne!(s.key(), Style::default().key());
         for change in changes {

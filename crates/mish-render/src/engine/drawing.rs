@@ -2,6 +2,7 @@
 //! Drawing shapes and masks: coverage is computed on the CPU and uploaded, the rest is
 //! done on the GPU. Finished pictures stay in the engine's cache.
 
+use super::stamps;
 use super::{Engine, Held, Run, clear_only, draw, full_view, pipeline, tex_entry, uniform_entry};
 use crate::plan::Key;
 use crate::vector::{Fill, Filled, MaskItem, MaskPlan, ShapePlan, feather_weights};
@@ -175,13 +176,34 @@ impl Engine {
             some.iter().zip(all)
         });
         for (item, c) in covered {
-            let Some(c) = c else { continue };
-            let cover = self.upload(&c);
-            let (mut u, ramp) = self.paint_of(item);
-            u.origin = [c.x, c.y];
+            let (mut u, cover, ramp) = if let Fill::Pictures(all) = &item.fill {
+                let to = stamps::Into {
+                    engine: &*self.color,
+                    conversion: all.conversion.as_ref(),
+                    linear: all.linear,
+                };
+                let Some(s) = stamps::draw(&all.stamps, g.to_px, [g.width, g.height], &to) else {
+                    continue;
+                };
+                let format = wgpu::TextureFormat::Rgba32Float;
+                let t = self.texture(format, s.width, s.height, bytemuck::cast_slice(&s.data));
+                let u = VectorU {
+                    kind: 3,
+                    opacity: item.opacity as f32,
+                    origin: [s.x, s.y],
+                    ..VectorU::default()
+                };
+                (u, None, Some(t))
+            } else {
+                let Some(c) = c else { continue };
+                let cover = self.upload(&c);
+                let (mut u, ramp) = self.paint_of(item);
+                u.origin = [c.x, c.y];
+                (u, Some(cover), ramp)
+            };
             u.flags = u32::from(done.is_some());
             let next = self.acquire(g.width, g.height, format, 1);
-            let textures = [Some(&cover), done.as_ref(), ramp.as_ref()];
+            let textures = [cover.as_ref(), done.as_ref(), ramp.as_ref()];
             self.vector_pass(&pipe, &u, textures, &next, run);
             if let Some(old) = done.replace(next) {
                 self.release(Held::Pooled(old));
@@ -220,6 +242,8 @@ impl Engine {
                 let t = self.texture(format, RAMP, 1, bytemuck::cast_slice(&ramp));
                 (u, Some(t))
             }
+            // They have no paint, only pixels.
+            Fill::Pictures(_) => (u, None),
         }
     }
 
@@ -294,7 +318,7 @@ impl Engine {
 }
 
 /// How many coverages are computed side by side.
-fn workers() -> usize {
+pub(super) fn workers() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
 }
 

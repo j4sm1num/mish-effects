@@ -3,14 +3,14 @@
 // made soft and put together.
 
 struct VectorU {
-    // Paint: 0 colour, 1 linear gradient, 2 radial one. Masks: the mode.
+    // Paint: 0 colour, 1 linear gradient, 2 radial one, 3 pixels as they are. Masks: the mode.
     kind: u32,
     // Bit 0: there is something below or before. Bit 1: inverted. Bit 2: the mask is on
     // another grid than this one. Bit 3: along y.
     flags: u32,
     reach: u32,
     pad: u32,
-    // Where the first pixel of the coverage is.
+    // Where the first pixel of the coverage, or of the pixels, is.
     origin: vec2<i32>,
     opacity: f32,
     base: f32,
@@ -65,11 +65,21 @@ fn fs_paint(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ((u.flags & 1u) != 0u) {
         under = textureLoad(before, ip, 0);
     }
-    let c = covered(ip) * u.opacity;
-    if (c <= 0.0) {
-        return under;
+    var over = vec4<f32>(0.0);
+    if (u.kind == 3u) {
+        let q = ip - u.origin;
+        let d = vec2<i32>(textureDimensions(ramp));
+        if (q.x < 0 || q.y < 0 || q.x >= d.x || q.y >= d.y) {
+            return under;
+        }
+        over = textureLoad(ramp, q, 0) * u.opacity;
+    } else {
+        let c = covered(ip) * u.opacity;
+        if (c <= 0.0) {
+            return under;
+        }
+        over = paint(pos.xy) * c;
     }
-    let over = paint(pos.xy) * c;
     return stored(over + under * (1.0 - over.a));
 }
 

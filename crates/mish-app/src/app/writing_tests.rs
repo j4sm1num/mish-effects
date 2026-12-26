@@ -20,7 +20,7 @@ use mish_core::{Id, Layer, LayerKind, Time, Value};
 pub(super) const WORD: Modifiers = Modifiers::CTRL;
 
 /// A text at (100, 100), turned by so many degrees around its first letter.
-fn line(text: &str, turned: f64) -> Layer {
+pub(super) fn line(text: &str, turned: f64) -> Layer {
     let end = Time(2 * FLICKS_PER_SECOND);
     let mut l = Layer::text("Line", text, mish_text::DEFAULT_FONT, 40.0, Time::ZERO, end);
     let mut set = |name, v| {
@@ -33,7 +33,11 @@ fn line(text: &str, turned: f64) -> Layer {
 }
 
 pub(super) fn bench(text: &str, turned: f64) -> Bench {
-    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, line(text, turned))]);
+    bench_of(line(text, turned))
+}
+
+pub(super) fn bench_of(line: Layer) -> Bench {
+    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, line)]);
     let dock = &mut b.h.state_mut().dock;
     let tab = dock.find_tab(&Panel::Character).expect("the panel");
     let _ = dock.set_active_tab(tab);

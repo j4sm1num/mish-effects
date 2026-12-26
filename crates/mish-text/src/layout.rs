@@ -6,10 +6,15 @@
 //! documentation of the crate describes it, in f64 and from the sizes in the font: a line
 //! keeps its proportions exactly while its size is animated.
 
+use crate::abilities::small_capitals;
 use crate::fonts::{Fonts, Resolved, fonts};
-use crate::{Justify, Style, auto_leading};
+use crate::look::{Case, Look, SMALL, read_features};
+use crate::written::{Small, Way, Written, write};
+use crate::{Justify, Part, Style, auto_leading};
+use parley::setting::{FontFeature, FontVariation, Tag};
 use parley::{
-    BreakReason, FontData, FontFamily, FontFamilyName, IndentOptions, OverflowWrap, StyleProperty,
+    BreakReason, FontData, FontFamily, FontFamilyName, FontFeatures, FontVariations, IndentOptions,
+    OverflowWrap, StyleProperty,
 };
 use skrifa::instance::NormalizedCoord;
 use std::borrow::Cow;
@@ -59,6 +64,9 @@ pub struct Placed {
     pub glyph: u32,
     pub x: f64,
     pub y: f64,
+    /// Its size in parts of the size its letters are set in: small capitals and letters above
+    /// the line are smaller.
+    pub scale: f64,
     /// The bytes of the text it stands for; several glyphs may share them.
     pub text: Range<usize>,
 }
@@ -108,13 +116,19 @@ struct Group {
     track: f64,
     space: bool,
     rtl: bool,
-    /// As in [`Placed::part`].
-    part: usize,
+    /// The [`Set`] it is in.
+    set: usize,
 }
 
-/// How the letters of a part are set.
+/// How letters are set: those of a part, or its small capitals.
 struct Set {
+    /// As in [`Placed::part`].
+    part: usize,
+    /// As in [`Placed::scale`].
+    scale: f64,
     font: Resolved,
+    features: Vec<FontFeature>,
+    axes: Vec<FontVariation>,
     /// Their em to the one that everything is laid out by, across.
     ratio: f64,
     /// From the numbers of the layout to pixels, down.
@@ -128,46 +142,99 @@ struct Set {
     below: f64,
 }
 
-/// The letters that are in no part first, then the parts. Also the em they are laid out by.
-fn sets(fonts: &mut Fonts, style: &Style) -> (Vec<Set>, f64) {
+/// The letters that are in no part first, then the parts, then what small capitals ask for. How
+/// the letters of each part are written, and the em they are laid out by.
+fn sets(fonts: &mut Fonts, style: &Style) -> (Vec<Set>, Vec<Way>, f64) {
     let own = (
         &style.font,
         style.size,
         style.tracking,
         style.baseline_shift,
         style.stretch,
+        &style.look,
     );
-    let parts = style.parts.iter();
-    let parts = parts.map(|p| (&p.font, p.size, p.tracking, p.baseline_shift, p.stretch));
+    let parts = style.parts.iter().map(|p| {
+        let Part {
+            font,
+            size,
+            tracking,
+            baseline_shift,
+            stretch,
+            look,
+            text: _,
+        } = p;
+        (font, *size, *tracking, *baseline_shift, *stretch, look)
+    });
     let all: Vec<_> = std::iter::once(own).chain(parts).collect();
     let em = all.iter().map(|s| s.1 * s.4[0]).fold(0.0, f64::max);
-    let sets = all
-        .into_iter()
-        .map(|(font, size, tracking, shift, [w, h])| {
-            // Letters without a width are not drawn, but they are still in the text.
-            let ratio = if em > 0.0 {
-                (size * w / em).max(1e-6)
-            } else {
-                1.0
-            };
-            let (above, below) = reach(fonts, font);
-            Set {
-                font: fonts.resolve(font),
-                ratio,
-                ky: size * h / f64::from(EM) / ratio,
-                track: tracking * ratio,
-                shift,
-                size,
-                above: above * (size * h),
-                below: below * (size * h),
+    let mut set = |part: usize, smaller: f64, small: bool| {
+        let (font, size, tracking, shift, [w, h], look) = all[part];
+        let (scale, raised) = look.place.measures();
+        let scale = scale * smaller;
+        // Letters without a width are not drawn, but they are still in the text.
+        let ratio = if em > 0.0 {
+            (size * scale * w / em).max(1e-6)
+        } else {
+            1.0
+        };
+        // A line is as high as the size that is asked for.
+        let (above, below) = reach(fonts, font);
+        Set {
+            part,
+            scale,
+            font: fonts.resolve(font),
+            features: features_of(look, small),
+            axes: axes_of(look),
+            ratio,
+            ky: size * scale * h / f64::from(EM) / ratio,
+            track: tracking * ratio,
+            shift: shift + raised * size * h,
+            size,
+            above: above * (size * h),
+            below: below * (size * h),
+        }
+    };
+    let mut sets: Vec<Set> = (0..all.len()).map(|i| set(i, 1.0, false)).collect();
+    for (i, own) in all.iter().enumerate() {
+        if own.5.case == Case::Small {
+            sets.push(set(i, 1.0, true));
+            sets.push(set(i, SMALL, false));
+        }
+    }
+    let mut next = all.len();
+    let ways = all.iter().map(|(font, .., look)| {
+        let small = (look.case == Case::Small).then(|| {
+            next += 2;
+            Small {
+                own: small_capitals(fonts, font),
+                font: next - 2,
+                made: next - 1,
             }
         });
-    (sets.collect(), em)
+        let case = look.case;
+        Way { case, small }
+    });
+    let ways = ways.collect();
+    (sets, ways, em)
+}
+
+fn features_of(look: &Look, small: bool) -> Vec<FontFeature> {
+    let own = read_features(&look.features).into_iter();
+    let small = small.then_some((*b"smcp", 1));
+    let all = own.chain(small);
+    all.map(|(tag, on)| FontFeature::new(Tag::from_bytes(tag), on))
+        .collect()
+}
+
+fn axes_of(look: &Look) -> Vec<FontVariation> {
+    let all = look.axes.iter().filter(|(_, at)| at.is_finite());
+    all.map(|(tag, at)| FontVariation::new(Tag::from_bytes(*tag), *at as f32))
+        .collect()
 }
 
 impl Set {
-    /// It in the terms of Parley, for the letters of `part`.
-    fn terms(&self, part: usize) -> [StyleProperty<'_, usize>; 6] {
+    /// It in the terms of Parley. `index` is its own.
+    fn terms(&self, index: usize) -> [StyleProperty<'_, usize>; 8] {
         let families = vec![
             FontFamilyName::Named(Cow::Borrowed(&*self.font.family)),
             FontFamilyName::Named(Cow::Borrowed(crate::DEFAULT_FONT)),
@@ -178,7 +245,9 @@ impl Set {
             StyleProperty::FontWeight(self.font.attributes.weight),
             StyleProperty::FontWidth(self.font.attributes.width),
             StyleProperty::FontStyle(self.font.attributes.style),
-            StyleProperty::Brush(part),
+            StyleProperty::FontFeatures(FontFeatures::List(Cow::Borrowed(&self.features))),
+            StyleProperty::FontVariations(FontVariations::List(Cow::Borrowed(&self.axes))),
+            StyleProperty::Brush(index),
         ]
     }
 }
@@ -190,17 +259,41 @@ fn part_at(style: &Style, byte: usize) -> usize {
     if there { i + 1 } else { 0 }
 }
 
-/// Where letters are drawn as one although they are in different parts.
+/// The parts that the letters of a paragraph are in, all of them, in its own bytes. It starts at
+/// `at` in the text and is `long`.
+fn runs_of(style: &Style, at: usize, long: usize) -> Vec<(Range<usize>, usize)> {
+    let mut out = Vec::new();
+    let mut done = 0;
+    for (i, p) in style.parts.iter().enumerate() {
+        let from = p.text.start.clamp(at, at + long) - at;
+        let to = p.text.end.clamp(at, at + long) - at;
+        let from = from.max(done);
+        if from >= to {
+            continue;
+        }
+        if from > done {
+            out.push((done..from, 0));
+        }
+        out.push((from..to, i + 1));
+        done = to;
+    }
+    if done < long || out.is_empty() {
+        out.push((done..long, 0));
+    }
+    out
+}
+
+/// Where letters are drawn as one although they are set in different ways.
 fn torn(layout: &parley::Layout<usize>) -> Vec<usize> {
     let mut out = Vec::new();
     for run in layout.lines().flat_map(|l| l.runs().collect::<Vec<_>>()) {
-        let mut part = 0;
+        let mut set = 0;
         for c in run.clusters() {
             let own = c.style().brush;
-            if c.is_ligature_continuation() && own != part {
+            if c.is_ligature_continuation() && own != set {
                 out.push(c.text_range().start);
             }
-            part = own;
+            set = own;
         }
     }
     out
@@ -270,14 +363,15 @@ impl Parts {
     fn groups(
         &mut self,
         run: &parley::Run<'_, usize>,
-        body: &str,
+        body: &Written<'_>,
         at: usize,
         sets: &[Set],
     ) -> Vec<Group> {
         let face = self.face(run);
         let mut groups: Vec<Group> = Vec::new();
         for c in run.clusters() {
-            let text = c.text_range();
+            let letters = &body.text[c.text_range()];
+            let text = body.back(c.text_range());
             // The end of a line has no width and draws nothing.
             if c.is_hard_line_break() {
                 continue;
@@ -296,16 +390,24 @@ impl Parts {
                 y: f64::from(g.y),
                 advance: f64::from(g.advance),
             }));
-            let letters = &body[text.clone()];
-            let part = c.style().brush;
+            let set = c.style().brush;
+            let advance = self.glyphs[start..].iter().map(|g| g.advance).sum();
+            // The second capital of a letter that became two.
+            if text.is_empty()
+                && let Some(g) = groups.last_mut()
+            {
+                g.glyphs.end = self.glyphs.len();
+                g.advance += advance;
+                continue;
+            }
             groups.push(Group {
                 track: match letters.chars().next() {
-                    Some(c) if !is_untracked(c) => sets[part].track,
+                    Some(c) if !is_untracked(c) => sets[set].track,
                     _ => 0.0,
                 },
-                part,
+                set,
                 rtl: run.is_rtl(),
-                advance: self.glyphs[start..].iter().map(|g| g.advance).sum(),
+                advance,
                 glyphs: start..self.glyphs.len(),
                 space: letters.chars().all(char::is_whitespace),
                 text: at + text.start..at + text.end,
@@ -333,7 +435,7 @@ fn break_paragraph(
     parts: &mut Parts,
     p: &Paragraph<'_>,
     style: &Style,
-    sets: &[Set],
+    (sets, ways): (&[Set], &[Way]),
     room: Option<(f64, f64)>,
     lines: &mut Vec<Raw>,
 ) {
@@ -349,23 +451,13 @@ fn break_paragraph(
         });
         return;
     }
-    // The parts with letters of this paragraph, counted from its start.
-    let within = |r: &Range<usize>| {
-        let r = r.start.max(at)..r.end.min(at + body.len());
-        (!r.is_empty()).then(|| r.start - at..r.end - at)
-    };
-    let own: Vec<(usize, Range<usize>)> = style
-        .parts
-        .iter()
-        .enumerate()
-        .filter_map(|(i, p)| Some((i + 1, within(&p.text)?)))
-        .collect();
+    let body = write(body, runs_of(style, at, body.len()), ways);
     // The space after the last letter of a line counts when lines are broken, and is not there
     // for the eye.
-    let after = if body.chars().any(is_untracked) {
+    let after = if body.text.chars().any(is_untracked) {
         0.0
     } else {
-        let parts = own.iter().map(|(i, _)| sets[*i].track);
+        let parts = body.runs.iter().map(|(_, i)| sets[*i].track);
         parts.fold(sets[0].track, f64::min)
     };
     let room = room.map(|(first, others)| (first + after, others + after));
@@ -373,7 +465,7 @@ fn break_paragraph(
     let layout = loop {
         let mut b = fonts
             .layouts
-            .ranged_builder(&mut fonts.fonts, body, 1.0, false);
+            .ranged_builder(&mut fonts.fonts, &body.text, 1.0, false);
         for term in sets[0].terms(0) {
             b.push_default(term);
         }
@@ -383,7 +475,7 @@ fn break_paragraph(
         if sets[0].track != 0.0 {
             b.push_default(StyleProperty::LetterSpacing(sets[0].track as f32));
         }
-        for (i, range) in &own {
+        for (range, i) in body.runs.iter().filter(|(_, i)| *i > 0) {
             for term in sets[*i].terms(*i) {
                 b.push(term, range.clone());
             }
@@ -395,13 +487,13 @@ fn break_paragraph(
         for at in &splits {
             b.push_shaping_split(*at);
         }
-        let mut layout = b.build(body);
+        let mut layout = b.build(&*body.text);
         if let Some((first, others)) = room {
             layout.set_text_indent((others - first) as f32, IndentOptions::default());
         }
         layout.break_all_lines(room.map(|(_, others)| others.max(1.0) as f32));
         // One picture for two letters cannot have two looks: there they are drawn apart.
-        if !own.is_empty() && splits.is_empty() {
+        if body.runs.len() > 1 && splits.is_empty() {
             splits = torn(&layout);
             if !splits.is_empty() {
                 continue;
@@ -413,10 +505,10 @@ fn break_paragraph(
     let count = layout.len();
     let mut first = true;
     for (i, line) in layout.lines().enumerate() {
-        let text = line.text_range();
+        let text = body.back(line.text_range());
         let mut groups = Vec::new();
         for run in line.runs() {
-            groups.extend(parts.groups(&run, body, at, sets));
+            groups.extend(parts.groups(&run, &body, at, sets));
         }
         let last = i + 1 == count || line.break_reason() == BreakReason::Explicit;
         lines.push(Raw {
@@ -463,7 +555,7 @@ fn reach(fonts: &mut Fonts, name: &str) -> (f64, f64) {
 /// documentation describes.
 pub fn layout(text: &str, style: &Style) -> Laid {
     let mut guard = fonts();
-    let (sets, em) = sets(&mut guard, style);
+    let (sets, ways, em) = sets(&mut guard, style);
     let kx = em / f64::from(EM);
     let [indent_left, indent_right, indent_first] = style.indent;
     let [_, box_y, box_w, box_h] = style.frame.unwrap_or_default();
@@ -480,14 +572,15 @@ pub fn layout(text: &str, style: &Style) -> Laid {
     for (index, whole) in text.split('\n').enumerate() {
         let body = whole.trim_end_matches('\r');
         let p = Paragraph { body, at, index };
-        break_paragraph(&mut guard, &mut parts, &p, style, &sets, room, &mut raw);
+        let set = (&sets[..], &ways[..]);
+        break_paragraph(&mut guard, &mut parts, &p, style, set, room, &mut raw);
         at += whole.len() + 1;
     }
     drop(guard);
 
     // The largest letters of a line say how far it reaches and how far below the last it is.
     let most = |line: &Raw| {
-        let mut of: Vec<usize> = line.groups.iter().map(|g| g.part).collect();
+        let mut of: Vec<usize> = line.groups.iter().map(|g| g.set).collect();
         if of.is_empty() {
             of.push(part_at(style, line.text.start));
         }
@@ -598,12 +691,13 @@ fn place(
     let start = x;
     let mut spots = Vec::with_capacity(groups.len());
     for g in groups {
-        let set = &sets[g.part];
+        let set = &sets[g.set];
         let mut pen = 0.0;
         for glyph in &parts.glyphs[g.glyphs.clone()] {
             out.glyphs.push(Placed {
                 face: glyph.face,
-                part: g.part,
+                part: set.part,
+                scale: set.scale,
                 glyph: glyph.id,
                 x: x + (pen + glyph.x) * kx,
                 y: baseline - set.shift + glyph.y * set.ky,

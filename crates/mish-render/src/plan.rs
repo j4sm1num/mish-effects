@@ -15,6 +15,7 @@ use mish_anim::transform::{Mat4, transform_at, world_matrix};
 use mish_color::Conversion;
 use mish_core::layer::{LayerKind, MatteMode, props};
 use mish_core::project::{AlphaMode, BitDepth, ItemKind};
+use mish_core::property::PropNode;
 use mish_core::{Comp, Id, Layer, Project, Time};
 use mish_expr::Evaluator;
 use mish_vector::kurbo::{Affine as Map, Point, Rect};
@@ -23,6 +24,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// The space that letters with colours of their own are in.
+const PICTURES: &str = "sRGB Encoded Rec.709 (sRGB)";
 /// Largest number of motion blur samples (the shader's array size).
 pub const MAX_SAMPLES: usize = 128;
 /// A layer reads its source for at most so many samples of all pixels of the frame, unless
@@ -159,6 +162,7 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         leading: num(props::LEADING).max(0.0),
         baseline_shift: num(props::BASELINE_SHIFT),
         stretch: [props::CHAR_WIDTH, props::CHAR_HEIGHT].map(|n| num(n).max(0.0) / 100.0),
+        look: look_of(layer, tau),
         indent: [props::INDENT_LEFT, props::INDENT_RIGHT, props::INDENT_FIRST].map(num),
         space: [props::SPACE_BEFORE, props::SPACE_AFTER].map(num),
         frame: (w > 0.0).then_some([x, y, w, h.max(0.0)]),
@@ -169,6 +173,39 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         style.parts = parts.collect();
     }
     style
+}
+
+/// How the letters of a layer are written that have nothing else for themselves.
+fn look_of(layer: &Layer, tau: Time) -> mish_text::Look {
+    use mish_core::value::Value;
+    let choice = |n: &str| match text_prop(layer, n, tau) {
+        Some(Value::Enum(i)) => i,
+        _ => 0,
+    };
+    let group = layer.props.0.get(props::TEXT);
+    let names = match group {
+        Some(PropNode::Group(g)) => g.0.keys(),
+        _ => return mish_text::Look::default(),
+    };
+    let axis = |name: &String| {
+        let tag = mish_core::layer::axis_tag(name)?
+            .as_bytes()
+            .try_into()
+            .ok()?;
+        match text_prop(layer, name, tau) {
+            Some(Value::Scalar(at)) => Some((tag, at)),
+            _ => None,
+        }
+    };
+    mish_text::Look {
+        case: mish_text::Case::from_index(choice(props::LETTER_CASE)),
+        place: mish_text::Place::from_index(choice(props::LETTER_POSITION)),
+        features: match text_prop(layer, props::FONT_FEATURES, tau) {
+            Some(Value::Text(t)) => t,
+            _ => String::new(),
+        },
+        axes: names.filter_map(axis).collect(),
+    }
 }
 
 /// Letters with values of their own; what they do not have they take from the whole text.
@@ -183,6 +220,27 @@ fn part_of(s: &mish_core::letters::Span, whole: &mish_text::Style) -> mish_text:
         _ => or,
     };
     let [w, h] = whole.stretch;
+    let choice = |n: &str| match s.own.get(n) {
+        Some(Value::Enum(i)) => Some(*i),
+        _ => None,
+    };
+    let mut look = whole.look.clone();
+    if let Some(i) = choice(props::LETTER_CASE) {
+        look.case = mish_text::Case::from_index(i);
+    }
+    if let Some(i) = choice(props::LETTER_POSITION) {
+        look.place = mish_text::Place::from_index(i);
+    }
+    if let Some(Value::Text(t)) = s.own.get(props::FONT_FEATURES) {
+        look.features.clone_from(t);
+    }
+    for (name, v) in &s.own {
+        let tag = mish_core::layer::axis_tag(name).and_then(|t| t.as_bytes().try_into().ok());
+        if let (Some(tag), Value::Scalar(at)) = (tag, v) {
+            look.axes.retain(|(t, _)| *t != tag);
+            look.axes.push((tag, *at));
+        }
+    }
     mish_text::Part {
         text: s.from..s.to,
         font: match s.own.get(props::FONT) {
@@ -193,6 +251,7 @@ fn part_of(s: &mish_core::letters::Span, whole: &mish_text::Style) -> mish_text:
         tracking: num(props::TRACKING, whole.tracking),
         baseline_shift: num(props::BASELINE_SHIFT, whole.baseline_shift),
         stretch: [part(props::CHAR_WIDTH, w), part(props::CHAR_HEIGHT, h)],
+        look,
     }
 }
 
@@ -1760,7 +1819,18 @@ fn plan_layer_alone(
         LayerKind::Text { text, .. } => {
             let linear = matches!(ctx.color, WorkingColor::Unmanaged { linear: true });
             let tau = layer_time(layer, center);
-            let Some((plan, maps)) = vector::plan_text(layer, text, tau, &place, linear) else {
+            let conversion = match &ctx.color {
+                WorkingColor::Managed { config, space } if space != PICTURES => {
+                    Some(Conversion::Spaces {
+                        config: config.clone(),
+                        from: PICTURES.to_owned(),
+                        to: space.clone(),
+                    })
+                }
+                _ => None,
+            };
+            let planned = vector::plan_text(layer, text, tau, &place, linear, conversion);
+            let Some((plan, maps)) = planned else {
                 return Ok(Vec::new());
             };
             own_maps = Some((plan.grid.to_px.inverse(), maps));

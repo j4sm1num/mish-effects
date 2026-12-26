@@ -48,6 +48,10 @@ pub fn format_of(key: &str) -> Format {
         | "prop-inner-radius" | "prop-dash" | "prop-gap" => {
             Format::plain(0.5).suffix(" px").range(0.0, 100_000.0)
         }
+        "prop-axis-weight" => Format::plain(1.0).range(0.0, 1000.0),
+        "prop-axis-width" => Format::plain(0.2).range(0.0, 1000.0),
+        "prop-axis-optical-size" => Format::plain(0.1).range(0.0, 1000.0),
+        "prop-axis-slant" | "prop-axis-italic" => Format::plain(0.05).range(-90.0, 90.0),
         "prop-stroke-width" => Format::plain(0.1).suffix(" px").range(0.0, 10_000.0),
         "prop-expansion" | "prop-dash-offset" | "prop-box-position" => {
             Format::plain(0.5).suffix(" px")

@@ -8,6 +8,7 @@
 
 use crate::plan::{Key, text_style, text_value};
 use mish_anim::eval::value_at;
+use mish_color::Conversion;
 use mish_core::drawing::{LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind};
 use mish_core::layer::props;
 use mish_core::value::{BezierPath, Gradient, Value};
@@ -476,6 +477,25 @@ pub enum Fill {
         /// From the grid to where the gradient begins at (0, 0) and ends at (1, 0).
         to_unit: Affine,
     },
+    /// Letters with colours of their own; there is no outline for them.
+    Pictures(Pictures),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pictures {
+    pub stamps: Vec<Stamp>,
+    /// From sRGB, which they are in, into the working space.
+    pub conversion: Option<Conversion>,
+    /// Colours become linear, where there is no conversion.
+    pub linear: bool,
+}
+
+/// A letter that is a picture, and its place in the layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stamp {
+    pub picture: Arc<mish_text::Picture>,
+    /// From the pixels of the picture.
+    pub to_layer: Affine,
 }
 
 /// A colour of the project, premultiplied and in working space.
@@ -535,11 +555,8 @@ fn text_lines(layer: &Layer, tau: Time) -> Vec<Option<Line>> {
 pub fn text_bounds(layer: &Layer, text: &str, tau: Time) -> Option<Rect> {
     let lines = text_lines(layer, tau);
     let all = mish_text::outlines(text, &text_style(layer, tau), &lines, 1.0);
-    let boxes = all
-        .iter()
-        .flat_map(|o| [&o.letters, &o.line])
-        .flatten()
-        .map(|o| o.bounds);
+    let lines = all.iter().filter_map(|o| Some(o.line.as_ref()?.bounds));
+    let boxes = all.iter().filter_map(|o| o.bounds()).chain(lines);
     boxes.reduce(|a, b| a.union(b))
 }
 
@@ -551,15 +568,19 @@ pub(crate) fn plan_text(
     tau: Time,
     place: &Place,
     linear: bool,
+    conversion: Option<Conversion>,
 ) -> Option<(ShapePlan, Vec<Affine>)> {
-    let colors = |name: &str| {
+    let own = |name: &str| {
         let each = values_of(layer, name, tau).into_iter().map(|v| match v {
-            Some(Value::Color(c)) => working(c, linear),
+            Some(Value::Color(c)) => c,
             _ => [0.0; 4],
         });
         each.collect::<Vec<_>>()
     };
-    let (fill, stroke) = (colors(props::FILL_COLOR), colors(props::STROKE_COLOR));
+    let colors =
+        |own: &[[f64; 4]]| -> Vec<[f64; 4]> { own.iter().map(|c| working(*c, linear)).collect() };
+    let written = own(props::FILL_COLOR);
+    let (fill, stroke) = (colors(&written), colors(&own(props::STROKE_COLOR)));
     let mut lines = text_lines(layer, tau);
     for (line, c) in lines.iter_mut().zip(&stroke) {
         // One that cannot be seen is not worked out.
@@ -580,7 +601,17 @@ pub(crate) fn plan_text(
     }
     let seen = |(o, c): (Option<_>, [f64; 4])| Some((o.filter(|_| c[3] > 0.0)?, c));
     let parts: Vec<(&mish_text::Outline, _)> = parts.into_iter().filter_map(seen).collect();
+    // Letters with their own colours are as clear as the fill of the others.
+    let colored = all.iter().zip(&written);
+    let colored = colored.filter(|(o, c)| !o.colored.is_empty() && c[3] > 0.0);
+    let colored: Vec<_> = colored.collect();
     let boxes = parts.iter().map(|(o, _)| o.bounds);
+    let boxes = boxes.chain(
+        colored
+            .iter()
+            .flat_map(|(o, _)| &o.colored)
+            .map(|c| c.bounds),
+    );
     let bounds = boxes.reduce(|a, b| a.union(b))?;
     // Room for the edge of the outermost pixels.
     let (grid, first) = place.grid(bounds.inflate(1.0 / sx, 1.0 / sy))?;
@@ -608,7 +639,34 @@ pub(crate) fn plan_text(
             opacity: 1.0,
         }
     });
-    let items: Vec<Filled> = items.collect();
+    let mut items: Vec<Filled> = items.collect();
+    for (o, color) in colored {
+        let opaque = [color[0], color[1], color[2], 1.0];
+        k.str("pictures");
+        // Some have parts in the colour of the text.
+        k.f64s(color);
+        if let Some(c) = &conversion {
+            k.str(&format!("{c:?}"));
+        }
+        let stamps = o.colored.iter().filter_map(|c| {
+            let px = (c.em[0] * sx).max(c.em[1] * sy);
+            let picture = c.picture(px, opaque)?;
+            Some(Stamp {
+                to_layer: c.place(&picture),
+                picture,
+            })
+        });
+        items.push(Filled {
+            outline: Arc::default(),
+            even_odd: false,
+            fill: Fill::Pictures(Pictures {
+                stamps: stamps.collect(),
+                conversion: conversion.clone(),
+                linear,
+            }),
+            opacity: color[3].clamp(0.0, 1.0),
+        });
+    }
     let maps = maps_onto(&grid, first, place);
     let plan = ShapePlan {
         key: k.finish(),
@@ -686,6 +744,8 @@ pub(crate) fn plan_shapes(
         k.f64s(&[i.opacity]);
         match &i.fill {
             Fill::Color(c) => k.f64s(c),
+            // Shapes have none.
+            Fill::Pictures(_) => {}
             Fill::Gradient {
                 radial,
                 stops,

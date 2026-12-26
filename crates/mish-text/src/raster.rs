@@ -20,7 +20,7 @@ pub struct Raster {
 pub const MAX_SIDE: u32 = 8192;
 
 /// The letters as a path, at `scale` mask pixels per layer pixel.
-fn path(letters: &BezPath, scale: f64) -> Option<tiny_skia::Path> {
+pub(crate) fn path(letters: &BezPath, scale: f64) -> Option<tiny_skia::Path> {
     let at = |p: Point| ((p.x * scale) as f32, (p.y * scale) as f32);
     let mut out = tiny_skia::PathBuilder::new();
     for el in letters.elements() {
@@ -51,8 +51,10 @@ fn path(letters: &BezPath, scale: f64) -> Option<tiny_skia::Path> {
 /// visible glyphs.
 pub fn bounds(text: &str, style: &Style) -> Option<[f64; 4]> {
     let all = outlines(text, style, &[], 1.0);
-    let letters = all.iter().filter_map(|o| Some(o.letters.as_ref()?.bounds));
-    let b = letters.reduce(|a, b| a.union(b))?;
+    let b = all
+        .iter()
+        .filter_map(|o| o.bounds())
+        .reduce(|a, b| a.union(b))?;
     Some([b.x0, b.y0, b.x1, b.y1])
 }
 

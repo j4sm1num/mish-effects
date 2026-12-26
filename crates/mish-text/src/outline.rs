@@ -5,7 +5,7 @@
 //! worked out once. What was made last is kept: a text that only moves, or whose colour
 //! changes, is asked for again with every frame.
 
-use crate::{Laid, Style, layout};
+use crate::{Colored, Face, Laid, Style, colored, layout};
 use mish_vector::geometry::{Line, outline};
 use mish_vector::kurbo::{Affine, BezPath, Rect, Shape as _};
 use skrifa::instance::{LocationRef, Size};
@@ -41,12 +41,22 @@ pub struct Outlines {
     pub letters: Option<Outline>,
     /// The line along the edges of the letters, half of it on each side.
     pub line: Option<Outline>,
+    /// Those that have colours of their own. They are not among the others.
+    pub colored: Vec<Colored>,
 }
 
 impl Outlines {
     fn parts(&self) -> usize {
         let of = |o: &Option<Outline>| o.as_ref().map_or(0, |o| o.path.elements().len());
-        of(&self.letters) + of(&self.line)
+        let colored: usize = self.colored.iter().map(Colored::weight).sum();
+        of(&self.letters) + of(&self.line) + colored
+    }
+
+    /// The box around the letters, without the line along them.
+    pub fn bounds(&self) -> Option<Rect> {
+        let letters = self.letters.iter().map(|o| o.bounds);
+        let all = letters.chain(self.colored.iter().map(|c| c.bounds));
+        all.reduce(|a, b| a.union(b))
     }
 }
 
@@ -151,6 +161,21 @@ impl OutlinePen for Pen {
     }
 }
 
+/// The outline of a letter in the units of its font, y down, with its origin at the origin.
+pub(crate) fn letter(font: &skrifa::FontRef<'_>, face: &Face, glyph: u32) -> BezPath {
+    let mut pen = Pen {
+        path: BezPath::new(),
+        kx: 1.0,
+        ky: 1.0,
+        skew: 0.0,
+    };
+    if let Some(glyph) = font.outline_glyphs().get(GlyphId::new(glyph)) {
+        let at = LocationRef::new(&face.coords);
+        let _ = glyph.draw(DrawSettings::unhinted(Size::unscaled(), at), &mut pen);
+    }
+    pen.path
+}
+
 fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<Outlines> {
     // The size and the stretch of the letters of each part.
     let own = std::iter::once((style.size, style.stretch));
@@ -164,21 +189,37 @@ fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<
             let font = skrifa::FontRef::from_index(f.data.data.as_ref(), f.data.index).ok()?;
             // Fonts are drawn in whole units, so nothing is lost before the size comes in.
             let em = f64::from(font.head().ok()?.units_per_em().max(1));
-            Some((font.outline_glyphs(), f, em))
+            let in_colors = colored::has_any(&font).then(|| font.clone());
+            Some((font.outline_glyphs(), f, em, in_colors))
         })
         .collect();
-    // The letter and the line, by the part, the font and the number there.
-    let mut known: HashMap<(usize, usize, u32), [BezPath; 2]> = HashMap::new();
+    // The letter and the line, by the part, the font, the number there and the size.
+    let mut known: HashMap<(usize, usize, u32, u64), [BezPath; 2]> = HashMap::new();
+    let mut in_colors: HashMap<(usize, u32), Option<(colored::Source, Rect)>> = HashMap::new();
     let mut out = vec![[BezPath::new(), BezPath::new()]; sizes.len()];
+    let mut all_colored = vec![Vec::new(); sizes.len()];
     for g in &laid.glyphs {
-        let one = match known.entry((g.part, g.face, g.glyph)) {
+        let (size, [w, h]) = sizes[g.part];
+        let size = size * g.scale;
+        if let Some(Some((_, face, _, Some(font)))) = faces.get(g.face) {
+            let found = in_colors.entry((g.face, g.glyph));
+            let found = found.or_insert_with(|| colored::find(font, face, g.glyph));
+            if let Some(found) = found {
+                let em = [size * w, size * h];
+                if em[0] > 0.0 && em[1] > 0.0 {
+                    let one = Colored::new(face, g.glyph, found, [g.x, g.y], em);
+                    all_colored[g.part].push(one);
+                }
+                continue;
+            }
+        }
+        let one = match known.entry((g.part, g.face, g.glyph, g.scale.to_bits())) {
             Entry::Occupied(e) => e.into_mut(),
             Entry::Vacant(e) => {
                 let mut letters = BezPath::new();
-                if let Some(Some((glyphs, face, em))) = faces.get(g.face)
+                if let Some(Some((glyphs, face, em, _))) = faces.get(g.face)
                     && let Some(glyph) = glyphs.get(GlyphId::new(g.glyph))
                 {
-                    let (size, [w, h]) = sizes[g.part];
                     let mut pen = Pen {
                         path: letters,
                         kx: size / em * w,
@@ -198,9 +239,13 @@ fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<
             all.extend((to * &*one).iter());
         }
     }
-    let parts = out.into_iter().map(|part| {
+    let parts = out.into_iter().zip(all_colored).map(|(part, colored)| {
         let [letters, line] = part.map(Outline::of);
-        Outlines { letters, line }
+        Outlines {
+            letters,
+            line,
+            colored,
+        }
     });
     parts.collect()
 }
@@ -320,6 +365,7 @@ mod tests {
             tracking: 0.0,
             baseline_shift: 0.0,
             stretch: [1.0; 2],
+            look: crate::Look::default(),
         }
     }
 

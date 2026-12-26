@@ -598,3 +598,178 @@ fn letters_that_are_marked_differ_or_not() {
     let size = |byte| letters.at(byte).and_then(|own| own.get(props::FONT_SIZE));
     assert_eq!([size(0), size(7)], [Some(&Value::Scalar(30.0)); 2]);
 }
+
+const AXES: &str = "Mish Test Axes";
+
+/// Scroll the panel at the left down: it is higher than it has room for.
+fn show_the_end(b: &mut Bench) {
+    b.h.get_all_by_label("Stroke above the fill")
+        .find(|n| n.rect().center().x < 400.0)
+        .expect("the end of the panel")
+        .scroll_to_me();
+    b.h.run_steps(5);
+}
+
+/// A text in a variable font whose letters are boxes.
+fn in_axes(mut l: Layer) -> Layer {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let font = include_bytes!("../../../mish-text/tests/fonts/axes.ttf");
+        assert!(mish_text::add_font(font.to_vec(), AXES));
+    });
+    let font = l.props.get_mut(&path(&[props::TEXT, props::FONT]));
+    font.expect("a font").value = Value::Text(AXES.into());
+    l
+}
+
+/// Capitals and letters off the line are buttons, and once more is back.
+#[test]
+fn letters_become_capitals_and_leave_the_line() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    let both = |b: &Bench, name: &str| [OTHER, THIRD].map(|id| value(b, id, name));
+    press(&mut b, "Small capitals");
+    assert_eq!(
+        both(&b, props::LETTER_CASE),
+        [Some(Value::Enum(1)), Some(Value::Enum(1))]
+    );
+    press(&mut b, "All capitals");
+    assert_eq!(
+        both(&b, props::LETTER_CASE),
+        [Some(Value::Enum(2)), Some(Value::Enum(2))]
+    );
+    press(&mut b, "All capitals");
+    assert_eq!(
+        both(&b, props::LETTER_CASE),
+        [Some(Value::Enum(0)), Some(Value::Enum(0))]
+    );
+    press(&mut b, "Subscript");
+    assert_eq!(
+        value(&b, OTHER, props::LETTER_POSITION),
+        Some(Value::Enum(2))
+    );
+    assert_eq!(value(&b, LOCKED, props::LETTER_POSITION), None);
+    for _ in 0..4 {
+        b.undo();
+    }
+    assert_eq!(both(&b, props::LETTER_CASE), [None, None]);
+    assert_eq!(both(&b, props::LETTER_POSITION), [None, None]);
+}
+
+/// The features of the fonts are in a list that stays open, each switched for every text.
+#[test]
+fn features_of_the_font_are_switched_on_and_off() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    press(&mut b, "OpenType");
+    b.h.get_by_role_and_label(Role::CheckBox, "Ligatures")
+        .click();
+    b.h.run_steps(3);
+    b.h.get_by_role_and_label(Role::CheckBox, "Zero with a mark")
+        .click();
+    b.h.run_steps(3);
+    for id in [OTHER, THIRD] {
+        let now = value(&b, id, props::FONT_FEATURES);
+        assert_eq!(now, Some(Value::Text("liga=0 zero".into())));
+    }
+    // The keys are for the list while it is open.
+    b.h.key_press(Key::Escape);
+    b.h.run_steps(3);
+    b.undo();
+    let now = value(&b, THIRD, props::FONT_FEATURES);
+    assert_eq!(now, Some(Value::Text("liga=0".into())));
+    b.undo();
+    assert_eq!(value(&b, THIRD, props::FONT_FEATURES), None);
+}
+
+/// Axes have numbers in the panel and rows in the timeline, and give way to a style.
+#[test]
+fn a_variable_font_has_its_axes_in_the_panel() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, in_axes(text("AB", 50.0)))]);
+    let dock = &mut b.h.state_mut().dock;
+    let tab = dock.find_tab(&Panel::Character).expect("the panel");
+    let _ = dock.set_active_tab(tab);
+    b.select(&[OTHER]);
+    // The panel is higher than it has room for here.
+    show_the_end(&mut b);
+    enter(&mut b, "Weight", "650");
+    assert_eq!(value(&b, OTHER, "axis_wght"), Some(Value::Scalar(650.0)));
+    // By the name that the font has for it, and no further than it goes.
+    enter(&mut b, "Headroom", "400");
+    assert_eq!(value(&b, OTHER, "axis_HOLE"), Some(Value::Scalar(100.0)));
+    let s = b.h.state().session.as_ref().expect("a project");
+    let c = s.doc.project().comps().next().expect("a composition").2;
+    let rows = crate::timeline::all_props(&c.layers[&OTHER]);
+    let names: Vec<&str> = rows.iter().map(|(key, _)| crate::i18n::tr(key)).collect();
+    assert!(
+        names.contains(&"Weight") && names.contains(&"Headroom"),
+        "{names:?}"
+    );
+    // A style says where the weight is; the other axis is not its matter.
+    b.h.get_all_by_role_and_label(Role::ComboBox, "Font style")
+        .find(|n| n.rect().center().x < 400.0)
+        .expect("a list of styles")
+        .scroll_to_me();
+    b.h.run_steps(5);
+    b.click(control(&b, Role::ComboBox, "Font style"), Modifiers::NONE);
+    b.h.get_by_label("Bold").click();
+    b.h.run_steps(3);
+    let font = value(&b, OTHER, props::FONT);
+    assert_eq!(font, Some(Value::Text("Mish Test Axes Bold".into())));
+    assert_eq!(value(&b, OTHER, "axis_wght"), None);
+    assert_eq!(value(&b, OTHER, "axis_HOLE"), Some(Value::Scalar(100.0)));
+    b.undo();
+    assert_eq!(value(&b, OTHER, "axis_wght"), Some(Value::Scalar(650.0)));
+    show_the_end(&mut b);
+    press(&mut b, "As in the style");
+    assert_eq!(value(&b, OTHER, "axis_wght"), None);
+    assert_eq!(value(&b, OTHER, "axis_HOLE"), None);
+    b.undo();
+    assert_eq!(value(&b, OTHER, "axis_HOLE"), Some(Value::Scalar(100.0)));
+}
+
+/// What is marked while writing is changed alone, also when the whole text is somewhere on an
+/// axis, and a style that is chosen for it counts.
+#[test]
+fn marked_letters_have_case_features_and_axes_of_their_own() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut l = in_axes(writing::line("AB AB", 0.0));
+    let weight = mish_core::Property::new(Value::Scalar(650.0));
+    l.props.insert(&path(&[props::TEXT, "axis_wght"]), weight);
+    let mut b = writing::bench_of(l);
+    b.click(writing::letter(&b, 5), Modifiers::NONE);
+    let word = writing::WORD | Modifiers::SHIFT;
+    writing::press(&mut b, word, Key::ArrowLeft);
+    let own = |b: &Bench, name: &str| {
+        let (_, letters) = writing::written(b, OTHER);
+        assert_eq!(letters.at(0), None, "the first word stays");
+        letters.at(3).and_then(|own| own.get(name)).cloned()
+    };
+    press(&mut b, "Superscript");
+    assert_eq!(own(&b, props::LETTER_POSITION), Some(Value::Enum(1)));
+    assert_eq!(value(&b, OTHER, props::LETTER_POSITION), None);
+    press(&mut b, "OpenType");
+    b.h.get_by_role_and_label(Role::CheckBox, "Pointed").click();
+    b.h.run_steps(3);
+    b.h.key_press(Key::Escape);
+    b.h.run_steps(3);
+    let pointed = Value::Text("ss01".into());
+    assert_eq!(own(&b, props::FONT_FEATURES), Some(pointed));
+    b.click(control(&b, Role::ComboBox, "Font style"), Modifiers::NONE);
+    b.h.get_by_label("Bold").click();
+    b.h.run_steps(3);
+    assert_eq!(own(&b, "axis_wght"), Some(Value::Scalar(700.0)));
+    show_the_end(&mut b);
+    writing::enter(&mut b, Role::Slider, "Weight", "200");
+    assert_eq!(own(&b, "axis_wght"), Some(Value::Scalar(200.0)));
+    assert_eq!(value(&b, OTHER, "axis_wght"), Some(Value::Scalar(650.0)));
+}

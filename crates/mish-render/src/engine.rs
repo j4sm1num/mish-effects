@@ -12,6 +12,7 @@ mod drawing;
 pub(crate) mod effects;
 mod large;
 mod picture;
+mod stamps;
 
 pub use cache::DEFAULT_CACHE_BYTES;
 pub use picture::{Image, Pixels, Planes};

@@ -116,6 +116,7 @@ pub const TEXT: &[&str] = &[
     "spaceAfter",
     "boxSize",
     "boxPosition",
+    "axis(",
 ];
 
 pub const AUDIO: &[&str] = &["audioLevels"];
