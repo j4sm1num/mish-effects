@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Masks, shapes and effects as things to select, copy, move and delete: what the interface does with
-//! them, as commands.
+//! Masks, shapes, effects and animators as things to select, copy, move and delete: what the
+//! interface does with them, as commands.
 
 use crate::arrange::free_name;
+use mish_core::animator::{Animator, Selector};
 use mish_core::drawing::{Mask, Shape, ShapeKind, find};
 use mish_core::effect::Effect;
 use mish_core::layer::props;
@@ -17,12 +18,14 @@ pub enum Item {
     Mask(Id),
     Shape(Id),
     Effect(Id),
+    /// An animator of a text, or one of the selectors in it: their ids are of one kind.
+    Animator(Id),
 }
 
 impl Item {
     pub fn id(self) -> Id {
         match self {
-            Item::Mask(id) | Item::Shape(id) | Item::Effect(id) => id,
+            Item::Mask(id) | Item::Shape(id) | Item::Effect(id) | Item::Animator(id) => id,
         }
     }
 
@@ -32,6 +35,7 @@ impl Item {
             Item::Mask(id) => Mask::prop(id, name),
             Item::Shape(id) => Shape::prop(id, name),
             Item::Effect(id) => Effect::prop(id, name),
+            Item::Animator(id) => Animator::prop(id, name),
         }
     }
 
@@ -43,6 +47,7 @@ impl Item {
             props::MASKS => Some(Item::Mask(id)),
             props::SHAPES => Some(Item::Shape(id)),
             props::EFFECTS => Some(Item::Effect(id)),
+            props::ANIMATORS => Some(Item::Animator(id)),
             _ => None,
         }
     }
@@ -56,12 +61,28 @@ pub fn effect(l: &Layer, id: Id) -> Option<&Effect> {
     l.effects.iter().find(|e| e.id == id)
 }
 
-/// Its name, if the layer has it. That of an effect is empty until the user gives it one.
+pub fn animator(l: &Layer, id: Id) -> Option<&Animator> {
+    l.animators.iter().find(|a| a.id == id)
+}
+
+/// A selector and the animator it is in.
+pub fn selector(l: &Layer, id: Id) -> Option<(&Animator, &Selector)> {
+    let all = l.animators.iter();
+    let mut all = all.flat_map(|a| a.selectors.iter().map(move |s| (a, s)));
+    all.find(|(_, s)| s.id == id)
+}
+
+/// Its name, if the layer has it. That of an effect or a selector is empty until the user gives
+/// it one.
 pub fn name(l: &Layer, item: Item) -> Option<&str> {
     match item {
         Item::Mask(id) => mask(l, id).map(|m| m.name.as_str()),
         Item::Shape(id) => find(&l.shapes, id).map(|s| s.name.as_str()),
         Item::Effect(id) => effect(l, id).map(|e| e.name.as_str()),
+        Item::Animator(id) => {
+            let own = animator(l, id).map(|a| a.name.as_str());
+            own.or_else(|| selector(l, id).map(|(_, s)| s.name.as_str()))
+        }
     }
 }
 
@@ -71,6 +92,7 @@ pub fn is_free(l: &Layer, item: Item) -> bool {
         Item::Mask(id) => mask(l, id).is_some_and(|m| !m.locked),
         Item::Shape(id) => find(&l.shapes, id).is_some(),
         Item::Effect(id) => effect(l, id).is_some(),
+        Item::Animator(id) => animator(l, id).is_some() || selector(l, id).is_some(),
     }
 }
 
@@ -90,6 +112,26 @@ pub fn rename(at: LayerRef, l: &Layer, item: Item, name: &str) -> Option<Command
             at,
             effect: Effect { name, ..e.clone() },
         }),
+        Item::Animator(id) => {
+            let mut new = animator(l, id)
+                .or_else(|| Some(selector(l, id)?.0))?
+                .clone();
+            if new.id == id {
+                new.name = name;
+            } else if let Some(s) = new.selectors.iter_mut().find(|s| s.id == id) {
+                s.name = name;
+            }
+            Some(changed(at, new))
+        }
+    }
+}
+
+/// The command that makes an animator what it is now, with nothing new in it.
+pub fn changed(at: LayerRef, animator: Animator) -> Command {
+    Command::SetAnimator {
+        at,
+        animator,
+        props: PropGroup::default(),
     }
 }
 
@@ -131,8 +173,9 @@ fn siblings(l: &Layer, parent: Option<Id>) -> Option<Vec<Id>> {
     Some(list.iter().map(|s| s.id).collect())
 }
 
-/// Those of `items` the layer has, masks and effects first, in the order of its lists. Shapes
-/// in a group that is among them go with it and are left out.
+/// Those of `items` the layer has, masks, effects and animators first, in the order of its lists.
+/// Shapes in a group that is among them go with it and are left out, as selectors are whose
+/// animator is.
 pub fn tops(l: &Layer, items: &BTreeSet<Item>) -> Vec<Item> {
     fn shapes<'a>(
         list: impl Iterator<Item = &'a Shape>,
@@ -151,6 +194,14 @@ pub fn tops(l: &Layer, items: &BTreeSet<Item>) -> Vec<Item> {
     let mut out: Vec<Item> = masks.filter(|m| items.contains(m)).collect();
     let effects = l.effects.iter().map(|e| Item::Effect(e.id));
     out.extend(effects.filter(|e| items.contains(e)));
+    for a in &l.animators {
+        if items.contains(&Item::Animator(a.id)) {
+            out.push(Item::Animator(a.id));
+        } else {
+            let own = a.selectors.iter().map(|s| Item::Animator(s.id));
+            out.extend(own.filter(|s| items.contains(s)));
+        }
+    }
     shapes(l.shapes.iter(), items, &mut out);
     out
 }
@@ -158,15 +209,30 @@ pub fn tops(l: &Layer, items: &BTreeSet<Item>) -> Vec<Item> {
 /// Commands that delete them. Locked masks stay.
 pub fn remove(at: LayerRef, l: &Layer, items: &BTreeSet<Item>) -> Vec<Command> {
     let free = tops(l, items).into_iter().filter(|i| is_free(l, *i));
-    free.map(|item| match item {
-        Item::Mask(mask) => Command::RemoveMask { at, mask },
-        Item::Shape(shape) => Command::RemoveShape { at, shape },
-        Item::Effect(effect) => Command::RemoveEffect { at, effect },
-    })
-    .collect()
+    let mut out: Vec<Command> = free
+        .filter_map(|item| match item {
+            Item::Mask(mask) => Some(Command::RemoveMask { at, mask }),
+            Item::Shape(shape) => Some(Command::RemoveShape { at, shape }),
+            Item::Effect(effect) => Some(Command::RemoveEffect { at, effect }),
+            Item::Animator(animator) if self::animator(l, animator).is_some() => {
+                Some(Command::RemoveAnimator { at, animator })
+            }
+            Item::Animator(_) => None,
+        })
+        .collect();
+    // Selectors go together, for an animator is changed as a whole.
+    for a in &l.animators {
+        let goes = |id: Id| items.contains(&Item::Animator(id));
+        if !goes(a.id) && a.selectors.iter().any(|s| goes(s.id)) {
+            let mut new = a.clone();
+            new.selectors.retain(|s| !goes(s.id));
+            out.push(changed(at, new));
+        }
+    }
+    out
 }
 
-/// Where a mask, a shape or an effect goes in its list.
+/// Where a mask, a shape, an effect or an animator goes in its list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shift {
     Up,
@@ -204,11 +270,13 @@ fn shifted(list: &[Id], chosen: &[Id], how: Shift) -> Vec<Id> {
 /// Commands that move them within the lists they are in.
 pub fn shift(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, how: Shift) -> Vec<Command> {
     let (mut masks, mut shapes, mut effects) = (Vec::new(), Vec::new(), Vec::new());
+    let mut animators = Vec::new();
     for item in tops(l, items).into_iter().filter(|i| is_free(l, *i)) {
         match item {
             Item::Mask(id) => masks.push(id),
             Item::Shape(id) => shapes.push(id),
             Item::Effect(id) => effects.push(id),
+            Item::Animator(id) => animators.push(id),
         }
     }
     let mut out = Vec::new();
@@ -220,6 +288,24 @@ pub fn shift(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, how: Shift) -> Vec
     reorder(&all, &shifted(&all, &effects, how), |effect, index| {
         out.push(Command::MoveEffect { at, effect, index });
     });
+    let all: Vec<Id> = l.animators.iter().map(|a| a.id).collect();
+    reorder(&all, &shifted(&all, &animators, how), |animator, index| {
+        out.push(Command::MoveAnimator {
+            at,
+            animator,
+            index,
+        });
+    });
+    for a in &l.animators {
+        let all: Vec<Id> = a.selectors.iter().map(|s| s.id).collect();
+        let to = shifted(&all, &animators, how);
+        if to != all {
+            let mut new = a.clone();
+            let place = |s: &Selector| to.iter().position(|id| *id == s.id);
+            new.selectors.sort_by_key(place);
+            out.push(changed(at, new));
+        }
+    }
     let groups: BTreeSet<Option<Id>> = shapes
         .iter()
         .map(|id| parents(l, *id).last().copied())
@@ -265,7 +351,7 @@ pub fn move_into(
         .into_iter()
         .filter_map(|i| match i {
             Item::Shape(id) => Some(id),
-            Item::Mask(_) | Item::Effect(_) => None,
+            Item::Mask(_) | Item::Effect(_) | Item::Animator(_) => None,
         })
         .collect();
     let around = parent.map(|p| [parents(l, p), vec![p]].concat());
@@ -325,6 +411,26 @@ pub fn move_effects(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, index: usiz
     out
 }
 
+/// The same for animators. Selectors stay where they are.
+pub fn move_animators(
+    at: LayerRef,
+    l: &Layer,
+    items: &BTreeSet<Item>,
+    index: usize,
+) -> Vec<Command> {
+    let all: Vec<Id> = l.animators.iter().map(|a| a.id).collect();
+    let moves = |id: &Id| items.contains(&Item::Animator(*id));
+    let mut out = Vec::new();
+    reorder(&all, &together(&all, moves, index), |animator, index| {
+        out.push(Command::MoveAnimator {
+            at,
+            animator,
+            index,
+        });
+    });
+    out
+}
+
 /// The list with those that move put together before the one that is at `index` now.
 fn together(all: &[Id], moves: impl Fn(&Id) -> bool, index: usize) -> Vec<Id> {
     let (above, below) = all.split_at(index.min(all.len()));
@@ -335,12 +441,14 @@ fn together(all: &[Id], moves: impl Fn(&Id) -> bool, index: usize) -> Vec<Id> {
     [part(above, false), part(all, true), part(below, false)].concat()
 }
 
-/// Masks, shapes and effects taken out of a layer with their properties and keyframes.
+/// Masks, shapes, effects and animators taken out of a layer with their properties and keyframes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawClip {
     masks: Vec<(Mask, PropGroup)>,
     shapes: Vec<(Shape, PropGroup)>,
     effects: Vec<(Effect, PropGroup)>,
+    /// The properties are in a group for each id.
+    animators: Vec<(Animator, PropGroup)>,
 }
 
 impl DrawClip {
@@ -375,7 +483,10 @@ impl DrawClip {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.masks.is_empty() && self.shapes.is_empty() && self.effects.is_empty()
+        self.masks.is_empty()
+            && self.shapes.is_empty()
+            && self.effects.is_empty()
+            && self.animators.is_empty()
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -385,7 +496,8 @@ impl DrawClip {
             "" => e.kind.as_str(),
             name => name,
         });
-        masks.chain(shapes).chain(effects)
+        let animators = self.animators.iter().map(|(a, _)| a.name.as_str());
+        masks.chain(shapes).chain(effects).chain(animators)
     }
 
     fn of(l: &Layer, item: Item) -> DrawClip {
@@ -403,6 +515,16 @@ impl DrawClip {
             Item::Effect(id) => {
                 let own = own_props(l, props::EFFECTS, id);
                 clip.effects.extend(effect(l, id).map(|e| (e.clone(), own)));
+            }
+            Item::Animator(id) => {
+                if let Some(a) = animator(l, id) {
+                    let mut all = PropGroup::default();
+                    for id in a.ids() {
+                        let own = own_props(l, props::ANIMATORS, id);
+                        all.0.insert(id.0.to_string(), PropNode::Group(own));
+                    }
+                    clip.animators.push((a.clone(), all));
+                }
             }
         }
         clip
@@ -435,8 +557,22 @@ impl DrawClip {
             };
             (e, own.clone())
         });
+        let effects = effects.collect();
+        let animators = self.animators.iter().map(|(a, own)| {
+            let mut a = a.clone();
+            let mut new = PropGroup::default();
+            let ids = std::iter::once(&mut a.id).chain(a.selectors.iter_mut().map(|s| &mut s.id));
+            for to in ids {
+                let from = std::mem::replace(to, id());
+                if let Some(g) = own.0.get(&from.0.to_string()) {
+                    new.0.insert(to.0.to_string(), g.clone());
+                }
+            }
+            (a, new)
+        });
         DrawClip {
-            effects: effects.collect(),
+            animators: animators.collect(),
+            effects,
             shapes,
             masks,
         }
@@ -486,11 +622,12 @@ pub fn copy(l: &Layer, items: &BTreeSet<Item>) -> DrawClip {
         clip.masks.extend(one.masks);
         clip.shapes.extend(one.shapes);
         clip.effects.extend(one.effects);
+        clip.animators.extend(one.animators);
     }
     clip
 }
 
-/// Commands, and the masks, shapes and effects they add.
+/// Commands, and the masks, shapes, effects and animators they add.
 pub type Added = (Vec<Command>, Vec<Item>);
 
 /// Puts what it is given into a layer, with new ids and names that are not taken.
@@ -507,6 +644,7 @@ impl Inserter<'_> {
         let shapes = l.shapes.iter().flat_map(Shape::walk);
         let names = l.masks.iter().map(|m| m.name.clone());
         let names = names.chain(l.effects.iter().map(|e| e.name.clone()));
+        let names = names.chain(l.animators.iter().map(|a| a.name.clone()));
         Inserter {
             at,
             l,
@@ -528,13 +666,29 @@ impl Inserter<'_> {
         mask_at: usize,
         shape_at: (Option<Id>, usize),
         effect_at: usize,
+        animator_at: usize,
     ) {
         let at = self.at;
         let DrawClip {
             masks,
             shapes,
             effects,
+            animators,
         } = clip.fresh(&mut self.next);
+        // Only texts have letters to move.
+        let text = matches!(self.l.kind, LayerKind::Text { .. });
+        for (n, (mut animator, props)) in animators.into_iter().enumerate().filter(|_| text) {
+            if !animator.name.is_empty() {
+                animator.name = self.name(&animator.name);
+            }
+            self.out.1.push(Item::Animator(animator.id));
+            self.out.0.push(Command::AddAnimator {
+                at,
+                index: animator_at + n,
+                animator,
+                props,
+            });
+        }
         for (n, (mut effect, props)) in effects.into_iter().enumerate() {
             // Without a name of its own it is called what its kind is called.
             if !effect.name.is_empty() {
@@ -598,18 +752,23 @@ pub fn paste(
         .rposition(|m| chosen.contains(&Item::Mask(m.id)));
     let above = chosen.iter().find_map(|i| match i {
         Item::Shape(id) => place(l, *id),
-        Item::Mask(_) | Item::Effect(_) => None,
+        Item::Mask(_) | Item::Effect(_) | Item::Animator(_) => None,
     });
     let last = l
         .effects
         .iter()
         .rposition(|e| chosen.contains(&Item::Effect(e.id)));
+    let animator = l
+        .animators
+        .iter()
+        .rposition(|a| a.ids().any(|id| chosen.contains(&Item::Animator(id))));
     let mut to = Inserter::new(p, at, l);
     to.put(
         clip,
         after.map_or(l.masks.len(), |i| i + 1),
         above.unwrap_or((None, 0)),
         last.map_or(l.effects.len(), |i| i + 1),
+        animator.map_or(l.animators.len(), |i| i + 1),
     );
     to.out
 }
@@ -624,15 +783,22 @@ pub fn duplicate(p: &Project, at: LayerRef, l: &Layer, items: &BTreeSet<Item>) -
         match item {
             Item::Mask(id) => {
                 let i = l.masks.iter().position(|m| m.id == id).unwrap_or(0);
-                to.put(&clip, i + 1, (None, 0), 0);
+                to.put(&clip, i + 1, (None, 0), 0, 0);
             }
             Item::Shape(id) => {
                 let i = place(l, id).unwrap_or((None, 0));
-                to.put(&clip, 0, i, 0);
+                to.put(&clip, 0, i, 0, 0);
             }
             Item::Effect(id) => {
                 let i = l.effects.iter().position(|e| e.id == id).unwrap_or(0);
-                to.put(&clip, 0, (None, 0), i + 1);
+                to.put(&clip, 0, (None, 0), i + 1, 0);
+            }
+            Item::Animator(id) => {
+                // A selector alone stays the only one of its kind.
+                let i = l.animators.iter().position(|a| a.id == id);
+                if let Some(i) = i {
+                    to.put(&clip, 0, (None, 0), 0, i + 1);
+                }
             }
         }
     }
@@ -650,7 +816,7 @@ pub fn group(
 ) -> Option<(Vec<Command>, Item)> {
     let shapes = tops(l, items).into_iter().filter_map(|i| match i {
         Item::Shape(id) => Some(id),
-        Item::Mask(_) | Item::Effect(_) => None,
+        Item::Mask(_) | Item::Effect(_) | Item::Animator(_) => None,
     });
     let shapes: Vec<Id> = shapes.collect();
     let (parent, index) = place(l, *shapes.first()?)?;
@@ -710,7 +876,7 @@ mod tests {
     use super::*;
     use mish_core::project::{CompSettings, MotionBlur};
     use mish_core::value::BezierPath;
-    use mish_core::{FrameRate, Keyframe, Time, Value};
+    use mish_core::{Doc, FrameRate, Keyframe, Property, Time, Value};
 
     const AT: LayerRef = LayerRef {
         comp: Id(1),
@@ -1011,5 +1177,136 @@ mod tests {
         };
         assert_eq!(named(AT.layer.0), Value::Layer(Some(AT.layer)));
         assert_eq!(named(77), Value::Layer(None));
+    }
+
+    /// A text with two animators, 10 with a range 11 and a wiggle 12, and 20 with a range 21.
+    fn text() -> Doc {
+        use mish_core::animator::SelectorKind;
+        let mut l = Layer::text("t", "abc", "f", 40.0, Time::ZERO, Time(1000));
+        let mut a = Animator::new(Id(10), Id(11));
+        a.name = "Rise".into();
+        a.selectors
+            .push(Selector::new(Id(12), SelectorKind::WIGGLE));
+        l.animators.push_back(a);
+        l.animators.push_back(Animator::new(Id(20), Id(21)));
+        for (id, name) in [
+            (10, props::ROTATION_Z),
+            (11, props::START),
+            (12, props::SEED),
+        ] {
+            let mut prop = Property::new(Value::Scalar(id as f64));
+            prop.set_key(Keyframe::linear(Time(5), Value::Scalar(1.0), 1));
+            l.props.insert(&Animator::prop(Id(id), name), prop);
+        }
+        doc_with(l)
+    }
+
+    /// The composition of the others with this layer instead of theirs.
+    fn doc_with(l: Layer) -> Doc {
+        let mut doc = Doc::new(project());
+        doc.apply(Command::RemoveLayer { at: AT }).expect("setup");
+        doc.apply(Command::AddLayer {
+            comp: AT.comp,
+            id: AT.layer,
+            index: 0,
+            layer: Box::new(l),
+        })
+        .expect("setup");
+        doc
+    }
+
+    fn layer_of(doc: &Doc) -> Layer {
+        layer(doc.project()).clone()
+    }
+
+    fn all_of(items: &[u64]) -> BTreeSet<Item> {
+        items.iter().map(|i| Item::Animator(Id(*i))).collect()
+    }
+
+    fn run(doc: &mut Doc, commands: Vec<Command>) -> Layer {
+        for c in commands {
+            doc.apply(c).expect("applies");
+        }
+        layer_of(doc)
+    }
+
+    #[test]
+    fn animators_go_with_their_selectors() {
+        let mut doc = text();
+        let l = layer_of(&doc);
+        assert_eq!(
+            tops(&l, &all_of(&[10, 11, 21])),
+            [10, 21].map(|i| Item::Animator(Id(i)))
+        );
+        // Two selectors of one animator are taken out in one go; their keyframes go too.
+        let gone = remove(AT, &l, &all_of(&[11, 12]));
+        assert_eq!(gone.len(), 1);
+        let l = run(&mut doc, gone);
+        assert!(l.animators[0].selectors.is_empty());
+        assert!(l.props.get(&Animator::prop(Id(11), props::START)).is_none());
+        assert!(
+            l.props
+                .get(&Animator::prop(Id(10), props::ROTATION_Z))
+                .is_some()
+        );
+        doc.undo();
+        // A copy has ids and a name of its own, and all the keyframes.
+        let l = layer_of(&doc);
+        let clip = copy(&l, &all_of(&[10, 12]));
+        let (commands, new) = paste(doc.project(), AT, &l, &clip, &all_of(&[11]));
+        let l = run(&mut doc, commands);
+        let ids: Vec<u64> = l.animators.iter().map(|a| a.id.0).collect();
+        assert_eq!((ids[0], ids[2], l.animators.len()), (10, 20, 3));
+        assert_eq!(new, [Item::Animator(l.animators[1].id)]);
+        assert_eq!(l.animators[1].name, "Rise 2");
+        let seed = l.animators[1].selectors[1].id;
+        assert_ne!(seed, Id(12));
+        let prop = l
+            .props
+            .get(&Animator::prop(seed, props::SEED))
+            .expect("copied");
+        assert_eq!((prop.keys.len(), &prop.value), (1, &Value::Scalar(12.0)));
+        doc.undo();
+        let l = layer_of(&doc);
+        let (commands, _) = duplicate(doc.project(), AT, &l, &all_of(&[20]));
+        assert_eq!(run(&mut doc, commands).animators.len(), 3);
+        doc.undo();
+        // Other layers have nothing to animate.
+        let null = Layer::new("n", LayerKind::Null, Time::ZERO, Time(1));
+        assert!(
+            paste(doc.project(), AT, &null, &clip, &BTreeSet::new())
+                .0
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn animators_and_selectors_change_places_and_names() {
+        let mut doc = text();
+        let l = layer_of(&doc);
+        let l = {
+            let moves = shift(AT, &l, &all_of(&[12, 20]), Shift::Up);
+            run(&mut doc, moves)
+        };
+        let order: Vec<u64> = l
+            .animators
+            .iter()
+            .flat_map(|a| a.ids().map(|i| i.0))
+            .collect();
+        assert_eq!(order, [20, 21, 10, 12, 11]);
+        let l = {
+            let moves = move_animators(AT, &l, &all_of(&[20]), 2);
+            run(&mut doc, moves)
+        };
+        assert_eq!(l.animators[1].id, Id(20));
+        let mut names = |item: u64, to: &str| {
+            let l = layer_of(&doc);
+            let c = rename(AT, &l, Item::Animator(Id(item)), to).expect("a command");
+            let l = run(&mut doc, vec![c]);
+            name(&l, Item::Animator(Id(item))).map(str::to_owned)
+        };
+        assert_eq!(names(12, "Shake").as_deref(), Some("Shake"));
+        assert_eq!(names(20, "Fall").as_deref(), Some("Fall"));
+        assert!(rename(AT, &l, Item::Animator(Id(99)), "x").is_none());
     }
 }

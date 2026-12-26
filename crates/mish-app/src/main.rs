@@ -12,6 +12,7 @@ mod actions;
 mod adaptive;
 mod ahead;
 mod align;
+mod animators;
 mod app;
 mod audio_panel;
 mod cache_bar;

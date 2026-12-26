@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Masks, shapes and effects in lists and panels: their names and icons, what can be chosen for them besides
-//! their properties, and new ones.
+//! Masks, shapes, effects and animators in lists and panels: their names and icons, what can be
+//! chosen for them besides their properties, and new ones.
 
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
 use crate::widgets;
 use egui::Ui;
 use mish_anim::drawing::{self, Item};
+use mish_core::animator::{Animator, Join, RangeShape, SelectorKind, Unit};
 use mish_core::drawing::{
     FillRule, LineCap, LineJoin, Mask, MaskMode, MergeMode, PaintKind, Shape, ShapeKind,
     StrokeWidth, find,
@@ -40,6 +41,18 @@ pub enum Set {
     Above(bool),
     Merge(MergeMode),
     Width(StrokeWidth),
+    /// What turns as one.
+    Around(Unit),
+    /// What is selected as one.
+    Per(Unit),
+    /// How a selector goes together with those above it.
+    Together(Join),
+    Range(RangeShape),
+    /// Ends in letters, words or lines, not in percent.
+    Counted(bool),
+    Shuffled(bool),
+    /// Both directions wander alike.
+    Alike(bool),
 }
 
 /// One of several: its name, what it is now and what it can be, by the keys of their names.
@@ -93,6 +106,116 @@ fn joins(now: LineJoin) -> Choice {
     }
 }
 
+fn units(name: &'static str, now: Unit, set: fn(Unit) -> Set) -> Choice {
+    let all = [
+        ("animator-letters", Unit::Letters),
+        ("animator-letters-only", Unit::LettersWithoutSpaces),
+        ("animator-words", Unit::Words),
+        ("animator-lines", Unit::Lines),
+    ];
+    Choice {
+        name,
+        now: set(now),
+        options: all.map(|(key, u)| (key, set(u))).into(),
+    }
+}
+
+/// What can be chosen for an animator or a selector.
+fn animator_choices(l: &Layer, id: Id) -> Vec<Choice> {
+    if let Some(a) = drawing::animator(l, id) {
+        return vec![units("animator-around", a.around, Set::Around)];
+    }
+    let Some((_, s)) = drawing::selector(l, id) else {
+        return Vec::new();
+    };
+    let two = |name, now, options: [(&'static str, Set); 2]| Choice {
+        name,
+        now,
+        options: options.into(),
+    };
+    let mut out = Vec::new();
+    if let SelectorKind::Range { shape, .. } = s.kind {
+        let all = [
+            ("animator-square", RangeShape::Square),
+            ("animator-ramp-up", RangeShape::RampUp),
+            ("animator-ramp-down", RangeShape::RampDown),
+            ("animator-triangle", RangeShape::Triangle),
+            ("animator-round", RangeShape::Round),
+            ("animator-smooth", RangeShape::Smooth),
+        ];
+        out.push(Choice {
+            name: "animator-shape",
+            now: Set::Range(shape),
+            options: all.map(|(key, v)| (key, Set::Range(v))).into(),
+        });
+    }
+    out.push(units("animator-per", s.unit, Set::Per));
+    let all = [
+        ("mask-add", Join::Add),
+        ("mask-subtract", Join::Subtract),
+        ("mask-intersect", Join::Intersect),
+        ("animator-min", Join::Min),
+        ("animator-max", Join::Max),
+        ("mask-difference", Join::Difference),
+    ];
+    out.push(Choice {
+        name: "animator-together",
+        now: Set::Together(s.join),
+        options: all.map(|(key, v)| (key, Set::Together(v))).into(),
+    });
+    match s.kind {
+        SelectorKind::Range {
+            counted, shuffled, ..
+        } => {
+            let percent = [
+                ("animator-percent", Set::Counted(false)),
+                ("animator-counted", Set::Counted(true)),
+            ];
+            out.push(two("animator-ends", Set::Counted(counted), percent));
+            let order = [
+                ("animator-in-order", Set::Shuffled(false)),
+                ("animator-by-lot", Set::Shuffled(true)),
+            ];
+            out.push(two("animator-order", Set::Shuffled(shuffled), order));
+        }
+        SelectorKind::Wiggle { locked } => {
+            let ways = [
+                ("animator-apart", Set::Alike(false)),
+                ("animator-alike", Set::Alike(true)),
+            ];
+            out.push(two("animator-directions", Set::Alike(locked), ways));
+        }
+    }
+    out
+}
+
+/// Change what `id` is in an animator: the animator itself or a selector. False if it has no
+/// such thing.
+fn animator_with(a: &mut Animator, id: Id, set: Set) -> bool {
+    if a.id == id {
+        match set {
+            Set::Visible(v) => a.enabled = v,
+            Set::Around(v) => a.around = v,
+            _ => return false,
+        }
+        return true;
+    }
+    let Some(s) = a.selectors.iter_mut().find(|s| s.id == id) else {
+        return false;
+    };
+    match (set, &mut s.kind) {
+        (Set::Visible(v), _) => s.enabled = v,
+        (Set::Per(v), _) => s.unit = v,
+        (Set::Together(v), _) => s.join = v,
+        (Set::Range(v), SelectorKind::Range { shape, .. }) => *shape = v,
+        (Set::Counted(v), SelectorKind::Range { counted, .. }) => *counted = v,
+        (Set::Shuffled(v), SelectorKind::Range { shuffled, .. }) => *shuffled = v,
+        (Set::Alike(v), SelectorKind::Wiggle { locked }) => *locked = v,
+        _ => return false,
+    }
+    true
+}
+
 /// What can be chosen for a mask or a shape. The first one is the one that matters most.
 pub fn choices(l: &Layer, item: Item) -> Vec<Choice> {
     let id = match item {
@@ -109,6 +232,7 @@ pub fn choices(l: &Layer, item: Item) -> Vec<Choice> {
         }
         Item::Shape(id) => id,
         Item::Effect(_) => return Vec::new(),
+        Item::Animator(id) => return animator_choices(l, id),
     };
     match find(&l.shapes, id).map(|s| &s.kind) {
         Some(ShapeKind::Polygon { star }) => vec![Choice {
@@ -260,16 +384,29 @@ fn set_one(at: LayerRef, l: &Layer, item: Item, set: Set) -> Option<Command> {
             };
             (effect != *old).then_some(Command::SetEffect { at, effect })
         }
+        // These are changed together, see `set`.
+        Item::Animator(_) => None,
     }
 }
 
 /// Set the same thing for all of `items` that have it, as one step to undo.
 pub fn set(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, set: Set) -> Option<Command> {
-    let commands: Vec<Command> = items
+    let mut commands: Vec<Command> = items
         .iter()
         .filter_map(|i| set_one(at, l, *i, set))
         .collect();
+    // An animator is changed as a whole, with all of its selectors that are among them.
+    for old in &l.animators {
+        let mut new = old.clone();
+        for id in old.ids().filter(|id| items.contains(&Item::Animator(*id))) {
+            animator_with(&mut new, id, set);
+        }
+        if new != *old {
+            commands.push(drawing::changed(at, new));
+        }
+    }
     let label = match commands.first()? {
+        Command::SetAnimator { .. } => "cmd-animator",
         Command::SetMask { .. } => "cmd-mask",
         Command::SetEffect { .. } => "cmd-effect",
         _ => "cmd-shape",
@@ -284,6 +421,7 @@ pub fn set(at: LayerRef, l: &Layer, items: &BTreeSet<Item>, set: Set) -> Option<
 pub fn name(l: &Layer, item: Item) -> Option<&str> {
     match item {
         Item::Effect(id) => drawing::effect(l, id).map(crate::effects::name),
+        Item::Animator(id) => crate::animators::name(l, id),
         _ => drawing::name(l, item),
     }
 }
@@ -294,6 +432,10 @@ pub fn is_on(l: &Layer, item: Item) -> bool {
         Item::Mask(_) => true,
         Item::Shape(id) => find(&l.shapes, id).is_some_and(|s| s.visible),
         Item::Effect(id) => drawing::effect(l, id).is_some_and(|e| e.enabled),
+        Item::Animator(id) => match drawing::selector(l, id) {
+            Some((_, s)) => s.enabled,
+            None => drawing::animator(l, id).is_some_and(|a| a.enabled),
+        },
     }
 }
 
@@ -301,6 +443,7 @@ pub fn is_on(l: &Layer, item: Item) -> bool {
 pub fn on_key(item: Item) -> &'static str {
     match item {
         Item::Effect(_) => "effects-on",
+        Item::Animator(_) => "animator-on",
         _ => "shape-visible",
     }
 }
@@ -309,6 +452,7 @@ pub fn icon(l: &Layer, item: Item) -> Icon {
     match item {
         Item::Mask(_) => Icon::Mask,
         Item::Effect(_) => Icon::Effect,
+        Item::Animator(id) => crate::animators::icon(l, id),
         Item::Shape(id) => find(&l.shapes, id).map_or(Icon::Shape, |s| kind_icon(&s.kind)),
     }
 }
@@ -603,9 +747,44 @@ pub fn add_menu(ui: &mut Ui) -> Option<ShapeKind> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use mish_core::{LayerKind, Time};
+    use mish_core::{Doc, LayerKind, Time};
+
+    /// A project with a text alone in a composition, and where it is.
+    pub fn text_doc(text: &str) -> (Doc, LayerRef) {
+        use mish_core::{FrameRate, Project, project};
+        let mut doc = Doc::new(Project::new());
+        let settings = project::CompSettings {
+            width: 1920,
+            height: 1080,
+            pixel_aspect: [1, 1],
+            frame_rate: FrameRate::FPS_25,
+            duration: Time::from_seconds(60),
+            start_time: Time::ZERO,
+            background: [0.0; 3],
+            motion_blur: project::MotionBlur::default(),
+        };
+        let end = Time::from_seconds(60);
+        let l = Layer::text("t", text, mish_text::DEFAULT_FONT, 100.0, Time::ZERO, end);
+        for c in [
+            Command::AddComp {
+                id: AT.comp,
+                name: "C".into(),
+                parent: None,
+                settings,
+            },
+            Command::AddLayer {
+                comp: AT.comp,
+                id: AT.layer,
+                index: 0,
+                layer: Box::new(l),
+            },
+        ] {
+            doc.apply(c).expect("setup");
+        }
+        (doc, AT)
+    }
 
     const AT: LayerRef = LayerRef {
         comp: Id(1),
@@ -708,5 +887,38 @@ mod tests {
             }
             assert_eq!(choices(&l, Item::Shape(Id(id))).len(), n);
         }
+    }
+
+    /// Two selectors of one animator are set together, each to what it can be.
+    #[test]
+    fn choices_of_animators_change_what_they_name() {
+        let mut l = Layer::text("t", "abc", "f", 20.0, Time::ZERO, Time(9));
+        let mut a = Animator::new(Id(10), Id(11));
+        let wiggle = mish_core::animator::Selector::new(Id(12), SelectorKind::WIGGLE);
+        a.selectors.push(wiggle);
+        l.animators.push_back(a);
+        let item = |i: u64| Item::Animator(Id(i));
+        for (id, n) in [(10, 1), (11, 5), (12, 3)] {
+            let all = choices(&l, item(id));
+            assert_eq!(all.len(), n);
+            for c in all {
+                assert_ne!(c.text(), "", "{id}: {}", c.name);
+                assert_ne!(tr(c.name), c.name);
+                for (key, s) in c.options.iter().filter(|(_, s)| *s != c.now) {
+                    assert_ne!(tr(key), *key);
+                    assert!(set(AT, &l, &[item(id)].into(), *s).is_some(), "{s:?}");
+                }
+            }
+        }
+        let both = [item(11), item(12)].into();
+        let Some(Command::Batch { commands, .. }) = set(AT, &l, &both, Set::Per(Unit::Words))
+        else {
+            panic!("a change");
+        };
+        let [Command::SetAnimator { animator, .. }] = &commands[..] else {
+            panic!("one for both: {commands:?}");
+        };
+        assert!(animator.selectors.iter().all(|s| s.unit == Unit::Words));
+        assert!(set(AT, &l, &both, Set::Around(Unit::Words)).is_none());
     }
 }

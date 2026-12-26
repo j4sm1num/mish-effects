@@ -189,8 +189,8 @@ impl Handles<'_> {
                 let own = mish_render::vector::shape_space(l, s, layer_time(l, self.t))?;
                 Some(world * own)
             }
-            // An effect has no path.
-            Item::Effect(_) => None,
+            // These have no path.
+            Item::Effect(_) | Item::Animator(_) => None,
         }
     }
 

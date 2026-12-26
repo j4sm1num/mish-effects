@@ -46,7 +46,7 @@ pub(super) fn head(
     icons::paint(ui, icon, place(8.0), hot);
     let label = match item {
         Item::Mask(id) => drawing::mask(l, id).and_then(|m| label_color(m.label)),
-        Item::Shape(_) | Item::Effect(_) => None,
+        Item::Shape(_) | Item::Effect(_) | Item::Animator(_) => None,
     };
     icons::paint(
         ui,
@@ -118,7 +118,7 @@ pub(super) fn head(
                 }
             });
         }
-        Item::Shape(_) | Item::Effect(_) => {
+        Item::Shape(_) | Item::Effect(_) | Item::Animator(_) => {
             let on = items::is_on(l, item);
             line(ui, &mut |ui| {
                 if switch(ui, items::on_key(item), on, true) {

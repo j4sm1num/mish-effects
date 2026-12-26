@@ -109,7 +109,7 @@ fn text_and_sound_have_rows_of_their_own() {
     let st = h.state_mut().timelines.get_mut(&COMP).expect("timeline");
     st.expanded.insert(text);
     h.run_steps(3);
-    // Two groups, each with a row to close it.
+    // Groups, each with a row to close it.
     let heads = |h: &Window| {
         let st = &h.state().timelines[&COMP];
         let r = rows(comp(h), st);
@@ -120,8 +120,9 @@ fn text_and_sound_have_rows_of_their_own() {
                 .count(),
         )
     };
-    let (open, two) = heads(&h);
-    assert_eq!(two, 2);
+    // The third is for the animators that a text can have.
+    let (open, three) = heads(&h);
+    assert_eq!(three, 3);
     let groups = crate::timeline::groups(layer(&h, text));
     assert_eq!(groups[0].name, "prop-text");
     // The Properties panel names its section in capitals: this is the row.
@@ -130,7 +131,7 @@ fn text_and_sound_have_rows_of_their_own() {
         .expect("the row")
         .click();
     h.run_steps(3);
-    assert_eq!(heads(&h), (open - groups[0].lines.len(), 2));
+    assert_eq!(heads(&h), (open - groups[0].lines.len(), 3));
 }
 
 #[test]

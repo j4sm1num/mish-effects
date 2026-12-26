@@ -48,6 +48,19 @@ pub fn format_of(key: &str) -> Format {
         | "prop-inner-radius" | "prop-dash" | "prop-gap" => {
             Format::plain(0.5).suffix(" px").range(0.0, 100_000.0)
         }
+        "prop-range-start" | "prop-range-end" | "prop-range-offset" => {
+            Format::plain(0.5).suffix(" %").range(-1000.0, 1000.0)
+        }
+        "prop-range-from" | "prop-range-to" | "prop-range-shift" => {
+            Format::plain(0.1).range(-100_000.0, 100_000.0)
+        }
+        "prop-range-amount"
+        | "prop-wiggle-most"
+        | "prop-wiggle-least"
+        | "prop-range-ease-high"
+        | "prop-range-ease-low" => Format::plain(0.5).suffix(" %").range(-100.0, 100.0),
+        "prop-range-smoothness" => Format::plain(0.5).suffix(" %").range(0.0, 100.0),
+        "prop-more-stroke" => Format::plain(0.1).suffix(" px").range(-10_000.0, 10_000.0),
         "prop-axis-weight" => Format::plain(1.0).range(0.0, 1000.0),
         "prop-axis-width" => Format::plain(0.2).range(0.0, 1000.0),
         "prop-axis-optical-size" => Format::plain(0.1).range(0.0, 1000.0),
@@ -265,7 +278,8 @@ fn editor(
 }
 
 /// The Properties panel: the selected layer's masks, shapes and transform, with stopwatches
-/// and fields. `encoded` says how the project keeps colours, see [`crate::colour`].
+/// and fields. `encoded` says how the project keeps colours, see [`crate::colour`], and `next`
+/// is its first free id.
 #[allow(clippy::too_many_arguments)]
 pub fn panel(
     ui: &mut Ui,
@@ -274,6 +288,7 @@ pub fn panel(
     layer: Id,
     frame: i64,
     encoded: bool,
+    next: Id,
     st: &mut TimelineState,
     edits: &mut Vec<Edit>,
 ) {
@@ -340,9 +355,27 @@ pub fn panel(
     vertices::show(ui, st, edits, at, l, tau);
     // The text has its own controls above, the effects a panel of their own.
     let elsewhere = ["prop-text", "prop-effects"];
-    let here = groups(l).into_iter();
-    for g in here.filter(|g| !elsewhere.contains(&g.name)) {
+    let mut here = groups(l);
+    here.retain(|g| !elsewhere.contains(&g.name));
+    // Animators come last: most texts have none, and what they have keeps its place.
+    here.sort_by_key(|g| g.name == "prop-animators");
+    for g in here {
         section(ui, g.name);
+        if g.name == "prop-animators" {
+            let text = egui::RichText::new(tr("animator-add")).size(12.0);
+            let button = egui::Button::new(text);
+            let r = ui.add_enabled(!l.switches.lock, button);
+            let new = egui::Popup::menu(&r).show(|ui| crate::animators::menu(ui, l, None));
+            let new = new.and_then(|shown| shown.inner);
+            let made = new.and_then(|n| crate::animators::add(next, at, l, None, n, tau));
+            if let Some((command, item)) = made {
+                edits.push((command, None));
+                st.choose_items(layer, [item]);
+                // It is seen in the timeline as well, with what it has.
+                st.expanded.insert(layer);
+                st.open.insert((layer, item));
+            }
+        }
         let open = st.open.clone();
         for line in g.shown(|item| open.contains(&(layer, item))) {
             let inset = 12.0 * line.depth as f32;

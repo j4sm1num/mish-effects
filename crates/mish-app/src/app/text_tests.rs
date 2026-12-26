@@ -773,3 +773,80 @@ fn marked_letters_have_case_features_and_axes_of_their_own() {
     assert_eq!(own(&b, "axis_wght"), Some(Value::Scalar(200.0)));
     assert_eq!(value(&b, OTHER, "axis_wght"), Some(Value::Scalar(650.0)));
 }
+
+/// An animator is made, given another property and a selector, set, moved over the timeline and
+/// taken away, all with the controls there are for it.
+#[test]
+fn animators_are_made_and_set_in_the_timeline() {
+    use mish_core::animator::{Animator, RangeShape, SelectorKind, Unit};
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = bench(Panel::Character);
+    b.select(&[OTHER]);
+    let layer = |b: &Bench| -> Layer {
+        let s = b.h.state().session.as_ref().expect("a project");
+        let c = s.doc.project().comps().next().expect("a composition").2;
+        c.layers[&OTHER].clone()
+    };
+    // The panel of properties has a button for it.
+    // It comes after everything else, below what there is room for.
+    b.h.get_by_role_and_label(Role::Button, "Add an animator")
+        .scroll_to_me();
+    b.h.run_steps(5);
+    b.h.get_by_role_and_label(Role::Button, "Add an animator")
+        .click();
+    b.h.run_steps(3);
+    b.h.get_by_label("Rise by letters").click();
+    b.h.run_steps(4);
+    let l = layer(&b);
+    assert_eq!(l.animators.len(), 1);
+    let a = l.animators[0].clone();
+    assert_eq!(a.name, "Rise by letters 1");
+    let opacity = Animator::prop(a.id, props::OPACITY);
+    assert_eq!(
+        l.props.get(&opacity).map(|p| p.value.clone()),
+        Some(Value::Scalar(0.0))
+    );
+    let offset = Animator::prop(a.selectors[0].id, props::OFFSET);
+    assert_eq!(l.props.get(&offset).expect("the offset").keys.len(), 2);
+    // Its row in the timeline is open, and adds more to it.
+    let add = "Add: Rise by letters 1";
+    b.h.get_by_label(add).click();
+    b.h.run_steps(3);
+    // Nothing else in the window is called so.
+    b.h.get_by_label("Skew").click();
+    b.h.run_steps(3);
+    let skew = Animator::prop(a.id, props::SKEW);
+    assert!(layer(&b).props.get(&skew).is_some());
+    b.h.get_by_label(add).click();
+    b.h.run_steps(3);
+    b.h.get_by_label("Wiggle").click();
+    b.h.run_steps(3);
+    let now = layer(&b).animators[0].clone();
+    assert_eq!(now.selectors[1].kind, SelectorKind::WIGGLE);
+    // The shape of the range is chosen in its row.
+    b.h.get_by_label("Shape: Range").click();
+    b.h.run_steps(3);
+    b.h.get_by_label("Triangle").click();
+    b.h.run_steps(3);
+    let kind = layer(&b).animators[0].selectors[0].kind;
+    let triangle = |k| {
+        matches!(
+            k,
+            SelectorKind::Range {
+                shape: RangeShape::Triangle,
+                ..
+            }
+        )
+    };
+    assert!(triangle(kind));
+    b.h.get_by_label("On: Rise by letters 1").click();
+    b.h.run_steps(3);
+    assert!(!layer(&b).animators[0].enabled);
+    for _ in 0..5 {
+        b.undo();
+    }
+    assert!(layer(&b).animators.is_empty());
+    assert_eq!(a.selectors[0].unit, Unit::LettersWithoutSpaces);
+}

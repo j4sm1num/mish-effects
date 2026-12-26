@@ -692,13 +692,21 @@ fn time_of_a_long_text_with_animators() {
         let l = &b.p().comp(comp).expect("comp").layers[&t.layer];
         l.animators.iter().map(|a| a.selectors[0].id).collect()
     };
+    let offset = |id: &mish_core::Id| mish_core::animator::Animator::prop(*id, props::OFFSET);
+    for id in &all {
+        b.ap(Command::InsertProperty {
+            at: t,
+            path: offset(id),
+            prop: mish_core::Property::new(Value::Scalar(0.0)),
+        });
+    }
     let mut times = Vec::new();
     for i in 0..60 {
         for id in &all {
-            b.ap(Command::InsertProperty {
+            b.ap(Command::SetValue {
                 at: t,
-                path: mish_core::animator::Animator::prop(*id, props::OFFSET),
-                prop: mish_core::Property::new(Value::Scalar(f64::from(i) * 0.7 - 20.0)),
+                path: offset(id),
+                value: Value::Scalar(f64::from(i) * 0.7 - 20.0),
             });
         }
         let start = std::time::Instant::now();

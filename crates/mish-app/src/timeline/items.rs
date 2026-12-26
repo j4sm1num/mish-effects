@@ -65,6 +65,12 @@ impl TimelineState {
         let group = match item {
             Item::Mask(_) => "prop-masks",
             Item::Effect(_) => "prop-effects",
+            Item::Animator(id) => {
+                if let Some((a, _)) = drawing::selector(l, id) {
+                    self.open.insert((layer, Item::Animator(a.id)));
+                }
+                "prop-animators"
+            }
             Item::Shape(id) => {
                 let around = drawing::parents(l, id);
                 self.open
@@ -238,7 +244,7 @@ pub(super) fn item_ui(
 
     let mask = match item {
         Item::Mask(m) => drawing::mask(l, m),
-        Item::Shape(_) | Item::Effect(_) => None,
+        Item::Shape(_) | Item::Effect(_) | Item::Animator(_) => None,
     };
     let shown = items::is_on(l, item);
     // In the columns that the switches of layers are in.
@@ -271,6 +277,16 @@ pub(super) fn item_ui(
         if resp.on_hover_text(what).clicked() {
             change(cx, id, l, &about(st, id, l, item), Set::Visible(!shown));
         }
+    }
+
+    if let Item::Animator(a) = item
+        && drawing::animator(l, a).is_some()
+    {
+        let label = named(tr("part-add"), name);
+        let r = row.last();
+        let resp = icon_ui(ui, r, uid("add"), Icon::Plus, None, free, &label);
+        let resp = resp.on_hover_text(tr("part-add"));
+        egui::Popup::menu(&resp).show(|ui| animator_menu(ui, st, cx, id, l, Some(a)));
     }
 
     // The first choice is in the row, the others are in the menu.
@@ -450,6 +466,11 @@ fn menu(ui: &mut Ui, st: &mut TimelineState, cx: &mut Ctx<'_>, id: Id, l: &Layer
     let of = about(st, id, l, item);
     let mut set = None;
     ui.add_enabled_ui(free, |ui| {
+        if let Item::Animator(a) = item {
+            ui.menu_button(tr("part-add"), |ui| {
+                animator_menu(ui, st, cx, id, l, Some(a));
+            });
+        }
         if let Item::Shape(shape) = item {
             ui.menu_button(tr("part-add"), |ui| {
                 if let Some(kind) = items::add_menu(ui) {
@@ -519,6 +540,31 @@ fn add(
     st.choose_items(id, [item]);
 }
 
+/// The list of what can be added to an animator, or to the text, and adding it.
+fn animator_menu(
+    ui: &mut Ui,
+    st: &mut TimelineState,
+    cx: &mut Ctx<'_>,
+    id: Id,
+    l: &Layer,
+    near: Option<Id>,
+) {
+    let Some(new) = crate::animators::menu(ui, l, near) else {
+        return;
+    };
+    let tau = layer_time(l, cx.fr().frame_to_time(*cx.frame));
+    let next = cx.project.peek_id();
+    let made = crate::animators::add(next, cx.at(id), l, near, new, tau);
+    if let Some((command, item)) = made {
+        cx.edits.push((command, None));
+        st.choose_items(id, [item]);
+        st.open.insert((id, item));
+        if let Some(a) = near {
+            st.open.insert((id, Item::Animator(a)));
+        }
+    }
+}
+
 /// The button at the end of the row of the masks or of the shapes: another one.
 pub(super) fn add_ui(
     ui: &mut Ui,
@@ -534,6 +580,7 @@ pub(super) fn add_ui(
     let tip = tr(match name {
         "prop-masks" => "mask-new",
         "prop-effects" => "effects-add",
+        "prop-animators" => "animator-add",
         _ => "part-add",
     });
     let uid = egui::Id::unique(("tl_item_add", cx.comp_id, id, name));
@@ -550,6 +597,8 @@ pub(super) fn add_ui(
                 *cx.apply = Some((crate::effects::What::Effect(n.of.id), to));
             }
         });
+    } else if name == "prop-animators" {
+        egui::Popup::menu(&resp).show(|ui| animator_menu(ui, st, cx, id, l, None));
     } else if !masks {
         egui::Popup::menu(&resp).show(|ui| {
             if let Some(kind) = items::add_menu(ui) {
@@ -568,6 +617,10 @@ pub(super) fn add_ui(
 pub(super) fn marks(ui: &Ui, geo: &Geo, cx: &Ctx<'_>, row: &Row<'_>, item: Item, time: Rect) {
     let inside: BTreeSet<Item> = match item {
         Item::Mask(_) | Item::Effect(_) => [item].into(),
+        Item::Animator(id) => match drawing::animator(row.l, id) {
+            Some(a) => a.ids().map(Item::Animator).collect(),
+            None => [item].into(),
+        },
         Item::Shape(id) => {
             let all = find(&row.l.shapes, id)
                 .map(|s| s.walk())
@@ -596,6 +649,7 @@ pub(super) enum Place {
     Mask(usize),
     Shape(Option<Id>, usize),
     Effect(usize),
+    Animator(usize),
 }
 
 /// How that is shown: a line above a row, or a group that takes them in.
@@ -639,6 +693,12 @@ pub(super) fn place_at(
         (Item::Effect(_), Item::Effect(e)) => {
             let i = l.effects.iter().position(|x| x.id == e)?;
             Some((Place::Effect(i + usize::from(!above)), mark))
+        }
+        (Item::Animator(moved), Item::Animator(a)) => {
+            // Selectors change places with the keys, and are no place for an animator.
+            drawing::animator(l, moved)?;
+            let i = l.animators.iter().position(|x| x.id == a)?;
+            Some((Place::Animator(i + usize::from(!above)), mark))
         }
         (Item::Shape(_), Item::Shape(s)) => {
             let group = find(&l.shapes, s)?.items().is_some();
@@ -745,6 +805,10 @@ pub(super) fn items_drag(
         Place::Effect(i) => {
             let moves = drawing::move_effects(cx.at(layer), l, &chosen, i);
             ("cmd-effect", moves)
+        }
+        Place::Animator(i) => {
+            let moves = drawing::move_animators(cx.at(layer), l, &chosen, i);
+            ("cmd-animator", moves)
         }
     };
     // Where they are already, or inside of one of them.

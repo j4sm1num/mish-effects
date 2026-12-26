@@ -73,7 +73,10 @@ impl Group {
 }
 
 pub(super) fn is_list(group: &str) -> bool {
-    matches!(group, "prop-masks" | "prop-contents" | "prop-effects")
+    matches!(
+        group,
+        "prop-masks" | "prop-contents" | "prop-effects" | "prop-animators"
+    )
 }
 
 /// The font, the alignment and what the stroke is like at its corners are chosen in the panels
@@ -193,6 +196,13 @@ pub fn groups(l: &Layer) -> Vec<Group> {
     let axes: Vec<Named> = axes.collect();
     let first = text.len().min(1);
     text.splice(first..first, axes);
+    let mut animators = Vec::new();
+    for a in &l.animators {
+        for (depth, id) in a.ids().enumerate() {
+            let names = crate::animators::names(l, id).into_iter();
+            item_lines(l, Item::Animator(id), depth.min(1), names, &mut animators);
+        }
+    }
     let levels = [("prop-audio-levels", props::AUDIO_LEVELS)];
     let all = [
         Group::of("prop-time-remap", remap.into_iter().collect()),
@@ -206,15 +216,24 @@ pub fn groups(l: &Layer) -> Vec<Group> {
         },
         Group::of("prop-text", text),
         Group {
+            name: "prop-animators",
+            lines: animators,
+        },
+        Group {
             name: "prop-effects",
             lines: effects,
         },
         Group::of("prop-transform", transform_props(l)),
         Group::of("prop-audio", there(props::AUDIO, &levels)),
     ];
-    let shapes = l.kind == LayerKind::Shape;
+    // There is something to add to these, so they are there from the start.
+    let empty = match l.kind {
+        LayerKind::Shape => "prop-contents",
+        LayerKind::Text { .. } => "prop-animators",
+        _ => "",
+    };
     all.into_iter()
-        .filter(|g| !g.lines.is_empty() || shapes && g.name == "prop-contents")
+        .filter(|g| !g.lines.is_empty() || g.name == empty)
         .collect()
 }
 
@@ -343,6 +362,9 @@ pub(super) fn key_name(l: &Layer, p: &[String]) -> &'static str {
         let param = known.and_then(|n| n.params.iter().find(|p| p.param.id == last));
         return param.map_or("prop-effects", |p| p.key);
     }
+    if let Some(Item::Animator(id)) = Item::of(p) {
+        return crate::animators::prop_key(l, id, last);
+    }
     if let Some(tag) = axis_tag(last) {
         return looks::axis_key(looks::font_of(l), tag);
     }
@@ -391,13 +413,16 @@ mod tests {
         let rows = kinds(group_rows(&text, open, shut));
         assert_eq!(rows[0], RowKind::Group("prop-text"));
         let n = all_props(&text).len();
-        assert_eq!(rows.len(), n + 2, "two heads; one property needs none");
+        // The text, the animators there can be, and the transform.
+        assert_eq!(rows.len(), n + 3, "three heads; one property needs none");
+        assert!(rows.contains(&RowKind::Group("prop-animators")));
         assert_eq!(rows.last(), Some(&RowKind::Prop(n - 1)));
         // A closed group keeps the numbers of the others.
         let rows = kinds(group_rows(&text, |g| g == "prop-text", shut));
-        assert_eq!(rows[1], RowKind::Group("prop-transform"));
+        assert_eq!(rows[1], RowKind::Group("prop-animators"));
+        assert_eq!(rows[2], RowKind::Group("prop-transform"));
         let props = all_props(&text);
-        let RowKind::Prop(i) = rows[2] else {
+        let RowKind::Prop(i) = rows[3] else {
             panic!("a property");
         };
         assert_eq!(props[i].0, "prop-anchor");

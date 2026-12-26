@@ -190,6 +190,7 @@ impl MishApp {
             let label = match one {
                 Some(Item::Mask(_)) => "cmd-delete-mask",
                 Some(Item::Effect(_)) => "cmd-delete-effect",
+                Some(Item::Animator(_)) => "cmd-delete-animator",
                 _ => "cmd-delete-shape",
             };
             (label, remove.collect())

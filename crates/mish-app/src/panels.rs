@@ -526,6 +526,7 @@ impl TabViewer for Panels<'_> {
                                     layer,
                                     frame,
                                     p.settings.working_space.is_none(),
+                                    p.peek_id(),
                                     st,
                                     &mut self.pending,
                                 );
