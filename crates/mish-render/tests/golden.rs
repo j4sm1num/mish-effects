@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Fifteen scenes, the same pixels on every backend.
+//! Seventeen scenes, the same pixels on every backend.
 //!
 //! `examples/compositing.mish` uses every feature of the compositor: blending modes, a
 //! track matte from a lower layer, a collapsed and a minified nested composition, an
@@ -20,7 +20,9 @@
 //! card. `examples/motion.mish` has the wipes on their way, and what shows a picture elsewhere:
 //! mirror, offset, tiles and transform; and fractal noise. `examples/letters.mish` has capitals,
 //! letters off the line and features of the shipped font. `examples/animators.mish` has texts
-//! whose letters are on their way.
+//! whose letters are on their way, `examples/paths.mish` texts along curves. The last one is made
+//! here: the same sentence in twelve writing systems and in columns, with small fonts of its own
+//! (`tools/testfonts/scripts.py`), as those of the systems differ.
 //!
 //! A reference changes only in its own commit that says why. To write one:
 //! `MISH_UPDATE_GOLDEN=1 cargo test -p mish-render --test golden -- <name of the test>`.
@@ -94,6 +96,117 @@ fn animators_example_matches_the_reference_on_this_backend() {
 }
 
 #[test]
+fn paths_example_matches_the_reference_on_this_backend() {
+    matches("paths", "Paths", "paths");
+}
+
+/// All human beings are born free and equal in dignity and rights.
+const FREE_AND_EQUAL: [(&str, &str); 12] = [
+    (
+        "IBM Plex Sans",
+        "All human beings are born free and equal in dignity and rights.",
+    ),
+    (
+        "IBM Plex Sans",
+        "Все люди рождаются свободными и равными в своём достоинстве и правах.",
+    ),
+    (
+        "IBM Plex Sans",
+        "Όλοι οι άνθρωποι γεννιούνται ελεύθεροι και ίσοι στην αξιοπρέπεια.",
+    ),
+    (
+        "arabic",
+        "يولد جميع الناس أحرارًا متساوين في الكرامة والحقوق.",
+    ),
+    (
+        "hebrew",
+        "כל בני האדם נולדו בני חורין ושווים בערכם ובזכויותיהם.",
+    ),
+    (
+        "devanagari",
+        "सभी मनुष्यों को गौरव और अधिकारों के मामले में जन्मजात स्वतन्त्रता और समानता प्राप्त है।",
+    ),
+    (
+        "bengali",
+        "সমস্ত মানুষ স্বাধীনভাবে সমান মর্যাদা এবং অধিকার নিয়ে জন্মগ্রহণ করে।",
+    ),
+    ("tamil", "மனிதப் பிறிவியினர் சகலரும் சுதந்திரமாகவே பிறக்கின்றனர்."),
+    ("thai", "มนุษย์ทั้งหลายเกิดมามีอิสระและเสมอภาคกันในเกียรติศักดิ์และสิทธิ"),
+    (
+        "japanese",
+        "すべての人間は、生まれながらにして自由であり、「尊厳と権利」とについて平等である。",
+    ),
+    ("chinese", "人人生而自由，在尊严和权利上一律平等。"),
+    (
+        "korean",
+        "모든 인간은 태어날 때부터 자유로우며 그 존엄과 권리에 있어 동등하다.",
+    ),
+];
+
+#[test]
+fn twelve_writing_systems_match_the_reference_on_this_backend() {
+    use mish_core::layer::props;
+    use mish_core::property::path;
+    use mish_core::{Layer, Property, Time, Value};
+    for script in FREE_AND_EQUAL.iter().skip(3) {
+        let file = root().join(format!("tests/scripts/{}.ttf", script.0));
+        let data = std::fs::read(file).expect("a font");
+        assert!(mish_text::add_font(data, &format!("Script {}", script.0)));
+    }
+    let mut b = common::B::new();
+    let comp = b.comp(1920, 1080, [0.055, 0.094, 0.11]);
+    let mut put = |font: &str, text: &str, at: [f64; 2], size: f64, more: &[(&str, Value)]| {
+        let font = match font {
+            "IBM Plex Sans" => font.to_owned(),
+            own => format!("Script {own}"),
+        };
+        // Every letter has to come from this font, or the reference would depend on the system.
+        let faces = |t: &str| {
+            let style = mish_text::Style {
+                font: font.clone(),
+                ..mish_text::Style::default()
+            };
+            let laid = mish_text::layout(t, &style);
+            assert!(laid.glyphs.iter().all(|g| g.glyph != 0), "{font}");
+            laid.faces.len()
+        };
+        assert_eq!(faces(text), 1, "{font}");
+        let id = b.p().peek_id();
+        let mut l = Layer::text(text, text, &font, size, Time::ZERO, Time(9 * common::S));
+        let place = l.props.get_mut(&path(&[props::TRANSFORM, props::POSITION]));
+        place.expect("a position").value = Value::Vec3([at[0], at[1], 0.0]);
+        for (name, v) in more {
+            let to = path(&[props::TEXT, name]);
+            l.props.insert(&to, Property::new(v.clone()));
+        }
+        b.ap(Command::AddLayer {
+            comp,
+            id,
+            index: 0,
+            layer: Box::new(l),
+        });
+    };
+    for (i, (font, text)) in FREE_AND_EQUAL.into_iter().enumerate() {
+        put(font, text, [70.0, 90.0 + 84.0 * i as f64], 38.0, &[]);
+    }
+    // In a box whose lines go down, with letters that lie on their side among them.
+    let columns = [
+        (props::WRITING, Value::Enum(1)),
+        (props::BOX_POSITION, Value::Vec2([0.0; 2])),
+        (props::BOX_SIZE, Value::Vec2([300.0, 900.0])),
+    ];
+    put(
+        "japanese",
+        FREE_AND_EQUAL[9].1,
+        [1560.0, 90.0],
+        64.0,
+        &columns,
+    );
+    let project = b.p().clone();
+    compare(project, comp, "scripts");
+}
+
+#[test]
 fn motion_example_matches_the_reference_on_this_backend() {
     matches("light", "Motion", "motion");
 }
@@ -114,9 +227,6 @@ fn moves_example_matches_the_reference_on_this_backend() {
 }
 
 fn matches(example: &str, comp: &str, name: &str) {
-    let Some(mut e) = common::engine() else {
-        return;
-    };
     let path = root().join(format!("../../examples/{example}.mish"));
     let mut project = mish_project::load(&path).expect("example loads");
     let mut settings = project.settings.clone();
@@ -125,6 +235,14 @@ fn matches(example: &str, comp: &str, name: &str) {
         .apply(&mut project)
         .expect("settings");
     let (id, _, _) = project.find_comp(comp).expect("the composition");
+    compare(project, id, name);
+}
+
+/// Frame 20 of a composition against its reference.
+fn compare(project: mish_core::Project, id: mish_core::Id, name: &str) {
+    let Some(mut e) = common::engine() else {
+        return;
+    };
     let quarter = RenderSettings {
         downsample: 4,
         ..RenderSettings::default()
