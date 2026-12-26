@@ -251,3 +251,81 @@ fn expressions_can_ask_for_parameters_and_sizes() {
     assert_eq!(expression_problems(b.p()), Vec::<String>::new());
     assert_eq!(got, Some(Some(Value::Scalar(first + 120.0))));
 }
+
+/// A text that changes: by keyframes that hold, and as a counter that an expression makes. Each
+/// frame has the plan of the same text written into its layer.
+#[test]
+fn a_text_changes_over_time() {
+    let texts = |b: &mut B, c: Id, text: &str| {
+        let id = b.p().peek_id();
+        let l = mish_core::Layer::text("t", text, "IBM Plex Sans", 40.0, Time::ZERO, Time(9 * S));
+        b.ap(Command::AddLayer {
+            comp: c,
+            id,
+            index: 0,
+            layer: Box::new(l),
+        });
+        LayerRef { comp: c, layer: id }
+    };
+    let plan_at = |b: &B, c: Id, frame: i64| {
+        let t = Time(frame * S / 30);
+        let p = plan(b.p(), c, t, &RenderSettings::default()).expect("a plan");
+        p.key
+    };
+    let source = [props::TEXT, props::SOURCE_TEXT];
+    let written = |text: &str| {
+        let mut b = B::new();
+        let c = b.comp(320, 180, [0.0; 3]);
+        texts(&mut b, c, text);
+        plan_at(&b, c, 0)
+    };
+    let mut b = B::new();
+    let c = b.comp(320, 180, [0.0; 3]);
+    let at = texts(&mut b, c, "One");
+    let l = b.p().comp(c).expect("comp").layers[&at.layer].clone();
+    for command in mish_anim::text::toggle(at, &l, Time::ZERO) {
+        b.ap(command);
+    }
+    let l = b.p().comp(c).expect("comp").layers[&at.layer].clone();
+    let two = mish_anim::text::write(at, &l, Time(S), "Two".into(), Default::default());
+    two.into_iter().for_each(|command| b.ap(command));
+    assert_eq!(plan_at(&b, c, 0), written("One"));
+    assert_eq!(plan_at(&b, c, 29), written("One"));
+    assert_eq!(plan_at(&b, c, 30), written("Two"));
+    // A counter, with what the text has at that time in it.
+    write(&mut b, at, &source, "value + ' ' + timeToFrames(time)");
+    assert_eq!(plan_at(&b, c, 0), written("One 0"));
+    assert_eq!(plan_at(&b, c, 42), written("Two 42"));
+    // Another layer reads what is shown, not what was written first.
+    let mut b2 = B::new();
+    let c2 = b2.comp(320, 180, [0.0; 3]);
+    let first = texts(&mut b2, c2, "One");
+    b2.ap(Command::RenameLayer {
+        at: first,
+        name: "first".into(),
+    });
+    let kind = Property::new(Value::Text("Shown".into()));
+    b2.ap(Command::InsertProperty {
+        at: first,
+        path: path(&source),
+        prop: kind,
+    });
+    write(
+        &mut b2,
+        first,
+        &[props::TRANSFORM, props::ROTATION_Z],
+        "text.sourceText.length",
+    );
+    let turned = plan_at(&b2, c2, 0);
+    b2.ap(Command::SetExpression {
+        at: first,
+        path: path(&[props::TRANSFORM, props::ROTATION_Z]),
+        expression: None,
+    });
+    b2.ap(Command::SetValue {
+        at: first,
+        path: path(&[props::TRANSFORM, props::ROTATION_Z]),
+        value: Value::Scalar(5.0),
+    });
+    assert_eq!(plan_at(&b2, c2, 0), turned);
+}

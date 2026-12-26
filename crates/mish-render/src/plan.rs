@@ -687,7 +687,13 @@ pub fn host() -> mish_expr::Host {
             // NOTE: letters and shapes are as large as their keyframes make them: a size that
             // asks for the expressions of the same layer could go round in circles.
             let own = match &layer.kind {
-                LayerKind::Text { text, .. } => vector::still_bounds(layer, text, tau)?,
+                LayerKind::Text { .. } => {
+                    let now = mish_anim::text::shown(layer, tau);
+                    let LayerKind::Text { text, .. } = &now.kind else {
+                        return None;
+                    };
+                    vector::still_bounds(&now, text, tau)?
+                }
                 LayerKind::Shape => {
                     let b = vector::shape_bounds(layer, tau)?;
                     [b.x0, b.y0, b.x1, b.y1]
@@ -1369,8 +1375,12 @@ fn area_of_layer(project: &Project, layer: &Layer, tau: Time, aspect: f64) -> Op
             ItemKind::Footage(f) => f.meta.as_ref().map(|m| wide(m.width, m.height)),
             _ => None,
         },
-        LayerKind::Text { text, .. } => {
-            vector::text_bounds(layer, text, tau).map(|b| b.inflate(2.0, 2.0))
+        LayerKind::Text { .. } => {
+            let now = mish_anim::text::shown(layer, tau);
+            let LayerKind::Text { text, .. } = &now.kind else {
+                return None;
+            };
+            vector::text_bounds(&now, text, tau).map(|b| b.inflate(2.0, 2.0))
         }
         LayerKind::Shape => vector::shape_bounds(layer, tau).map(|b| b.inflate(2.0, 2.0)),
         _ => None,
@@ -1821,7 +1831,7 @@ fn plan_layer_alone(
                 1.0,
             )
         }
-        LayerKind::Text { text, .. } => {
+        LayerKind::Text { .. } => {
             let linear = matches!(ctx.color, WorkingColor::Unmanaged { linear: true });
             let tau = layer_time(layer, center);
             let conversion = match &ctx.color {
@@ -1834,7 +1844,11 @@ fn plan_layer_alone(
                 }
                 _ => None,
             };
-            let planned = vector::plan_text(layer, text, tau, &place, linear, conversion);
+            let now = mish_anim::text::shown(layer, tau);
+            let LayerKind::Text { text, .. } = &now.kind else {
+                return Ok(Vec::new());
+            };
+            let planned = vector::plan_text(&now, text, tau, &place, linear, conversion);
             let Some((plan, maps)) = planned else {
                 return Ok(Vec::new());
             };

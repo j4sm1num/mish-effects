@@ -271,6 +271,20 @@ fn editor(
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
             None
         }
+        // It is written in the picture and in the panel; here is how it begins.
+        Value::Text(t) => {
+            let first = t.lines().next().unwrap_or_default();
+            let size = Vec2::new(width, fields::HEIGHT);
+            let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
+            let color = widgets::palette(ui).text_dim;
+            let room = r.with_min_x(r.left() + 4.0);
+            widgets::text_in(ui, room, first, FontId::proportional(12.0), color);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, first));
+            if !t.is_empty() {
+                resp.on_hover_text(t);
+            }
+            None
+        }
         Value::Enum(now) => {
             let p = crate::effects::param(key)?;
             let v = crate::effects::choice(ui, id, p, *now, width)?;
@@ -407,14 +421,16 @@ pub fn panel(
     }
 }
 
-pub fn section(ui: &mut Ui, key: &str) {
+/// The name of a section, and where it is.
+pub fn section(ui: &mut Ui, key: &str) -> egui::Rect {
     ui.add_space(8.0);
-    ui.label(
+    let r = ui.label(
         egui::RichText::new(tr(key).to_uppercase())
             .size(11.0)
             .color(widgets::palette(ui).text_faint),
     );
     ui.add_space(2.0);
+    r.rect
 }
 
 /// A gesture for a colour picker drag: kept while the pointer is down, so one drag across
@@ -471,7 +487,18 @@ fn text_section(
     encoded: bool,
     edits: &mut Vec<Edit>,
 ) {
-    section(ui, "prop-text");
+    let head = section(ui, "prop-text");
+    let on = l.props.get(&mish_anim::text::source()).is_some();
+    let name = tr("text-animate");
+    // In the line of the name, so that nothing is moved down for it.
+    let right = pos2(ui.max_rect().right() - 10.0, head.center().y);
+    let place = egui::Rect::from_center_size(right, Vec2::splat(20.0));
+    let mut own = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    if widgets::toggle_small(&mut own, Icon::Stopwatch, on, true, name).clicked() {
+        let commands = mish_anim::text::toggle(at, l, tau);
+        let label = "cmd-text-animate".into();
+        edits.push((Command::Batch { label, commands }, None));
+    }
     // The text itself. The picture changes with every letter; all that is written until the
     // field is left is one step to undo.
     let key = egui::Id::unique(("props-text", comp_id, layer));
@@ -486,11 +513,9 @@ fn text_section(
         draft.retain(|c| c != '\0');
         let gesture = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(key, Gesture::fresh));
         if draft != text {
-            let kind = mish_core::LayerKind::Text {
-                letters: letters.follow(text, &draft),
-                text: draft,
-            };
-            edits.push((Command::SetLayerKind { at, kind }, Some(gesture)));
+            let letters = letters.follow(text, &draft);
+            let set = text_panel::written(at, l, tau, draft, letters);
+            edits.push((set, Some(gesture)));
         }
     }
     if r.lost_focus() {

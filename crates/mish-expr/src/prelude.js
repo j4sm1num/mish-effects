@@ -411,6 +411,8 @@ class Layer {
       });
       Object.defineProperty(g, 'sourceText', {
         get: () => {
+          const h = host.prop(l.#l, 'text/source_text');
+          if (h >= 0) return propOf(h).value;
           const t = host.layer(l.#l, 'text');
           return t === null ? fail(`layer "${l.name}" is not a text`) : t;
         },

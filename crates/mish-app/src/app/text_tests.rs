@@ -1013,3 +1013,51 @@ fn shapes_made_of_a_text_look_like_it() {
     b.undo();
     assert_eq!(look(&b), before);
 }
+
+/// The stopwatch by the text: what is written later is another keyframe, both show their own
+/// text, and letters of the one that is seen are set.
+#[test]
+fn a_text_is_written_anew_at_another_time() {
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = writing::bench("First", 0.0);
+    b.select(&[OTHER]);
+    b.h.get_by_label("Animate the text").click();
+    b.h.run_steps(3);
+    let keys = |b: &Bench| -> Vec<(i64, String)> {
+        let s = b.h.state().session.as_ref().expect("a project");
+        let c = s.doc.project().comp(COMP).expect("comp");
+        let prop = c.layers[&OTHER].props.get(&mish_anim::text::source());
+        let all = prop.into_iter().flat_map(|p| p.keys.iter());
+        let rate = c.settings.frame_rate;
+        all.map(|k| match &k.value {
+            Value::Text(t) => (rate.time_to_frame(k.time), t.clone()),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+    };
+    assert_eq!(keys(&b), [(0, "First".to_owned())]);
+    b.go_to(25);
+    // In the picture: all of it is marked and written over.
+    b.click(writing::letter(&b, 2), Modifiers::NONE);
+    writing::press(&mut b, Modifiers::COMMAND, Key::A);
+    writing::write(&mut b, "Then");
+    let both = [(0, "First".to_owned()), (25, "Then".to_owned())];
+    assert_eq!(keys(&b), both);
+    writing::press(&mut b, Modifiers::NONE, Key::Escape);
+    let field = |b: &Bench| -> String {
+        let all =
+            b.h.get_all_by_role_and_label(Role::MultilineTextInput, "Text");
+        let first = all.into_iter().next().expect("the field of the text");
+        first.accesskit_node().value().unwrap_or_default()
+    };
+    assert_eq!(field(&b), "Then");
+    b.go_to(10);
+    assert_eq!(field(&b), "First");
+    // Off again: the text that is seen stays.
+    b.h.get_by_label("Animate the text").click();
+    b.h.run_steps(3);
+    assert!(keys(&b).is_empty());
+    assert_eq!(writing::written(&b, OTHER).0, "First");
+}

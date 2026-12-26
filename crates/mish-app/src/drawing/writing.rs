@@ -464,11 +464,10 @@ pub(super) fn input(ui: &Ui, area: &Response, h: &mut Handles<'_>) -> bool {
         }
         if w.text != *text {
             let (text, letters) = (w.text.clone(), w.letters.clone());
-            let kind = LayerKind::Text { text, letters };
-            let set = Command::SetLayerKind {
-                at: h.at(w.layer),
-                kind,
-            };
+            // Whether it is animated is known of the layer as it is written.
+            let own = h.comp.layers.get(&w.layer).unwrap_or(l);
+            let (at, tau) = (h.at(w.layer), layer_time(own, h.t));
+            let set = text_panel::written(at, own, tau, text, letters);
             h.edits.push((set, Some(w.gesture)));
         }
     }

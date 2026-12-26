@@ -81,7 +81,8 @@ pub(super) fn is_list(group: &str) -> bool {
 
 /// The font, the alignment and what the stroke is like at its corners are chosen in the panels
 /// and do not change over time.
-const TEXT: [(&str, &str); 18] = [
+const TEXT: [(&str, &str); 19] = [
+    ("prop-source-text", props::SOURCE_TEXT),
     ("prop-font-size", props::FONT_SIZE),
     ("prop-fill", props::FILL_COLOR),
     ("prop-stroke-color", props::STROKE_COLOR),
@@ -189,7 +190,7 @@ pub fn groups(l: &Layer) -> Vec<Group> {
         item_lines(l, Item::Effect(e.id), 0, names, &mut effects);
     }
     let mut text = there(props::TEXT, &TEXT);
-    // Axes come after the size, as they are about the font.
+    // Axes come before the rest, as they are about the font.
     let font = looks::font_of(l);
     let axes = looks::axes_of(l).into_iter().filter_map(|n| {
         let key = looks::axis_key(font, axis_tag(n)?);

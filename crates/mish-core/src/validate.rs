@@ -346,6 +346,11 @@ fn layer_props(comp_id: Id, comp: &Comp, l: &Layer) -> Result<(), CmdError> {
     {
         return Err(invalid("time remap must be a scalar"));
     }
+    if let Some(text) = l.props.get(&path(&[props::TEXT, props::SOURCE_TEXT]))
+        && text.kind != ValueKind::Text
+    {
+        return Err(invalid("the text of a layer must be a text"));
+    }
     prop_depth(l.props.depth())?;
     for (path, prop) in l.props.walk() {
         property(prop).map_err(|e| invalid(format!("{}: {e}", path.join("."))))?;

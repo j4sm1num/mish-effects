@@ -15,7 +15,7 @@ use mish_vector::geometry::to_beziers;
 /// Commands that put the letters of a text, as they are in frame `frame` of the composition, into
 /// a new shape layer in its place and hide the text. The new layer has the transform, masks,
 /// effects and times of the text. None if there are no letters. Also the new layer. `drawn` is
-/// the text with the values that its expressions give.
+/// the layer with the text of this moment and the values that its expressions give.
 pub fn to_shapes(
     p: &Project,
     at: LayerRef,
@@ -24,7 +24,7 @@ pub fn to_shapes(
 ) -> Option<(Vec<Command>, Id)> {
     let c = p.comp(at.comp)?;
     let l = c.layers.get(&at.layer)?;
-    let LayerKind::Text { text, .. } = &l.kind else {
+    let LayerKind::Text { text, .. } = &drawn.unwrap_or(l).kind else {
         return None;
     };
     let tau = layer_time(l, c.settings.frame_rate.frame_to_time(frame));

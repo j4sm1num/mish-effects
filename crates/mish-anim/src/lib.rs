@@ -13,6 +13,7 @@ pub mod nesting;
 pub mod ops;
 pub mod parenting;
 pub mod spatial;
+pub mod text;
 pub mod time;
 pub mod transform;
 

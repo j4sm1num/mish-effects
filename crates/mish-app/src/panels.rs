@@ -439,10 +439,18 @@ impl TabViewer for Panels<'_> {
                 crate::align::show(ui, &scene, &layers, &mut self.pending);
             }
             (Panel::Character | Panel::Paragraph, s) => {
+                // With the texts of this moment: it is their letters that are set.
+                let settled = s.and_then(|s| {
+                    let id = (*self.active_comp)?;
+                    let comp = s.doc.project().comp(id)?;
+                    let frame = self.times.get(&id).copied().unwrap_or(0);
+                    let t = comp.settings.frame_rate.frame_to_time(frame);
+                    Some(mish_anim::text::settled(comp, t))
+                });
                 let texts = s.and_then(|s| {
                     let p = s.doc.project();
                     let id = (*self.active_comp)?;
-                    let comp = p.comp(id)?;
+                    let comp = settled.as_deref()?;
                     let selected = &self.timelines.get(&id)?.selected;
                     let frame = self.times.get(&id).copied().unwrap_or(0);
                     text_panel::Texts::of(
@@ -515,6 +523,8 @@ impl TabViewer for Panels<'_> {
                             return;
                         };
                         let frame = self.times.get(&id).copied().unwrap_or(0);
+                        let t = comp.settings.frame_rate.frame_to_time(frame);
+                        let comp = &*mish_anim::text::settled(comp, t);
                         let st = self.timelines.entry(id).or_default();
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
@@ -718,11 +728,14 @@ impl Panels<'_> {
         if let Some(c) = s.doc.project().comp(id) {
             let dragged = effects::dragged_over(ui, area);
             let drawn = crate::expressions::drawn(ui.ctx(), id, c);
+            // And with the texts of this moment.
+            let t = cs.frame_rate.frame_to_time(frame);
+            let drawn = mish_anim::text::settled(drawn.as_ref().unwrap_or(c), t);
             let handles = crate::handles::Handles {
                 comp_id: id,
                 project: s.doc.project(),
                 comp: c,
-                drawn: drawn.as_ref().unwrap_or(c),
+                drawn: &drawn,
                 t: cs.frame_rate.frame_to_time(frame),
                 img,
                 scale,

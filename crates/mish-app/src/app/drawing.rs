@@ -127,11 +127,14 @@ impl MishApp {
         };
         let mut p = s.doc.project().clone();
         let drawn = p.comp(comp);
-        let drawn = drawn.and_then(|c| crate::expressions::drawn(&self.ctx, comp, c));
+        let Some(own) = drawn else { return };
+        let drawn = crate::expressions::drawn(&self.ctx, comp, own);
+        let t = own.settings.frame_rate.frame_to_time(frame);
+        let drawn = mish_anim::text::settled(drawn.as_ref().unwrap_or(own), t).into_owned();
         let (mut commands, mut made) = (Vec::new(), Vec::new());
         for text in texts {
             let at = LayerRef { comp, layer: text };
-            let now = drawn.as_ref().and_then(|c| c.layers.get(&text));
+            let now = drawn.layers.get(&text);
             let Some((own, new)) = crate::drawing::text_shapes::to_shapes(&p, at, frame, now)
             else {
                 continue;

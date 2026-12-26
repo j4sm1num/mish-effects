@@ -444,6 +444,9 @@ pub mod props {
     /// Which of the features of the font are on or off, "ss01 liga=0".
     pub const FONT_FEATURES: &str = "font_features";
     // Added in schema 15.
+    /// The text itself, for one that changes over time. It counts instead of the one that the
+    /// layer has.
+    pub const SOURCE_TEXT: &str = "source_text";
     /// How far from the ends of its path a text begins and ends, in pixels along it.
     pub const FIRST_MARGIN: &str = "first_margin";
     pub const LAST_MARGIN: &str = "last_margin";

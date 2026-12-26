@@ -392,6 +392,18 @@ pub fn set_text(at: LayerRef, l: &Layer, name: &str, tau: Time, value: Value) ->
     }
 }
 
+/// The command that writes a text into a layer: into its keyframe at `tau`, if it is animated.
+pub fn written(at: LayerRef, l: &Layer, tau: Time, text: String, letters: Letters) -> Command {
+    let mut commands = mish_anim::text::write(at, l, tau, text, letters);
+    if commands.len() == 1 {
+        return commands.remove(0);
+    }
+    Command::Batch {
+        label: "cmd-text".into(),
+        commands,
+    }
+}
+
 fn marked_slot() -> egui::Id {
     egui::Id::unique("letters_marked")
 }
@@ -453,10 +465,7 @@ fn framed(at: LayerRef, l: &Layer, tau: Time, on: bool) -> Vec<Command> {
         lines,
     } = mish_text::unframed(text, &style);
     let letters = letters.joined(&lines);
-    let mut out = vec![Command::SetLayerKind {
-        at,
-        kind: LayerKind::Text { text, letters },
-    }];
+    let mut out = mish_anim::text::write(at, l, tau, text, letters);
     for name in [props::BOX_SIZE, props::BOX_POSITION] {
         let path = path(&[props::TEXT, name]);
         if l.props.get(&path).is_some() {
