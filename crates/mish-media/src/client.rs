@@ -8,6 +8,7 @@
 //! more restarts.
 
 use crate::frame::FrameDesc;
+use crate::launch;
 use crate::proto::{
     EncodeSettings, ErrorKind, MediaInfo, PROTOCOL, Request, Response, WRITES, read_msg,
 };
@@ -18,14 +19,8 @@ use crate::wire;
 use std::fs::File;
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
-
-/// Where distributions keep the drivers for video decoding on the GPU.
-#[cfg(target_os = "linux")]
-const VA_DRIVERS: &str = "/usr/lib/x86_64-linux-gnu/dri:/usr/lib/aarch64-linux-gnu/dri:\
-/usr/lib64/dri:/usr/lib64/dri-nonfree:/usr/lib/dri:/usr/lib/dri-freeworld";
 
 /// Name of the helper executable, without the platform suffix.
 pub const HELPER_NAME: &str = "mish-media-helper";
@@ -74,14 +69,6 @@ impl MediaError {
     fn is_crash(&self) -> bool {
         matches!(self, MediaError::HelperDied(_) | MediaError::Protocol(_))
     }
-}
-
-/// `path` with the `bin` of the FFmpeg in `dir` after all else: a build of one's own has no
-/// libraries beside the helper, and Windows looks for them in `PATH`.
-#[cfg(windows)]
-fn with_ffmpeg(path: &std::ffi::OsStr, dir: &Path) -> Option<std::ffi::OsString> {
-    let all = std::env::split_paths(path).chain([dir.join("bin")]);
-    std::env::join_paths(all).ok()
 }
 
 /// How to start the helper.
@@ -185,7 +172,7 @@ impl FileSlot {
 }
 
 struct Proc {
-    child: Child,
+    process: launch::Process,
     stdin: wire::Sender,
     rx: Receiver<io::Result<Option<Response>>>,
     pid: u32,
@@ -196,8 +183,7 @@ struct Proc {
 impl Drop for Proc {
     fn drop(&mut self) {
         // Closing stdin asks the helper to exit; kill it in case it hangs.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.process.kill();
     }
 }
 
@@ -293,8 +279,7 @@ impl MediaClient {
     /// Kill the helper the hard way (tests and "stop everything").
     pub fn kill_helper(&mut self) {
         if let Some(p) = self.proc.as_mut() {
-            let _ = p.child.kill();
-            let _ = p.child.wait();
+            p.process.kill();
         }
     }
 
@@ -304,40 +289,31 @@ impl MediaClient {
                 self.cmd.program.display().to_string(),
             ));
         }
-        let (stdin, pending) = wire::channel().map_err(MediaError::Spawn)?;
-        let mut command = Command::new(&self.cmd.program);
-        command
-            .args(&self.cmd.args)
-            .envs(self.cmd.env.iter().map(|(k, v)| (k, v)))
-            .stdin(stdin)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            // CREATE_NO_WINDOW: the application has no console, so the helper would open one.
-            command.creation_flags(0x0800_0000);
-            let own = self.cmd.env.iter().find(|(k, _)| k == "PATH");
-            let path = own.map(|(_, v)| v.into()).or(std::env::var_os("PATH"));
-            if let Some(dir) = std::env::var_os("FFMPEG_DIR")
-                && let Some(path) = with_ffmpeg(&path.unwrap_or_default(), Path::new(&dir))
-            {
-                command.env("PATH", path);
+        match self.start_in(true) {
+            // It ends before it was given anything to read, so no file has done that. What else
+            // is wrong shows without a container.
+            Err(MediaError::NoStart(why)) if cfg!(windows) => {
+                self.start_in(false)?;
+                if let Some(p) = self.proc.as_mut()
+                    && matches!(p.hold, Some(Hold::Free(_)))
+                {
+                    p.hold = Some(Hold::Free(format!("it does not start in one: {why}")));
+                }
+                Ok(())
             }
+            other => other,
         }
-        // The packages have a libva of their own, which looks for the graphics drivers where
-        // it was built. They are the system's.
-        #[cfg(target_os = "linux")]
-        if std::env::var_os("LIBVA_DRIVERS_PATH").is_none() {
-            command.env("LIBVA_DRIVERS_PATH", VA_DRIVERS);
-        }
-        let mut child = command.spawn().map_err(MediaError::Spawn)?;
-        // It holds the helper's end, which must close when the helper is gone.
-        drop(command);
-        let (Ok(stdin), Some(stdout)) = (pending.sender(&mut child), child.stdout.take()) else {
-            let _ = child.kill();
-            return Err(MediaError::Spawn(io::Error::other("no pipes")));
-        };
+    }
+
+    /// Start a helper and get to know it; `contained` as in [`launch::start`].
+    fn start_in(&mut self, contained: bool) -> Result<(), MediaError> {
+        let started = launch::start(&self.cmd, contained).map_err(MediaError::Spawn)?;
+        let launch::Started {
+            process,
+            to: stdin,
+            from: stdout,
+            free,
+        } = started;
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("mish-media-reader".into())
@@ -352,9 +328,9 @@ impl MediaClient {
                 }
             })
             .map_err(MediaError::Spawn)?;
-        let pid = child.id();
+        let pid = process.id();
         self.proc = Some(Proc {
-            child,
+            process,
             stdin,
             rx,
             pid,
@@ -375,7 +351,7 @@ impl MediaClient {
             } => {
                 if let Some(p) = self.proc.as_mut() {
                     p.ffmpeg = ffmpeg;
-                    p.hold = Some(hold);
+                    p.hold = Some(free.map_or(hold, Hold::Free));
                 }
             }
             Response::Hello { protocol, .. } => {

@@ -25,15 +25,6 @@ pub struct Source {
 impl Source {
     /// `path` tells the type of the file and names it in messages.
     pub fn new(path: &Path, file: Option<File>) -> Result<Source, Fail> {
-        // TODO(TopNots): on Windows nothing is handed over yet, see `mish_media::wire`.
-        #[cfg(windows)]
-        let file = match file {
-            None if path.is_file() => {
-                let open = File::open(path);
-                Some(open.map_err(|e| Fail::new(format!("{}: {e}", path.display())))?)
-            }
-            f => f,
-        };
         let Some(file) = file else {
             return Err(Fail {
                 not_found: true,

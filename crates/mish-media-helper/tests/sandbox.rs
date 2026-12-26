@@ -9,9 +9,10 @@ mod common;
 
 use common::*;
 use mish_media::client::{HelperCommand, MediaClient, OpenOptions};
+use mish_media::launch;
 use mish_media::sandbox::{Hold, SWITCH};
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn helper(free: bool) -> HelperCommand {
     let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
@@ -22,7 +23,7 @@ fn helper(free: bool) -> HelperCommand {
 }
 
 /// Whether helpers are locked up here. A sandbox around these tests can keep them from it;
-/// `MISH_REQUIRE_SANDBOX=1` (CI) makes that a failure. Windows has none yet.
+/// `MISH_REQUIRE_SANDBOX=1` (CI) makes that a failure.
 fn locked_up() -> bool {
     let mut c = MediaClient::with_command(helper(false));
     // The answer does not matter, only that it runs.
@@ -30,7 +31,7 @@ fn locked_up() -> bool {
     let hold = c.hold().expect("a helper").clone();
     if hold != Hold::Full {
         assert!(
-            cfg!(windows) || std::env::var("MISH_REQUIRE_SANDBOX").as_deref() != Ok("1"),
+            std::env::var("MISH_REQUIRE_SANDBOX").as_deref() != Ok("1"),
             "MISH_REQUIRE_SANDBOX=1 but the helper runs {hold}"
         );
         eprintln!("the helper runs {hold}: skipping");
@@ -40,13 +41,14 @@ fn locked_up() -> bool {
 
 /// What came of an attempt: the last line the helper writes.
 fn attempt(free: bool, what: &str, at: &str) -> String {
-    let cmd = helper(free);
-    let out = Command::new(cmd.program)
-        .args(["--try", what, at])
-        .envs(cmd.env)
-        .output()
-        .expect("the helper");
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut cmd = helper(free);
+    cmd.args = s(&["--try", what, at]);
+    // As the program starts it, which on Windows is what locks it up.
+    let mut started = launch::start(&cmd, true).expect("the helper");
+    assert_eq!(started.free, None);
+    let mut text = String::new();
+    started.from.read_to_string(&mut text).expect("an answer");
+    started.process.kill();
     text.lines().last().unwrap_or("nothing").to_owned()
 }
 
@@ -103,8 +105,18 @@ fn it_opens_and_changes_no_file() {
     assert!(!new.exists() && !folder.exists());
 
     // What everybody may read is not the helper's either.
-    refused("read", "/etc/passwd", || ());
-    refused("list", "/", || ());
+    #[cfg(unix)]
+    {
+        refused("read", "/etc/passwd", || ());
+        refused("list", "/", || ());
+    }
+    #[cfg(windows)]
+    {
+        let disk = dir.ancestors().last().expect("a disk");
+        refused("list", &name(&disk.to_owned()), || ());
+        let home = std::env::var("USERPROFILE").expect("a home");
+        refused("list", &home, || ());
+    }
     // The same file by the name of the disk it is on.
     #[cfg(target_os = "macos")]
     {
@@ -124,15 +136,25 @@ fn it_reaches_nobody() {
     if !locked_up() {
         return;
     }
+    // Windows lets it send and drops that on the way, so what counts there is who came.
+    let refused = |what: &str, at: &str, came: &dyn Fn()| {
+        if cfg!(unix) || what == "signal" {
+            return refused(what, at, came);
+        }
+        assert_eq!(attempt(true, what, at), "done", "{what} {at}, free");
+        came();
+        let answer = attempt(false, what, at);
+        assert!(what == "udp" || answer != "done", "{what}: {answer}");
+    };
     let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
-    refused("tcp", &tcp.local_addr().expect("tcp").to_string(), || {
+    refused("tcp", &tcp.local_addr().expect("tcp").to_string(), &|| {
         tcp.accept().expect("the free one");
     });
     tcp.set_nonblocking(true).expect("no waiting");
     assert!(tcp.accept().is_err(), "somebody came");
 
     let udp = std::net::UdpSocket::bind("127.0.0.1:0").expect("listen");
-    refused("udp", &udp.local_addr().expect("udp").to_string(), || {
+    refused("udp", &udp.local_addr().expect("udp").to_string(), &|| {
         udp.recv(&mut [0; 1]).expect("the free one");
     });
     udp.set_nonblocking(true).expect("no waiting");
@@ -143,21 +165,22 @@ fn it_reaches_nobody() {
         // The name of a socket may have a hundred letters, so it does not go to `target`.
         let at = std::env::temp_dir().join(format!("mish-{}.sock", std::process::id()));
         let local = std::os::unix::net::UnixListener::bind(&at).expect("listen");
-        refused("local", &at.to_string_lossy(), || {
+        refused("local", &at.to_string_lossy(), &|| {
             local.accept().expect("the free one");
         });
         std::fs::remove_file(&at).expect("remove");
-        refused("signal", &std::process::id().to_string(), || ());
     }
+    refused("signal", &std::process::id().to_string(), &|| ());
+    // Another one that is locked up reads another file, which is not its business either.
+    let mut other = launch::start(&helper(false), true).expect("another helper");
+    refused("signal", &other.process.id().to_string(), &|| ());
+    other.process.kill();
 }
 
 /// Whether a program ran is told by what it leaves behind, not by the answer: of one that the
 /// helper may not see, macOS 15 says that there is none.
-// TODO(TopNots): the same with a program of Windows, once there is a sandbox for it.
-#[cfg(unix)]
 #[test]
 fn it_starts_no_program() {
-    use std::os::unix::fs::PermissionsExt;
     if !locked_up() {
         return;
     }
@@ -165,16 +188,92 @@ fn it_starts_no_program() {
     #[cfg(target_os = "linux")]
     refused("run", "/usr/bin/true", || ());
     let dir = dir("media-sandbox");
-    let (program, mark) = (dir.join("leaves-a-mark.sh"), dir.join("it-ran"));
-    let script = format!("#!/bin/sh\n: > '{}'\n", mark.display());
-    std::fs::write(&program, script).expect("write");
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    let mark = dir.join("it-ran");
+    #[cfg(unix)]
+    let program = {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join("leaves-a-mark.sh");
+        let script = format!("#!/bin/sh\n: > '{}'\n", mark.display());
+        std::fs::write(&program, script).expect("write");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("runs");
+        program
+    };
+    // One it may read, and one that writes beside itself.
+    #[cfg(windows)]
+    let program = {
+        let shell = std::env::var("ComSpec").expect("a shell");
+        assert_eq!(attempt(false, "read", &shell), "done");
+        let program = dir.join("leaves-a-mark.cmd");
+        std::fs::write(&program, "@echo it ran> \"%~dp0it-ran\"\r\n").expect("write");
+        program
+    };
     for free in [true, false] {
         let _ = std::fs::remove_file(&mark);
         let answer = attempt(free, "run", &program.to_string_lossy());
         assert_eq!(mark.exists(), free, "free: {free}, {answer}");
         assert_eq!(answer == "done", free, "free: {free}, {answer}");
     }
+}
+
+/// Everybody may read and run `file`, which does not count for a container, and the list of who
+/// may is full, so nobody can add one. To take the right to change it away from us is not enough:
+/// an administrator may do it all the same.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn close_to_containers(file: &std::path::Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW as parse, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, SetFileSecurityW};
+    let name: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    // Of 64 KiB each entry takes 36 bytes, and the one for the helper needs more than that.
+    let filled = (1700..1820).rev().any(|count| {
+        let others = (0..count).map(|n| format!("(A;;FR;;;S-1-5-21-1-1-1-{})", 5000 + n));
+        let list = format!("D:P(A;;FA;;;WD){}\0", others.collect::<String>());
+        let list: Vec<u16> = list.encode_utf16().collect();
+        let mut rights = null_mut();
+        // SAFETY: both texts end with NUL and outlive the calls. `rights` is what the first
+        // call allocated, used only if it did, and freed once.
+        unsafe {
+            parse(list.as_ptr(), SDDL_REVISION_1, &mut rights, null_mut()) != 0 && {
+                let set = SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, rights);
+                LocalFree(rights);
+                set != 0
+            }
+        }
+    });
+    assert!(filled, "{}", std::io::Error::last_os_error());
+}
+
+/// A helper that stays closed to every container works all the same, and what holds it says why.
+#[cfg(windows)]
+#[test]
+fn without_a_container_it_works_and_says_why() {
+    if !have_ffmpeg() || !locked_up() {
+        return;
+    }
+    let dir = dir("media-sandbox-closed");
+    let program = dir.join("mish-media-helper.exe");
+    let _ = std::fs::remove_file(&program);
+    std::fs::copy(env!("CARGO_BIN_EXE_mish-media-helper"), &program).expect("copy");
+    close_to_containers(&program);
+
+    let film = dir.join("film.mp4");
+    let mut a = s(&["-f", "lavfi", "-i", "testsrc2=s=64x48:r=30:d=1"]);
+    a.push(film.to_string_lossy().into_owned());
+    ffmpeg(&a);
+    let mut c = MediaClient::with_command(HelperCommand::new(&program));
+    let (h, _) = c.open(&film, OpenOptions::default()).expect("a film");
+    assert_eq!(c.video(h, 3, |d, _| d.index).expect("a frame"), 3);
+    let Some(Hold::Free(why)) = c.hold() else {
+        panic!("{:?}", c.hold());
+    };
+    assert!(why.contains("mish-media-helper.exe"), "{why}");
+    drop(c);
+    std::fs::remove_dir_all(&dir).expect("remove");
 }
 
 /// How many bytes of two pictures differ, and by how much at most.

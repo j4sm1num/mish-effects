@@ -111,7 +111,6 @@ Done when: no open crashes; all budgets met; a clean machine of each system inst
 
 | Debt | From | Release |
 |---|---|---|
-| Decoding process without a sandbox on Windows | [ADR 020](adr/020-sandbox.md) | 0.2; public builds before that say so |
 | Saving on the interface's thread | review | 0.1 |
 | Playback opens device and files on every loop | review | 0.1 |
 | Plan of a composition used many times grows without limit | review | 0.2 |
