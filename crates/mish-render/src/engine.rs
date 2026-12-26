@@ -291,6 +291,8 @@ struct Pool {
     frame: [u32; 2],
     /// What the spare textures take.
     bytes: u64,
+    /// What the textures take that were made since the graphics card was waited for.
+    made: u64,
 }
 
 impl Pool {
@@ -305,6 +307,13 @@ impl Pool {
         Some(t)
     }
 
+    /// See [`POOL_FRAMES`].
+    fn most(&self) -> u64 {
+        // Of 16 bits, as most are.
+        let frame = self.frame.iter().map(|n| u64::from(*n)).product::<u64>() * 8;
+        POOL_BYTES.max(POOL_FRAMES * frame)
+    }
+
     fn give(&mut self, t: wgpu::Texture) {
         let key = TexKey {
             width: t.width(),
@@ -312,10 +321,7 @@ impl Pool {
             format: t.format(),
             levels: t.mip_level_count(),
         };
-        // Of 16 bits, as most are.
-        let frame = self.frame.iter().map(|n| u64::from(*n)).product::<u64>() * 8;
-        let own = texture_bytes(&t);
-        let most = POOL_BYTES.max(POOL_FRAMES * frame);
+        let (own, most) = (texture_bytes(&t), self.most());
         let many = self.free.len() >= POOL_KEYS && !self.free.contains_key(&key);
         if many || self.bytes + own > most {
             self.clear();
@@ -343,8 +349,12 @@ const POOL_PER_KEY: usize = 8;
 const POOL_KEYS: usize = 48;
 /// Spare textures take at most as much memory as this many frames, or as this many bytes if that is
 /// more. Compositions in each other, each of a large size of its own, would leave gigabytes.
+///
+/// So much may also be made anew before the graphics card is waited for. A texture that was dropped
+/// is there until the commands that use it are done: without a wait what is dropped piles up behind
+/// what is made.
 const POOL_FRAMES: u64 = 8;
-const POOL_BYTES: u64 = 256 << 20;
+const POOL_BYTES: u64 = 1 << 30;
 
 /// A texture this render holds: back to the pool when done, unless the cache owns it.
 #[derive(Debug)]
@@ -861,7 +871,7 @@ impl Engine {
             return t;
         }
         self.stats.textures_created += 1;
-        self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let t = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("pool"),
             size: wgpu::Extent3d {
                 width,
@@ -877,7 +887,9 @@ impl Engine {
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
-        })
+        });
+        self.pool.made += texture_bytes(&t);
+        t
     }
 
     fn release(&mut self, h: Held) {
@@ -1062,8 +1074,12 @@ impl Engine {
             };
             let old = std::mem::replace(&mut acc, next);
             self.release(old);
-            if run.waiting >= PASSES_AT_ONCE {
+            let heavy = self.pool.made > self.pool.most();
+            if run.waiting >= PASSES_AT_ONCE || heavy {
                 self.hand_over(run);
+                if heavy {
+                    self.catch_up(run);
+                }
                 // Lists that are done can be used again.
                 let _ = self.gpu.device.poll(wgpu::PollType::Poll);
             }

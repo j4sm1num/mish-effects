@@ -59,6 +59,19 @@ impl Engine {
         }
     }
 
+    /// Wait until all that was handed over is done, so that what it used is given back. A window
+    /// is not waited for, see above.
+    pub(super) fn catch_up(&mut self, run: &mut Run<'_>) {
+        self.pool.made = 0;
+        if let Some(last) = run.portions.pop_back() {
+            run.portions.clear();
+            let _ = self.gpu.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(last),
+                timeout: None,
+            });
+        }
+    }
+
     /// Put a piece into the window's picture. `corner`: its first pixel in the whole one.
     #[allow(clippy::too_many_arguments)]
     fn reduce(
