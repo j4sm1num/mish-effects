@@ -739,7 +739,7 @@ fn drawings_of_themes_keep_off_the_title_bar() {
     for (size, there) in [(SMALL, false), (LARGE, true)] {
         let mut h = window(size, Lang::Ru, "effects", None, "");
         assert_eq!(drawn(&h).len(), 0, "the usual theme has none");
-        for t in Theme::FESTIVE.into_iter().chain(Theme::LOUD) {
+        for t in Theme::all().filter(|t| t.decor().is_some()) {
             h.state_mut().settings.theme = t;
             h.run_steps(4);
             assert_eq!(faults_of(&h), [""; 0], "{size} {t:?}");
@@ -1756,7 +1756,7 @@ fn pictures_of_windows_and_dialogs() {
 #[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
 fn pictures_of_themes() {
     let camera = Camera::new();
-    for t in Theme::FESTIVE.into_iter().chain(Theme::LOUD) {
+    for t in Theme::all().filter(|t| t.decor().is_some()) {
         let mut h = window(LARGE, camera.lang, "text", Some(t), "");
         camera.take(&mut h, &format!("theme-{}", t.key()));
         // A window over it, with its edge and its shadow.

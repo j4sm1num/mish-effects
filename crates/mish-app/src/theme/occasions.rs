@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Themes of our own that are not neutral: for holidays, and loud ones with hard corners, thick
+//! Themes of our own that are not neutral: for holidays, for pride and feminism, and loud ones with hard corners, thick
 //! lines and tabs like printed labels. Their drawings are in `decor.rs`. Around the image they
 //! are grey like all others, and their text passes the same test of contrast.
 
@@ -184,6 +184,186 @@ pub(super) const UKRAINE: Palette = Palette {
     error: rgb(0xFFB3A8),
     main: rgb(0xFFD500),
     ..DARK
+};
+
+/// Quiet, so that the rainbow is the only thing that is loud.
+pub(super) const PRIDE: Palette = Palette {
+    base: rgb(0x17151D),
+    panel: rgb(0x201D29),
+    raised: rgb(0x2B2737),
+    hover: rgb(0x352F44),
+    pressed: rgb(0x443D57),
+    line: rgb(0x2E2A3B),
+    text: rgb(0xF6F3FA),
+    text_dim: rgb(0xBDB6CC),
+    text_faint: rgb(0x857D98),
+    row_alt: rgb(0x24212E),
+    accent: rgb(0xFFC83D),
+    selected: faint(0xFFC83D),
+    warn: rgb(0xFF9F5A),
+    error: rgb(0xFF8597),
+    main: rgb(0xFFC83D),
+    ..DARK
+};
+
+/// A sunset, from orange to rose.
+pub(super) const LESBIAN: Palette = Palette {
+    light: true,
+    base: rgb(0xF7D9CB),
+    panel: rgb(0xFFF4EF),
+    raised: rgb(0xFBE6DC),
+    hover: rgb(0xF4D5C6),
+    pressed: rgb(0xE8BFAC),
+    line: rgb(0xEDCDBD),
+    text: rgb(0x35101F),
+    text_dim: rgb(0x6A3347),
+    text_faint: rgb(0x9F6B78),
+    row_alt: rgb(0xFDEDE6),
+    accent: rgb(0xA30262),
+    selected: faint(0xA30262),
+    warn: rgb(0x7A4000),
+    error: rgb(0xA5200B),
+    main: rgb(0xFF9A56),
+};
+
+/// Sea green and indigo.
+pub(super) const GAY: Palette = Palette {
+    base: rgb(0x0A2422),
+    panel: rgb(0x0E302D),
+    raised: rgb(0x173F3B),
+    hover: rgb(0x1D4B46),
+    pressed: rgb(0x28605A),
+    line: rgb(0x1A4641),
+    text: rgb(0xEAFBF6),
+    text_dim: rgb(0xAED0C8),
+    text_faint: rgb(0x76A299),
+    row_alt: rgb(0x12372F),
+    accent: rgb(0x4FE3C1),
+    selected: faint(0x4FE3C1),
+    warn: rgb(0xF2D07A),
+    error: rgb(0xFF9C92),
+    main: rgb(0x4FE3C1),
+    ..DARK
+};
+
+/// Pink and blue, and the violet where they meet.
+pub(super) const BISEXUAL: Palette = Palette {
+    base: rgb(0x17102C),
+    panel: rgb(0x20173C),
+    raised: rgb(0x2C204F),
+    hover: rgb(0x36285F),
+    pressed: rgb(0x473579),
+    line: rgb(0x30245A),
+    text: rgb(0xF6EFFF),
+    text_dim: rgb(0xC3B4E2),
+    text_faint: rgb(0x8E7DB8),
+    row_alt: rgb(0x251B45),
+    accent: rgb(0xFF7ABF),
+    selected: faint(0xFF7ABF),
+    warn: rgb(0xF5CC6A),
+    error: rgb(0xFF9B7D),
+    main: rgb(0xFF7ABF),
+    ..DARK
+};
+
+/// Light blue, pink and white.
+pub(super) const TRANSGENDER: Palette = Palette {
+    light: true,
+    base: rgb(0xCFE8F5),
+    panel: rgb(0xF4FBFF),
+    raised: rgb(0xE2F2FA),
+    hover: rgb(0xD0E7F3),
+    pressed: rgb(0xB3D6E8),
+    line: rgb(0xC2DFED),
+    text: rgb(0x0D2B3A),
+    text_dim: rgb(0x34586B),
+    text_faint: rgb(0x64889B),
+    row_alt: rgb(0xEAF6FC),
+    accent: rgb(0x9C2A55),
+    selected: faint(0x9C2A55),
+    warn: rgb(0x704300),
+    error: rgb(0xA31F12),
+    main: rgb(0xF5A9B8),
+};
+
+/// Pink, yellow and cyan on warm paper.
+pub(super) const PANSEXUAL: Palette = Palette {
+    light: true,
+    base: rgb(0xFCEDB4),
+    panel: rgb(0xFFFBE8),
+    raised: rgb(0xFDF3CC),
+    hover: rgb(0xF7E6A6),
+    pressed: rgb(0xEAD37F),
+    line: rgb(0xF0DD96),
+    text: rgb(0x2E1524),
+    text_dim: rgb(0x633E50),
+    text_faint: rgb(0x967078),
+    row_alt: rgb(0xFEF6D8),
+    accent: rgb(0xA80058),
+    selected: faint(0xA80058),
+    warn: rgb(0x744300),
+    error: rgb(0xA5200B),
+    main: rgb(0x4CC2FF),
+};
+
+/// Yellow, white and violet on black.
+pub(super) const NONBINARY: Palette = Palette {
+    base: rgb(0x1A171F),
+    panel: rgb(0x25212C),
+    raised: rgb(0x312C3A),
+    hover: rgb(0x3B3547),
+    pressed: rgb(0x4C445B),
+    line: rgb(0x353041),
+    text: rgb(0xF8F6FB),
+    text_dim: rgb(0xC4BCD1),
+    text_faint: rgb(0x8D839E),
+    row_alt: rgb(0x2A2632),
+    accent: rgb(0xFCF434),
+    selected: faint(0xFCF434),
+    warn: rgb(0xFFB25E),
+    error: rgb(0xFF9097),
+    main: rgb(0xFCF434),
+    ..DARK
+};
+
+/// Black, grey and violet.
+pub(super) const ASEXUAL: Palette = Palette {
+    base: rgb(0x111113),
+    panel: rgb(0x1B1B1E),
+    raised: rgb(0x27272B),
+    hover: rgb(0x313136),
+    pressed: rgb(0x414148),
+    line: rgb(0x2C2C31),
+    text: rgb(0xF2F0F4),
+    text_dim: rgb(0xB6B2BB),
+    text_faint: rgb(0x807C86),
+    row_alt: rgb(0x202024),
+    accent: rgb(0xD9A0E6),
+    selected: faint(0xD9A0E6),
+    warn: rgb(0xEBC46A),
+    error: rgb(0xFF8A84),
+    main: rgb(0xD9A0E6),
+    ..DARK
+};
+
+/// The violet, white and green of the suffragettes.
+pub(super) const FEMINISM: Palette = Palette {
+    light: true,
+    base: rgb(0xE4DAF0),
+    panel: rgb(0xF9F6FD),
+    raised: rgb(0xEEE7F6),
+    hover: rgb(0xE2D7EF),
+    pressed: rgb(0xCDBEE0),
+    line: rgb(0xD7CAE7),
+    text: rgb(0x24103A),
+    text_dim: rgb(0x523D6B),
+    text_faint: rgb(0x826E9A),
+    row_alt: rgb(0xF3EEFA),
+    accent: rgb(0x5B2A86),
+    selected: faint(0x5B2A86),
+    warn: rgb(0x6F4500),
+    error: rgb(0xA3221A),
+    main: rgb(0x7CCB98),
 };
 
 /// A photocopied fanzine: newsprint, black toner and one pink ink.

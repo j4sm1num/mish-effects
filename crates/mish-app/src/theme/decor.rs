@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The pictures of the themes for holidays and of the loud ones: a row of figures in the title
+//! The pictures of the themes for holidays, for pride and of the loud ones: a row of figures in the title
 //! bar, where nothing else is, and a band along its lower edge. They are our own drawings,
 //! `assets/themes/*.svg`, rasterised at the pixels of the screen like the icons.
 
@@ -44,6 +44,15 @@ impl Theme {
             Theme::Pakistan => decor!("pakistan"),
             Theme::India => decor!("india"),
             Theme::Ukraine => decor!("ukraine"),
+            Theme::Pride => decor!("pride"),
+            Theme::Lesbian => decor!("lesbian"),
+            Theme::Gay => decor!("gay"),
+            Theme::Bisexual => decor!("bisexual"),
+            Theme::Transgender => decor!("transgender"),
+            Theme::Pansexual => decor!("pansexual"),
+            Theme::Nonbinary => decor!("nonbinary"),
+            Theme::Asexual => decor!("asexual"),
+            Theme::Feminism => decor!("feminism"),
             Theme::LunarNewYear => decor!("lunar-new-year"),
             Theme::Zine => decor!("zine"),
             Theme::SafetyPin => decor!("safety-pin"),
@@ -176,6 +185,7 @@ mod tests {
             assert_eq!(band.resolution()[1], 6, "{t:?}");
             assert!(band.pixels().iter().any(|c| c.a() > 200), "{t:?}");
         }
-        assert_eq!(count, Theme::FESTIVE.len() + Theme::LOUD.len());
+        let ours = [Theme::FESTIVE.len(), Theme::PROUD.len(), Theme::LOUD.len()];
+        assert_eq!(count, ours.iter().sum::<usize>());
     }
 }

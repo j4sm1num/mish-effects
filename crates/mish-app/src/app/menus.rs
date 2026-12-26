@@ -289,6 +289,7 @@ impl MishApp {
                         list(ui, &Theme::KNOWN);
                         ui.separator();
                         ui.menu_button(tr("theme-festive"), |ui| list(ui, &Theme::FESTIVE));
+                        ui.menu_button(tr("theme-proud"), |ui| list(ui, &Theme::PROUD));
                         ui.menu_button(tr("theme-loud"), |ui| list(ui, &Theme::LOUD));
                     });
                     ui.menu_button(tr("settings-language"), |ui| {

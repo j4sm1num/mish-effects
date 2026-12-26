@@ -62,6 +62,15 @@ pub enum Theme {
     Pakistan,
     India,
     Ukraine,
+    Pride,
+    Lesbian,
+    Gay,
+    Bisexual,
+    Transgender,
+    Pansexual,
+    Nonbinary,
+    Asexual,
+    Feminism,
     Zine,
     SafetyPin,
     Acid,
@@ -102,12 +111,26 @@ impl Theme {
         Theme::Halloween,
     ];
 
+    /// The colours of pride flags, and feminism.
+    pub const PROUD: [Theme; 9] = [
+        Theme::Pride,
+        Theme::Lesbian,
+        Theme::Gay,
+        Theme::Bisexual,
+        Theme::Transgender,
+        Theme::Pansexual,
+        Theme::Nonbinary,
+        Theme::Asexual,
+        Theme::Feminism,
+    ];
+
     /// Punk, with hard corners and thick lines.
     pub const LOUD: [Theme; 3] = [Theme::Zine, Theme::SafetyPin, Theme::Acid];
 
     pub fn all() -> impl Iterator<Item = Theme> {
         let known = Theme::OWN.into_iter().chain(Theme::KNOWN);
-        known.chain(Theme::FESTIVE).chain(Theme::LOUD)
+        let ours = Theme::FESTIVE.into_iter().chain(Theme::PROUD);
+        known.chain(ours).chain(Theme::LOUD)
     }
 
     /// The theme's name; those of the known ones are the same in every language.
@@ -137,6 +160,15 @@ impl Theme {
             Theme::Pakistan => crate::i18n::tr("theme-pakistan"),
             Theme::India => crate::i18n::tr("theme-india"),
             Theme::Ukraine => crate::i18n::tr("theme-ukraine"),
+            Theme::Pride => crate::i18n::tr("theme-pride"),
+            Theme::Lesbian => crate::i18n::tr("theme-lesbian"),
+            Theme::Gay => crate::i18n::tr("theme-gay"),
+            Theme::Bisexual => crate::i18n::tr("theme-bisexual"),
+            Theme::Transgender => crate::i18n::tr("theme-transgender"),
+            Theme::Pansexual => crate::i18n::tr("theme-pansexual"),
+            Theme::Nonbinary => crate::i18n::tr("theme-nonbinary"),
+            Theme::Asexual => crate::i18n::tr("theme-asexual"),
+            Theme::Feminism => crate::i18n::tr("theme-feminism"),
             Theme::Zine => crate::i18n::tr("theme-zine"),
             Theme::SafetyPin => crate::i18n::tr("theme-safety-pin"),
             Theme::Acid => crate::i18n::tr("theme-acid"),
@@ -170,6 +202,15 @@ impl Theme {
             Theme::Pakistan => "pakistan",
             Theme::India => "india",
             Theme::Ukraine => "ukraine",
+            Theme::Pride => "pride",
+            Theme::Lesbian => "lesbian",
+            Theme::Gay => "gay",
+            Theme::Bisexual => "bisexual",
+            Theme::Transgender => "transgender",
+            Theme::Pansexual => "pansexual",
+            Theme::Nonbinary => "nonbinary",
+            Theme::Asexual => "asexual",
+            Theme::Feminism => "feminism",
             Theme::Zine => "zine",
             Theme::SafetyPin => "safety-pin",
             Theme::Acid => "acid",
@@ -236,6 +277,15 @@ impl Theme {
             Theme::Pakistan => occasions::PAKISTAN,
             Theme::India => occasions::INDIA,
             Theme::Ukraine => occasions::UKRAINE,
+            Theme::Pride => occasions::PRIDE,
+            Theme::Lesbian => occasions::LESBIAN,
+            Theme::Gay => occasions::GAY,
+            Theme::Bisexual => occasions::BISEXUAL,
+            Theme::Transgender => occasions::TRANSGENDER,
+            Theme::Pansexual => occasions::PANSEXUAL,
+            Theme::Nonbinary => occasions::NONBINARY,
+            Theme::Asexual => occasions::ASEXUAL,
+            Theme::Feminism => occasions::FEMINISM,
             Theme::Zine => occasions::ZINE,
             Theme::SafetyPin => occasions::SAFETY_PIN,
             Theme::Acid => occasions::ACID,
@@ -782,7 +832,7 @@ mod tests {
             assert_eq!(Theme::from_key(t.key()), Some(t));
         }
         assert_eq!(Theme::from_key("petrol"), None);
-        assert_eq!(Theme::all().count(), 27);
+        assert_eq!(Theme::all().count(), 36);
     }
 
     /// Text must stay readable on every surface it is drawn on (WCAG AA: 4.5 for text,

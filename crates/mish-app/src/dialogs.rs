@@ -548,6 +548,7 @@ pub(crate) fn theme_choice(ui: &mut Ui, s: &mut Settings, all: bool) {
         group(ui, &Theme::KNOWN);
         for (name, themes) in [
             ("theme-festive", &Theme::FESTIVE[..]),
+            ("theme-proud", &Theme::PROUD[..]),
             ("theme-loud", &Theme::LOUD[..]),
         ] {
             ui.add_space(6.0);
