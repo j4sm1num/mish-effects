@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 32" width="240" height="32">
+<defs><path id="h" d="M0 9C-13 .5-11.500-8.500-5.800-8.500C-2.600-8.500-.5-6.500 0-4.300C.5-6.500 2.600-8.500 5.800-8.500C11.500-8.500 13 .5 0 9Z"/></defs>
+<use href="#h" transform="translate(18 18) rotate(-14) scale(0.55)" fill="#E58BA2"/>
+<use href="#h" transform="translate(56 14) rotate(10) scale(0.85)" fill="#D8436B"/>
+<use href="#h" transform="translate(80 25) scale(0.32)" fill="#E58BA2"/>
+<use href="#h" transform="translate(100 17) rotate(-10) scale(0.65)" fill="#C2184B"/>
+<use href="#h" transform="translate(121 7) rotate(14) scale(0.34)" fill="#E58BA2"/>
+<use href="#h" transform="translate(140 16) rotate(8)" fill="#E2557B"/>
+<use href="#h" transform="translate(178 19) rotate(-12) scale(0.7)" fill="#C2184B"/>
+<g fill="none" stroke="#6E2F43" stroke-width="1.600" stroke-linecap="round"><path d="M200 25L237 8"/><path d="M200 25L203.500 20.300M200 25L205.800 25.600M203 23.600L206.500 18.900M203 23.600L208.800 24.200"/></g>
+<use href="#h" transform="translate(219 16.5) rotate(-6) scale(1.35)" fill="#A80F3C"/>
+<path d="M212 9.500C213.500 7.500 216 7.600 217 8.800" fill="none" stroke="#FFB3C4" stroke-width="1.500" stroke-linecap="round"/>
+<path d="M226.500 12.800L237 8" fill="none" stroke="#6E2F43" stroke-width="1.600" stroke-linecap="round"/>
+<path d="M239 7L232.600 7.500L235.200 11.500Z" fill="#6E2F43"/>
+</svg>

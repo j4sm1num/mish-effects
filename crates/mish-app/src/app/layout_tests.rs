@@ -172,10 +172,13 @@ fn dialogs() -> Vec<Dialog> {
 
 #[test]
 fn dialogs_fit_into_the_smallest_window() {
-    for lang in LANGS {
+    // The edges of dialogs are thicker in some themes.
+    let usual = LANGS.map(|lang| (lang, Theme::Graphite));
+    for (lang, theme) in usual.into_iter().chain([(Lang::Ru, Theme::Zine)]) {
         let mut h = window(SMALL, lang, "effects", None, "");
+        h.state_mut().settings.theme = theme;
         for dialog in dialogs() {
-            let name = format!("{lang:?} {dialog:?}");
+            let name = format!("{lang:?} {theme:?} {dialog:?}");
             h.state_mut().dialog = dialog;
             // The first frames only measure it.
             h.run_steps(6);
@@ -716,6 +719,36 @@ fn names_of_themes_keep_apart() {
             h.state_mut().dialog = Dialog::Settings(State::at(Page::Look));
             h.run_steps(8);
             assert_eq!(faults_of(&h), [""; 0], "{size} {letters}");
+        }
+    }
+}
+
+/// The drawings of a theme are in the title bar where nothing else is, whole, and gone where
+/// there is no room for them.
+#[test]
+fn drawings_of_themes_keep_off_the_title_bar() {
+    let drawn = |h: &Window| -> Vec<Rect> {
+        let pictures = h.output().shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Mesh(m) if m.texture_id != egui::TextureId::default() => Some(m.calc_bounds()),
+            _ => None,
+        });
+        // The logo is smaller, and the band along the lower edge is lower.
+        let high = |r: &Rect| r.bottom() < 40.0 && r.height() > 30.0;
+        pictures.filter(high).collect()
+    };
+    for (size, there) in [(SMALL, false), (LARGE, true)] {
+        let mut h = window(size, Lang::Ru, "effects", None, "");
+        assert_eq!(drawn(&h).len(), 0, "the usual theme has none");
+        for t in Theme::FESTIVE.into_iter().chain(Theme::LOUD) {
+            h.state_mut().settings.theme = t;
+            h.run_steps(4);
+            assert_eq!(faults_of(&h), [""; 0], "{size} {t:?}");
+            let all = drawn(&h);
+            assert_eq!(all.len(), usize::from(there), "{size} {t:?}");
+            for r in all {
+                let over = written(&h).into_iter().find(|(_, w)| w.intersects(r));
+                assert_eq!(over, None, "{t:?}");
+            }
         }
     }
 }
@@ -1717,4 +1750,30 @@ fn pictures_of_windows_and_dialogs() {
         a.dock.set_active_tab(tab).expect("the tab opens");
         save(&mut h, &format!("{room}-queue"));
     }
+}
+
+#[test]
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_themes() {
+    let camera = Camera::new();
+    for t in Theme::FESTIVE.into_iter().chain(Theme::LOUD) {
+        let mut h = window(LARGE, camera.lang, "text", Some(t), "");
+        camera.take(&mut h, &format!("theme-{}", t.key()));
+        // A window over it, with its edge and its shadow.
+        h.state_mut().dialog =
+            Dialog::Precompose(crate::precompose::Form::new("Main 1".into(), true));
+        camera.take(&mut h, &format!("theme-{}-dialog", t.key()));
+    }
+    let mut h = window(
+        vec2(900.0, 1250.0),
+        camera.lang,
+        "text",
+        Some(Theme::Graphite),
+        "",
+    );
+    h.state_mut().dialog = Dialog::Settings(State::at(Page::Look));
+    h.run_steps(8);
+    h.get_by_label(Theme::Acid.name()).scroll_to_me();
+    h.run_steps(20);
+    camera.take(&mut h, "themes");
 }

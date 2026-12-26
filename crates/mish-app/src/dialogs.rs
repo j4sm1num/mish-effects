@@ -285,11 +285,15 @@ impl PartialEq for Dialog {
 
 pub(crate) fn frame(ui_ctx: &egui::Context) -> Frame {
     let p = widgets::palette_of(ui_ctx);
-    Frame::new()
-        .fill(p.panel)
+    let frame = Frame::new().fill(p.panel).inner_margin(Margin::same(16));
+    // A loud theme has edges and shadows of its own.
+    let own = &ui_ctx.global_style().visuals;
+    if own.window_corner_radius == CornerRadius::ZERO {
+        return frame.stroke(own.window_stroke).shadow(own.window_shadow);
+    }
+    frame
         .stroke(Stroke::new(1.0, p.line))
         .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::same(16))
         .shadow(egui::epaint::Shadow {
             offset: [0, 8],
             blur: 24,
@@ -525,19 +529,32 @@ pub(crate) fn language_choice(ui: &mut Ui, s: &mut Settings, offer_system: bool)
     crate::focus::name(&list.response, tr("settings-language"));
 }
 
-/// The program's own themes, and with `known` those from elsewhere below them.
-pub(crate) fn theme_choice(ui: &mut Ui, s: &mut Settings, known: bool) {
-    let rows = Theme::OWN
-        .chunks(3)
-        .chain(Theme::KNOWN.chunks(3).filter(|_| known));
-    for row in rows {
-        ui.horizontal(|ui| {
-            for t in row {
-                if theme_swatch(ui, *t, s.theme == *t).clicked() {
-                    s.theme = *t;
+/// The program's own themes, and with `all` those from elsewhere, for holidays and loud ones
+/// below them.
+pub(crate) fn theme_choice(ui: &mut Ui, s: &mut Settings, all: bool) {
+    let mut group = |ui: &mut Ui, themes: &[Theme]| {
+        for row in themes.chunks(3) {
+            ui.horizontal(|ui| {
+                for t in row {
+                    if theme_swatch(ui, *t, s.theme == *t).clicked() {
+                        s.theme = *t;
+                    }
                 }
-            }
-        });
+            });
+        }
+    };
+    group(ui, &Theme::OWN);
+    if all {
+        group(ui, &Theme::KNOWN);
+        for (name, themes) in [
+            ("theme-festive", &Theme::FESTIVE[..]),
+            ("theme-loud", &Theme::LOUD[..]),
+        ] {
+            ui.add_space(6.0);
+            let dim = widgets::palette(ui).text_dim;
+            widgets::label(ui, tr(name), 12.0, dim);
+            group(ui, themes);
+        }
     }
 }
 
@@ -574,6 +591,9 @@ fn theme_swatch(ui: &mut Ui, t: Theme, selected: bool) -> egui::Response {
         CornerRadius::same(1),
         tp.text_dim,
     );
+    if let Some(d) = t.decor() {
+        d.sample(painter, panel);
+    }
     let outline = if selected {
         Stroke::new(1.5, p.accent)
     } else if resp.hovered() {

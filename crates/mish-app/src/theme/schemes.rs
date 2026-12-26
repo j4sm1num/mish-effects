@@ -18,12 +18,12 @@
 use super::{DARK, Palette};
 use egui::Color32;
 
-const fn rgb(hex: u32) -> Color32 {
+pub(super) const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
 /// The accent at 14 %, for the ground of a selected row.
-const fn faint(hex: u32) -> Color32 {
+pub(super) const fn faint(hex: u32) -> Color32 {
     const A: u32 = 36;
     const fn part(v: u32) -> u8 {
         ((v & 0xFF) * A / 255) as u8

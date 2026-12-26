@@ -60,6 +60,12 @@ impl MishApp {
         let logo = self.logo(&ctx);
         let mut clicked = None;
         let mut effect = None;
+        let decor = self.theme().decor();
+        if let Some(d) = &decor {
+            let across = ctx.content_rect().x_range();
+            let bar = egui::Rect::from_x_y_ranges(across, ui.max_rect().y_range());
+            d.band(&ctx.layer_painter(ui.layer_id()), bar);
+        }
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(20.0)));
@@ -267,15 +273,21 @@ impl MishApp {
                         }
                     });
                     ui.menu_button(tr("settings-theme"), |ui| {
-                        for t in Theme::all() {
-                            if t == Theme::KNOWN[0] {
-                                ui.separator();
+                        let now = self.theme();
+                        let mut list = |ui: &mut egui::Ui, themes: &[Theme]| {
+                            for t in themes {
+                                if ui.choice(now == *t, t.name()).clicked() {
+                                    self.settings.theme = *t;
+                                    ui.close();
+                                }
                             }
-                            if ui.choice(self.theme() == t, t.name()).clicked() {
-                                self.settings.theme = t;
-                                ui.close();
-                            }
-                        }
+                        };
+                        list(ui, &Theme::OWN);
+                        ui.separator();
+                        list(ui, &Theme::KNOWN);
+                        ui.separator();
+                        ui.menu_button(tr("theme-festive"), |ui| list(ui, &Theme::FESTIVE));
+                        ui.menu_button(tr("theme-loud"), |ui| list(ui, &Theme::LOUD));
                     });
                     ui.menu_button(tr("settings-language"), |ui| {
                         for l in Lang::offered().iter().copied() {
@@ -334,6 +346,15 @@ impl MishApp {
                 let line = egui::Layout::left_to_right(egui::Align::Center);
                 let mut rest = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(line));
                 self.open_file(&mut rest, &p);
+                if let Some(d) = &decor {
+                    // Off the name of the project and the buttons.
+                    let left = rest.min_rect().right().max(room.left()) + 16.0;
+                    let free = egui::Rect::from_x_y_ranges(
+                        left..=(room.right() - 12.0).max(left),
+                        room.y_range(),
+                    );
+                    d.figures(ui.painter(), free);
+                }
             });
         });
         if let Some(a) = clicked {

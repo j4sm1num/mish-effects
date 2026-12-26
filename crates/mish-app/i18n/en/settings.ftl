@@ -65,6 +65,16 @@ cache-hint = Frames that were drawn once play at once. Those on disk are still t
 theme-graphite = Graphite
 theme-black = Black
 theme-light = Light
+theme-festive = Holidays
+theme-loud = Punk
+theme-new-year = New Year
+theme-lunar-new-year = Lunar New Year
+theme-valentine = Valentine’s Day
+theme-mimosa = 8 March
+theme-halloween = Halloween
+theme-zine = Zine
+theme-safety-pin = Safety Pin
+theme-acid = Acid
 
 shortcuts-title = Keyboard Shortcuts
 shortcuts-reset-all = Reset all

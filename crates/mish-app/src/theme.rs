@@ -3,7 +3,8 @@
 //!
 //! The program's own themes are neutral grey, never tinted: a tinted or pure black frame
 //! around the image shifts how its colour and contrast are judged. Themes from elsewhere
-//! (`schemes.rs`) have tinted panels, but around the image they are grey as well. The accent
+//! (`schemes.rs`) and those for holidays (`occasions.rs`) have tinted panels, but around the
+//! image they are grey as well. The accent
 //! marks selection, focus and the active state, nothing else; in our themes it is the brand
 //! lemon. Spacing sits on a 4 px grid. Type is IBM Plex Sans for the interface and IBM Plex
 //! Mono for numbers and timecode.
@@ -18,6 +19,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::i18n::Lang;
 use crate::settings::{Letters, Settings, Surround};
 
+mod decor;
+mod occasions;
 mod schemes;
 
 /// The brand accent (assets/brand/BRAND.md): on the image, and as the fill of the main
@@ -50,6 +53,14 @@ pub enum Theme {
     GruvboxLight,
     RosePine,
     Kanagawa,
+    NewYear,
+    LunarNewYear,
+    Valentine,
+    Mimosa,
+    Halloween,
+    Zine,
+    SafetyPin,
+    Acid,
 }
 
 impl Theme {
@@ -72,8 +83,21 @@ impl Theme {
         Theme::Kanagawa,
     ];
 
+    /// For holidays, in the order of the year.
+    pub const FESTIVE: [Theme; 5] = [
+        Theme::NewYear,
+        Theme::LunarNewYear,
+        Theme::Valentine,
+        Theme::Mimosa,
+        Theme::Halloween,
+    ];
+
+    /// Punk, with hard corners and thick lines.
+    pub const LOUD: [Theme; 3] = [Theme::Zine, Theme::SafetyPin, Theme::Acid];
+
     pub fn all() -> impl Iterator<Item = Theme> {
-        Theme::OWN.into_iter().chain(Theme::KNOWN)
+        let known = Theme::OWN.into_iter().chain(Theme::KNOWN);
+        known.chain(Theme::FESTIVE).chain(Theme::LOUD)
     }
 
     /// The theme's name; those of the known ones are the same in every language.
@@ -94,6 +118,14 @@ impl Theme {
             Theme::GruvboxLight => "Gruvbox Light",
             Theme::RosePine => "Rosé Pine",
             Theme::Kanagawa => "Kanagawa",
+            Theme::NewYear => crate::i18n::tr("theme-new-year"),
+            Theme::LunarNewYear => crate::i18n::tr("theme-lunar-new-year"),
+            Theme::Valentine => crate::i18n::tr("theme-valentine"),
+            Theme::Mimosa => crate::i18n::tr("theme-mimosa"),
+            Theme::Halloween => crate::i18n::tr("theme-halloween"),
+            Theme::Zine => crate::i18n::tr("theme-zine"),
+            Theme::SafetyPin => crate::i18n::tr("theme-safety-pin"),
+            Theme::Acid => crate::i18n::tr("theme-acid"),
         }
     }
 
@@ -115,6 +147,14 @@ impl Theme {
             Theme::GruvboxLight => "gruvbox-light",
             Theme::RosePine => "rose-pine",
             Theme::Kanagawa => "kanagawa",
+            Theme::NewYear => "new-year",
+            Theme::LunarNewYear => "lunar-new-year",
+            Theme::Valentine => "valentine",
+            Theme::Mimosa => "mimosa",
+            Theme::Halloween => "halloween",
+            Theme::Zine => "zine",
+            Theme::SafetyPin => "safety-pin",
+            Theme::Acid => "acid",
         }
     }
 
@@ -169,7 +209,19 @@ impl Theme {
             Theme::GruvboxLight => schemes::GRUVBOX_LIGHT,
             Theme::RosePine => schemes::ROSE_PINE,
             Theme::Kanagawa => schemes::KANAGAWA,
+            Theme::NewYear => occasions::NEW_YEAR,
+            Theme::LunarNewYear => occasions::LUNAR_NEW_YEAR,
+            Theme::Valentine => occasions::VALENTINE,
+            Theme::Mimosa => occasions::MIMOSA,
+            Theme::Halloween => occasions::HALLOWEEN,
+            Theme::Zine => occasions::ZINE,
+            Theme::SafetyPin => occasions::SAFETY_PIN,
+            Theme::Acid => occasions::ACID,
         }
+    }
+
+    fn is_loud(self) -> bool {
+        Theme::LOUD.contains(&self)
     }
 }
 
@@ -527,14 +579,29 @@ pub fn apply(ctx: &egui::Context, theme: Theme, settings: &Settings) {
     };
     v.panel_fill = p.panel;
     v.window_fill = p.raised;
-    v.window_stroke = Stroke::new(1.0, p.line);
-    v.window_corner_radius = CornerRadius::same(6);
-    v.menu_corner_radius = CornerRadius::same(6);
-    let shadow = Shadow {
-        offset: [0, 4],
-        blur: 16,
-        spread: 0,
-        color: Color32::from_black_alpha(if p.light { 60 } else { 110 }),
+    let loud = theme.is_loud();
+    // The loud ones are cut out of paper: no round corners, a thick edge, a shadow like a
+    // second sheet.
+    let (edge, round) = match loud {
+        true => (Stroke::new(2.0, p.text), CornerRadius::ZERO),
+        false => (Stroke::new(1.0, p.line), CornerRadius::same(6)),
+    };
+    v.window_stroke = edge;
+    v.window_corner_radius = round;
+    v.menu_corner_radius = round;
+    let shadow = match loud {
+        true => Shadow {
+            offset: [6, 6],
+            blur: 0,
+            spread: 0,
+            color: if p.light { p.text } else { p.main },
+        },
+        false => Shadow {
+            offset: [0, 4],
+            blur: 16,
+            spread: 0,
+            color: Color32::from_black_alpha(if p.light { 60 } else { 110 }),
+        },
     };
     v.window_shadow = shadow;
     v.popup_shadow = shadow;
@@ -553,7 +620,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme, settings: &Settings) {
     v.button_frame = true;
     v.resize_corner_size = 10.0;
 
-    let radius = CornerRadius::same(4);
+    let radius = CornerRadius::same(if loud { 0 } else { 4 });
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = p.panel;
     w.noninteractive.weak_bg_fill = p.panel;
@@ -648,19 +715,26 @@ pub fn dock_style(ctx: &egui::Context, theme: Theme) -> egui_dock::Style {
     s.tab_bar.corner_radius = CornerRadius::ZERO;
     s.tab_bar.inner_margin = Margin::symmetric(crate::tabs::ROW_ENDS, 0);
 
+    let round = if theme.is_loud() { 0 } else { 4 };
     let tab = |bg: Color32, text: Color32| egui_dock::TabInteractionStyle {
         outline_color: Color32::TRANSPARENT,
         corner_radius: CornerRadius {
-            nw: 4,
-            ne: 4,
+            nw: round,
+            ne: round,
             sw: 0,
             se: 0,
         },
         bg_fill: bg,
         text_color: text,
     };
-    s.tab.active = tab(p.panel, p.text);
-    s.tab.focused = tab(p.panel, p.text);
+    let shown = match (theme.is_loud(), p.light) {
+        (false, _) => tab(p.panel, p.text),
+        // Like a label from a label printer.
+        (true, true) => tab(p.text, p.panel),
+        (true, false) => tab(p.main, Color32::BLACK),
+    };
+    s.tab.active = shown.clone();
+    s.tab.focused = shown;
     s.tab.hovered = tab(p.raised, p.text);
     s.tab.inactive = tab(p.base, p.text_dim);
     s.tab.active_with_kb_focus = tab(p.panel, p.accent);
@@ -686,7 +760,7 @@ mod tests {
             assert_eq!(Theme::from_key(t.key()), Some(t));
         }
         assert_eq!(Theme::from_key("petrol"), None);
-        assert_eq!(Theme::all().count(), 15);
+        assert_eq!(Theme::all().count(), 23);
     }
 
     /// Text must stay readable on every surface it is drawn on (WCAG AA: 4.5 for text,
