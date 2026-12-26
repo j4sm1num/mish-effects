@@ -71,6 +71,13 @@ effect-lens_blur-rotation = 回転
 effect-lens_blur-roundness = 丸み
 effect-lens_blur-highlights = 明部の強さ
 effect-lens_blur-threshold = 明部しきい値
+effect-map_blur = マップブラー
+effect-map_blur-radius = 半径
+effect-map_blur-map = マップレイヤー
+effect-map_blur-place = マップの配置
+effect-map_blur-place-stretched = レイヤーに合わせて伸縮
+effect-map_blur-place-in_place = 元の位置
+effect-map_blur-invert = 暗部をぼかす
 
 effect-sharpen = シャープ
 effect-sharpen-amount = 量
@@ -219,6 +226,10 @@ effect-gradient_wipe = グラデーションワイプ
 effect-gradient_wipe-completion = 進行度
 effect-gradient_wipe-softness = 柔らかさ
 effect-gradient_wipe-invert = 明部から
+effect-gradient_wipe-map = マップレイヤー
+effect-gradient_wipe-place = マップの配置
+effect-gradient_wipe-place-stretched = レイヤーに合わせて伸縮
+effect-gradient_wipe-place-in_place = 元の位置
 
 effect-linear_wipe = リニアワイプ
 effect-linear_wipe-completion = 進行度
@@ -277,6 +288,7 @@ effect-fractal_noise-seed = ランダムシード
 effect-fractal_noise-amount = 量
 
 effects-no-layer = なし
+effects-this-layer = このレイヤー
 effects-is-on = オン
 effects-off = オフ
 effects-names-hint = 1 行に 1 つ

@@ -117,6 +117,7 @@ action-zoom-in = Збільшити
 action-zoom-out = Зменшити
 action-zoom-fit = Умістити у вікно
 action-zoom-100 = Справжній розмір
+action-full-screen = На весь екран
 action-scale-up = Більший інтерфейс
 action-scale-down = Менший інтерфейс
 action-scale-reset = Інтерфейс 100 %

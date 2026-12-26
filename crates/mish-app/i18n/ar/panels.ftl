@@ -273,3 +273,5 @@ expression-menu-layer = الطبقة
 expression-menu-transform = التحويل
 expression-menu-comp = التركيب
 expression-menu-functions = الدوال
+full-view-leave = الخروج من ملء الشاشة
+full-view-time = الوقت

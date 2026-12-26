@@ -117,6 +117,7 @@ action-zoom-in = ズームイン
 action-zoom-out = ズームアウト
 action-zoom-fit = 全体表示
 action-zoom-100 = 実際のサイズ
+action-full-screen = 全画面表示
 action-scale-up = インターフェイスを拡大
 action-scale-down = インターフェイスを縮小
 action-scale-reset = インターフェイスを 100 % に

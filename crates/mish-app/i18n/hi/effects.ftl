@@ -72,6 +72,13 @@ effect-lens_blur-rotation = घुमाव
 effect-lens_blur-roundness = गोलाई
 effect-lens_blur-highlights = हाइलाइट तीव्रता
 effect-lens_blur-threshold = हाइलाइट सीमा
+effect-map_blur = मैप से धुंधलापन
+effect-map_blur-radius = त्रिज्या
+effect-map_blur-map = मैप लेयर
+effect-map_blur-place = मैप की जगह
+effect-map_blur-place-stretched = लेयर पर फैला हुआ
+effect-map_blur-place-in_place = अपनी जगह पर
+effect-map_blur-invert = गहरा हिस्सा धुंधला
 
 effect-sharpen = तीक्ष्णता
 effect-sharpen-amount = मात्रा
@@ -220,6 +227,10 @@ effect-gradient_wipe = ग्रेडिएंट वाइप
 effect-gradient_wipe-completion = पूर्णता
 effect-gradient_wipe-softness = कोमलता
 effect-gradient_wipe-invert = पहले उजले भाग
+effect-gradient_wipe-map = मैप लेयर
+effect-gradient_wipe-place = मैप की जगह
+effect-gradient_wipe-place-stretched = लेयर पर फैला हुआ
+effect-gradient_wipe-place-in_place = अपनी जगह पर
 
 effect-linear_wipe = रैखिक वाइप
 effect-linear_wipe-completion = पूर्णता
@@ -278,6 +289,7 @@ effect-fractal_noise-seed = यादृच्छिक बीज
 effect-fractal_noise-amount = मात्रा
 
 effects-no-layer = कोई नहीं
+effects-this-layer = यही लेयर
 effects-is-on = चालू
 effects-off = बंद
 effects-names-hint = हर पंक्ति में एक

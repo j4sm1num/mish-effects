@@ -72,6 +72,13 @@ effect-lens_blur-rotation = Бұрылу
 effect-lens_blur-roundness = Дөңгелектігі
 effect-lens_blur-highlights = Ашық реңк күші
 effect-lens_blur-threshold = Ашық реңк шегі
+effect-map_blur = Карта бойынша бұлдыр
+effect-map_blur-radius = Радиус
+effect-map_blur-map = Карта қабаты
+effect-map_blur-place = Картаның орны
+effect-map_blur-place-stretched = Қабатқа созу
+effect-map_blur-place-in_place = Өз орнында
+effect-map_blur-invert = Күңгіртін бұлдырату
 
 effect-sharpen = Айқындық
 effect-sharpen-amount = Шамасы
@@ -220,6 +227,10 @@ effect-gradient_wipe = Градиентті перде
 effect-gradient_wipe-completion = Аяқталуы
 effect-gradient_wipe-softness = Жұмсақтық
 effect-gradient_wipe-invert = Әуелі ашығы
+effect-gradient_wipe-map = Карта қабаты
+effect-gradient_wipe-place = Картаның орны
+effect-gradient_wipe-place-stretched = Қабатқа созу
+effect-gradient_wipe-place-in_place = Өз орнында
 
 effect-linear_wipe = Сызықтық перде
 effect-linear_wipe-completion = Аяқталуы
@@ -278,6 +289,7 @@ effect-fractal_noise-seed = Кездейсоқ сан
 effect-fractal_noise-amount = Шамасы
 
 effects-no-layer = Жоқ
+effects-this-layer = Осы қабат
 effects-is-on = Қосулы
 effects-off = Өшірулі
 effects-names-hint = Әр жолға біреуден

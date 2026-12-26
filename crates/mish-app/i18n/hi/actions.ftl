@@ -117,6 +117,7 @@ action-zoom-in = ज़ूम इन
 action-zoom-out = ज़ूम आउट
 action-zoom-fit = दृश्य में फ़िट करें
 action-zoom-100 = वास्तविक आकार
+action-full-screen = पूरी स्क्रीन
 action-scale-up = इंटरफ़ेस बड़ा करें
 action-scale-down = इंटरफ़ेस छोटा करें
 action-scale-reset = इंटरफ़ेस 100 %

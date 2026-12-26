@@ -72,6 +72,13 @@ effect-lens_blur-rotation = Rotación
 effect-lens_blur-roundness = Redondez
 effect-lens_blur-highlights = Ganancia luces
 effect-lens_blur-threshold = Umbral de luces
+effect-map_blur = Desenfoque por mapa
+effect-map_blur-radius = Radio
+effect-map_blur-map = Capa de mapa
+effect-map_blur-place = Lugar del mapa
+effect-map_blur-place-stretched = Estirado sobre la capa
+effect-map_blur-place-in_place = En su sitio
+effect-map_blur-invert = Desenfocar lo oscuro
 
 effect-sharpen = Enfocar
 effect-sharpen-amount = Cantidad
@@ -220,6 +227,10 @@ effect-gradient_wipe = Barrido de degradado
 effect-gradient_wipe-completion = Progreso
 effect-gradient_wipe-softness = Suavidad
 effect-gradient_wipe-invert = Claros primero
+effect-gradient_wipe-map = Capa de mapa
+effect-gradient_wipe-place = Lugar del mapa
+effect-gradient_wipe-place-stretched = Estirado sobre la capa
+effect-gradient_wipe-place-in_place = En su sitio
 
 effect-linear_wipe = Barrido lineal
 effect-linear_wipe-completion = Progreso
@@ -278,6 +289,7 @@ effect-fractal_noise-seed = Semilla aleatoria
 effect-fractal_noise-amount = Cantidad
 
 effects-no-layer = Ninguna
+effects-this-layer = Esta capa
 effects-is-on = Activado
 effects-off = Desactivado
 effects-names-hint = Uno por línea

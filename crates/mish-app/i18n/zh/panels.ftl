@@ -273,3 +273,5 @@ expression-menu-layer = 图层
 expression-menu-transform = 变换
 expression-menu-comp = 合成
 expression-menu-functions = 函数
+full-view-leave = 退出全屏
+full-view-time = 时间

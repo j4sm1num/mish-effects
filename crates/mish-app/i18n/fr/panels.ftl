@@ -282,3 +282,5 @@ expression-menu-layer = Calque
 expression-menu-transform = Transformation
 expression-menu-comp = Composition
 expression-menu-functions = Fonctions
+full-view-leave = Quitter le plein écran
+full-view-time = Temps

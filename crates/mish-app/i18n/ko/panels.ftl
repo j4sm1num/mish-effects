@@ -273,3 +273,5 @@ expression-menu-layer = 레이어
 expression-menu-transform = 변형
 expression-menu-comp = 컴포지션
 expression-menu-functions = 함수
+full-view-leave = 전체 화면 끝내기
+full-view-time = 시간

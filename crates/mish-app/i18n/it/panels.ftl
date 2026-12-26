@@ -282,3 +282,5 @@ expression-menu-layer = Livello
 expression-menu-transform = Trasforma
 expression-menu-comp = Composizione
 expression-menu-functions = Funzioni
+full-view-leave = Esci da schermo intero
+full-view-time = Tempo

@@ -273,3 +273,5 @@ expression-menu-layer = Қабат
 expression-menu-transform = Түрлендіру
 expression-menu-comp = Композиция
 expression-menu-functions = Функциялар
+full-view-leave = Толық экраннан шығу
+full-view-time = Уақыт

@@ -73,6 +73,13 @@ effect-lens_blur-rotation = Поворот
 effect-lens_blur-roundness = Округлість
 effect-lens_blur-highlights = Сила відблисків
 effect-lens_blur-threshold = Поріг відблисків
+effect-map_blur = Розмиття за картою
+effect-map_blur-radius = Радіус
+effect-map_blur-map = Шар-карта
+effect-map_blur-place = Положення карти
+effect-map_blur-place-stretched = Розтягнути на шар
+effect-map_blur-place-in_place = На своєму місці
+effect-map_blur-invert = Розмивати темне
 
 effect-sharpen = Різкість
 effect-sharpen-amount = Величина
@@ -221,6 +228,10 @@ effect-gradient_wipe = Градієнтна шторка
 effect-gradient_wipe-completion = Завершення
 effect-gradient_wipe-softness = М’якість
 effect-gradient_wipe-invert = Спочатку світле
+effect-gradient_wipe-map = Шар-карта
+effect-gradient_wipe-place = Положення карти
+effect-gradient_wipe-place-stretched = Розтягнути на шар
+effect-gradient_wipe-place-in_place = На своєму місці
 
 effect-linear_wipe = Лінійна шторка
 effect-linear_wipe-completion = Завершення
@@ -279,6 +290,7 @@ effect-fractal_noise-seed = Випадкове число
 effect-fractal_noise-amount = Величина
 
 effects-no-layer = Немає
+effects-this-layer = Цей самий шар
 effects-is-on = Увімкнено
 effects-off = Вимкнено
 effects-names-hint = По одному в рядку

@@ -282,3 +282,5 @@ expression-menu-layer = Шар
 expression-menu-transform = Трансформація
 expression-menu-comp = Композиція
 expression-menu-functions = Функції
+full-view-leave = Вийти з повного екрана
+full-view-time = Час

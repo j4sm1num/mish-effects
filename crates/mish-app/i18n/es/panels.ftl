@@ -282,3 +282,5 @@ expression-menu-layer = Capa
 expression-menu-transform = Transformar
 expression-menu-comp = Composición
 expression-menu-functions = Funciones
+full-view-leave = Salir de pantalla completa
+full-view-time = Tiempo

@@ -273,3 +273,5 @@ expression-menu-layer = レイヤー
 expression-menu-transform = トランスフォーム
 expression-menu-comp = コンポジション
 expression-menu-functions = 関数
+full-view-leave = 全画面表示を終了
+full-view-time = 時間

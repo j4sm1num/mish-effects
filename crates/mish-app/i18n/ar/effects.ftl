@@ -71,6 +71,13 @@ effect-lens_blur-rotation = الدوران
 effect-lens_blur-roundness = الاستدارة
 effect-lens_blur-highlights = تعزيز الإضاءات
 effect-lens_blur-threshold = عتبة الإضاءات
+effect-map_blur = ضبابية حسب خريطة
+effect-map_blur-radius = نصف القطر
+effect-map_blur-map = طبقة الخريطة
+effect-map_blur-place = موضع الخريطة
+effect-map_blur-place-stretched = ممدودة على الطبقة
+effect-map_blur-place-in_place = في مكانها
+effect-map_blur-invert = تضبيب الداكن
 
 effect-sharpen = زيادة الحدة
 effect-sharpen-amount = المقدار
@@ -219,6 +226,10 @@ effect-gradient_wipe = مسح متدرج
 effect-gradient_wipe-completion = الاكتمال
 effect-gradient_wipe-softness = النعومة
 effect-gradient_wipe-invert = الفاتح أولًا
+effect-gradient_wipe-map = طبقة الخريطة
+effect-gradient_wipe-place = موضع الخريطة
+effect-gradient_wipe-place-stretched = ممدودة على الطبقة
+effect-gradient_wipe-place-in_place = في مكانها
 
 effect-linear_wipe = مسح خطي
 effect-linear_wipe-completion = الاكتمال
@@ -277,6 +288,7 @@ effect-fractal_noise-seed = البذرة العشوائية
 effect-fractal_noise-amount = المقدار
 
 effects-no-layer = بلا
+effects-this-layer = هذه الطبقة
 effects-is-on = مفعّل
 effects-off = معطّل
 effects-names-hint = واحد في كل سطر

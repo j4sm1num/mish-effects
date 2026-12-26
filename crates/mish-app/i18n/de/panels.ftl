@@ -282,3 +282,5 @@ expression-menu-layer = Ebene
 expression-menu-transform = Transformieren
 expression-menu-comp = Komposition
 expression-menu-functions = Funktionen
+full-view-leave = Vollbild verlassen
+full-view-time = Zeit

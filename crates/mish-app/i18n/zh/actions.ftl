@@ -117,6 +117,7 @@ action-zoom-in = 放大
 action-zoom-out = 缩小
 action-zoom-fit = 适合视图
 action-zoom-100 = 实际大小
+action-full-screen = 全屏
 action-scale-up = 放大界面
 action-scale-down = 缩小界面
 action-scale-reset = 界面 100 %

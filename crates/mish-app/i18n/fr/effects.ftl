@@ -72,6 +72,13 @@ effect-lens_blur-rotation = Rotation
 effect-lens_blur-roundness = Arrondi
 effect-lens_blur-highlights = Gain des clairs
 effect-lens_blur-threshold = Seuil des clairs
+effect-map_blur = Flou selon une carte
+effect-map_blur-radius = Rayon
+effect-map_blur-map = Calque de carte
+effect-map_blur-place = Place de la carte
+effect-map_blur-place-stretched = Étirée sur le calque
+effect-map_blur-place-in_place = À sa place
+effect-map_blur-invert = Flouter le sombre
 
 effect-sharpen = Netteté
 effect-sharpen-amount = Quantité
@@ -220,6 +227,10 @@ effect-gradient_wipe = Volet dégradé
 effect-gradient_wipe-completion = Progression
 effect-gradient_wipe-softness = Douceur
 effect-gradient_wipe-invert = Clairs d’abord
+effect-gradient_wipe-map = Calque de carte
+effect-gradient_wipe-place = Place de la carte
+effect-gradient_wipe-place-stretched = Étirée sur le calque
+effect-gradient_wipe-place-in_place = À sa place
 
 effect-linear_wipe = Volet linéaire
 effect-linear_wipe-completion = Progression
@@ -278,6 +289,7 @@ effect-fractal_noise-seed = Générateur aléatoire
 effect-fractal_noise-amount = Quantité
 
 effects-no-layer = Aucun
+effects-this-layer = Ce calque
 effects-is-on = Activé
 effects-off = Désactivé
 effects-names-hint = Un par ligne

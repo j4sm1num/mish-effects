@@ -117,6 +117,7 @@ action-zoom-in = Acercar
 action-zoom-out = Alejar
 action-zoom-fit = Ajustar a la vista
 action-zoom-100 = Tamaño real
+action-full-screen = Pantalla completa
 action-scale-up = Interfaz más grande
 action-scale-down = Interfaz más pequeña
 action-scale-reset = Interfaz al 100 %

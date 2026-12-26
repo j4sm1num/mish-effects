@@ -117,6 +117,7 @@ action-zoom-in = Үлкейту
 action-zoom-out = Кішірейту
 action-zoom-fit = Көрініске сыйғызу
 action-zoom-100 = Нақты өлшем
+action-full-screen = Толық экран
 action-scale-up = Интерфейсті үлкейту
 action-scale-down = Интерфейсті кішірейту
 action-scale-reset = Интерфейс 100 %

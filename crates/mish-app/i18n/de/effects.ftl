@@ -72,6 +72,13 @@ effect-lens_blur-rotation = Drehung
 effect-lens_blur-roundness = Rundheit
 effect-lens_blur-highlights = Lichtverstärkung
 effect-lens_blur-threshold = Lichtschwelle
+effect-map_blur = Unschärfe nach Karte
+effect-map_blur-radius = Radius
+effect-map_blur-map = Kartenebene
+effect-map_blur-place = Lage der Karte
+effect-map_blur-place-stretched = Auf die Ebene gestreckt
+effect-map_blur-place-in_place = An ihrem Platz
+effect-map_blur-invert = Dunkles unscharf
 
 effect-sharpen = Scharfzeichnen
 effect-sharpen-amount = Stärke
@@ -220,6 +227,10 @@ effect-gradient_wipe = Verlaufsblende
 effect-gradient_wipe-completion = Fortschritt
 effect-gradient_wipe-softness = Weichheit
 effect-gradient_wipe-invert = Helles zuerst
+effect-gradient_wipe-map = Kartenebene
+effect-gradient_wipe-place = Lage der Karte
+effect-gradient_wipe-place-stretched = Auf die Ebene gestreckt
+effect-gradient_wipe-place-in_place = An ihrem Platz
 
 effect-linear_wipe = Lineare Blende
 effect-linear_wipe-completion = Fortschritt
@@ -278,6 +289,7 @@ effect-fractal_noise-seed = Zufallswert
 effect-fractal_noise-amount = Stärke
 
 effects-no-layer = Keine
+effects-this-layer = Diese Ebene
 effects-is-on = Ein
 effects-off = Aus
 effects-names-hint = Einer pro Zeile

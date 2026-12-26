@@ -72,6 +72,13 @@ effect-lens_blur-rotation = Rotazione
 effect-lens_blur-roundness = Rotondità
 effect-lens_blur-highlights = Guadagno luci
 effect-lens_blur-threshold = Soglia luci
+effect-map_blur = Sfocatura con mappa
+effect-map_blur-radius = Raggio
+effect-map_blur-map = Livello mappa
+effect-map_blur-place = Posto della mappa
+effect-map_blur-place-stretched = Estesa sul livello
+effect-map_blur-place-in_place = Al suo posto
+effect-map_blur-invert = Sfoca lo scuro
 
 effect-sharpen = Nitidezza
 effect-sharpen-amount = Quantità
@@ -220,6 +227,10 @@ effect-gradient_wipe = Tendina sfumata
 effect-gradient_wipe-completion = Completamento
 effect-gradient_wipe-softness = Morbidezza
 effect-gradient_wipe-invert = Prima i chiari
+effect-gradient_wipe-map = Livello mappa
+effect-gradient_wipe-place = Posto della mappa
+effect-gradient_wipe-place-stretched = Estesa sul livello
+effect-gradient_wipe-place-in_place = Al suo posto
 
 effect-linear_wipe = Tendina lineare
 effect-linear_wipe-completion = Completamento
@@ -278,6 +289,7 @@ effect-fractal_noise-seed = Seme casuale
 effect-fractal_noise-amount = Quantità
 
 effects-no-layer = Nessuno
+effects-this-layer = Questo livello
 effects-is-on = Attivo
 effects-off = Non attivo
 effects-names-hint = Uno per riga

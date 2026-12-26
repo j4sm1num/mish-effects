@@ -71,6 +71,13 @@ effect-lens_blur-rotation = 회전
 effect-lens_blur-roundness = 원형률
 effect-lens_blur-highlights = 밝은 영역 강도
 effect-lens_blur-threshold = 밝은 영역 임계값
+effect-map_blur = 맵 흐림
+effect-map_blur-radius = 반경
+effect-map_blur-map = 맵 레이어
+effect-map_blur-place = 맵 배치
+effect-map_blur-place-stretched = 레이어에 맞춰 늘이기
+effect-map_blur-place-in_place = 제자리에
+effect-map_blur-invert = 어두운 곳 흐리게
 
 effect-sharpen = 선명
 effect-sharpen-amount = 양
@@ -219,6 +226,10 @@ effect-gradient_wipe = 그라디언트 와이프
 effect-gradient_wipe-completion = 진행률
 effect-gradient_wipe-softness = 부드러움
 effect-gradient_wipe-invert = 밝은 곳부터
+effect-gradient_wipe-map = 맵 레이어
+effect-gradient_wipe-place = 맵 배치
+effect-gradient_wipe-place-stretched = 레이어에 맞춰 늘이기
+effect-gradient_wipe-place-in_place = 제자리에
 
 effect-linear_wipe = 선형 와이프
 effect-linear_wipe-completion = 진행률
@@ -277,6 +288,7 @@ effect-fractal_noise-seed = 임의 시드
 effect-fractal_noise-amount = 양
 
 effects-no-layer = 없음
+effects-this-layer = 이 레이어
 effects-is-on = 켜짐
 effects-off = 꺼짐
 effects-names-hint = 한 줄에 하나씩

@@ -276,3 +276,5 @@ expression-menu-layer = लेयर
 expression-menu-transform = रूपांतरण
 expression-menu-comp = कंपोज़िशन
 expression-menu-functions = फ़ंक्शन
+full-view-leave = पूरी स्क्रीन से बाहर आएँ
+full-view-time = समय

@@ -117,6 +117,7 @@ action-zoom-in = 확대
 action-zoom-out = 축소
 action-zoom-fit = 보기에 맞추기
 action-zoom-100 = 실제 크기
+action-full-screen = 전체 화면
 action-scale-up = 인터페이스 크게
 action-scale-down = 인터페이스 작게
 action-scale-reset = 인터페이스 100 %

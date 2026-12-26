@@ -71,6 +71,13 @@ effect-lens_blur-rotation = 旋转
 effect-lens_blur-roundness = 圆度
 effect-lens_blur-highlights = 高光增益
 effect-lens_blur-threshold = 高光阈值
+effect-map_blur = 贴图模糊
+effect-map_blur-radius = 半径
+effect-map_blur-map = 贴图图层
+effect-map_blur-place = 贴图位置
+effect-map_blur-place-stretched = 拉伸至图层
+effect-map_blur-place-in_place = 原位
+effect-map_blur-invert = 模糊暗部
 
 effect-sharpen = 锐化
 effect-sharpen-amount = 数量
@@ -219,6 +226,10 @@ effect-gradient_wipe = 渐变擦除
 effect-gradient_wipe-completion = 完成度
 effect-gradient_wipe-softness = 柔和度
 effect-gradient_wipe-invert = 先亮部
+effect-gradient_wipe-map = 贴图图层
+effect-gradient_wipe-place = 贴图位置
+effect-gradient_wipe-place-stretched = 拉伸至图层
+effect-gradient_wipe-place-in_place = 原位
 
 effect-linear_wipe = 线性擦除
 effect-linear_wipe-completion = 完成度
@@ -277,6 +288,7 @@ effect-fractal_noise-seed = 随机种子
 effect-fractal_noise-amount = 数量
 
 effects-no-layer = 无
+effects-this-layer = 此图层
 effects-is-on = 开
 effects-off = 关
 effects-names-hint = 每行一个
