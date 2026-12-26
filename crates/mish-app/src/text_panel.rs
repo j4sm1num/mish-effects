@@ -338,6 +338,21 @@ impl<'a> Texts<'a> {
         edits.push((command, gesture));
     }
 
+    /// Those that do not go along a mask, if there are any.
+    fn straight(&self) -> Option<Texts<'_>> {
+        let all = self.layers.iter();
+        let layers: Vec<_> = all
+            .filter(|(_, l, _)| on_path::path_of(l).is_none())
+            .cloned()
+            .collect();
+        (!layers.is_empty()).then(|| Texts {
+            comp_id: self.comp_id,
+            layers,
+            encoded: self.encoded,
+            marked: self.marked.clone(),
+        })
+    }
+
     /// The topmost text is in a box.
     pub fn is_framed(&self) -> bool {
         let first = self.layers.first();
@@ -746,6 +761,53 @@ pub fn justify(ui: &mut Ui, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
     }
 }
 
+/// Commands that make the lines of a text go down, or level again. Its box turns with them, around
+/// its middle.
+fn turned(at: LayerRef, l: &Layer, tau: Time, down: bool) -> Vec<Command> {
+    let style = mish_render::text_style(l, tau);
+    let mut out = vec![set_text(
+        at,
+        l,
+        props::WRITING,
+        tau,
+        Value::Enum(down.into()),
+    )];
+    if style.vertical != down
+        && let Some([x, y, w, h]) = style.seen_frame()
+    {
+        // One that is as high as its text gets the height that it has now.
+        let LayerKind::Text { text, .. } = &l.kind else {
+            return out;
+        };
+        let seen = mish_text::layout(text, &style).frame.map(|f| f[3]);
+        let h = if h > 0.0 {
+            h
+        } else {
+            seen.unwrap_or(w).max(1.0)
+        };
+        let middle = [x + w / 2.0, y + h / 2.0];
+        let to = [middle[0] - h / 2.0, middle[1] - w / 2.0];
+        out.push(set_text(at, l, props::BOX_SIZE, tau, Value::Vec2([h, w])));
+        out.push(set_text(at, l, props::BOX_POSITION, tau, Value::Vec2(to)));
+    }
+    out
+}
+
+/// A button for lines that go down.
+fn direction(ui: &mut Ui, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
+    let Some((now, mixed)) = texts.choice(props::WRITING) else {
+        return;
+    };
+    let on = now == 1 && !mixed;
+    let button = widgets::toggle(ui, Icon::TextVertical, on, tr("text-vertical"));
+    let button = button.on_disabled_hover_text(tr("text-path-straight-first"));
+    if button.clicked() {
+        texts.change("cmd-text-vertical", None, edits, |at, l, tau| {
+            turned(at, l, tau, !on)
+        });
+    }
+}
+
 /// Whether the text is in a box, and how large that is.
 fn text_box(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
     let now = texts.is_framed();
@@ -756,6 +818,7 @@ fn text_box(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
     let mut on = now && !mixed;
     let switch = ui.check_all(&mut on, mixed, tr("text-in-box"));
     let switch = switch.on_hover_text(tr("text-in-box-tip"));
+    let switch = switch.on_disabled_hover_text(tr("text-path-straight-first"));
     if switch.changed() {
         texts.change("cmd-text-box", None, edits, |at, l, tau| {
             framed(at, l, tau, on)
@@ -816,9 +879,17 @@ fn text_box(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
 }
 
 fn paragraph(ui: &mut Ui, salt: &str, texts: &Texts<'_>, edits: &mut Vec<Edit>) {
-    ui.horizontal(|ui| justify(ui, texts, edits));
+    // One that goes along a mask has neither a direction nor a box.
+    let straight = texts.straight();
+    let free = straight.is_some();
+    let straight = straight.as_ref().unwrap_or(texts);
+    ui.horizontal_wrapped(|ui| {
+        justify(ui, texts, edits);
+        ui.add_space(6.0);
+        ui.add_enabled_ui(free, |ui| direction(ui, straight, edits));
+    });
     ui.add_space(4.0);
-    text_box(ui, salt, texts, edits);
+    ui.add_enabled_ui(free, |ui| text_box(ui, salt, straight, edits));
     ui.add_space(4.0);
     let set = [
         ("prop-indent-left", props::INDENT_LEFT),

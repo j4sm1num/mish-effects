@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A text whose lines go along a path.
+//! A text whose lines go along a path, or down.
 //!
 //! The text is laid out straight, and then every letter is put where its middle comes to on the
 //! path, turned with it. A second line goes beside the first one, as far as the lines are apart.
 //! Past the ends of an open path the letters go on straight; a closed one goes round.
 
-use crate::{Justify, Laid};
+use crate::{Justify, Laid, Style};
 use mish_vector::kurbo::{
     Affine, BezPath, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, PathEl,
     PathSeg, Point, Vec2,
@@ -25,9 +25,18 @@ pub struct Track {
     pub spread: bool,
 }
 
-/// A text on its path: from the places in the straight one to those on the path and back.
+/// Where the letters of a level text go: from the places in that one to those in the layer and
+/// back.
 #[derive(Clone, Debug)]
-pub struct Rails {
+pub enum Rails {
+    Path(Box<OnPath>),
+    /// The lines go down, the first one through this point.
+    Down([f64; 2]),
+}
+
+/// A text on its path.
+#[derive(Clone, Debug)]
+pub struct OnPath {
     /// The parts of the path with how far along it each begins.
     segs: Vec<(f64, PathSeg)>,
     long: f64,
@@ -41,8 +50,45 @@ pub struct Rails {
 }
 
 impl Rails {
-    /// None if the path has no length.
+    /// For a text on a path. None if the path has no length.
     pub fn new(track: &Track, laid: &Laid, justify: Justify) -> Option<Rails> {
+        let on = OnPath::new(track, laid, justify)?;
+        Some(Rails::Path(Box::new(on)))
+    }
+
+    /// For lines that go down. None for a text that has level ones.
+    pub fn down(style: &Style) -> Option<Rails> {
+        style.vertical.then(|| {
+            // From the top right of its box.
+            let at = style.seen_frame().map(|[x, y, w, _]| [x + w, y]);
+            Rails::Down(at.unwrap_or_default())
+        })
+    }
+
+    /// From around a place on a line of the level text to where it is in the layer.
+    pub fn place(&self, line: usize, x: f64) -> Affine {
+        self.place_further(line, x, 0.0)
+    }
+
+    /// The same for what has been moved along its line by so much already.
+    pub(crate) fn place_further(&self, line: usize, x: f64, by: f64) -> Affine {
+        match self {
+            Rails::Path(on) => on.place(line, x, by),
+            Rails::Down([x, y]) => Affine::new([0.0, 1.0, -1.0, 0.0, *x, *y]),
+        }
+    }
+
+    /// The place in the level text that is nearest to a point of the layer.
+    pub fn straight(&self, p: [f64; 2], laid: &Laid) -> [f64; 2] {
+        match self {
+            Rails::Path(on) => on.straight(p, laid),
+            Rails::Down([x, y]) => [p[1] - y, x - p[0]],
+        }
+    }
+}
+
+impl OnPath {
+    fn new(track: &Track, laid: &Laid, justify: Justify) -> Option<OnPath> {
         let mut segs = Vec::new();
         let mut long = 0.0;
         for s in track.path.segments() {
@@ -75,7 +121,7 @@ impl Rails {
             each.map(|(i, s)| [s.left, s.right, first + s.left - a.left + more * i as f64])
                 .collect()
         };
-        Some(Rails {
+        Some(OnPath {
             closed,
             segs,
             long,
@@ -112,13 +158,8 @@ impl Rails {
         (seg.eval(t) + along * (s - on), along)
     }
 
-    /// From around a place on a line of the straight text to where it is on the path.
-    pub fn place(&self, line: usize, x: f64) -> Affine {
-        self.place_further(line, x, 0.0)
-    }
-
-    /// The same for what has been moved along its line by so much already.
-    pub(crate) fn place_further(&self, line: usize, x: f64, by: f64) -> Affine {
+    /// What has been moved along its line by so much already goes on by it.
+    fn place(&self, line: usize, x: f64, by: f64) -> Affine {
         let (p, along) = self.at(self.along(line, x) + by);
         let x = x + by;
         let turn = match self.upright {
@@ -128,9 +169,7 @@ impl Rails {
         Affine::translate(p.to_vec2()) * turn * Affine::translate((-x, 0.0))
     }
 
-    /// The place in the straight text that is nearest to a point of the layer. `lines` are the
-    /// baselines, to tell which line it is on.
-    pub fn straight(&self, [x, y]: [f64; 2], laid: &Laid) -> [f64; 2] {
+    fn straight(&self, [x, y]: [f64; 2], laid: &Laid) -> [f64; 2] {
         let p = Point::new(x, y);
         let each = self.segs.iter().map(|(from, seg)| {
             let n = seg.nearest(p, EXACT);
@@ -189,6 +228,16 @@ fn direction(seg: &PathSeg, t: f64) -> Vec2 {
     } else {
         Vec2::new(1.0, 0.0)
     }
+}
+
+/// If a letter stands upright where lines go down: signs of Chinese, Japanese and Korean, their
+/// punctuation, and emoji. The others lie on their side, as in books.
+pub(crate) fn stands(c: char) -> bool {
+    matches!(u32::from(c),
+        0x1100..=0x11FF | 0x2460..=0x24FF | 0x2600..=0x27BF | 0x2E80..=0xA4CF
+            | 0xA960..=0xA97F | 0xAC00..=0xD7FF | 0xF900..=0xFAFF | 0xFE10..=0xFE1F
+            | 0xFE30..=0xFE6F | 0xFF01..=0xFF60 | 0xFFE0..=0xFFE7 | 0x1F000..=0x1FAFF
+            | 0x20000..=0x3FFFD)
 }
 
 #[cfg(test)]
@@ -341,6 +390,77 @@ mod tests {
             boxes("HH", &s, Some(&track(BezPath::new()))),
             boxes("HH", &s, None)
         );
+    }
+
+    /// Lines go down from the right, in a box from its top right corner.
+    #[test]
+    fn lines_go_down_and_the_way_back_is_right() {
+        let mut s = style(Justify::Left);
+        s.vertical = true;
+        let text = "HH\nH";
+        let flat = boxes(
+            text,
+            &Style {
+                vertical: false,
+                ..s.clone()
+            },
+            None,
+        );
+        let down = boxes(text, &s, None);
+        // Latin letters lie on their side: what was to the right is below.
+        for (a, b) in flat.iter().zip(&down) {
+            let want = [-a.y1, a.x0, -a.y0, a.x1];
+            let far = [
+                b.x0 - want[0],
+                b.y0 - want[1],
+                b.x1 - want[2],
+                b.y1 - want[3],
+            ];
+            assert!(far.iter().all(|d| d.abs() < 1e-6), "{b:?}, not {want:?}");
+        }
+        assert!(down[2].x1 < down[0].x0, "the second line is to the left");
+        s.frame = Some([50.0, 20.0, 200.0, 70.0]);
+        let laid = layout("HH HH HH", &s);
+        assert!(laid.lines.len() > 1, "it breaks at the height");
+        let boxed = boxes("HH HH HH", &s, None);
+        assert!(
+            boxed
+                .iter()
+                .all(|b| b.y0 >= 20.0 && b.y1 <= 90.0 && b.x1 <= 250.0)
+        );
+        let rails = Rails::down(&s).expect("they go down");
+        let p = rails.place(0, 0.0) * Point::new(12.0, -5.0);
+        let back = rails.straight([p.x, p.y], &laid);
+        assert!((back[0] - 12.0).abs() < 1e-9 && (back[1] + 5.0).abs() < 1e-9);
+        // Into a box and out of it nothing moves.
+        let plain = Style {
+            frame: None,
+            ..s.clone()
+        };
+        let around = crate::frame_around(text, &plain);
+        let framed = Style {
+            frame: Some(around),
+            ..plain.clone()
+        };
+        for (a, b) in boxes(text, &plain, None)
+            .iter()
+            .zip(boxes(text, &framed, None))
+        {
+            assert!((a.center() - b.center()).hypot() < 1e-6);
+        }
+        let out = crate::unframed(text, &framed);
+        assert!(
+            out.origin.iter().all(|v| v.abs() < 1e-6),
+            "{:?}",
+            out.origin
+        );
+    }
+
+    /// Signs that are read upright stand, whatever is beside them.
+    #[test]
+    fn signs_of_the_east_stand() {
+        assert!(stands('字') && stands('ひ') && stands('한') && stands('！'));
+        assert!(stands('\u{1F600}') && !stands('A') && !stands('я') && !stands('1'));
     }
 
     /// A point goes to its place in the straight text and back.

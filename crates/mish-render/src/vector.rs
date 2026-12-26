@@ -682,7 +682,8 @@ fn animators_of(layer: &Layer, tau: Time) -> Vec<mish_text::Animator> {
 fn moved(layer: &Layer, text: &str, tau: Time, scale: f64) -> Option<Vec<mish_text::Moved>> {
     let animators = animators_of(layer, tau);
     let track = track_of(layer, tau);
-    if animators.is_empty() && track.is_none() {
+    let down = text_value(layer, props::WRITING, tau) == Some(Value::Enum(1));
+    if animators.is_empty() && track.is_none() && !down {
         return None;
     }
     Some(moved_by(
@@ -795,26 +796,28 @@ fn track_of(layer: &Layer, tau: Time) -> Option<mish_text::Track> {
     })
 }
 
-/// A text on its path at layer time `tau`, `laid` being the straight one: for what goes from the
-/// letters to their places in the layer and back. None for a straight text.
+/// The way from a text as it is `laid` out, on level lines, to its places in the layer at layer
+/// time `tau`: along its path, or down. None if it is where it is laid out.
 pub fn rails_of(layer: &Layer, laid: &mish_text::Laid, tau: Time) -> Option<mish_text::Rails> {
-    let track = track_of(layer, tau)?;
-    mish_text::Rails::new(&track, laid, text_style(layer, tau).justify)
+    let style = text_style(layer, tau);
+    let on = track_of(layer, tau).and_then(|t| mish_text::Rails::new(&t, laid, style.justify));
+    on.or_else(|| mish_text::Rails::down(&style))
 }
 
-/// The box around the letters of a text on its path, without its animators and the lines along
+/// The box around the letters of a text where they are, without its animators and the lines along
 /// them: left, top, right and bottom.
 pub fn still_bounds(layer: &Layer, text: &str, tau: Time) -> Option<[f64; 4]> {
     let style = text_style(layer, tau);
-    let Some(track) = track_of(layer, tau) else {
+    let track = track_of(layer, tau);
+    if track.is_none() && !style.vertical {
         return mish_text::bounds(text, &style);
-    };
+    }
     let bare = Line {
         width: 0.0,
         ..Line::default()
     };
     let lines = vec![bare; style.parts.len() + 1];
-    let all = mish_text::animated(text, &style, &lines, 1.0, &[], Some(&track));
+    let all = mish_text::animated(text, &style, &lines, 1.0, &[], track.as_ref());
     let b = all.iter().filter_map(box_of).reduce(|a, b| a.union(b))?;
     Some([b.x0, b.y0, b.x1, b.y1])
 }

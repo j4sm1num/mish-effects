@@ -15,6 +15,7 @@ cmd-delete-effect = Delete Effect
 cmd-apply-preset = Apply Preset
 cmd-reset-effect = Reset Effect
 cmd-effect = Effect
+cmd-text-vertical = Vertical Text
 cmd-text-animate = Text Over Time
 cmd-text = Text
 cmd-text-path = Text on a Path

@@ -7,8 +7,10 @@ use std::ops::Range;
 /// A box for a text that has none: it is wide enough for the longest line, as high as the
 /// text, and the letters stay in their places.
 pub fn frame_around(text: &str, style: &Style) -> [f64; 4] {
+    // Worked out for level lines.
     let bare = Style {
         frame: None,
+        vertical: false,
         ..style.clone()
     };
     let longest = layout(text, &bare)
@@ -27,10 +29,13 @@ pub fn frame_around(text: &str, style: &Style) -> [f64; 4] {
         frame: Some([x, 0.0, width, 0.0]),
         ..bare
     };
-    let first = layout(text, &framed)
-        .lines
-        .first()
-        .map_or(0.0, |l| l.baseline);
+    let laid = layout(text, &framed);
+    let first = laid.lines.first().map_or(0.0, |l| l.baseline);
+    if style.vertical {
+        // The same box standing: what was below is to the left.
+        let high = laid.frame.map_or(0.0, |f| f[3]).ceil();
+        return [first - high, x, high, width];
+    }
     [x, -first, width, 0.0]
 }
 
@@ -47,7 +52,8 @@ pub struct Unframed {
 /// A text without its box: every line it was broken into is one of its own, also those the box
 /// had no room for.
 pub fn unframed(text: &str, style: &Style) -> Unframed {
-    let Some([x, y, width, _]) = style.frame else {
+    let down = style.vertical;
+    let Some([x, y, width, _]) = style.level_frame() else {
         return Unframed {
             text: text.to_owned(),
             origin: [0.0; 2],
@@ -56,6 +62,7 @@ pub fn unframed(text: &str, style: &Style) -> Unframed {
     };
     let whole = Style {
         frame: Some([x, y, width, 0.0]),
+        vertical: false,
         ..style.clone()
     };
     let lines = layout(text, &whole).lines;
@@ -67,9 +74,13 @@ pub fn unframed(text: &str, style: &Style) -> Unframed {
         Justify::Right => x + width,
         _ => x,
     };
+    let origin = [at, lines.first().map_or(0.0, |l| l.baseline)];
     Unframed {
         text: texts.join("\n"),
-        origin: [at, lines.first().map_or(0.0, |l| l.baseline)],
+        origin: match style.seen_frame().filter(|_| down) {
+            Some([x, y, w, _]) => [x + w - origin[1], y + origin[0]],
+            None => origin,
+        },
         lines: parts,
     }
 }

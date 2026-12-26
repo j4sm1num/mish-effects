@@ -1061,3 +1061,113 @@ fn a_text_is_written_anew_at_another_time() {
     assert!(keys(&b).is_empty());
     assert_eq!(writing::written(&b, OTHER).0, "First");
 }
+
+/// The button by the ways to justify: the lines go down and their box turns around its middle; a
+/// click there puts the cursor between the letters. On a mask there is no such choice.
+#[test]
+fn lines_are_made_to_go_down_and_are_written_there() {
+    use mish_core::drawing::Mask;
+    use mish_core::value::BezierPath;
+    const DOWN: &str = "Lines go down, from the right";
+    let Some(_turn) = gpu() else {
+        return;
+    };
+    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, writing::line("Going", 0.0))]);
+    let dock = &mut b.h.state_mut().dock;
+    let tab = dock.find_tab(&Panel::Paragraph).expect("the panel");
+    let _ = dock.set_active_tab(tab);
+    b.select(&[OTHER]);
+    let pair = |b: &Bench, name| match value(b, OTHER, name) {
+        Some(Value::Vec2(v)) => v,
+        other => panic!("{other:?}"),
+    };
+    press(&mut b, "In a box");
+    enter(&mut b, "Box width", "300");
+    enter(&mut b, "Box height", "100");
+    let ([x, y], size) = (pair(&b, props::BOX_POSITION), pair(&b, props::BOX_SIZE));
+    assert_eq!(size, [300.0, 100.0]);
+    press(&mut b, DOWN);
+    assert_eq!(value(&b, OTHER, props::WRITING), Some(Value::Enum(1)));
+    assert_eq!(pair(&b, props::BOX_SIZE), [100.0, 300.0]);
+    let at = pair(&b, props::BOX_POSITION);
+    assert_eq!(at, [x + 100.0, y - 100.0], "around the same middle");
+    b.undo();
+    assert_eq!(value(&b, OTHER, props::WRITING), None, "one step for all");
+    assert_eq!(pair(&b, props::BOX_SIZE), size);
+    // There and back it is where it was.
+    press(&mut b, DOWN);
+    press(&mut b, DOWN);
+    assert_eq!(pair(&b, props::BOX_POSITION), [x, y]);
+    assert_eq!(pair(&b, props::BOX_SIZE), size);
+
+    // The box is as large as before for its handles, and the third letter is under the second.
+    press(&mut b, DOWN);
+    let now = layer(&b, OTHER);
+    let text = "Going";
+    let laid = mish_text::layout(text, &mish_render::text_style(&now, Time::ZERO));
+    let rails = mish_render::vector::rails_of(&now, &laid, Time::ZERO).expect("they go down");
+    let place = |byte: usize| {
+        let x = laid.caret(text, byte).expect("a place").x;
+        let baseline = laid.lines[0].baseline;
+        rails.place(0, x) * mish_vector::kurbo::Point::new(x, baseline - 10.0)
+    };
+    let (second, third) = (place(1), place(2));
+    assert!((second.x - third.x).abs() < 1e-6 && third.y > second.y + 5.0);
+    b.h.key_press(Key::T);
+    b.h.run_steps(2);
+    let side = b.at("Text box of Line (left)");
+    let want = b.screen(100.0 + at[0], 100.0 + at[1] + 150.0);
+    assert!((side - want).length() < 1.5, "{side:?}, not {want:?}");
+    b.click(b.screen(100.0 + third.x, 100.0 + third.y), Modifiers::NONE);
+    writing::write(&mut b, "X");
+    assert_eq!(writing::written(&b, OTHER).0, "GoXing");
+    // The arrows go the way they point: down is the next letter, to the left is the next line.
+    writing::press(&mut b, Modifiers::NONE, Key::ArrowDown);
+    writing::write(&mut b, "Y");
+    assert_eq!(writing::written(&b, OTHER).0, "GoXiYng");
+    writing::press(&mut b, Modifiers::NONE, Key::ArrowUp);
+    writing::press(&mut b, Modifiers::NONE, Key::Enter);
+    assert_eq!(writing::written(&b, OTHER).0, "GoXi\nYng");
+    writing::press(&mut b, Modifiers::NONE, Key::ArrowRight);
+    writing::write(&mut b, "Z");
+    assert_eq!(writing::written(&b, OTHER).0, "ZGoXi\nYng");
+    writing::press(&mut b, Modifiers::NONE, Key::ArrowLeft);
+    writing::press(&mut b, Modifiers::NONE, Key::End);
+    writing::write(&mut b, "!");
+    assert_eq!(writing::written(&b, OTHER).0, "ZGoXi\nYng!");
+    writing::press(&mut b, Modifiers::NONE, Key::Escape);
+
+    // Along a mask it neither goes down nor is in a box: both are off, and a click does nothing.
+    let mut l = layer(&b, OTHER);
+    l.masks.push_back(Mask::new(Id(50), "Way"));
+    let way = BezierPath {
+        vertices: vec![[0.0, 0.0], [300.0, 0.0]],
+        in_tangents: vec![[0.0; 2]; 2],
+        out_tangents: vec![[0.0; 2]; 2],
+        ..BezierPath::default()
+    };
+    for (p, prop) in Mask::props(way).walk() {
+        l.props.insert(&Mask::prop(Id(50), &p[0]), prop.clone());
+    }
+    l.text_path = Some(mish_core::layer::TextPath::new(Id(50)));
+    let mut b = Bench::new(vec![(BOX, the_box()), (OTHER, l)]);
+    let dock = &mut b.h.state_mut().dock;
+    let tab = dock.find_tab(&Panel::Paragraph).expect("the panel");
+    let _ = dock.set_active_tab(tab);
+    b.select(&[OTHER]);
+    for label in [DOWN, "In a box"] {
+        let mut all = b.h.get_all_by_label(label);
+        let one = all
+            .find(|n| n.rect().center().x < 400.0)
+            .expect("a control");
+        assert!(one.accesskit_node().is_disabled(), "{label}");
+    }
+    let before = layer(&b, OTHER);
+    let button =
+        b.h.get_all_by_label(DOWN)
+            .next()
+            .expect("the button")
+            .rect();
+    b.click(button.center(), Modifiers::NONE);
+    assert_eq!(layer(&b, OTHER), before);
+}

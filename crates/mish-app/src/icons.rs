@@ -140,6 +140,7 @@ icons! {
     StepForward => "step-forward",
     Stop => "stop",
     Stopwatch => "stopwatch",
+    TextVertical => "text-vertical",
     Stroke => "stroke",
     Sliders => "sliders",
     Switches => "switches",

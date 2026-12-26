@@ -156,9 +156,11 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
     let ([x, y], [mut w, h]) = (pair(props::BOX_POSITION), pair(props::BOX_SIZE));
     // On a path there is no box.
     let on = layer.text_path.map(|p| p.mask);
-    if on.is_some_and(|mask| layer.masks.iter().any(|m| m.id == mask)) {
+    let on_path = on.is_some_and(|mask| layer.masks.iter().any(|m| m.id == mask));
+    if on_path {
         w = 0.0;
     }
+    let down = text_prop(layer, props::WRITING, tau) == Some(mish_core::value::Value::Enum(1));
     let mut style = mish_text::Style {
         font,
         size: num(props::FONT_SIZE).max(0.0),
@@ -171,6 +173,7 @@ pub fn text_style(layer: &Layer, tau: Time) -> mish_text::Style {
         indent: [props::INDENT_LEFT, props::INDENT_RIGHT, props::INDENT_FIRST].map(num),
         space: [props::SPACE_BEFORE, props::SPACE_AFTER].map(num),
         frame: (w > 0.0).then_some([x, y, w, h.max(0.0)]),
+        vertical: down && !on_path,
         parts: Vec::new(),
     };
     if let LayerKind::Text { letters, .. } = &layer.kind {

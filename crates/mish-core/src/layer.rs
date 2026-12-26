@@ -447,6 +447,8 @@ pub mod props {
     /// The text itself, for one that changes over time. It counts instead of the one that the
     /// layer has.
     pub const SOURCE_TEXT: &str = "source_text";
+    /// 0 level lines, 1 lines that go down, the first one at the right.
+    pub const WRITING: &str = "writing";
     /// How far from the ends of its path a text begins and ends, in pixels along it.
     pub const FIRST_MARGIN: &str = "first_margin";
     pub const LAST_MARGIN: &str = "last_margin";
@@ -478,7 +480,8 @@ pub fn text_default(name: &str) -> Option<Value> {
         | props::STROKE_JOIN
         | props::STROKE_ORDER
         | props::LETTER_CASE
-        | props::LETTER_POSITION => Value::Enum(0),
+        | props::LETTER_POSITION
+        | props::WRITING => Value::Enum(0),
         props::FONT_FEATURES => Value::Text(String::new()),
         props::CHAR_WIDTH | props::CHAR_HEIGHT => Value::Scalar(100.0),
         props::TRACKING

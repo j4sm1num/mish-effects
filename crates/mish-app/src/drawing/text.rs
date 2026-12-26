@@ -50,6 +50,9 @@ fn frame_of(l: &Layer, tau: Time) -> Option<[f64; 4]> {
         return None;
     };
     let style = mish_render::text_style(l, tau);
+    if style.vertical {
+        return style.seen_frame();
+    }
     style.frame?;
     mish_text::layout(text, &style).frame
 }

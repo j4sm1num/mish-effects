@@ -5,14 +5,19 @@
 //! selects them, one after another. Tracking moves the letters after it along their line, which
 //! stays where its justification has it; lines are not broken anew.
 
+use crate::on_path::stands;
 use crate::outline::{Ink, Piece, pieces};
 use crate::select::{Places, Selector, Unit, selected};
 use crate::{Colored, Laid, Rails, Style, Track, layout};
 use mish_vector::geometry::{Line, outline};
-use mish_vector::kurbo::{Affine, BezPath};
+use mish_vector::kurbo::{Affine, BezPath, Vec2};
 use mish_vector::scene::GroupTransform;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
+
+/// How far above the line the middle of a sign of Chinese or Japanese is, in parts of its size:
+/// its square reaches from 0.12 below to 0.88 above.
+const MIDDLE: f64 = 0.38;
 
 /// What is done to a letter that is wholly selected.
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +180,8 @@ pub fn animated(
 ) -> Vec<Moved> {
     let still = still(text, style, lines, scale);
     let rails = track.and_then(|t| Rails::new(t, &still.laid, style.justify));
+    let rails = rails.or_else(|| Rails::down(style));
+    let down = matches!(rails, Some(Rails::Down(_)));
     // The line each letter is on and its middle there, before any tracking.
     let own_middles = rails.is_some().then(|| middles(&still, Unit::Letters, &[]));
     let places = &still.places;
@@ -194,7 +201,20 @@ pub fn animated(
         let i = places.letter(p.byte);
         let on = still.laid.lines.get(places.unit(i, Unit::Lines));
         let baseline = on.map_or(0.0, |l| l.baseline);
-        let mut map = Affine::translate((along.get(i).copied().unwrap_or(0.0), 0.0));
+        let mut map = Affine::IDENTITY;
+        if down
+            && let Some(x) = own_middles.as_ref().and_then(|own| own.get(i))
+            && text[p.byte..].chars().next().is_some_and(stands)
+        {
+            // It is turned back around the middle of its square, before anything else.
+            let part = style.parts.iter().find(|q| q.text.contains(&p.byte));
+            let size = part.map_or(style.size * style.stretch[1], |q| q.size * q.stretch[1]);
+            let middle = Vec2::new(*x, baseline - MIDDLE * size);
+            map = Affine::translate(middle)
+                * Affine::new([0.0, -1.0, 1.0, 0.0, 0.0, 0.0])
+                * Affine::translate(-middle);
+        }
+        map = Affine::translate((along.get(i).copied().unwrap_or(0.0), 0.0)) * map;
         let (mut opacity, mut fill, mut stroke) = (1.0, Tint::NONE, Tint::NONE);
         let own = lines.get(p.part).copied().unwrap_or_default();
         let mut width = own.width.max(0.0);

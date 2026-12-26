@@ -335,19 +335,44 @@ fn a_click_beside_ends_the_writing() {
 }
 
 #[test]
-#[ignore = "writes a picture to look at, into the folder MISH_LOOK"]
-fn picture_of_a_text_that_is_written() {
+#[ignore = "writes pictures to look at, into the folder MISH_LOOK"]
+fn pictures_of_a_text_that_is_written() {
     let Some(_turn) = gpu() else {
         return;
     };
     let dir = std::path::PathBuf::from(std::env::var_os("MISH_LOOK").expect("a folder"));
+    let save = |b: &mut Bench, name: &str| {
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            b.h.step();
+        }
+        let img = b.h.render().expect("a picture");
+        img.save(dir.join(name)).expect("written");
+    };
     let mut b = bench("Hello world", -8.0);
     b.drag(letter(&b, 6), letter(&b, 11), Modifiers::NONE);
     enter(&mut b, Role::Slider, "Size", "90");
-    for _ in 0..20 {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        b.h.step();
+    save(&mut b, "writing.png");
+
+    // Lines that go down, in a box, with letters of two of them marked.
+    let mut l = line("縦書きの「文章」と Latin letters、一行目から。", 0.0);
+    for (name, v) in [
+        (props::WRITING, Value::Enum(1)),
+        (props::BOX_POSITION, Value::Vec2([60.0, -60.0])),
+        (props::BOX_SIZE, Value::Vec2([220.0, 300.0])),
+    ] {
+        let prop = mish_core::Property::new(v);
+        l.props.insert(&path(&[props::TEXT, name]), prop);
     }
-    let img = b.h.render().expect("a picture");
-    img.save(dir.join("writing.png")).expect("written");
+    let mut b = bench_of(l);
+    let dock = &mut b.h.state_mut().dock;
+    let tab = dock.find_tab(&Panel::Paragraph).expect("the panel");
+    let _ = dock.set_active_tab(tab);
+    b.select(&[OTHER]);
+    b.drag(
+        b.screen(357.0, 62.0),
+        b.screen(300.0, 105.0),
+        Modifiers::NONE,
+    );
+    save(&mut b, "columns.png");
 }

@@ -106,6 +106,7 @@ fn inside(l: &Layer, path: &[String]) -> Option<String> {
             props::TEXT,
             props::JUSTIFY
             | props::FONT
+            | props::WRITING
             | props::LETTER_CASE
             | props::LETTER_POSITION
             | props::FONT_FEATURES,

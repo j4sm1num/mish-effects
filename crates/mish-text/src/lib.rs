@@ -136,6 +136,9 @@ pub struct Style {
     /// The box the text wraps in: left, top, width and height. As high as it has to be if the
     /// height is 0.
     pub frame: Option<[f64; 4]>,
+    /// The lines go down, the first one at the right. What is laid out is the same text on
+    /// level lines; [`Rails`] take it from there to its place.
+    pub vertical: bool,
     /// In the order of the text, and none over another.
     pub parts: Vec<Part>,
 }
@@ -154,6 +157,7 @@ impl Default for Style {
             indent: [0.0; 3],
             space: [0.0; 2],
             frame: None,
+            vertical: false,
             parts: Vec::new(),
         }
     }
@@ -165,6 +169,24 @@ pub fn auto_leading(size: f64) -> f64 {
 }
 
 impl Style {
+    /// The box as it is seen. One for lines that go down has to have a height; without one it is
+    /// as high as it is wide.
+    pub fn seen_frame(&self) -> Option<[f64; 4]> {
+        let [x, y, w, h] = self.frame?;
+        let h = if self.vertical && h <= 0.0 { w } else { h };
+        Some([x, y, w, h])
+    }
+
+    /// The box that level lines are laid out in: for lines that go down it is lying.
+    pub(crate) fn level_frame(&self) -> Option<[f64; 4]> {
+        let [x, y, w, h] = self.seen_frame()?;
+        Some(if self.vertical {
+            [0.0, 0.0, h, w]
+        } else {
+            [x, y, w, h]
+        })
+    }
+
     /// Everything that tells styles apart in a cache: the fonts and the numbers.
     pub fn key(&self) -> (String, Vec<f64>) {
         // Taken apart, so that a new field cannot be left out.
@@ -180,6 +202,7 @@ impl Style {
             indent: [left, right, first],
             space: [before, after],
             frame,
+            vertical,
             parts,
         } = self;
         // No box is told from any other by a width that none can have.
@@ -202,6 +225,7 @@ impl Style {
             box_y,
             box_w,
             box_h,
+            f64::from(u8::from(*vertical)),
         ];
         look.key(&mut fonts, &mut numbers);
         for p in parts {

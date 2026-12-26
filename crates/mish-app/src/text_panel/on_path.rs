@@ -13,7 +13,7 @@ use mish_core::layer::{TextPath, props};
 use mish_core::{Id, Layer};
 
 /// The path that a text is on, if its layer still has it.
-fn path_of(l: &Layer) -> Option<TextPath> {
+pub(super) fn path_of(l: &Layer) -> Option<TextPath> {
     l.text_path.filter(|p| drawing::mask(l, p.mask).is_some())
 }
 

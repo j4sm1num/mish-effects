@@ -183,7 +183,7 @@ fn sets(fonts: &mut Fonts, style: &Style) -> (Vec<Set>, Vec<Way>, f64) {
             part,
             scale,
             font: fonts.resolve(font),
-            features: features_of(look, small),
+            features: features_of(look, small, style.vertical),
             axes: axes_of(look),
             ratio,
             ky: size * scale * h / f64::from(EM) / ratio,
@@ -218,10 +218,12 @@ fn sets(fonts: &mut Fonts, style: &Style) -> (Vec<Set>, Vec<Way>, f64) {
     (sets, ways, em)
 }
 
-fn features_of(look: &Look, small: bool) -> Vec<FontFeature> {
+fn features_of(look: &Look, small: bool, vertical: bool) -> Vec<FontFeature> {
     let own = read_features(&look.features).into_iter();
     let small = small.then_some((*b"smcp", 1));
-    let all = own.chain(small);
+    // Commas, brackets and long vowels look otherwise where lines go down.
+    let vertical = vertical.then_some((*b"vert", 1));
+    let all = own.chain(small).chain(vertical);
     all.map(|(tag, on)| FontFeature::new(Tag::from_bytes(tag), on))
         .collect()
 }
@@ -554,6 +556,11 @@ fn reach(fonts: &mut Fonts, name: &str) -> (f64, f64) {
 /// Lay out a text. Positions are in pixels, y down, from the origin that the crate
 /// documentation describes.
 pub fn layout(text: &str, style: &Style) -> Laid {
+    let level = Style {
+        frame: style.level_frame(),
+        ..style.clone()
+    };
+    let style = if style.vertical { &level } else { style };
     let mut guard = fonts();
     let (sets, ways, em) = sets(&mut guard, style);
     let kx = em / f64::from(EM);

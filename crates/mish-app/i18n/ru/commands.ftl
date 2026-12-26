@@ -15,6 +15,7 @@ cmd-delete-effect = Удаление эффекта
 cmd-apply-preset = Применение пресета
 cmd-reset-effect = Сброс эффекта
 cmd-effect = Эффект
+cmd-text-vertical = Вертикальный текст
 cmd-text-animate = Анимация текста
 cmd-text = Текст
 cmd-text-path = Текст по пути

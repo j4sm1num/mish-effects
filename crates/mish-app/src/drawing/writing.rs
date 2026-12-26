@@ -53,6 +53,18 @@ enum Way {
     End,
 }
 
+/// The arrow that does in a text on level lines what this one does where the lines go down, the
+/// first one at the right.
+fn turned(key: Key) -> Key {
+    match key {
+        Key::ArrowDown => Key::ArrowRight,
+        Key::ArrowUp => Key::ArrowLeft,
+        Key::ArrowLeft => Key::ArrowDown,
+        Key::ArrowRight => Key::ArrowUp,
+        key => key,
+    }
+}
+
 impl Way {
     fn of(key: Key, m: Modifiers, mac: bool) -> Option<Way> {
         let word = if mac { m.alt } else { m.ctrl };
@@ -264,8 +276,15 @@ impl Writing {
         }
     }
 
-    /// One thing from the keyboard. False if this was the end of writing.
-    fn event(&mut self, ctx: &egui::Context, e: &Event, laid: &dyn Fn(&Writing) -> Laid) -> bool {
+    /// One thing from the keyboard; the lines go `down` or are level. False if this was the end
+    /// of writing.
+    fn event(
+        &mut self,
+        ctx: &egui::Context,
+        e: &Event,
+        down: bool,
+        laid: &dyn Fn(&Writing) -> Laid,
+    ) -> bool {
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         match e {
             Event::Copy | Event::Cut if !self.marked().is_empty() => {
@@ -305,8 +324,9 @@ impl Writing {
                         self.take_out(&laid(self), way);
                     }
                 }
-                _ => {
-                    if let Some(way) = Way::of(*key, *m, mac) {
+                key => {
+                    let key = if down { turned(*key) } else { *key };
+                    if let Some(way) = Way::of(key, *m, mac) {
                         self.go(&laid(self), way, m.shift);
                     }
                 }
@@ -455,9 +475,10 @@ pub(super) fn input(ui: &Ui, area: &Response, h: &mut Handles<'_>) -> bool {
     let mut on = true;
     if h.drawing.keys && has_keys(ctx, &w) {
         let laid = |w: &Writing| w.laid(h, l);
+        let down = mish_render::text_style(l, layer_time(l, h.t)).vertical;
         for e in ui.input(|i| i.filtered_events(&KEYS)) {
             w.active = ui.input(|i| i.time);
-            if !w.event(ctx, &e, &laid) {
+            if !w.event(ctx, &e, down, &laid) {
                 on = false;
                 break;
             }
