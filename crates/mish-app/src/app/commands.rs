@@ -114,6 +114,7 @@ impl MishApp {
                     crate::viewport::toggle(self.views.entry(id).or_default(), a);
                 }
             }
+            Action::FullScreen => self.toggle_full_screen(),
             Action::Snapshot => {
                 if let Some(v) = self.viewer.as_mut()
                     && !v.take_snapshot()
@@ -303,7 +304,9 @@ impl MishApp {
             | Action::WorkspaceReview
             | Action::WorkspaceReset
             | Action::WorkspaceSave => true,
-            Action::Snapshot => self.viewer.is_some() && self.comp_info().is_some(),
+            Action::Snapshot | Action::FullScreen => {
+                self.viewer.is_some() && self.comp_info().is_some()
+            }
             Action::Compare => self.viewer.as_ref().is_some_and(|v| v.snapshot().is_some()),
             Action::StartHere
             | Action::EndHere
@@ -440,6 +443,9 @@ impl MishApp {
             fired
         });
         for a in fired {
+            if self.full.is_some() && !crate::full_view::allows(a) {
+                continue;
+            }
             // In a dialog only the shortcut that opened it works, and closes it again.
             if self.dialog.is_open() {
                 let same = matches!(

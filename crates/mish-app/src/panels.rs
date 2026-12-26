@@ -838,7 +838,16 @@ impl Panels<'_> {
             FontId::proportional(11.0),
             p.text_dim,
         );
-        let at = egui::pos2(bar.right() - 8.0 - end.size().x, cy - end.size().y / 2.0);
+        // The last thing in the bar, whatever else has room.
+        let corner = Rect::from_center_size(egui::pos2(bar.right() - 14.0, cy), Vec2::splat(20.0));
+        let whole = crate::actions::Action::FullScreen;
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(corner));
+        let name = tr(whole.label_key());
+        let button = widgets::icon_button_small(&mut child, crate::icons::Icon::FullScreen, name);
+        if button.clicked() {
+            self.requests.push(Request::Run(whole));
+        }
+        let at = egui::pos2(corner.left() - 6.0 - end.size().x, cy - end.size().y / 2.0);
         let mut right = Rect::from_min_max(
             egui::pos2(bar.center().x + 68.0, bar.top() + 1.0),
             egui::pos2((at.x - 12.0).min(bar.right() - 112.0), bar.bottom() - 1.0),
@@ -847,7 +856,7 @@ impl Panels<'_> {
         if right.width() >= viewport::LEAST {
             painter.galley(at, end, p.text_dim);
         } else {
-            right.max.x = bar.right() - 8.0;
+            right.max.x = corner.left() - 4.0;
         }
         if right.width() >= viewport::LEAST
             && let Some(a) = viewport::tools(ui, view, [left, right], has_snapshot)

@@ -285,3 +285,6 @@ expression-menu-layer = Слой
 expression-menu-transform = Трансформация
 expression-menu-comp = Композиция
 expression-menu-functions = Функции
+
+full-view-leave = Выйти из полного экрана
+full-view-time = Время

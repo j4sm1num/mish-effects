@@ -282,3 +282,6 @@ expression-menu-layer = Layer
 expression-menu-transform = Transform
 expression-menu-comp = Composition
 expression-menu-functions = Functions
+
+full-view-leave = Leave Full Screen
+full-view-time = Time

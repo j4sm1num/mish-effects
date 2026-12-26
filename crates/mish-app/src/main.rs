@@ -29,6 +29,7 @@ mod files;
 mod focus;
 mod font_picker;
 mod footage;
+mod full_view;
 mod gone;
 mod gradient;
 mod handles;

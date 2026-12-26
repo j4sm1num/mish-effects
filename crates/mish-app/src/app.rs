@@ -149,6 +149,8 @@ pub struct MishApp {
     waves: crate::waveforms::Waveforms,
     /// The tool in the viewer.
     drawing: crate::drawing::Drawing,
+    /// The composition on the whole screen, instead of the window.
+    full: Option<crate::full_view::FullView>,
     /// The Effects & Presets panel.
     browser: crate::effects::browser::State,
     /// Effects whose parameters are hidden in their panel.
@@ -194,6 +196,9 @@ mod flow_tests;
 #[cfg(test)]
 mod focus_tests;
 mod footage;
+mod full_screen;
+#[cfg(test)]
+mod full_screen_tests;
 #[cfg(test)]
 mod profiler_tests;
 pub(crate) use footage::size;
@@ -435,6 +440,7 @@ impl MishApp {
             clipboard_keys: ClipboardKeys::default(),
             waves: crate::waveforms::Waveforms::new(cc.egui_ctx.clone()),
             drawing: Default::default(),
+            full: None,
             abandon: false,
             browser: crate::effects::browser::State::new(launch.store.as_ref().map(Store::presets)),
             closed_effects: Default::default(),
@@ -571,7 +577,16 @@ impl eframe::App for MishApp {
         crate::focus::begin(&ctx, !free);
         self.drawing.keys = !free;
         self.expressions.editor.keys(&ctx);
+        self.leave_full_screen(&ctx);
         self.keyboard(&ctx);
+        if self.full.is_some() && self.full_view(ui) {
+            crate::focus::outline(&ctx);
+            if self.applied.as_ref() != Some(&self.settings) {
+                self.apply_settings(&ctx);
+            }
+            self.drive_screenshot(&ctx);
+            return;
+        }
         let p = self.theme().palette();
         let bar = |bottom: bool| {
             Frame::new()

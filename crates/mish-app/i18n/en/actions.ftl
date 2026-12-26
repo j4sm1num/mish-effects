@@ -117,6 +117,7 @@ action-zoom-in = Zoom In
 action-zoom-out = Zoom Out
 action-zoom-fit = Fit in View
 action-zoom-100 = Actual Pixels
+action-full-screen = Full Screen
 action-scale-up = Larger Interface
 action-scale-down = Smaller Interface
 action-scale-reset = Interface at 100 %

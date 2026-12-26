@@ -237,6 +237,8 @@ impl MishApp {
                     clicked = clicked.or(self.menu_item(ui, Action::GraphEditor));
                     clicked = clicked.or(self.menu_item(ui, Action::HideShy));
                     ui.separator();
+                    clicked = clicked.or(self.menu_item(ui, Action::FullScreen));
+                    ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::Transparency));
                     clicked = clicked.or(self.menu_item(ui, Action::Grid));
                     clicked = clicked.or(self.menu_item(ui, Action::SafeZones));

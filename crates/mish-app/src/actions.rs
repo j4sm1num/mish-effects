@@ -343,6 +343,7 @@ actions! {
     ZoomOut = "view.zoom-out", View, "action-zoom-out";
     ZoomFit = "view.zoom-fit", View, "action-zoom-fit";
     Zoom100 = "view.zoom-100", View, "action-zoom-100";
+    FullScreen = "view.full-screen", View, "action-full-screen";
     ScaleUp = "app.scale-up", View, "action-scale-up";
     ScaleDown = "app.scale-down", View, "action-scale-down";
     ScaleReset = "app.scale-reset", View, "action-scale-reset";
@@ -558,6 +559,8 @@ impl Action {
             Action::ZoomOut => keys![Chord::primary(Minus)],
             Action::ZoomFit => keys![Chord::primary(Num0)],
             Action::Zoom100 => keys![Chord::primary(Num1)],
+            // F as in players, and what Windows has for it.
+            Action::FullScreen => keys![Chord::key(F), Chord::key(F11)],
             // With Shift the whole interface instead of the picture.
             Action::ScaleUp => keys![Chord::primary(Equals).shift()],
             Action::ScaleDown => keys![Chord::primary(Minus).shift()],
