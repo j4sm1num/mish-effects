@@ -18,6 +18,7 @@ use mish_vector::kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
 use mish_vector::ops::{Repeater, Shake, Trim, Wander, Wiggle, ZigZag};
 use mish_vector::scene::{self, GroupTransform, Node, Operation, Paint};
 use mish_vector::{End, Taper, Wave};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The widest soft edge drawn at full resolution, in pixels. What is softer has no detail
@@ -479,6 +480,17 @@ pub enum Fill {
     },
     /// Letters with colours of their own; there is no outline for them.
     Pictures(Pictures),
+    /// Letters that each have a colour and a place of their own, the lowest first.
+    Letters(Vec<Letter>),
+}
+
+/// A letter, or the line along one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Letter {
+    pub path: Arc<BezPath>,
+    pub to_layer: Affine,
+    /// Premultiplied, in working space.
+    pub color: [f64; 4],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -496,6 +508,7 @@ pub struct Stamp {
     pub picture: Arc<mish_text::Picture>,
     /// From the pixels of the picture.
     pub to_layer: Affine,
+    pub opacity: f64,
 }
 
 /// A colour of the project, premultiplied and in working space.
@@ -532,13 +545,18 @@ fn values_of(layer: &Layer, name: &str, tau: Time) -> Vec<Option<Value>> {
     std::iter::once(whole).chain(own).collect()
 }
 
-/// The lines along the letters of a text, where there are any.
-fn text_lines(layer: &Layer, tau: Time) -> Vec<Option<Line>> {
-    let join = match text_value(layer, props::STROKE_JOIN, tau) {
+/// The corners of the lines along the letters of a text.
+fn join_of(layer: &Layer, tau: Time) -> LineJoin {
+    match text_value(layer, props::STROKE_JOIN, tau) {
         Some(Value::Enum(1)) => LineJoin::Round,
         Some(Value::Enum(2)) => LineJoin::Bevel,
         _ => LineJoin::Miter,
-    };
+    }
+}
+
+/// The lines along the letters of a text, where there are any.
+fn text_lines(layer: &Layer, tau: Time) -> Vec<Option<Line>> {
+    let join = join_of(layer, tau);
     let widths = values_of(layer, props::STROKE_WIDTH, tau).into_iter();
     let line = |v| match v {
         Some(Value::Scalar(width)) if width > 0.0 => Some(Line {
@@ -551,13 +569,269 @@ fn text_lines(layer: &Layer, tau: Time) -> Vec<Option<Line>> {
     widths.map(line).collect()
 }
 
+/// The animators of a text that are on, with their values at layer time `tau`.
+fn animators_of(layer: &Layer, tau: Time) -> Vec<mish_text::Animator> {
+    use mish_core::animator as model;
+    let values = |id: Id, defaults: Vec<(&'static str, Property)>| Values {
+        layer,
+        group: props::ANIMATORS,
+        id,
+        defaults,
+        tau,
+    };
+    let unit = |u: model::Unit| match u {
+        model::Unit::Letters => mish_text::Unit::Letters,
+        model::Unit::LettersWithoutSpaces => mish_text::Unit::LettersWithoutSpaces,
+        model::Unit::Words => mish_text::Unit::Words,
+        model::Unit::Lines => mish_text::Unit::Lines,
+    };
+    let selector = |s: &model::Selector| {
+        let v = values(s.id, s.kind.defaults());
+        let n = |name: &str| v.number(name);
+        let part = |name: &str| v.number(name) / 100.0;
+        let source = match s.kind {
+            model::SelectorKind::Range {
+                shape,
+                counted,
+                shuffled,
+            } => {
+                let place = |name: &str| if counted { n(name) } else { part(name) };
+                mish_text::Source::Range(mish_text::SelectedRange {
+                    start: place(props::START),
+                    end: place(props::END),
+                    offset: place(props::OFFSET),
+                    counted,
+                    shape: match shape {
+                        model::RangeShape::Square => mish_text::Shape::Square,
+                        model::RangeShape::RampUp => mish_text::Shape::RampUp,
+                        model::RangeShape::RampDown => mish_text::Shape::RampDown,
+                        model::RangeShape::Triangle => mish_text::Shape::Triangle,
+                        model::RangeShape::Round => mish_text::Shape::Round,
+                        model::RangeShape::Smooth => mish_text::Shape::Smooth,
+                    },
+                    smoothness: part(props::SMOOTHNESS),
+                    ease: [part(props::EASE_HIGH), part(props::EASE_LOW)],
+                    shuffled: shuffled.then(|| n(props::SEED).round().max(0.0) as u64),
+                    amount: part(props::AMOUNT),
+                })
+            }
+            model::SelectorKind::Wiggle { locked } => mish_text::Source::Wiggle {
+                wander: Wander {
+                    seed: n(props::SEED).round().max(0.0) as u64,
+                    time: tau.as_seconds_f64() * n(props::WIGGLES) + n(props::TIME_PHASE) / 360.0,
+                    space: n(props::SPACE_PHASE) / 360.0,
+                    correlation: part(props::CORRELATION),
+                },
+                between: [part(props::MIN_AMOUNT), part(props::MAX_AMOUNT)],
+                locked,
+            },
+        };
+        mish_text::Selector {
+            source,
+            unit: unit(s.unit),
+            join: match s.join {
+                model::Join::Add => mish_text::Join::Add,
+                model::Join::Subtract => mish_text::Join::Subtract,
+                model::Join::Intersect => mish_text::Join::Intersect,
+                model::Join::Min => mish_text::Join::Min,
+                model::Join::Max => mish_text::Join::Max,
+                model::Join::Difference => mish_text::Join::Difference,
+            },
+        }
+    };
+    let one = |a: &model::Animator| {
+        let v = values(a.id, model::Animator::defaults());
+        // A colour that it does not have is not the default one: there is none.
+        let color = |name: &str| {
+            let there = layer.props.get(&model::Animator::prop(a.id, name));
+            match there.map(|p| value_at(p, tau)) {
+                Some(Value::Color(c)) => Some(c),
+                _ => None,
+            }
+        };
+        mish_text::Animator {
+            selectors: a
+                .selectors
+                .iter()
+                .filter(|s| s.enabled)
+                .map(selector)
+                .collect(),
+            around: unit(a.around),
+            anchor: v.numbers(props::ANCHOR),
+            position: v.numbers(props::POSITION),
+            scale: v.numbers(props::SCALE).map(|s| s / 100.0),
+            rotation: v.number(props::ROTATION_Z),
+            skew: v.number(props::SKEW),
+            skew_axis: v.number(props::SKEW_AXIS),
+            opacity: v.number(props::OPACITY) / 100.0,
+            fill: color(props::FILL_COLOR),
+            stroke: color(props::STROKE_COLOR),
+            stroke_width: v.number(props::STROKE_WIDTH),
+            tracking: v.number(props::TRACKING),
+        }
+    };
+    layer
+        .animators
+        .iter()
+        .filter(|a| a.enabled)
+        .map(one)
+        .collect()
+}
+
+/// The letters of a text with its animators, none if it has none that are on.
+fn moved(layer: &Layer, text: &str, tau: Time, scale: f64) -> Option<Vec<mish_text::Moved>> {
+    let animators = animators_of(layer, tau);
+    if animators.is_empty() {
+        return None;
+    }
+    let join = join_of(layer, tau);
+    let widths = values_of(layer, props::STROKE_WIDTH, tau).into_iter();
+    let lines = widths.map(|v| Line {
+        width: match v {
+            Some(Value::Scalar(w)) => w.max(0.0),
+            _ => 0.0,
+        },
+        join,
+        ..Line::default()
+    });
+    let lines: Vec<Line> = lines.collect();
+    let style = text_style(layer, tau);
+    Some(mish_text::animated(text, &style, &lines, scale, &animators))
+}
+
+/// The box around a letter and the line along it.
+fn box_of(m: &mish_text::Moved) -> Option<Rect> {
+    let paths = m.letter.iter().chain(&m.line);
+    let paths = paths
+        .filter(|p| !p.elements().is_empty())
+        .map(|p| p.bounding_box());
+    let all = paths.chain(m.colored.iter().map(|c| c.bounds));
+    let all = all.map(|b| m.to_layer.transform_rect_bbox(b));
+    all.filter(|b| b.is_finite()).reduce(|a, b| a.union(b))
+}
+
 /// The box around all that a text draws, in the space of its layer.
 pub fn text_bounds(layer: &Layer, text: &str, tau: Time) -> Option<Rect> {
+    if let Some(all) = moved(layer, text, tau, 1.0) {
+        return all.iter().filter_map(box_of).reduce(|a, b| a.union(b));
+    }
     let lines = text_lines(layer, tau);
     let all = mish_text::outlines(text, &text_style(layer, tau), &lines, 1.0);
     let lines = all.iter().filter_map(|o| Some(o.line.as_ref()?.bounds));
     let boxes = all.iter().filter_map(|o| o.bounds()).chain(lines);
     boxes.reduce(|a, b| a.union(b))
+}
+
+/// Plan letters that were moved and painted one by one. `fill` and `stroke` are the colours that
+/// each part of the text has without its animators, and lines are `above` the letters or below.
+fn plan_moved(
+    all: &[mish_text::Moved],
+    [fill, stroke]: [&[[f64; 4]]; 2],
+    above: bool,
+    place: &Place,
+    linear: bool,
+    conversion: Option<Conversion>,
+) -> Option<(ShapePlan, Vec<Affine>)> {
+    let [sx, sy] = place.scale();
+    let bounds = all.iter().filter(|m| m.opacity > 0.0).filter_map(box_of);
+    let bounds = bounds.reduce(|a, b| a.union(b))?;
+    let (grid, first) = place.grid(bounds.inflate(1.0 / sx, 1.0 / sy))?;
+    let mut k = Key::new();
+    k.str("letters");
+    grid.key(&mut k);
+    k.u64(u64::from(above));
+    let one = |path: &Option<Arc<BezPath>>, m: &mish_text::Moved, color: [f64; 4]| {
+        let [r, g, b, a] = color;
+        let color = working([r, g, b, a.clamp(0.0, 1.0) * m.opacity], linear);
+        let path = path.as_ref().filter(|p| !p.elements().is_empty())?;
+        (color[3] > 0.0).then(|| Letter {
+            path: path.clone(),
+            to_layer: m.to_layer,
+            color,
+        })
+    };
+    let color = |of: &[[f64; 4]], m: &mish_text::Moved| of.get(m.part).copied().unwrap_or_default();
+    let lines = all
+        .iter()
+        .filter_map(|m| one(&m.line, m, m.stroke.of(color(stroke, m))));
+    let lines: Vec<Letter> = lines.collect();
+    let letters = all
+        .iter()
+        .filter_map(|m| one(&m.letter, m, m.fill.of(color(fill, m))));
+    let letters: Vec<Letter> = letters.collect();
+    let mut stamps = Vec::new();
+    for m in all {
+        let Some(c) = &m.colored else { continue };
+        let [r, g, b, a] = m.fill.of(color(fill, m));
+        let opacity = a.clamp(0.0, 1.0) * m.opacity;
+        let grown = m.to_layer.as_coeffs();
+        let grown = grown[0].hypot(grown[1]).max(grown[2].hypot(grown[3]));
+        let px = (c.em[0] * sx).max(c.em[1] * sy) * grown;
+        if opacity <= 0.0 {
+            continue;
+        }
+        let Some(picture) = c.picture(px, [r, g, b, 1.0]) else {
+            continue;
+        };
+        k.f64s(&[r, g, b]);
+        stamps.push(Stamp {
+            to_layer: m.to_layer * c.place(&picture),
+            picture,
+            opacity,
+        });
+    }
+    // The same letter has the same outline while the text is the same, but not the next time
+    // the program runs: what it looks like goes into the key once for each.
+    let mut known: HashMap<*const BezPath, u64> = HashMap::new();
+    let ordered = if above {
+        [letters, lines]
+    } else {
+        [lines, letters]
+    };
+    let mut items = Vec::new();
+    for some in ordered.into_iter().filter(|some| !some.is_empty()) {
+        for l in &some {
+            let next = known.len() as u64;
+            let n = *known.entry(Arc::as_ptr(&l.path)).or_insert(next);
+            if n == next {
+                path_key(&l.path, &mut k);
+            }
+            k.u64(n);
+            k.f64s(&l.to_layer.as_coeffs());
+            k.f64s(&l.color);
+        }
+        k.str("next");
+        items.push(Fill::Letters(some));
+    }
+    if !stamps.is_empty() {
+        for s in &stamps {
+            k.f64s(&s.to_layer.as_coeffs());
+            k.f64s(&[s.opacity]);
+            // Which picture it is: its size and what is in it.
+            k.u64(u64::from(s.picture.width) << 32 | u64::from(s.picture.height));
+            k.bytes(&s.picture.rgba);
+        }
+        k.str(&format!("{conversion:?}"));
+        items.push(Fill::Pictures(Pictures {
+            stamps,
+            conversion,
+            linear,
+        }));
+    }
+    let items = items.into_iter().map(|fill| Filled {
+        outline: Arc::default(),
+        even_odd: false,
+        fill,
+        opacity: 1.0,
+    });
+    let maps = maps_onto(&grid, first, place);
+    let plan = ShapePlan {
+        key: k.finish(),
+        grid,
+        text: true,
+        items: items.collect(),
+    };
+    Some((plan, maps))
 }
 
 /// Plan the letters of a text and the line along them, like shapes. None if there is nothing
@@ -580,6 +854,12 @@ pub(crate) fn plan_text(
     let colors =
         |own: &[[f64; 4]]| -> Vec<[f64; 4]> { own.iter().map(|c| working(*c, linear)).collect() };
     let written = own(props::FILL_COLOR);
+    let [sx, sy] = place.scale();
+    if let Some(all) = moved(layer, text, tau, sx.max(sy)) {
+        let colors = [&written[..], &own(props::STROKE_COLOR)[..]];
+        let above = text_value(layer, props::STROKE_ORDER, tau) == Some(Value::Enum(1));
+        return plan_moved(&all, colors, above, place, linear, conversion);
+    }
     let (fill, stroke) = (colors(&written), colors(&own(props::STROKE_COLOR)));
     let mut lines = text_lines(layer, tau);
     for (line, c) in lines.iter_mut().zip(&stroke) {
@@ -588,7 +868,6 @@ pub(crate) fn plan_text(
             *line = None;
         }
     }
-    let [sx, sy] = place.scale();
     let style = text_style(layer, tau);
     let all = mish_text::outlines(text, &style, &lines, sx.max(sy));
     let drawn = all.iter().zip(&stroke);
@@ -654,6 +933,7 @@ pub(crate) fn plan_text(
             Some(Stamp {
                 to_layer: c.place(&picture),
                 picture,
+                opacity: 1.0,
             })
         });
         items.push(Filled {
@@ -745,7 +1025,7 @@ pub(crate) fn plan_shapes(
         match &i.fill {
             Fill::Color(c) => k.f64s(c),
             // Shapes have none.
-            Fill::Pictures(_) => {}
+            Fill::Pictures(_) | Fill::Letters(_) => {}
             Fill::Gradient {
                 radial,
                 stops,

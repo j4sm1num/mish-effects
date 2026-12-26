@@ -556,3 +556,174 @@ fn parts_of_a_text_are_drawn_in_their_own_way() {
         assert_ne!(pair[0], pair[1], "every change is seen");
     }
 }
+
+/// Give a text an animator that selects its letters from `start` to `end` percent, with these
+/// values.
+fn animate(b: &mut B, at: mish_core::LayerRef, ends: [f64; 2], own: &[(&str, Value)]) {
+    use mish_core::animator::Animator;
+    let next = b.p().peek_id().0;
+    let [id, range] = [next, next + 1].map(mish_core::Id);
+    let mut group = mish_core::PropGroup::default();
+    let mut put = |id: mish_core::Id, name: &str, v: Value| {
+        let to = [id.0.to_string(), name.to_owned()];
+        group.insert(&to, mish_core::Property::new(v));
+    };
+    for (name, v) in own {
+        put(id, name, v.clone());
+    }
+    put(range, props::START, Value::Scalar(ends[0]));
+    put(range, props::END, Value::Scalar(ends[1]));
+    b.ap(Command::AddAnimator {
+        at,
+        index: 0,
+        animator: Animator::new(id, range),
+        props: group,
+    });
+}
+
+/// An animator that selects nothing leaves every pixel as it was, although the letters are
+/// drawn in another way then: a line, a part with its own look, and emoji among them.
+#[test]
+fn a_text_is_the_same_with_an_animator_that_does_nothing() {
+    let Some(mut e) = engine() else { return };
+    boxes();
+    for order in [0, 1] {
+        let mut b = B::new();
+        let comp = b.comp(400, 200, [0.1, 0.2, 0.3]);
+        let t = add_text(&mut b, comp, "Hog a\u{1F604}", 70.0, [40.0, 120.0]);
+        let clear = Value::Color([1.0, 0.8, 0.2, 0.7]);
+        set(&mut b, t, props::FILL_COLOR, clear);
+        for (name, v) in [
+            (props::STROKE_WIDTH, Value::Scalar(5.0)),
+            (props::STROKE_COLOR, Value::Color([0.0, 0.4, 1.0, 0.8])),
+            (props::STROKE_ORDER, Value::Enum(order)),
+        ] {
+            give(&mut b, t, name, mish_core::Property::new(v));
+        }
+        let mut letters = Letters::default();
+        letters.set(1..2, props::FONT_SIZE, Some(&Value::Scalar(100.0)));
+        letters.set(5..9, props::FONT, Some(&Value::Text(COLORS.into())));
+        let text = "Hog a\u{1F604}".to_owned();
+        b.ap(Command::SetLayerKind {
+            at: t,
+            kind: LayerKind::Text { text, letters },
+        });
+        let (_, plain) = render(&mut e, b.p(), comp, 0);
+        animate(
+            &mut b,
+            t,
+            [0.0, 0.0],
+            &[(props::OPACITY, Value::Scalar(0.0))],
+        );
+        let (_, same) = render(&mut e, b.p(), comp, 0);
+        let far = plain.iter().zip(&same).map(|(a, b)| (a - b).abs());
+        let far = far.fold(0.0, f32::max);
+        // Letters that touch are one area before and two after.
+        assert!(far < 1.0 / 128.0, "{order}: {far}");
+        assert!(plain.iter().any(|v| *v > 0.7));
+    }
+}
+
+/// Letters that are half selected are moved half as far, half as clear and half painted.
+#[test]
+fn an_animator_changes_the_letters_it_selects() {
+    let Some(mut e) = engine() else { return };
+    boxes();
+    let mut b = B::new();
+    let comp = b.comp(400, 200, [0.0; 3]);
+    // Boxes 60 wide and 70 high, every 80 pixels.
+    let t = add_text(&mut b, comp, "AAA", 100.0, [40.0, 120.0]);
+    set(&mut b, t, props::FONT, Value::Text(AXES.into()));
+    let own = [
+        (props::POSITION, Value::Vec2([0.0, 40.0])),
+        (props::OPACITY, Value::Scalar(50.0)),
+        (props::FILL_COLOR, Value::Color([1.0, 0.0, 0.0, 1.0])),
+    ];
+    animate(&mut b, t, [0.0, 50.0], &own);
+    let (_, px) = render(&mut e, b.p(), comp, 0);
+    let at = |x: usize, y: usize| {
+        let i = 4 * (y * 400 + x);
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    let check = |got: [f32; 3], want: [f32; 3], what: &str| {
+        let far = got.iter().zip(want).map(|(a, b)| (a - b).abs());
+        assert!(far.fold(0.0, f32::max) < 1e-3, "{what}: {got:?}");
+    };
+    // The first is 40 lower, half clear and red; the second half of each; the third as it was.
+    check(at(80, 88), [0.0; 3], "above the first");
+    check(at(80, 92), [0.5, 0.0, 0.0], "in the first");
+    check(at(80, 158), [0.5, 0.0, 0.0], "its end");
+    check(at(160, 68), [0.0; 3], "above the second");
+    check(at(160, 72), [0.75, 0.375, 0.375], "in the second");
+    check(at(240, 52), [1.0; 3], "in the third");
+    check(at(240, 122), [0.0; 3], "below it");
+}
+
+/// Two thousand letters with three animators that move in every frame, in HD.
+/// `cargo test --release -p mish-render --test text -- --ignored --nocapture time_of`
+#[test]
+#[ignore = "a measurement"]
+fn time_of_a_long_text_with_animators() {
+    let Some(mut e) = engine() else { return };
+    let mut b = B::new();
+    let comp = b.comp(1920, 1080, [0.0; 3]);
+    let row = "Forty letters of a text in every line, ok";
+    let text = [row; 50].join("\n");
+    assert!(text.chars().count() > 2000);
+    let t = add_text(&mut b, comp, &text, 18.0, [700.0, 40.0]);
+    animate(
+        &mut b,
+        t,
+        [0.0, 70.0],
+        &[(props::OPACITY, Value::Scalar(20.0))],
+    );
+    let turned = [
+        (props::ROTATION_Z, Value::Scalar(25.0)),
+        (props::SCALE, Value::Vec2([160.0; 2])),
+    ];
+    animate(&mut b, t, [20.0, 60.0], &turned);
+    let red = Value::Color([1.0, 0.2, 0.1, 1.0]);
+    let moved = [
+        (props::POSITION, Value::Vec2([12.0, -9.0])),
+        (props::FILL_COLOR, red),
+    ];
+    animate(&mut b, t, [40.0, 90.0], &moved);
+    let all: Vec<mish_core::Id> = {
+        let l = &b.p().comp(comp).expect("comp").layers[&t.layer];
+        l.animators.iter().map(|a| a.selectors[0].id).collect()
+    };
+    let mut times = Vec::new();
+    for i in 0..60 {
+        for id in &all {
+            b.ap(Command::InsertProperty {
+                at: t,
+                path: mish_core::animator::Animator::prop(*id, props::OFFSET),
+                prop: mish_core::Property::new(Value::Scalar(f64::from(i) * 0.7 - 20.0)),
+            });
+        }
+        let start = std::time::Instant::now();
+        let out = mish_render::plan::RenderSettings::default();
+        let frame = e
+            .render(
+                b.p(),
+                comp,
+                Time::ZERO,
+                &out,
+                &mish_render::NoMedia,
+                &Default::default(),
+            )
+            .expect("a frame");
+        let done = wgpu::PollType::wait_indefinitely();
+        e.gpu().device.poll(done).expect("the GPU answers");
+        drop(frame);
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    let first = times[0];
+    times.sort_by(f64::total_cmp);
+    println!(
+        "{} letters, three animators: median {:.1} ms, worst {:.1} ms, the first {first:.1} ms",
+        text.chars().count(),
+        times[times.len() / 2],
+        times[times.len() - 1],
+    );
+}

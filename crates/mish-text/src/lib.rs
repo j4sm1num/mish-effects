@@ -20,6 +20,7 @@
 use std::ops::Range;
 
 mod abilities;
+mod animate;
 mod caret;
 mod colored;
 mod files;
@@ -34,6 +35,7 @@ mod specimen;
 mod written;
 
 pub use abilities::{Abilities, Axis, FEATURES, Feature, abilities};
+pub use animate::{Animator, Moved, animated};
 pub use caret::{Caret, Step};
 pub use colored::{Colored, Picture};
 pub use files::{FontFile, can_write, file_for, ships};

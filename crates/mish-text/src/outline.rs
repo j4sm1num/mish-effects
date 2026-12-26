@@ -176,7 +176,32 @@ pub(crate) fn letter(font: &skrifa::FontRef<'_>, face: &Face, glyph: u32) -> Bez
     pen.path
 }
 
-fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<Outlines> {
+/// A letter of a text at its place.
+#[derive(Clone, Debug)]
+pub(crate) struct Piece {
+    /// As in [`crate::Placed`].
+    pub part: usize,
+    pub byte: usize,
+    pub at: [f64; 2],
+    pub ink: Ink,
+}
+
+/// What there is of a letter, with its origin at the origin.
+#[derive(Clone, Debug)]
+pub(crate) enum Ink {
+    /// Its outline and the line along it.
+    Path(Arc<BezPath>, Option<Arc<BezPath>>),
+    /// One in colours, already in its place.
+    Colored(Colored),
+}
+
+/// The letters of a text one by one. Those that are the same share what is drawn.
+pub(crate) fn pieces(
+    laid: &Laid,
+    style: &Style,
+    lines: &[Option<&Line>],
+    scale: f64,
+) -> Vec<Piece> {
     // The size and the stretch of the letters of each part.
     let own = std::iter::once((style.size, style.stretch));
     let sizes: Vec<_> = own
@@ -194,13 +219,19 @@ fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<
         })
         .collect();
     // The letter and the line, by the part, the font, the number there and the size.
-    let mut known: HashMap<(usize, usize, u32, u64), [BezPath; 2]> = HashMap::new();
+    type Drawn = (Arc<BezPath>, Option<Arc<BezPath>>);
+    let mut known: HashMap<(usize, usize, u32, u64), Drawn> = HashMap::new();
     let mut in_colors: HashMap<(usize, u32), Option<(colored::Source, Rect)>> = HashMap::new();
-    let mut out = vec![[BezPath::new(), BezPath::new()]; sizes.len()];
-    let mut all_colored = vec![Vec::new(); sizes.len()];
+    let mut out = Vec::with_capacity(laid.glyphs.len());
     for g in &laid.glyphs {
         let (size, [w, h]) = sizes[g.part];
         let size = size * g.scale;
+        let piece = |ink| Piece {
+            part: g.part,
+            byte: g.text.start,
+            at: [g.x, g.y],
+            ink,
+        };
         if let Some(Some((_, face, _, Some(font)))) = faces.get(g.face) {
             let found = in_colors.entry((g.face, g.glyph));
             let found = found.or_insert_with(|| colored::find(font, face, g.glyph));
@@ -208,12 +239,12 @@ fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<
                 let em = [size * w, size * h];
                 if em[0] > 0.0 && em[1] > 0.0 {
                     let one = Colored::new(face, g.glyph, found, [g.x, g.y], em);
-                    all_colored[g.part].push(one);
+                    out.push(piece(Ink::Colored(one)));
                 }
                 continue;
             }
         }
-        let one = match known.entry((g.part, g.face, g.glyph, g.scale.to_bits())) {
+        let (letter, line) = match known.entry((g.part, g.face, g.glyph, g.scale.to_bits())) {
             Entry::Occupied(e) => e.into_mut(),
             Entry::Vacant(e) => {
                 let mut letters = BezPath::new();
@@ -230,13 +261,29 @@ fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<
                     let _ = glyph.draw(DrawSettings::unhinted(Size::unscaled(), at), &mut pen);
                     letters = pen.path;
                 }
-                let line = lines[g.part].map(|l| outline(&letters, l, scale));
-                e.insert([letters, line.unwrap_or_default()])
+                let line = lines[g.part].map(|l| Arc::new(outline(&letters, l, scale)));
+                e.insert((Arc::new(letters), line))
             }
         };
-        let to = Affine::translate((g.x, g.y));
-        for (all, one) in out[g.part].iter_mut().zip(one) {
-            all.extend((to * &*one).iter());
+        out.push(piece(Ink::Path(letter.clone(), line.clone())));
+    }
+    out
+}
+
+fn draw(laid: &Laid, style: &Style, lines: &[Option<&Line>], scale: f64) -> Vec<Outlines> {
+    let mut out = vec![[BezPath::new(), BezPath::new()]; style.parts.len() + 1];
+    let mut all_colored = vec![Vec::new(); out.len()];
+    for p in pieces(laid, style, lines, scale) {
+        match p.ink {
+            Ink::Path(letter, line) => {
+                let to = Affine::translate((p.at[0], p.at[1]));
+                let [letters, along] = &mut out[p.part];
+                letters.extend((to * &*letter).iter());
+                if let Some(line) = line {
+                    along.extend((to * &*line).iter());
+                }
+            }
+            Ink::Colored(c) => all_colored[p.part].push(c),
         }
     }
     let parts = out.into_iter().zip(all_colored).map(|(part, colored)| {

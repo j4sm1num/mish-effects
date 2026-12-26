@@ -11,6 +11,7 @@ mod cache;
 mod drawing;
 pub(crate) mod effects;
 mod large;
+mod letters;
 mod picture;
 mod stamps;
 

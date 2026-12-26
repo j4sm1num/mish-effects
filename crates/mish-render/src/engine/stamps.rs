@@ -219,6 +219,7 @@ pub(super) fn draw(
                 if part <= 0.0 {
                     continue;
                 }
+                let part = part * s.opacity as f32;
                 let over = texels.look([p.x, p.y], wide).map(|v| v * part);
                 let under = &mut out[(x - whole[0]) as usize];
                 let rest = 1.0 - over[3];
@@ -280,6 +281,7 @@ mod tests {
         Stamp {
             picture: Arc::new(picture),
             to_layer: Affine::translate((at[0], at[1])) * Affine::scale(size / f64::from(side)),
+            opacity: 1.0,
         }
     }
 

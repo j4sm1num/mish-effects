@@ -2,8 +2,8 @@
 //! Drawing shapes and masks: coverage is computed on the CPU and uploaded, the rest is
 //! done on the GPU. Finished pictures stay in the engine's cache.
 
-use super::stamps;
 use super::{Engine, Held, Run, clear_only, draw, full_view, pipeline, tex_entry, uniform_entry};
+use super::{letters, stamps};
 use crate::plan::Key;
 use crate::vector::{Fill, Filled, MaskItem, MaskPlan, ShapePlan, feather_weights};
 use mish_core::drawing::{FillRule, LineCap, LineJoin};
@@ -176,15 +176,21 @@ impl Engine {
             some.iter().zip(all)
         });
         for (item, c) in covered {
-            let (mut u, cover, ramp) = if let Fill::Pictures(all) = &item.fill {
-                let to = stamps::Into {
-                    engine: &*self.color,
-                    conversion: all.conversion.as_ref(),
-                    linear: all.linear,
-                };
-                let Some(s) = stamps::draw(&all.stamps, g.to_px, [g.width, g.height], &to) else {
-                    continue;
-                };
+            let size = [g.width, g.height];
+            let pixels = match &item.fill {
+                Fill::Pictures(all) => {
+                    let to = stamps::Into {
+                        engine: &*self.color,
+                        conversion: all.conversion.as_ref(),
+                        linear: all.linear,
+                    };
+                    Some(stamps::draw(&all.stamps, g.to_px, size, &to))
+                }
+                Fill::Letters(all) => Some(letters::draw(all, g.to_px, size)),
+                _ => None,
+            };
+            let (mut u, cover, ramp) = if let Some(s) = pixels {
+                let Some(s) = s else { continue };
                 let format = wgpu::TextureFormat::Rgba32Float;
                 let t = self.texture(format, s.width, s.height, bytemuck::cast_slice(&s.data));
                 let u = VectorU {
@@ -243,7 +249,7 @@ impl Engine {
                 (u, Some(t))
             }
             // They have no paint, only pixels.
-            Fill::Pictures(_) => (u, None),
+            Fill::Pictures(_) | Fill::Letters(_) => (u, None),
         }
     }
 
