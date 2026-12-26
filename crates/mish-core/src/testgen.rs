@@ -94,9 +94,11 @@ fn written(rng: &mut Rng) -> LayerKind {
         let (Some(a), Some(b)) = (rng.pick(&ends), rng.pick(&ends)) else {
             break;
         };
-        let (name, v) = match rng.chance(50) {
-            true => (props::FONT_SIZE, Value::Scalar(rng.num())),
-            false => (props::FILL_COLOR, Value::Color([rng.num(); 4])),
+        let (name, v) = match rng.below(5) {
+            0 | 1 => (props::FONT_SIZE, Value::Scalar(rng.num())),
+            2 => (props::LETTER_CASE, Value::Enum(rng.below(4) as u32)),
+            3 => ("axis_wght", Value::Scalar(rng.num())),
+            _ => (props::FILL_COLOR, Value::Color([rng.num(); 4])),
         };
         letters.set(a.min(b)..a.max(b), name, Some(&v));
     }

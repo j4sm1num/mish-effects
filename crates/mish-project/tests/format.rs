@@ -345,7 +345,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 12,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 13,"));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 12,"));
+    assert!(text.starts_with("{\n  \"schema\": 13,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -422,16 +422,16 @@ fn older_schemas_are_read_and_newer_ones_refused() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
     let text = std::fs::read_to_string(&path).expect("read");
     let base = mish_project::base_dir(&path);
-    for schema in [5, 6, 7, 8, 9, 10, 11] {
-        let old = text.replacen("\"schema\": 12", &format!("\"schema\": {schema}"), 1);
+    for schema in [5, 6, 7, 8, 9, 10, 11, 12] {
+        let old = text.replacen("\"schema\": 13", &format!("\"schema\": {schema}"), 1);
         assert_ne!(old, text);
         let p = from_bytes(old.as_bytes(), &base).expect("an older one loads");
         assert_eq!(p, load(&path).expect("today's loads"));
     }
-    let newer = text.replacen("\"schema\": 12", "\"schema\": 13", 1);
+    let newer = text.replacen("\"schema\": 13", "\"schema\": 14", 1);
     assert!(matches!(
         from_bytes(newer.as_bytes(), &base),
-        Err(LoadError::NewerSchema { found: 13 })
+        Err(LoadError::NewerSchema { found: 14 })
     ));
 }
 
@@ -766,4 +766,54 @@ fn schema_12_keeps_the_letters_that_differ() {
         from_bytes(cut.as_bytes(), base),
         Err(LoadError::Invalid(_))
     ));
+}
+
+#[test]
+fn schema_13_keeps_how_letters_are_set() {
+    use mish_core::layer::{Layer, LayerKind, axis_name, props};
+    use mish_core::letters::Letters;
+    use mish_core::property::path;
+    use mish_core::{Command, Keyframe, Property, Time};
+    let now = include_str!("../../../examples/text.mish");
+    let older = now.replacen("\"schema\": 13", "\"schema\": 12", 1);
+    let load = |text: &str| from_bytes(text.as_bytes(), Path::new("/"));
+    let p = load(now).expect("loads");
+    assert_eq!(load(&older).expect("schema 12"), p);
+    let (comp, ..) = p.comps().next().expect("a composition");
+    let layer = p.peek_id();
+    let mut doc = Doc::new(p);
+    let mut l = Layer::text("t", "a Привет", "Skia", 40.0, Time::ZERO, Time(9));
+    let mut letters = Letters::default();
+    let weight = axis_name("wght");
+    letters.set(0..1, &weight, Some(&Value::Scalar(650.0)));
+    letters.set(2..6, props::LETTER_POSITION, Some(&Value::Enum(1)));
+    let text = "a Привет".to_owned();
+    l.kind = LayerKind::Text { text, letters };
+    let own = |n: &str| path(&[props::TEXT, n]);
+    let mut moving = Property::new(Value::Scalar(400.0));
+    moving.set_key(Keyframe::linear(Time::ZERO, Value::Scalar(400.0), 1));
+    moving.set_key(Keyframe::linear(Time(5), Value::Scalar(900.0), 1));
+    l.props.insert(&own(&weight), moving);
+    let features = Value::Text("ss01 liga=0".into());
+    l.props
+        .insert(&own(props::FONT_FEATURES), Property::new(features));
+    l.props
+        .insert(&own(props::LETTER_CASE), Property::new(Value::Enum(1)));
+    doc.apply(Command::AddLayer {
+        comp,
+        id: layer,
+        index: 0,
+        layer: Box::new(l),
+    })
+    .expect("applies");
+    let bytes = to_bytes(doc.project(), Path::new("/")).expect("encode");
+    assert_eq!(
+        from_bytes(&bytes, Path::new("/")).expect("loads"),
+        *doc.project()
+    );
+    // An axis with a name that no font can have.
+    let text = String::from_utf8(bytes).expect("text");
+    let broken = text.replacen("\"axis_wght\": {\n", "\"axis_weight\": {\n", 1);
+    assert_ne!(broken, text);
+    assert!(load(&broken).is_err());
 }

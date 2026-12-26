@@ -6,15 +6,15 @@
 //! those of the layer. They are kept next to the text, so that writing in it and moving them
 //! along is one change.
 
-use crate::layer::{props, text_default};
+use crate::layer::{axis_tag, props, text_default};
 use crate::value::{Value, ValueKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-/// The properties of a text that a letter can have for itself. The others belong to a line, a
-/// paragraph or the whole text.
-pub const NAMES: [&str; 9] = [
+/// The properties of a text that a letter can have for itself, next to the axes of its font. The
+/// others belong to a line, a paragraph or the whole text.
+pub const NAMES: [&str; 12] = [
     props::FONT,
     props::FONT_SIZE,
     props::FILL_COLOR,
@@ -24,9 +24,17 @@ pub const NAMES: [&str; 9] = [
     props::CHAR_HEIGHT,
     props::STROKE_COLOR,
     props::STROKE_WIDTH,
+    props::LETTER_CASE,
+    props::LETTER_POSITION,
+    props::FONT_FEATURES,
 ];
 
-/// Values by the names of [`NAMES`].
+/// If a letter can have the property for itself.
+pub fn can_have(name: &str) -> bool {
+    NAMES.contains(&name) || axis_tag(name).is_some()
+}
+
+/// Values by the names that [`can_have`] knows.
 pub type Own = BTreeMap<String, Value>;
 
 /// Letters next to each other that have the same values of their own.
@@ -183,8 +191,7 @@ impl Letters {
                 return Err("letters of a text have no values");
             }
             for (name, v) in &s.own {
-                if !NAMES.contains(&name.as_str()) || kind(name) != Some(v.kind()) || !v.is_valid()
-                {
+                if !can_have(name) || kind(name) != Some(v.kind()) || !v.is_valid() {
                     return Err("letters of a text have a value they cannot have");
                 }
             }
@@ -197,6 +204,7 @@ impl Letters {
 fn kind(name: &str) -> Option<ValueKind> {
     match name {
         props::FONT => Some(ValueKind::Text),
+        _ if axis_tag(name).is_some() => Some(ValueKind::Scalar),
         _ => text_default(name).map(|v| v.kind()),
     }
 }
@@ -336,6 +344,7 @@ mod tests {
         };
         let ok = one(1, 3, props::FONT_SIZE, size(20.0));
         assert_eq!(ok.check(text), Ok(()));
+        assert_eq!(one(0, 1, "axis_GRAD", size(-5.0)).check(text), Ok(()));
         for bad in [
             one(1, 2, props::FONT_SIZE, size(20.0)),
             one(1, 1, props::FONT_SIZE, size(20.0)),
@@ -344,6 +353,9 @@ mod tests {
             one(0, 1, props::FONT_SIZE, Value::Text("20".into())),
             one(0, 1, props::LEADING, size(20.0)),
             one(0, 1, "colour", size(20.0)),
+            one(0, 1, "axis_wg", size(20.0)),
+            one(0, 1, "axis_wghtt", size(20.0)),
+            one(0, 1, "axis_wght", Value::Enum(1)),
             Letters(vec![Span {
                 from: 0,
                 to: 1,

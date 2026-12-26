@@ -425,15 +425,43 @@ pub mod props {
     pub const BOX_SIZE: &str = "box_size";
     /// The top left corner of that box in the layer.
     pub const BOX_POSITION: &str = "box_position";
+    // Added in schema 13.
+    /// 0 as written, 1 small capitals for the small letters, 2 capitals for all.
+    pub const LETTER_CASE: &str = "letter_case";
+    /// 0 on the line, 1 above it, 2 below it, both smaller.
+    pub const LETTER_POSITION: &str = "letter_position";
+    /// Which of the features of the font are on or off, "ss01 liga=0".
+    pub const FONT_FEATURES: &str = "font_features";
+    /// Before the tag of an axis of a variable font. Its property is a number that stands in
+    /// for what the style of the font says.
+    pub const AXIS: &str = "axis_";
 }
 
-/// The value a text layer has for a character or paragraph property it does not store.
+/// The name of the property for an axis of a variable font.
+pub fn axis_name(tag: &str) -> String {
+    format!("{}{tag}", props::AXIS)
+}
+
+/// The tag of the axis that a property is for, if it is for one: four characters of ASCII.
+pub fn axis_tag(name: &str) -> Option<&str> {
+    let tag = name.strip_prefix(props::AXIS)?;
+    let fits = tag.len() == 4 && tag.bytes().all(|b| b.is_ascii_graphic() || b == b' ');
+    fits.then_some(tag)
+}
+
+/// The value a text layer has for a character or paragraph property it does not store. An axis
+/// has none: there the style of the font counts.
 pub fn text_default(name: &str) -> Option<Value> {
     Some(match name {
         props::FONT_SIZE => Value::Scalar(96.0),
         props::FILL_COLOR => Value::Color([1.0; 4]),
         props::STROKE_COLOR => Value::Color([0.0, 0.0, 0.0, 1.0]),
-        props::JUSTIFY | props::STROKE_JOIN | props::STROKE_ORDER => Value::Enum(0),
+        props::JUSTIFY
+        | props::STROKE_JOIN
+        | props::STROKE_ORDER
+        | props::LETTER_CASE
+        | props::LETTER_POSITION => Value::Enum(0),
+        props::FONT_FEATURES => Value::Text(String::new()),
         props::CHAR_WIDTH | props::CHAR_HEIGHT => Value::Scalar(100.0),
         props::TRACKING
         | props::LEADING
