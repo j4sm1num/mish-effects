@@ -5,6 +5,7 @@
 //! invalid on purpose (wrong ids, cycles, bad values) to check that failures change nothing.
 
 use crate::Id;
+use crate::animator::{Animator, Join, RangeShape, Selector, SelectorKind, Unit};
 use crate::command::{Command, LayerRef};
 use crate::drawing::{
     FillRule, LineCap, LineJoin, Mask, MaskMode, PaintKind, Shape, ShapeKind, StrokeWidth,
@@ -391,6 +392,94 @@ fn effect(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> Co
     }
 }
 
+/// A random change to the animators of a text, with properties that fit and some that do not.
+fn animator(p: &Project, rng: &mut Rng, at: LayerRef, layer: Option<&Layer>) -> Command {
+    let all: Vec<Animator> = layer.map_or_else(Vec::new, |l| l.animators.iter().cloned().collect());
+    let new = p.peek_id().0;
+    let old = rng
+        .pick(&all)
+        .unwrap_or_else(|| Animator::new(Id(new + 7), Id(new + 8)));
+    let units = [
+        Unit::Letters,
+        Unit::LettersWithoutSpaces,
+        Unit::Words,
+        Unit::Lines,
+    ];
+    let change = |rng: &mut Rng, mut a: Animator, new: u64| {
+        a.around = rng.pick(&units).unwrap_or_default();
+        a.enabled = rng.chance(80);
+        a.name = rng.name();
+        if rng.chance(30) {
+            a.selectors.pop();
+        }
+        if rng.chance(50) {
+            let shapes = [RangeShape::Square, RangeShape::Smooth, RangeShape::RampUp];
+            let kind = match rng.chance(50) {
+                true => SelectorKind::WIGGLE,
+                false => SelectorKind::Range {
+                    shape: rng.pick(&shapes).unwrap_or_default(),
+                    counted: rng.chance(50),
+                    shuffled: rng.chance(50),
+                },
+            };
+            let mut s = Selector::new(Id(new + 2), kind);
+            s.unit = rng.pick(&units).unwrap_or_default();
+            s.join = rng
+                .pick(&[Join::Add, Join::Subtract, Join::Max])
+                .unwrap_or_default();
+            a.selectors.push(s);
+        }
+        a
+    };
+    let props = |rng: &mut Rng, a: &Animator, from: u64| {
+        let mut out = PropGroup::default();
+        let own = std::iter::once((a.id, Animator::defaults()));
+        let selectors = a.selectors.iter().map(|s| (s.id, s.kind.defaults()));
+        for (id, all) in own.chain(selectors).filter(|(id, _)| id.0 >= from) {
+            for (name, mut prop) in all {
+                if !rng.chance(40) {
+                    continue;
+                }
+                prop.value = value(rng, prop.kind, &[]);
+                out.insert(&path(&[&id.0.to_string(), name]), prop);
+            }
+        }
+        if rng.chance(5) {
+            let stray = Property::new(Value::Scalar(1.0));
+            out.insert(&path(&["999999", "start"]), stray);
+        }
+        out
+    };
+    match rng.below(6) {
+        0..=2 => {
+            let a = change(rng, Animator::new(Id(new), Id(new + 1)), new);
+            Command::AddAnimator {
+                at,
+                index: rng.below(all.len() + 2),
+                props: props(rng, &a, new),
+                animator: a,
+            }
+        }
+        3 => Command::RemoveAnimator {
+            at,
+            animator: old.id,
+        },
+        4 => Command::MoveAnimator {
+            at,
+            animator: old.id,
+            index: rng.below(all.len() + 1),
+        },
+        _ => {
+            let a = change(rng, old, new);
+            Command::SetAnimator {
+                at,
+                props: props(rng, &a, new),
+                animator: a,
+            }
+        }
+    }
+}
+
 /// A random command against `p`.
 pub fn command(p: &Project, rng: &mut Rng) -> Command {
     let folders: Vec<Id> = p
@@ -603,6 +692,10 @@ pub fn command(p: &Project, rng: &mut Rng) -> Command {
     }
     if rng.chance(10) {
         return effect(p, rng, at, layer);
+    }
+    let is_text = layer.is_some_and(|l| matches!(l.kind, LayerKind::Text { .. }));
+    if rng.chance(if is_text { 25 } else { 1 }) {
+        return animator(p, rng, at, layer);
     }
     match rng.below(23) {
         20 => Command::SetBlendMode {

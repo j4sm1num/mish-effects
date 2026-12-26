@@ -2,6 +2,7 @@
 //! Model invariants. Commands check them on every change; loading checks the whole project.
 
 use crate::Id;
+use crate::animator::{Animator, MAX_ANIMATORS, MAX_SELECTORS};
 use crate::command::CmdError;
 use crate::drawing::{MAX_SHAPE_DEPTH, Mask};
 use crate::effect::{MAX_EFFECTS, is_kind};
@@ -212,7 +213,7 @@ pub fn layer(p: &Project, comp_id: Id, comp: &Comp, id: Id) -> Result<(), CmdErr
     layer_props(comp_id, comp, l)
 }
 
-/// Masks and shapes have ids and names of their own, and nothing else is among their
+/// Masks, shapes and animators have ids and names of their own, and nothing else is among their
 /// properties. One that is missing counts as its default.
 fn masks_and_shapes(l: &Layer) -> Result<(), CmdError> {
     let mut known: BTreeMap<(&str, String), Vec<(&str, Property)>> = BTreeMap::new();
@@ -239,7 +240,24 @@ fn masks_and_shapes(l: &Layer) -> Result<(), CmdError> {
             add(props::SHAPES, s.id, s.kind.defaults())?;
         }
     }
-    for all in [props::MASKS, props::SHAPES] {
+    if !l.animators.is_empty() && !matches!(l.kind, LayerKind::Text { .. }) {
+        return Err(invalid("animators on a layer that is not a text"));
+    }
+    if l.animators.len() > MAX_ANIMATORS {
+        return Err(invalid("too many animators on a text"));
+    }
+    for a in &l.animators {
+        name(&a.name)?;
+        add(props::ANIMATORS, a.id, Animator::defaults())?;
+        if a.selectors.len() > MAX_SELECTORS {
+            return Err(invalid("too many selectors in an animator"));
+        }
+        for s in &a.selectors {
+            name(&s.name)?;
+            add(props::ANIMATORS, s.id, s.kind.defaults())?;
+        }
+    }
+    for all in [props::MASKS, props::SHAPES, props::ANIMATORS] {
         let group = match l.props.0.get(all) {
             None => continue,
             Some(PropNode::Group(g)) => g,

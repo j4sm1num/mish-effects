@@ -2,6 +2,7 @@
 //! Layers.
 
 use crate::Id;
+use crate::animator::Animator;
 use crate::drawing::{Mask, Shape};
 use crate::effect::Effect;
 use crate::letters::Letters;
@@ -328,6 +329,16 @@ pub mod props {
     pub const MASKS: &str = "masks";
     /// The group of a layer's effects, each a group named by its id.
     pub const EFFECTS: &str = "effects";
+    /// The group of a text's animators and of their selectors, each a group named by its id.
+    pub const ANIMATORS: &str = "animators";
+    pub const OFFSET: &str = "offset";
+    /// How soft a square selection is at its ends.
+    pub const SMOOTHNESS: &str = "smoothness";
+    /// How slowly the selection comes to its highest and its lowest, in percent.
+    pub const EASE_HIGH: &str = "ease_high";
+    pub const EASE_LOW: &str = "ease_low";
+    pub const MAX_AMOUNT: &str = "max_amount";
+    pub const MIN_AMOUNT: &str = "min_amount";
     pub const PATH: &str = "path";
     /// Width of the soft edge in x and y, half of it on each side of the path.
     pub const FEATHER: &str = "feather";
@@ -514,6 +525,10 @@ pub struct Layer {
     /// From the top, in the order they are applied.
     #[serde(default, skip_serializing_if = "Vector::is_empty")]
     pub effects: Vector<Effect>,
+    // Added in schema 14.
+    /// Of a text, from the top, in the order they are applied.
+    #[serde(default, skip_serializing_if = "Vector::is_empty")]
+    pub animators: Vector<Animator>,
     pub props: PropGroup,
 }
 
@@ -585,6 +600,7 @@ impl Layer {
             masks: Vector::new(),
             shapes: Vector::new(),
             effects: Vector::new(),
+            animators: Vector::new(),
             props,
         }
     }

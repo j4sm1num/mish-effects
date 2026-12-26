@@ -6,6 +6,7 @@
 //! deterministic (the crash journal relies on this).
 
 use crate::Id;
+use crate::animator::Animator;
 use crate::drawing::{self, Mask, Shape, ShapeKind};
 use crate::effect::Effect;
 use crate::layer::{
@@ -266,6 +267,32 @@ pub enum Command {
         effect: Effect,
     },
 
+    /// Put an animator at `index` in the list of a text. `props` has the properties of it and of
+    /// its selectors, each in a group named by its id; those that are missing count as their
+    /// defaults.
+    AddAnimator {
+        at: LayerRef,
+        index: usize,
+        animator: Animator,
+        props: PropGroup,
+    },
+    RemoveAnimator {
+        at: LayerRef,
+        animator: Id,
+    },
+    MoveAnimator {
+        at: LayerRef,
+        animator: Id,
+        index: usize,
+    },
+    /// All that does not change over time: names, switches and selectors. A selector that is no
+    /// longer there takes its properties with it; those of a new one are in `props`.
+    SetAnimator {
+        at: LayerRef,
+        animator: Animator,
+        props: PropGroup,
+    },
+
     /// Several commands as one undo step. All apply or none.
     Batch {
         label: String,
@@ -351,6 +378,9 @@ impl Command {
             AddEffect { .. } => "cmd-new-effect",
             RemoveEffect { .. } => "cmd-delete-effect",
             MoveEffect { .. } | SetEffect { .. } => "cmd-effect",
+            AddAnimator { .. } => "cmd-new-animator",
+            RemoveAnimator { .. } => "cmd-delete-animator",
+            MoveAnimator { .. } | SetAnimator { .. } => "cmd-animator",
             Batch { label, .. } => return label.clone(),
         }
         .to_owned()
@@ -786,6 +816,54 @@ fn apply_one(cmd: &Command, p: &mut Project) -> Result<(), CmdError> {
             l.effects.set(i, effect.clone());
             Ok(())
         })?,
+        AddAnimator {
+            at,
+            index,
+            animator,
+            props: own,
+        } => {
+            edit_layer(p, *at, |l| {
+                in_list(*index, l.animators.len() + 1, "animator")?;
+                l.animators.insert(*index, animator.clone());
+                put_groups(l, props::ANIMATORS, animator.ids(), own)
+            })?;
+            after_ids(p, animator.ids());
+        }
+        RemoveAnimator { at, animator } => edit_layer(p, *at, |l| {
+            let i = animator_place(l, *animator)?;
+            for id in l.animators.remove(i).ids() {
+                drop_group(l, props::ANIMATORS, id);
+            }
+            Ok(())
+        })?,
+        MoveAnimator {
+            at,
+            animator,
+            index,
+        } => edit_layer(p, *at, |l| {
+            in_list(*index, l.animators.len(), "animator")?;
+            let i = animator_place(l, *animator)?;
+            let a = l.animators.remove(i);
+            l.animators.insert(*index, a);
+            Ok(())
+        })?,
+        SetAnimator {
+            at,
+            animator,
+            props: own,
+        } => {
+            edit_layer(p, *at, |l| {
+                let i = animator_place(l, animator.id)?;
+                let old = l.animators.set(i, animator.clone());
+                let gone = old.ids().filter(|id| !animator.ids().any(|new| new == *id));
+                for id in gone {
+                    drop_group(l, props::ANIMATORS, id);
+                }
+                let new = animator.ids().filter(|id| !old.ids().any(|had| had == *id));
+                put_groups(l, props::ANIMATORS, new, own)
+            })?;
+            after_ids(p, animator.ids());
+        }
         Batch { label: _, commands } => {
             for c in commands {
                 apply_one(c, p)?;
@@ -903,6 +981,40 @@ fn mask_place(l: &Layer, mask: Id) -> Result<usize, CmdError> {
 fn effect_place(l: &Layer, effect: Id) -> Result<usize, CmdError> {
     let i = l.effects.iter().position(|e| e.id == effect);
     i.ok_or_else(|| CmdError::Invalid(format!("no effect {effect}")))
+}
+
+fn animator_place(l: &Layer, animator: Id) -> Result<usize, CmdError> {
+    let i = l.animators.iter().position(|a| a.id == animator);
+    i.ok_or_else(|| CmdError::Invalid(format!("no animator {animator}")))
+}
+
+/// Store the properties of those that are new. Groups for anybody else are refused.
+fn put_groups(
+    l: &mut Layer,
+    all: &str,
+    new: impl Iterator<Item = Id>,
+    own: &PropGroup,
+) -> Result<(), CmdError> {
+    let mut rest = own.clone();
+    for id in new {
+        match rest.0.remove(&id.0.to_string()) {
+            Some(PropNode::Group(g)) => put_group(l, all, id, g)?,
+            Some(PropNode::Prop(_)) => {
+                return Err(CmdError::Invalid(format!("{all}.{id} is not a group")));
+            }
+            None => {}
+        }
+    }
+    match rest.0.keys().next() {
+        Some(id) => Err(CmdError::Invalid(format!("{all}.{id} belongs to nothing"))),
+        None => Ok(()),
+    }
+}
+
+/// Ids that are given out next come after these.
+fn after_ids(p: &mut Project, ids: impl Iterator<Item = Id>) {
+    let last = ids.map(|id| id.0).max().unwrap_or(0);
+    p.next_id = p.next_id.max(last.saturating_add(1));
 }
 
 /// Store the properties of a mask, a shape or an effect under its id.

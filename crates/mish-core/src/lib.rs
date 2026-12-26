@@ -5,6 +5,7 @@
 //! [`Doc`] keeps the undo history.
 #![forbid(unsafe_code)]
 
+pub mod animator;
 pub mod command;
 pub mod drawing;
 pub mod effect;

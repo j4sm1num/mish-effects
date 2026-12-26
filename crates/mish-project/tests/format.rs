@@ -345,7 +345,7 @@ fn schema_1_is_read_with_defaults() {
     assert!(!c.settings.motion_blur.enabled);
     assert!(c.layers.values().all(|l| l.blend_mode == mish_core::layer::BlendMode::Normal && l.track_matte.is_none()));
     let again = to_bytes(&p, Path::new("/")).expect("encode");
-    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 13,"));
+    assert!(String::from_utf8_lossy(&again).starts_with("{\n  \"schema\": 14,"));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn schema_2_footage_gets_the_new_fields() {
     assert!(f.meta.is_none());
     let again = to_bytes(&p, base).expect("encode");
     let text = String::from_utf8_lossy(&again);
-    assert!(text.starts_with("{\n  \"schema\": 13,"));
+    assert!(text.starts_with("{\n  \"schema\": 14,"));
     assert!(text.contains("\"path\": \"media/plate.mov\""), "{text}");
 }
 
@@ -422,16 +422,16 @@ fn older_schemas_are_read_and_newer_ones_refused() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shapes.mish");
     let text = std::fs::read_to_string(&path).expect("read");
     let base = mish_project::base_dir(&path);
-    for schema in [5, 6, 7, 8, 9, 10, 11, 12] {
-        let old = text.replacen("\"schema\": 13", &format!("\"schema\": {schema}"), 1);
+    for schema in [5, 6, 7, 8, 9, 10, 11, 12, 13] {
+        let old = text.replacen("\"schema\": 14", &format!("\"schema\": {schema}"), 1);
         assert_ne!(old, text);
         let p = from_bytes(old.as_bytes(), &base).expect("an older one loads");
         assert_eq!(p, load(&path).expect("today's loads"));
     }
-    let newer = text.replacen("\"schema\": 13", "\"schema\": 14", 1);
+    let newer = text.replacen("\"schema\": 14", "\"schema\": 15", 1);
     assert!(matches!(
         from_bytes(newer.as_bytes(), &base),
-        Err(LoadError::NewerSchema { found: 14 })
+        Err(LoadError::NewerSchema { found: 15 })
     ));
 }
 
@@ -775,7 +775,7 @@ fn schema_13_keeps_how_letters_are_set() {
     use mish_core::property::path;
     use mish_core::{Command, Keyframe, Property, Time};
     let now = include_str!("../../../examples/text.mish");
-    let older = now.replacen("\"schema\": 13", "\"schema\": 12", 1);
+    let older = now.replacen("\"schema\": 14", "\"schema\": 12", 1);
     let load = |text: &str| from_bytes(text.as_bytes(), Path::new("/"));
     let p = load(now).expect("loads");
     assert_eq!(load(&older).expect("schema 12"), p);
@@ -816,4 +816,96 @@ fn schema_13_keeps_how_letters_are_set() {
     let broken = text.replacen("\"axis_wght\": {\n", "\"axis_weight\": {\n", 1);
     assert_ne!(broken, text);
     assert!(load(&broken).is_err());
+}
+
+#[test]
+fn schema_14_keeps_animators() {
+    use mish_core::animator::{Animator, Join, Selector, SelectorKind};
+    use mish_core::layer::{Layer, props};
+    use mish_core::{Command, Id, LayerRef, PropGroup, Property, Time};
+    let now = include_str!("../../../examples/text.mish");
+    let load = |text: &str| from_bytes(text.as_bytes(), Path::new("/"));
+    let p = load(now).expect("loads");
+    let (comp, ..) = p.comps().next().expect("a composition");
+    let next = p.peek_id().0;
+    let at = LayerRef {
+        comp,
+        layer: Id(next),
+    };
+    let mut doc = Doc::new(p);
+    let l = Layer::text("t", "abc", "f", 40.0, Time::ZERO, Time(9));
+    doc.apply(Command::AddLayer {
+        comp,
+        id: at.layer,
+        index: 0,
+        layer: Box::new(l),
+    })
+    .expect("applies");
+    let before = doc.project().clone();
+    let [own, range, wiggle] = [1, 2, 3].map(|i| Id(next + i));
+    let mut a = Animator::new(own, range);
+    let group = |id: Id, name: &str, v: Value| {
+        let mut g = PropGroup::default();
+        g.insert(&[id.0.to_string(), name.to_owned()], Property::new(v));
+        g
+    };
+    doc.apply(Command::AddAnimator {
+        at,
+        index: 0,
+        animator: a.clone(),
+        props: group(own, props::POSITION, Value::Vec2([0.0, -80.0])),
+    })
+    .expect("applies");
+    assert_eq!(doc.project().peek_id(), Id(next + 3), "both ids are taken");
+    let mut second = Selector::new(wiggle, SelectorKind::WIGGLE);
+    second.join = Join::Difference;
+    a.selectors.push(second);
+    let set = |animator: &Animator, props| Command::SetAnimator {
+        at,
+        animator: animator.clone(),
+        props,
+    };
+    doc.apply(set(&a, group(wiggle, props::SEED, Value::Scalar(3.0))))
+        .expect("applies");
+    let bytes = to_bytes(doc.project(), Path::new("/")).expect("encode");
+    assert_eq!(
+        from_bytes(&bytes, Path::new("/")).expect("loads"),
+        *doc.project()
+    );
+    let value = |doc: &Doc, id: Id, name: &str| {
+        let l = &doc.project().comp(comp).expect("comp").layers[&at.layer];
+        l.props
+            .get(&Animator::prop(id, name))
+            .map(|p| p.value.clone())
+    };
+    assert_eq!(value(&doc, wiggle, props::SEED), Some(Value::Scalar(3.0)));
+    // A selector goes with what is its own; the animator keeps its position.
+    a.selectors.pop();
+    doc.apply(set(&a, PropGroup::default())).expect("applies");
+    assert_eq!(value(&doc, wiggle, props::SEED), None);
+    let there = value(&doc, own, props::POSITION);
+    assert_eq!(there, Some(Value::Vec2([0.0, -80.0])));
+    // What it does not have, of the wrong kind, for nobody, or on a layer without letters.
+    let next = doc.project().peek_id();
+    let mut wrong = a.clone();
+    wrong
+        .selectors
+        .push(Selector::new(next, SelectorKind::RANGE));
+    for bad in [
+        group(next, props::POSITION, Value::Vec2([0.0; 2])),
+        group(next, props::START, Value::Vec2([0.0; 2])),
+        group(Id(next.0 + 5), props::START, Value::Scalar(0.0)),
+    ] {
+        assert!(doc.apply(set(&wrong, bad)).is_err());
+    }
+    wrong.selectors[1].id = own;
+    assert!(doc.apply(set(&wrong, PropGroup::default())).is_err());
+    // Taken away and back.
+    doc.apply(Command::RemoveAnimator { at, animator: own })
+        .expect("applies");
+    assert_eq!(value(&doc, own, props::POSITION), None);
+    for _ in 0..4 {
+        doc.undo();
+    }
+    assert_eq!(*doc.project(), before);
 }

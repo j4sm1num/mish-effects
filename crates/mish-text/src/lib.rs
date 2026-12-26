@@ -29,6 +29,7 @@ mod layout;
 mod look;
 mod outline;
 mod raster;
+mod select;
 mod specimen;
 mod written;
 
@@ -44,6 +45,7 @@ pub use layout::{Face, Laid, Line, Placed, Spot, layout};
 pub use look::{Case, Look, Place, is_on, switch};
 pub use outline::{Outline, Outlines, outlines};
 pub use raster::{MAX_SIDE, Raster, bounds, rasterize};
+pub use select::{Join, Places, Range as SelectedRange, Selector, Shape, Source, Unit, selected};
 pub use specimen::{Weighted, digits_are_even, specimen, weighted, writes};
 
 /// Where the lines of a paragraph are. The last four stretch the spaces so that both ends of

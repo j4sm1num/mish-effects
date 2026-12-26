@@ -31,8 +31,9 @@ use std::path::{Path, PathBuf};
 /// are soft by vertex; 8 fonts of the system, texts in a box; 9 effects on layers;
 /// 10 expressions of properties; 11 a stroke along the letters of a text; 12 parts of a text
 /// with values of their own; 13 the case and place of letters, features and axes of fonts.
-/// Schemas 1 to 12 read as 13 with defaults.
-pub const SCHEMA_VERSION: u32 = 13;
+/// 14 animators of texts.
+/// Schemas 1 to 13 read as 14 with defaults.
+pub const SCHEMA_VERSION: u32 = 14;
 
 /// Refuse project files larger than this before parsing them.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -90,8 +91,8 @@ pub fn from_bytes(bytes: &[u8], base_dir: &Path) -> Result<Project, LoadError> {
     let header: Header = serde_json::from_slice(bytes)?;
     let project = match header.schema {
         0 => migrate_v0(serde_json::from_slice(bytes)?),
-        // Schemas 1 to 12 differ only by fields that have defaults, and by what they lack.
-        1..=12 | SCHEMA_VERSION => serde_json::from_slice::<FileV2>(bytes)?.project,
+        // Schemas 1 to 13 differ only by fields that have defaults, and by what they lack.
+        1..=13 | SCHEMA_VERSION => serde_json::from_slice::<FileV2>(bytes)?.project,
         found => return Err(LoadError::NewerSchema { found }),
     };
     let project = paths::map_media(&project, |p| paths::from_stored(p, base_dir));
