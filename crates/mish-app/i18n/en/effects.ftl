@@ -73,6 +73,14 @@ effect-lens_blur-roundness = Roundness
 effect-lens_blur-highlights = Highlight Gain
 effect-lens_blur-threshold = Highlight Threshold
 
+effect-map_blur = Blur by Map
+effect-map_blur-radius = Radius
+effect-map_blur-map = Map Layer
+effect-map_blur-place = Map Placement
+effect-map_blur-place-stretched = Stretched over the Layer
+effect-map_blur-place-in_place = In Its Place
+effect-map_blur-invert = Dark Is Blurred
+
 effect-sharpen = Sharpen
 effect-sharpen-amount = Amount
 effect-sharpen-radius = Radius
@@ -220,6 +228,10 @@ effect-gradient_wipe = Gradient Wipe
 effect-gradient_wipe-completion = Completion
 effect-gradient_wipe-softness = Softness
 effect-gradient_wipe-invert = Bright First
+effect-gradient_wipe-map = Map Layer
+effect-gradient_wipe-place = Map Placement
+effect-gradient_wipe-place-stretched = Stretched over the Layer
+effect-gradient_wipe-place-in_place = In Its Place
 
 effect-linear_wipe = Linear Wipe
 effect-linear_wipe-completion = Completion
@@ -278,6 +290,7 @@ effect-fractal_noise-seed = Random Seed
 effect-fractal_noise-amount = Amount
 
 effects-no-layer = None
+effects-this-layer = This Layer
 effects-is-on = On
 effects-off = Off
 effects-names-hint = One in each line

@@ -41,6 +41,7 @@ pub static ALL: &[&Description] = &[
     &blurs::DIRECTIONAL,
     &blurs::GAUSSIAN,
     &blurs::LENS,
+    &blurs::MAP,
     &blurs::SHARPEN,
     &blurs::SPIN,
     &blurs::ZOOM,
@@ -172,8 +173,8 @@ pub enum ParamKind {
     /// One of several that the user has named in the parameter `names`, by its place there. A
     /// `u32`.
     Choice { default: u32, names: &'static str },
-    /// Another layer of the composition, or none. The shader does not see it.
-    // TODO: an effect cannot read the picture of that layer yet.
+    /// Another layer of the composition, or none. The shader does not see which; a pass reads
+    /// its picture as [`Input::Layer`], if the effect also has [`PLACE`].
     Layer,
 }
 
@@ -276,11 +277,24 @@ impl Param {
     }
 }
 
+/// Where the other layer lies that an effect reads: stretched over this one, or where it is in
+/// the composition.
+pub const PLACE: Param = Param::new(
+    "place",
+    ParamKind::Menu {
+        default: 0,
+        items: &["stretched", "in_place"],
+    },
+);
+
 /// Where the pixels of a pass come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     /// The layer as the effect gets it.
     Source,
+    /// The other layer that the effect names, with its masks and effects: `map0(p)` and so on.
+    /// Nothing if it is not there at this time.
+    Layer,
     /// What an earlier pass made, by its number.
     Pass(usize),
 }
@@ -291,7 +305,7 @@ pub struct Pass {
     /// The function of the shader.
     pub entry: &'static str,
     /// What it reads, [`INPUTS`] at most: `texel0`, `at0` for the first and so on, `soft0` for
-    /// one that is smaller, so that its pixels do not show.
+    /// one that is smaller, so that its pixels do not show, `map0` for [`Input::Layer`].
     pub inputs: Vec<Input>,
     /// Its picture is this many times smaller each way: 1, 2, 4, 8 or 16. The last one must
     /// have 1.
@@ -414,6 +428,11 @@ mod tests {
                         assert!(a <= c && d <= b && (a..=b).contains(&default), "{what}");
                     }
                     ParamKind::File => assert_eq!(p.id, mish_core::effect::FILE, "{what}"),
+                    ParamKind::Layer if d.category != Category::Control => {
+                        assert!(d.param(PLACE.id).is_some_and(|p| *p == PLACE), "{what}");
+                        let all = d.params.iter().filter(|p| p.kind == ParamKind::Layer);
+                        assert_eq!(all.count(), 1, "{what}");
+                    }
                     ParamKind::Menu { default, items } => {
                         assert!((default as usize) < items.len(), "{what}");
                         let all: BTreeSet<_> = items.iter().collect();

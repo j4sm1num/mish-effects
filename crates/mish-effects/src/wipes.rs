@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Transitions: a layer goes away bit by bit, and nothing of it is left at 100 %.
 
-use crate::{Category, Description, Param, ParamKind, Pass, Picture, Unit, Values, same};
+use crate::{
+    Category, Description, Input, PLACE, Param, ParamKind, Pass, Picture, Unit, Values, same,
+};
 
 const COMPLETION: Param = Param::percent("completion", 0.0);
 
@@ -83,8 +85,7 @@ pub static RADIAL: Description = Description {
     passes: |v, _: &Picture| begun(v, |_| Pass::new("fs_radial_wipe")),
 };
 
-/// The dark parts go first. It goes by the brightness of the layer itself; to go by that of
-/// another one takes a parameter that names a layer.
+/// The dark parts go first: those of the layer itself, or of another one.
 pub static GRADIENT: Description = Description {
     id: "gradient_wipe",
     category: Category::Transition,
@@ -92,11 +93,22 @@ pub static GRADIENT: Description = Description {
         COMPLETION,
         Param::percent("softness", 0.0),
         Param::new("invert", ParamKind::Switch { default: false }),
+        Param::new("map", ParamKind::Layer),
+        PLACE,
     ],
     shader: include_str!("shaders/gradient_wipe.wgsl"),
     covers: same,
     reads: same,
-    passes: |v, _: &Picture| begun(v, |_| Pass::new("fs_gradient_wipe")),
+    passes: |v, _: &Picture| {
+        begun(v, |_| match v.other() {
+            Some(_) => Pass {
+                inputs: vec![Input::Source, Input::Layer],
+                work: 2.0,
+                ..Pass::new("fs_gradient_wipe_by")
+            },
+            None => Pass::new("fs_gradient_wipe"),
+        })
+    },
 };
 
 #[cfg(test)]

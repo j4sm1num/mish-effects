@@ -41,6 +41,17 @@ In projects: `lens_blur`.
 | Highlight Gain | `highlights` | 0 to 2000 % | 0 % |
 | Highlight Threshold | `threshold` | 0 to 100 % | 85 % |
 
+### Blur by Map (Размытие по карте)
+
+In projects: `map_blur`.
+
+| Parameter | In projects | Values | Default |
+|---|---|---|---|
+| Radius | `radius` | 0 to 2000 px | 40 px |
+| Map Layer | `map` | a layer of the composition | none |
+| Map Placement | `place` | Stretched over the Layer, In Its Place | Stretched over the Layer |
+| Dark Is Blurred | `invert` | on, off | off |
+
 ### Sharpen (Резкость)
 
 In projects: `sharpen`.
@@ -394,6 +405,8 @@ In projects: `gradient_wipe`.
 | Completion | `completion` | 0 to 100 % | 0 % |
 | Softness | `softness` | 0 to 100 % | 0 % |
 | Bright First | `invert` | on, off | off |
+| Map Layer | `map` | a layer of the composition | none |
+| Map Placement | `place` | Stretched over the Layer, In Its Place | Stretched over the Layer |
 
 ### Linear Wipe (Линейная шторка)
 

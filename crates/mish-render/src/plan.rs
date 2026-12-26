@@ -7,21 +7,24 @@
 //! rely on. Building a plan touches no GPU, so it is tested without one.
 
 use crate::blend::{BlendMode, BlendParams};
-use crate::effects::{self, Chain, EffectsPlan, Space};
+use crate::effects::{self, Chain, EffectsPlan, MapPlan, Space, Step};
 use crate::vector::{self, MaskPlan, Place, ShapePlan};
 use crate::window::{LARGEST, Piece, Window};
+use mish_anim::eval::value_at;
 use mish_anim::time::{is_active, layer_time, source_seconds};
 use mish_anim::transform::{Mat4, transform_at, world_matrix};
 use mish_color::Conversion;
+use mish_core::effect::Effect;
 use mish_core::layer::{LayerKind, MatteMode, props};
 use mish_core::project::{AlphaMode, BitDepth, ItemKind};
 use mish_core::property::PropNode;
+use mish_core::value::Value;
 use mish_core::{Comp, Id, Layer, Project, Time};
 use mish_expr::Evaluator;
 use mish_vector::kurbo::{Affine as Map, Point, Rect};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// The space that letters with colours of their own are in.
@@ -539,7 +542,7 @@ fn affine_of(m: &Mat4) -> Affine {
     [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
 }
 
-fn compose(a: &Affine, b: &Affine) -> Affine {
+pub(crate) fn compose(a: &Affine, b: &Affine) -> Affine {
     [
         a[0] * b[0] + a[1] * b[3],
         a[0] * b[1] + a[1] * b[4],
@@ -550,7 +553,7 @@ fn compose(a: &Affine, b: &Affine) -> Affine {
     ]
 }
 
-fn invert(m: &Affine) -> Option<Affine> {
+pub(crate) fn invert(m: &Affine) -> Option<Affine> {
     let det = m[0] * m[4] - m[1] * m[3];
     if !det.is_finite() || det.abs() < 1e-12 {
         return None;
@@ -625,13 +628,45 @@ struct Frame {
     moment: bool,
 }
 
+impl Frame {
+    /// All that tells it from others.
+    fn key(&self, k: &mut Key) {
+        let one = |k: &mut Key, o: &Outer| {
+            k.f64s(&o.to_render);
+            k.f64s(&[o.opacity]);
+            k.u64(o.t.0 as u64);
+            for v in o.origin.iter().chain(&o.view) {
+                k.u64((*v).into());
+            }
+        };
+        one(k, &self.now);
+        match &self.blur {
+            Blur::None => k.u64(0),
+            Blur::Shutter(s) => {
+                k.u64(1);
+                k.u64(s.t.0 as u64);
+                k.f64s(&[s.open, s.span]);
+                k.u64(s.samples as u64);
+            }
+            Blur::Samples(all) => {
+                k.u64(2);
+                for o in all {
+                    one(k, o);
+                }
+            }
+        }
+        k.u64(self.moment.into());
+    }
+}
+
 /// From a layer to render pixels, its opacity, and the time of its composition.
 type Placed = (Affine, f64, Time);
 
 /// Where a layer is.
-struct Motion {
-    /// The composition it is in.
-    comp: Id,
+struct Motion<'a> {
+    /// The composition it is in, and what that is drawn into.
+    at: Here<'a>,
+    frame: &'a Frame,
     /// At the time of the frame.
     now: Placed,
     /// While the shutter is open; just `now` without motion blur.
@@ -672,7 +707,18 @@ struct Ctx<'a> {
     expressions: Option<RefCell<&'a mut Evaluator>>,
     /// Compositions with the values of their expressions, by time.
     plain: RefCell<HashMap<(Id, Time), Comp>>,
+    /// Layers planned for the effects of others, and how many levels are in them.
+    maps: RefCell<HashMap<u64, Read>>,
+    /// Which layers the effects of a layer read, by composition and time.
+    readers: RefCell<HashMap<(Id, Time), Readers>>,
 }
+
+/// The plan of a layer for the effects of others, if there is anything of it, and how many levels
+/// are in it.
+type Read = (Option<Arc<CompPlan>>, usize);
+
+/// Which layers the effects of a layer read.
+type Readers = HashMap<Id, Vec<Id>>;
 
 /// What expressions ask about effects and sizes.
 #[must_use]
@@ -758,6 +804,8 @@ fn plan_with(
         probes: Cell::new(MAX_PROBED),
         expressions: expressions.map(RefCell::new),
         plain: RefCell::default(),
+        maps: RefCell::default(),
+        readers: RefCell::default(),
     };
     plan_comp(&ctx, (comp, t, settings.region, None), true, 0)
 }
@@ -1134,7 +1182,13 @@ fn comp_way(ctx: &Ctx<'_>, id: Id, from: Time, to: Time) -> f64 {
 
 /// Where a layer is while the shutter is open: more samples the farther it goes, one for
 /// each pixel if it can be.
-fn motion_of(ctx: &Ctx<'_>, here: Here<'_>, id: Id, layer: &Layer, frame: &Frame) -> Motion {
+fn motion_of<'a>(
+    ctx: &Ctx<'_>,
+    here: Here<'a>,
+    id: Id,
+    layer: &Layer,
+    frame: &'a Frame,
+) -> Motion<'a> {
     let at = |o: &Outer| placed(ctx, here, id, layer, o);
     let now = at(&frame.now);
     let all = match &frame.blur {
@@ -1152,7 +1206,8 @@ fn motion_of(ctx: &Ctx<'_>, here: Here<'_>, id: Id, layer: &Layer, frame: &Frame
         }
     };
     let mut m = Motion {
-        comp: here.0,
+        at: here,
+        frame,
         now,
         all,
         moment: frame.moment,
@@ -1403,13 +1458,181 @@ fn effects_of(
     effects::active(layer, tau, area, |c| working_color(ctx, c), linear)
 }
 
+/// The pictures of other layers that the effects of layer `id` read. `area` is what that one
+/// fills.
+fn maps_of(
+    ctx: &Ctx<'_>,
+    id: Id,
+    per: &Motion<'_>,
+    chain: &Chain,
+    area: Option<Rect>,
+    depth: usize,
+) -> Result<Vec<Option<MapPlan>>, PlanError> {
+    let mut out = Vec::new();
+    for v in chain.values() {
+        let Some(other) = Step::reads_layer(v) else {
+            out.push(None);
+            continue;
+        };
+        let map = plan_map(ctx, (id, other), v, per, &chain.map, area, depth + 1)?;
+        out.push(map);
+    }
+    Ok(out)
+}
+
+/// The other layer that an effect of `layer` reads at layer time `tau`.
+fn read_by(layer: &Layer, e: &Effect, tau: Time) -> Option<Id> {
+    let d = mish_effects::find(&e.kind).filter(|_| e.enabled)?;
+    d.param(mish_effects::PLACE.id)?;
+    let is_layer = |p: &&mish_effects::Param| p.kind == mish_effects::ParamKind::Layer;
+    let own = d.params.iter().find(is_layer)?;
+    match value_at(layer.props.get(&Effect::prop(e.id, own.id))?, tau) {
+        Value::Layer(other) => other,
+        _ => None,
+    }
+}
+
+/// If the effects of a layer read it again in the end, by way of others or not.
+fn reads_itself(ctx: &Ctx<'_>, (at, comp): Here<'_>, id: Id, t: Time) -> bool {
+    let mut all = ctx.readers.borrow_mut();
+    let all = all.entry((at, t)).or_insert_with(|| {
+        let of = |l: &Layer| {
+            let tau = layer_time(l, t);
+            let all = l.effects.iter().filter_map(|e| read_by(l, e, tau));
+            all.collect::<Vec<_>>()
+        };
+        let all = comp.layers.iter().map(|(id, l)| (*id, of(l)));
+        all.filter(|(_, l)| !l.is_empty()).collect()
+    });
+    let mut seen = HashSet::new();
+    let mut next = vec![id];
+    while let Some(l) = next.pop() {
+        for o in all.get(&l).into_iter().flatten() {
+            if *o == id {
+                return true;
+            }
+            if seen.insert(*o) {
+                next.push(*o);
+            }
+        }
+    }
+    false
+}
+
+/// The layer `other` alone, for an effect of layer `id` in the same composition. `map` leads from
+/// that one to the picture of the effect. `None` if there is nothing of it at this time.
+fn plan_map(
+    ctx: &Ctx<'_>,
+    (id, other): (Id, Id),
+    values: &mish_effects::Values,
+    per: &Motion<'_>,
+    map: &Affine,
+    area: Option<Rect>,
+    depth: usize,
+) -> Result<Option<MapPlan>, PlanError> {
+    ctx.enter(depth)?;
+    ctx.layers.set(ctx.layers.get() + 1);
+    if ctx.layers.get() > MAX_LAYERS {
+        return Err(PlanError::TooManyLayers);
+    }
+    let (here, frame) = (per.at, per.frame);
+    let comp = here.1;
+    // It is read even when its own video is off, as a track matte is.
+    let all = (comp.layers.get(&id), comp.layers.get(&other));
+    let (Some(own), Some(layer)) = all else {
+        return Ok(None);
+    };
+    if !is_active(layer, frame.now.t) {
+        return Ok(None);
+    }
+    let mut layer = layer.clone();
+    // As it is, and not what it does to those below it.
+    layer.switches.adjustment = false;
+    // Layers in a circle: each is read without what it reads itself.
+    if reads_itself(ctx, here, other, frame.now.t) {
+        let tau = layer_time(&layer, frame.now.t);
+        let all = layer.effects.iter();
+        let kept = all.filter(|e| read_by(&layer, e, tau).is_none());
+        layer.effects = kept.cloned().collect();
+    }
+    let f = f64::from(ctx.settings.downsample);
+    let par = comp.settings.pixel_ratio();
+    let (per, to, size, origin) = if values.choice(mish_effects::PLACE.id) == 1 {
+        let to = placed(ctx, here, id, own, &frame.now).0;
+        let per = motion_of(ctx, here, other, &layer, frame);
+        (per, to, frame.now.view, frame.now.origin)
+    } else {
+        let aspect = aspect_of(ctx, &layer, par);
+        let tau = layer_time(&layer, frame.now.t);
+        let theirs = area_of_layer(ctx.project, &layer, tau, aspect);
+        let (Some(area), Some(theirs)) = (area, theirs) else {
+            return Ok(None);
+        };
+        let sides = [area.width(), area.height(), theirs.width(), theirs.height()];
+        if !sides.iter().all(|v| v.is_finite() && *v > 0.0) {
+            return Ok(None);
+        }
+        // As many pixels as this layer has in the picture of the effect, but not more than the
+        // other one has: made larger it would be clear along its edges.
+        let most = effects::near(ctx.settings.largest, frame.now.view.map(f64::from));
+        let has = match layer.kind {
+            LayerKind::Text { .. } | LayerKind::Shape => [f64::INFINITY; 2],
+            _ => [sides[2] / aspect / f, sides[3] / f].map(f64::floor),
+        };
+        let side = |i: usize, scale: f64| {
+            let n = (sides[i] * scale).ceil().min(has[i]);
+            let n = n.clamp(1.0, f64::from(most));
+            if n.is_nan() { 1 } else { n as u32 }
+        };
+        let size = [side(0, map[0].hypot(map[3])), side(1, map[1].hypot(map[4]))];
+        let [w, h] = size.map(f64::from);
+        let over = |a: Rect| {
+            let scale = scale_affine_xy(w / a.width(), h / a.height());
+            compose(&scale, &moved([-a.x0, -a.y0]))
+        };
+        let now = (over(theirs), 1.0, frame.now.t);
+        let per = Motion {
+            at: here,
+            frame,
+            now,
+            all: vec![now],
+            moment: per.moment,
+        };
+        (per, over(area), size, [0, 0])
+    };
+    let place = |comp: Option<Arc<CompPlan>>| comp.map(|comp| MapPlan { comp, to });
+    // Made once: layers that read layers that read layers would be planned without end.
+    let mut k = Key::new();
+    k.u64(here.0.0);
+    k.u64(other.0);
+    k.u64(size[0].into());
+    k.u64(size[1].into());
+    k.f64s(&per.now.0);
+    frame.key(&mut k);
+    let key = k.finish();
+    let known = ctx.maps.borrow().get(&key).cloned();
+    if let Some((comp, levels)) = known {
+        // As in `nested_comp`.
+        ctx.enter(depth + levels)?;
+        return Ok(place(comp));
+    }
+    let outside = ctx.deepest.replace(depth);
+    let plain = ctx.plain(origin);
+    let ops = plan_layer_body(ctx, other, &layer, &per, plain, None, depth, f, par, size)?;
+    let levels = ctx.deepest.get() - depth;
+    ctx.deepest.set(outside.max(depth + levels));
+    let comp = (!ops.is_empty()).then(|| Arc::new(ctx.comp(other, size, [0.0; 4], ops)));
+    ctx.maps.borrow_mut().insert(key, (comp.clone(), levels));
+    Ok(place(comp))
+}
+
 /// The plan of a layer with effects. `None` if none of them does anything.
 #[allow(clippy::too_many_arguments)]
 fn plan_with_effects(
     ctx: &Ctx<'_>,
     id: Id,
     layer: &Layer,
-    per: &Motion,
+    per: &Motion<'_>,
     out: (BlendParams, &Option<Box<LayerPlan>>),
     depth: usize,
     (f, comp_par): (f64, f64),
@@ -1467,9 +1690,9 @@ fn plan_with_effects(
             }
             _ => largest,
         };
-        let area = area.map(|a| [a.x0, a.y0, a.x1, a.y1]);
+        let fills = area.map(|a| [a.x0, a.y0, a.x1, a.y1]);
         let seen = [seen.x0, seen.y0, seen.x1, seen.y1];
-        Chain::new(&values, Space::Own(scale), area, seen, largest)
+        Chain::new(&values, Space::Own(scale), fills, seen, largest)
     };
     let Some(chain) = chain else {
         return Ok(Some(Vec::new()));
@@ -1481,7 +1704,8 @@ fn plan_with_effects(
         let m = moved([0, 1].map(|i| (corner[i] - start[i]) as f64));
         let to = |(p, o, t): &Placed| (compose(&m, p), *o, *t);
         Motion {
-            comp: per.comp,
+            at: per.at,
+            frame: per.frame,
             now: to(&per.now),
             all: per.all.iter().map(to).collect(),
             moment: per.moment,
@@ -1490,7 +1714,8 @@ fn plan_with_effects(
         let m = moved(start.map(|v| -(v as f64)));
         let now = (compose(&m, &chain.map), 1.0, center);
         Motion {
-            comp: per.comp,
+            at: per.at,
+            frame: per.frame,
             now,
             all: vec![now],
             moment: per.moment,
@@ -1516,11 +1741,12 @@ fn plan_with_effects(
         return Ok(Some(Vec::new()));
     }
     let input = Arc::new(ctx.comp(id, size, [0.0; 4], ops));
+    let maps = maps_of(ctx, id, per, &chain, area, depth)?;
     let mut p = LayerPlan {
         key: 0,
         layer: id,
         row: id,
-        source: SourcePlan::Effects(Box::new(chain.plan(Some(input), from))),
+        source: SourcePlan::Effects(Box::new(chain.plan(Some(input), from, maps))),
         samples,
         masks: None,
         adjustment: false,
@@ -1537,7 +1763,7 @@ fn plan_layer_body(
     ctx: &Ctx<'_>,
     id: Id,
     layer: &Layer,
-    per: &Motion,
+    per: &Motion<'_>,
     blend: BlendParams,
     matte: Option<Box<LayerPlan>>,
     depth: usize,
@@ -1555,24 +1781,29 @@ fn plan_layer_body(
 /// What an adjustment layer does to the frame below it, if anything.
 fn plan_adjustment(
     ctx: &Ctx<'_>,
-    layer: &Layer,
-    per: &Motion,
+    (id, layer): (Id, &Layer),
+    per: &Motion<'_>,
     corner: [i64; 2],
     area: Option<Rect>,
     view: [u32; 2],
-) -> Option<Box<EffectsPlan>> {
+    depth: usize,
+) -> Result<Option<Box<EffectsPlan>>, PlanError> {
     let (m, _, center) = &per.now;
     let values = effects_of(ctx, layer, layer_time(layer, *center), area);
     if values.is_empty() {
-        return None;
+        return Ok(None);
     }
     let map = compose(&moved(corner.map(|v| v as f64)), m);
     let [x, y] = corner;
     let frame = [x, y, x + i64::from(view[0]), y + i64::from(view[1])];
     let seen = effects::area_of(frame);
-    let chain = Chain::new(&values, Space::Below(map), None, seen, ctx.settings.largest)?;
+    let Some(chain) = Chain::new(&values, Space::Below(map), None, seen, ctx.settings.largest)
+    else {
+        return Ok(None);
+    };
     ctx.reach.set(ctx.reach.get() + chain.reach);
-    Some(Box::new(chain.plan(None, frame)))
+    let maps = maps_of(ctx, id, per, &chain, area, depth)?;
+    Ok(Some(Box::new(chain.plan(None, frame, maps))))
 }
 
 /// A nested composition that moves while things move in it, drawn at several times while the
@@ -1583,7 +1814,7 @@ fn plan_adjustment(
 fn plan_moments(
     ctx: &Ctx<'_>,
     (id, layer): (Id, &Layer),
-    per: &Motion,
+    per: &Motion<'_>,
     (blend, matte): (BlendParams, &Option<Box<LayerPlan>>),
     depth: usize,
     (f, comp_par): (f64, f64),
@@ -1611,7 +1842,7 @@ fn plan_moments(
     // The time in the composition where sample `i` begins.
     let begin = |i: usize| {
         let t = Time((first + step * (i as f64 - 0.5)).round() as i64);
-        ctx.source_time(per.comp, id, layer, t)
+        ctx.source_time(per.at.0, id, layer, t)
     };
     let far = way(&per.all, area, view);
     if far < MOMENT_STEP {
@@ -1701,7 +1932,7 @@ fn plan_layer_alone(
     ctx: &Ctx<'_>,
     id: Id,
     layer: &Layer,
-    per: &Motion,
+    per: &Motion<'_>,
     blend: BlendParams,
     matte: Option<Box<LayerPlan>>,
     depth: usize,
@@ -1758,7 +1989,7 @@ fn plan_layer_alone(
                     origin: blend.origin,
                     view,
                 };
-                let of = (per.comp, id, layer);
+                let of = (per.at.0, id, layer);
                 let all = per.all.iter().map(|p| within(ctx, of, p, stretch, &to));
                 let inner = Frame {
                     now: within(ctx, of, &per.now, stretch, &to),
@@ -1907,7 +2138,7 @@ fn plan_layer_alone(
         return Ok(Vec::new());
     }
     let effects = if layer.switches.adjustment {
-        plan_adjustment(ctx, layer, per, corner_of(&blend), area, view)
+        plan_adjustment(ctx, (id, layer), per, corner_of(&blend), area, view, depth)?
     } else {
         None
     };

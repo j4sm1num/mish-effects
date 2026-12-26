@@ -64,8 +64,21 @@ impl Engine {
                 self.release(now);
                 return Err(RenderError::Cancelled);
             }
-            let next = self.effect(step, now.tex(), from, format, run);
+            let map = match &step.map {
+                Some(m) => match self.render_comp(&m.comp, run) {
+                    Ok(t) => Some((t, m.to)),
+                    Err(e) => {
+                        self.release(now);
+                        return Err(e);
+                    }
+                },
+                None => None,
+            };
+            let next = self.effect(step, now.tex(), from, map.as_ref(), format, run);
             self.release(std::mem::replace(&mut now, next));
+            if let Some((t, _)) = map {
+                self.release(t);
+            }
             from = step.rect;
         }
         if mips && mip_levels(now.tex().width(), now.tex().height()) > 1 {
@@ -119,27 +132,34 @@ impl Engine {
         Ok(Held::Pooled(part))
     }
 
-    /// One effect. `source` lies at `from`.
+    /// One effect. `source` lies at `from`; `map` is the other layer that it reads, with the way
+    /// to its pixels.
     fn effect(
         &mut self,
         step: &Step,
         source: &wgpu::Texture,
         from: Pixels,
+        map: Option<&(Held, [f64; 6])>,
         format: wgpu::TextureFormat,
         run: &mut Run<'_>,
     ) -> Held {
         let d = step.values.of();
         let params = self.uniform("effect parameters", &param_block(&step.values));
         let size = size_of(step.rect);
-        let mut made: Vec<(Held, u32)> = Vec::new();
-        for p in &step.passes {
+        // Those that a later pass still reads, and the last one.
+        let mut made: Vec<Option<(Held, u32)>> = Vec::new();
+        let [mx, my] = map.map_or([[0.0; 4]; 2], |(_, m)| {
+            [[m[0], m[1], m[2], 0.0], [m[3], m[4], m[5], 0.0]].map(|row| row.map(|v| v as f32))
+        });
+        for (i, p) in step.passes.iter().enumerate() {
             if p.table {
                 let input = match p.inputs.first() {
-                    Some(Input::Pass(n)) => made.get(*n).map(|(t, _)| t.tex().clone()),
+                    Some(Input::Pass(n)) => made.get(*n).and_then(Option::as_ref),
                     _ => None,
                 };
-                let input = input.unwrap_or_else(|| self.dummy.clone());
-                made.push((self.table(step, input, format, run), 1));
+                let input = input.map_or_else(|| self.dummy.clone(), |(t, _)| t.tex().clone());
+                made.push(Some((self.table(step, input, format, run), 1)));
+                self.release_read(&mut made, &step.passes, i);
                 continue;
             }
             let shrink = p.shrink.max(1);
@@ -157,6 +177,8 @@ impl Engine {
                 across,
                 down,
                 rest: [0.0; 2],
+                map_x: mx,
+                map_y: my,
             };
             let mut views = Vec::new();
             for (at, input) in u.inputs.iter_mut().zip(&p.inputs) {
@@ -166,7 +188,8 @@ impl Engine {
                         at.offset = [0, 1].map(|i| (step.rect[i] - from[i]) as f32);
                         source
                     }
-                    Input::Pass(n) => match made.get(*n) {
+                    Input::Layer => map.map_or(&self.dummy, |(t, _)| t.tex()),
+                    Input::Pass(n) => match made.get(*n).and_then(Option::as_ref) {
                         Some((t, shrink)) => {
                             at.scale = [1.0 / *shrink as f32; 2];
                             t.tex()
@@ -215,14 +238,34 @@ impl Engine {
                 &target,
                 wgpu::Color::TRANSPARENT,
             );
-            made.push((Held::Pooled(out), shrink));
+            made.push(Some((Held::Pooled(out), shrink)));
+            self.release_read(&mut made, &step.passes, i);
         }
-        let last = made.pop();
-        for (t, _) in made {
+        let last = made.pop().flatten();
+        for (t, _) in made.into_iter().flatten() {
             self.release(t);
         }
         // The plan has no steps without passes.
         last.map_or_else(|| Held::Shared(source.clone()), |(t, _)| t)
+    }
+
+    /// Gives back what passes made that none after pass `i` reads: an effect of many would hold
+    /// a picture for each of them.
+    fn release_read(
+        &mut self,
+        made: &mut [Option<(Held, u32)>],
+        passes: &[mish_effects::Pass],
+        i: usize,
+    ) {
+        for (n, t) in made.iter_mut().enumerate().take(i) {
+            let mut later = passes[i + 1..].iter().flat_map(|p| &p.inputs);
+            if t.is_some()
+                && !later.any(|input| *input == Input::Pass(n))
+                && let Some((t, _)) = t.take()
+            {
+                self.release(t);
+            }
+        }
     }
 
     /// The colour table of an effect on a picture. A file that is not there or cannot be read
@@ -300,6 +343,8 @@ fn floats(u: &FxU) -> Vec<f32> {
     for v in [u.corner, u.across, u.down, u.rest] {
         out.extend(v);
     }
+    out.extend(u.map_x);
+    out.extend(u.map_y);
     out
 }
 

@@ -224,7 +224,7 @@ impl Row<'_> {
         let now = now(ui.ctx());
         let c = now.as_ref().and_then(|n| n.project.comp(self.at.comp));
         let own = l.and_then(|l| Some(c?.layers.get(&l)?.name.clone()));
-        own.unwrap_or_else(|| tr("effects-no-layer").to_owned())
+        own.unwrap_or_else(|| effects::no_layer(self.key).to_owned())
     }
 
     fn editor(
@@ -245,7 +245,7 @@ impl Row<'_> {
             (Some(ParamKind::Layer), Value::Layer(own)) => {
                 let seen = now(ui.ctx())?;
                 let c = seen.project.comp(self.at.comp)?;
-                let mut all = vec![(None, tr("effects-no-layer").to_owned())];
+                let mut all = vec![(None, effects::no_layer(self.key).to_owned())];
                 let layers = c.layers_in_order().enumerate();
                 all.extend(layers.map(|(i, (id, l))| (Some(id), format!("{}. {}", i + 1, l.name))));
                 Some((Value::Layer(self.pick(ui, id, all, *own, width)?), None))

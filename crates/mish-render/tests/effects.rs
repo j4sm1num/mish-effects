@@ -572,6 +572,11 @@ fn random_effects_break_nothing() {
                             })
                         }
                         Value::Text(_) => Value::Text(files[pick(&mut rng, files.len())].clone()),
+                        // Itself, one that reads others too, or none.
+                        Value::Layer(_) => {
+                            let all = &b.p().comp(c).expect("comp").order;
+                            Value::Layer(all.iter().nth(pick(&mut rng, all.len() + 1)).copied())
+                        }
                         other => other,
                     };
                     if pick(&mut rng, 5) > 0 {
@@ -675,7 +680,10 @@ fn time_of_effects_in_4k() {
     let all = mish_effects::ALL.iter().map(|d| (d, false));
     let long = |d: &&&mish_effects::Description| d.params.iter().any(|p| longest(p).is_some());
     let wide = mish_effects::ALL.iter().filter(long).map(|d| (d, true));
-    for (d, widest) in all.chain(wide) {
+    // One alone, if it is named.
+    let only = std::env::var("MISH_EFFECT").ok();
+    let wanted = |d: &mish_effects::Description| only.as_ref().is_none_or(|n| n == d.id);
+    for (d, widest) in all.chain(wide).filter(|(d, _)| wanted(d)) {
         let mut b = B::new();
         let c = b.comp(3840, 2160, [0.1; 3]);
         let l = b.solid(c, [0.8, 0.4, 0.2, 1.0], 3840, 2160, [0.0, 0.0]);
@@ -699,6 +707,8 @@ fn time_of_effects_in_4k() {
                         .join("../../examples/luts/dusk.cube");
                     Value::Text(table.to_string_lossy().into_owned())
                 }
+                // One as large as this one.
+                Value::Layer(_) => Value::Layer(Some(l.layer)),
                 other => other,
             };
             values.push((p.id, v));

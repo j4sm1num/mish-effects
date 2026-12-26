@@ -552,6 +552,12 @@ struct Outside {
 
 impl Outside {
     fn look_at(&mut self, e: &EffectsPlan) {
+        let maps = e.steps.iter().filter_map(|s| s.map.as_ref());
+        for c in maps.map(|m| &m.comp).chain(&e.input) {
+            if self.seen.insert(c.key) {
+                self.look(&c.ops);
+            }
+        }
         for path in e.steps.iter().filter_map(|s| s.values.file()) {
             if !self.tables.iter().any(|p| p == path) {
                 self.tables.push(path.to_owned());
@@ -571,14 +577,7 @@ impl Outside {
                 SourcePlan::Shapes(s) => self.text |= s.text,
                 SourcePlan::Comp(c) if self.seen.insert(c.key) => self.look(&c.ops),
                 SourcePlan::Group(ops) => self.look(ops),
-                SourcePlan::Effects(e) => {
-                    self.look_at(e);
-                    if let Some(c) = &e.input
-                        && self.seen.insert(c.key)
-                    {
-                        self.look(&c.ops);
-                    }
-                }
+                SourcePlan::Effects(e) => self.look_at(e),
                 SourcePlan::Tiled(t) => {
                     for (_, c) in &t.pieces {
                         if self.seen.insert(c.key) {

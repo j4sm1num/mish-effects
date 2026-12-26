@@ -4,7 +4,10 @@
 //! A pass reads a pixel at most about a hundred times, so a long blur is made of two: the
 //! first one brings together what lies between the steps of the second.
 
-use crate::{Area, Category, Description, Input, Param, ParamKind, Pass, Picture, Unit, Values};
+use crate::{
+    Area, Category, Description, INPUTS, Input, PLACE, Param, ParamKind, Pass, Picture, Unit,
+    Values,
+};
 use crate::{blur, grown, same};
 
 const fn length(id: &'static str, default: f64, most: f64, slider: f64) -> Param {
@@ -64,6 +67,83 @@ pub static GAUSSIAN: Description = Description {
             });
         }
         all
+    },
+};
+
+/// How many times a picture is blurred for [`MAP`] at most, and how much farther each time. The
+/// closer together they are, the less what is mixed of two differs from a blur of its own.
+const LEVELS: i32 = 18;
+const STEP: f64 = std::f64::consts::SQRT_2;
+/// Up to so many pixels each place is blurred by itself, by its own radius.
+const NEAR: f64 = 6.0;
+
+/// How far a blur by a map goes beyond [`NEAR`], as parts of its radius, the nearest one first.
+fn levels(radius: [f64; 2]) -> Vec<f64> {
+    let far = radius[0].max(radius[1]);
+    let all = (0..LEVELS).map(|i| STEP.powi(-i));
+    let mut all: Vec<f64> = all.take_while(|t| t * far >= NEAR).collect();
+    all.reverse();
+    all
+}
+
+/// Each place is blurred as far as it is bright, in this layer or in another one. A small blur is
+/// worked out for each place. For larger ones the picture is blurred by radii that grow step by
+/// step, and every place gets a mix of the two around its own: as much of each as makes it spread
+/// as far as one bell of that radius does.
+pub static MAP: Description = Description {
+    id: "map_blur",
+    category: Category::Blur,
+    params: &[
+        length("radius", 40.0, 2000.0, 200.0),
+        Param::new("map", ParamKind::Layer),
+        PLACE,
+        Param::new("invert", ParamKind::Switch { default: false }),
+    ],
+    shader: include_str!("shaders/map_blur.wgsl"),
+    covers: |v, a| blur::around(a, v.pair("radius")),
+    reads: |v, a| blur::around(a, v.pair("radius")),
+    passes: |v, _| {
+        let radius = v.pair("radius");
+        if radius.iter().all(|r| *r <= 0.0) {
+            return Vec::new();
+        }
+        let (by, entry) = match v.other() {
+            Some(_) => (Input::Layer, "fs_map_blur_by"),
+            None => (Input::Source, "fs_map_blur"),
+        };
+        let levels = levels(radius);
+        // Up to here a place is blurred by itself. If the largest radius is more than all the
+        // steps go down from, the first of them is as good.
+        let mut done = levels.first().map_or(1.0, |t| t / STEP);
+        let direct = done * radius[0].max(radius[1]) < NEAR;
+        if !direct {
+            done = 0.0;
+        }
+        let mut now = Input::Source;
+        let mut all = blur::Several::default();
+        let mut chunks: Vec<&[f64]> = levels.chunks(INPUTS - 2).collect();
+        if chunks.is_empty() {
+            chunks.push(&[]);
+        }
+        for some in chunks {
+            let by_itself = direct && now == Input::Source;
+            let mut inputs = vec![by, now];
+            inputs.extend(some.iter().map(|t| all.blurred(radius.map(|r| r * t))));
+            all.passes.push(Pass {
+                inputs,
+                numbers: [
+                    done as f32,
+                    some.first().copied().unwrap_or(1.0) as f32,
+                    some.len() as f32,
+                    f32::from(u8::from(by_itself)),
+                ],
+                work: 40.0,
+                ..Pass::new(entry)
+            });
+            now = Input::Pass(all.passes.len() - 1);
+            done = some.last().copied().unwrap_or(1.0);
+        }
+        all.passes
     },
 };
 

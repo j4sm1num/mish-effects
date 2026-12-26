@@ -10,11 +10,57 @@ const DEVIATION: f64 = 1.0 / 3.0;
 /// How many times smaller the picture is made. What is left of the bell is wide enough for
 /// its shape, and for the pixels not to show when it is made large again.
 fn shrink(radius: [f64; 2]) -> u32 {
+    small(radius, 4.0)
+}
+
+/// The same with a bell that is at least `least` pixels of the smaller picture wide.
+fn small(radius: [f64; 2], least: f64) -> u32 {
     let wide = radius[0].min(radius[1]) * DEVIATION;
     let fits = [16, 8, 4, 2]
         .into_iter()
-        .find(|s| wide >= 4.0 * f64::from(*s));
+        .find(|s| wide >= least * f64::from(*s));
     fits.unwrap_or(1)
+}
+
+/// A pass that halves the picture, which is `size` times smaller then.
+fn half(size: u32, from: Input) -> Pass {
+    Pass {
+        shrink: size,
+        inputs: vec![from],
+        ..Pass::new("fs_half")
+    }
+}
+
+/// Blurs one picture by several radii.
+#[derive(Debug, Default)]
+pub struct Several {
+    /// All passes so far, those of the effect as well.
+    pub passes: Vec<Pass>,
+    /// The picture made 2, 4, 8 and 16 times smaller, as far as it was needed.
+    halves: Vec<Input>,
+}
+
+impl Several {
+    /// The source blurred by a radius, to be read with `soft..`. It is made smaller sooner than
+    /// for one blur alone: with a bell of one pixel the pixels still do not show.
+    pub fn blurred(&mut self, radius: [f64; 2]) -> Input {
+        if radius.iter().all(|r| *r <= 0.0) {
+            return Input::Source;
+        }
+        let small = small(radius, 1.0);
+        let steps = small.trailing_zeros() as usize;
+        while self.halves.len() < steps {
+            let from = self.halves.last().copied().unwrap_or(Input::Source);
+            self.passes.push(half(2 << self.halves.len(), from));
+            self.halves.push(Input::Pass(self.passes.len() - 1));
+        }
+        let from = steps
+            .checked_sub(1)
+            .map_or(Input::Source, |i| self.halves[i]);
+        let (more, to) = bells(from, self.passes.len(), radius, small);
+        self.passes.extend(more);
+        to
+    }
 }
 
 /// The steps that `fs_bell` makes, if they are so large that what lies between them has to be
@@ -52,6 +98,21 @@ pub fn passes(input: Input, made: usize, radius: [f64; 2]) -> (Vec<Pass>, Input)
         return (all, from);
     }
     let small = shrink(radius);
+    let mut size = 2;
+    while size <= small {
+        all.push(half(size, from));
+        from = Input::Pass(made + all.len() - 1);
+        size *= 2;
+    }
+    let (more, to) = bells(from, made + all.len(), radius, small);
+    all.extend(more);
+    (all, to)
+}
+
+/// The bells across and down on a picture that is `small` times smaller already.
+fn bells(input: Input, made: usize, radius: [f64; 2], small: u32) -> (Vec<Pass>, Input) {
+    let mut all: Vec<Pass> = Vec::new();
+    let mut from = input;
     let mut add = |all: &mut Vec<Pass>, p: Pass| {
         all.push(Pass {
             inputs: vec![from],
@@ -59,15 +120,6 @@ pub fn passes(input: Input, made: usize, radius: [f64; 2]) -> (Vec<Pass>, Input)
         });
         from = Input::Pass(made + all.len() - 1);
     };
-    let mut size = 2;
-    while size <= small {
-        let half = Pass {
-            shrink: size,
-            ..Pass::new("fs_half")
-        };
-        add(&mut all, half);
-        size *= 2;
-    }
     let s = f64::from(small);
     // Making it smaller and large again blurs a little too.
     let known = if small > 1 {

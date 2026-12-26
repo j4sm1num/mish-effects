@@ -74,6 +74,14 @@ effect-lens_blur-roundness = Скруглённость
 effect-lens_blur-highlights = Яркость бликов
 effect-lens_blur-threshold = Порог бликов
 
+effect-map_blur = Размытие по карте
+effect-map_blur-radius = Радиус
+effect-map_blur-map = Слой-карта
+effect-map_blur-place = Положение карты
+effect-map_blur-place-stretched = Растянуть на слой
+effect-map_blur-place-in_place = На своём месте
+effect-map_blur-invert = Размывать тёмное
+
 effect-sharpen = Резкость
 effect-sharpen-amount = Сила
 effect-sharpen-radius = Радиус
@@ -221,6 +229,10 @@ effect-gradient_wipe = Градиентная шторка
 effect-gradient_wipe-completion = Завершение
 effect-gradient_wipe-softness = Мягкость
 effect-gradient_wipe-invert = Светлое первым
+effect-gradient_wipe-map = Слой-карта
+effect-gradient_wipe-place = Положение карты
+effect-gradient_wipe-place-stretched = Растянуть на слой
+effect-gradient_wipe-place-in_place = На своём месте
 
 effect-linear_wipe = Линейная шторка
 effect-linear_wipe-completion = Завершение
@@ -279,6 +291,7 @@ effect-fractal_noise-seed = Случайное число
 effect-fractal_noise-amount = Сила
 
 effects-no-layer = Нет
+effects-this-layer = Этот же слой
 effects-is-on = Включено
 effects-off = Выключено
 effects-names-hint = По одному в строке

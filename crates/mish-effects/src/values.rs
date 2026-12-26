@@ -2,6 +2,7 @@
 //! The values that the parameters of an effect have at one moment.
 
 use crate::{Area, Description, Param, ParamKind, Unit, curve};
+use mish_core::Id;
 use mish_core::value::Value;
 use std::path::{Path, PathBuf};
 
@@ -29,6 +30,7 @@ pub struct Values {
     /// there are its points.
     all: Vec<[f64; 4]>,
     file: Option<PathBuf>,
+    other: Option<Id>,
     linear: bool,
     scale: [f64; 2],
     /// What the layer fills in its own pixels, and the way from there to the picture.
@@ -56,6 +58,7 @@ impl Values {
     ) -> Values {
         let mut all = Vec::new();
         let mut file = None;
+        let mut other = None;
         for p in of.params {
             let own = get(p.id).filter(|v| v.kind() == p.value_kind() && v.is_valid());
             let value = own.unwrap_or_else(|| p.default_value(size));
@@ -102,6 +105,10 @@ impl Values {
                     file = (!path.is_empty()).then(|| PathBuf::from(path));
                     [0.0; 4]
                 }
+                (ParamKind::Layer, Value::Layer(id)) => {
+                    other = id;
+                    [0.0; 4]
+                }
                 // The kinds agree: this is not reached.
                 _ => [0.0; 4],
             });
@@ -110,6 +117,7 @@ impl Values {
             of,
             all,
             file,
+            other,
             linear: false,
             scale: [1.0; 2],
             area: [0.0, 0.0, size[0], size[1]],
@@ -164,6 +172,11 @@ impl Values {
     /// The colour table of the effect, if one was chosen.
     pub fn file(&self) -> Option<&Path> {
         self.file.as_deref()
+    }
+
+    /// The other layer that the effect reads, if one was chosen. It may be gone.
+    pub fn other(&self) -> Option<Id> {
+        self.other
     }
 
     /// Every parameter with what it has.

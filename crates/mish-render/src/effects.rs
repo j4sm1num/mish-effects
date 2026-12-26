@@ -6,7 +6,7 @@
 //! the layer, masks included. The effects go over that picture, and it takes the place of
 //! the layer's source. The effects of an adjustment layer go over what is below it.
 
-use crate::plan::{CompPlan, Key};
+use crate::plan::{CompPlan, Key, compose, invert};
 use crate::window::LARGEST;
 use mish_anim::eval::value_at;
 use mish_core::effect::Effect;
@@ -39,6 +39,16 @@ pub struct EffectsPlan {
     pub steps: Vec<Step>,
 }
 
+/// The picture of another layer that an effect reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapPlan {
+    /// That layer alone, with its masks and effects.
+    pub comp: Arc<CompPlan>,
+    /// From the layer that has the effect to the pixels of this picture. In a [`Step`]: from the
+    /// picture of the effect.
+    pub to: [f64; 6],
+}
+
 /// One effect.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
@@ -50,6 +60,18 @@ pub struct Step {
     /// The layer's corner in its picture.
     pub origin: [f64; 2],
     pub passes: Vec<Pass>,
+    /// What [`Input::Layer`] is. None if there is nothing of it at this time.
+    pub map: Option<MapPlan>,
+}
+
+impl Step {
+    /// If this effect reads another layer.
+    pub(crate) fn reads_layer(values: &Values) -> Option<mish_core::Id> {
+        let place = mish_effects::PLACE.id;
+        values
+            .other()
+            .filter(|_| values.of().param(place).is_some())
+    }
 }
 
 fn meet(a: Area, b: Area) -> Area {
@@ -291,6 +313,11 @@ impl Chain {
         })
     }
 
+    /// The effects, in pixels of the layer.
+    pub fn values(&self) -> &[Values] {
+        &self.values
+    }
+
     /// Where the input has to be drawn.
     pub fn from(&self) -> Pixels {
         self.rects[0]
@@ -301,8 +328,14 @@ impl Chain {
         self.rects[self.rects.len() - 1]
     }
 
-    /// `from` is where the input lies, if it is not where it was asked for.
-    pub fn plan(self, input: Option<Arc<CompPlan>>, from: Pixels) -> EffectsPlan {
+    /// `from` is where the input lies, if it is not where it was asked for. `maps` are the other
+    /// layers that the effects read, one for each effect.
+    pub fn plan(
+        self,
+        input: Option<Arc<CompPlan>>,
+        from: Pixels,
+        maps: Vec<Option<MapPlan>>,
+    ) -> EffectsPlan {
         let mut k = Key::new();
         k.str("effects");
         k.u64(input.as_ref().map_or(0, |c| c.key));
@@ -313,7 +346,8 @@ impl Chain {
         };
         place(&mut k, from);
         let mut steps = Vec::new();
-        for (v, rect) in self.values.iter().zip(&self.rects[1..]) {
+        let maps = maps.into_iter().chain(std::iter::repeat(None));
+        for ((v, rect), other) in self.values.iter().zip(&self.rects[1..]).zip(maps) {
             let mut map = self.map;
             map[2] -= rect[0] as f64;
             map[5] -= rect[1] as f64;
@@ -338,6 +372,15 @@ impl Chain {
             for own in values.all() {
                 k.f64s(own);
             }
+            let other = other.and_then(|m| {
+                let to = compose(&m.to, &invert(&map)?);
+                Some(MapPlan { to, ..m })
+            });
+            k.u64(other.is_some().into());
+            if let Some(m) = &other {
+                k.u64(m.comp.key);
+                k.f64s(&m.to);
+            }
             for p in &passes {
                 k.str(p.entry);
                 k.u64(p.table.into());
@@ -347,6 +390,7 @@ impl Chain {
                     k.u64(match i {
                         Input::Source => 0,
                         Input::Pass(n) => *n as u64 + 1,
+                        Input::Layer => u64::MAX,
                     });
                 }
             }
@@ -356,6 +400,7 @@ impl Chain {
                 rect: *rect,
                 origin,
                 passes,
+                map: other,
             });
         }
         EffectsPlan {
@@ -382,6 +427,7 @@ impl Step {
             let shrink = f64::from(p.shrink.max(1));
             p.work * px[0] * px[1] / (shrink * shrink)
         };
-        self.passes.iter().map(one).sum()
+        let own: f64 = self.passes.iter().map(one).sum();
+        own + self.map.as_ref().map_or(0.0, |m| m.comp.work())
     }
 }

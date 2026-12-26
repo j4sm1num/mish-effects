@@ -67,6 +67,18 @@ pub fn find(kind: &str) -> Option<&'static Named> {
     ALL.iter().find(|n| n.of.id == kind)
 }
 
+/// What it is called to have chosen no other layer: an effect that goes by the picture of one
+/// goes by its own then.
+pub fn no_layer(key: &str) -> &'static str {
+    let mut all = ALL.iter().filter(|n| n.params.iter().any(|p| p.key == key));
+    let reads = all.any(|n| n.of.param(mish_effects::PLACE.id).is_some());
+    tr(if reads {
+        "effects-this-layer"
+    } else {
+        "effects-no-layer"
+    })
+}
+
 /// The parameter whose name has this key.
 pub fn param(key: &str) -> Option<&'static NamedParam> {
     if !key.starts_with("effect-") {
