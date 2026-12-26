@@ -106,6 +106,86 @@ pub(super) const LUNAR_NEW_YEAR: Palette = Palette {
     ..DARK
 };
 
+/// The night blue of the flag with the red and white of Pirot carpets.
+pub(super) const SERBIA: Palette = Palette {
+    base: rgb(0x10152A),
+    panel: rgb(0x171E38),
+    raised: rgb(0x212A4A),
+    hover: rgb(0x2A3558),
+    pressed: rgb(0x394672),
+    line: rgb(0x263054),
+    text: rgb(0xF7F1E4),
+    text_dim: rgb(0xBCC3DC),
+    text_faint: rgb(0x838DB4),
+    row_alt: rgb(0x1B2341),
+    accent: rgb(0xFF8A8F),
+    selected: faint(0xFF8A8F),
+    warn: rgb(0xF0C05A),
+    error: rgb(0xFFA45C),
+    main: rgb(0xFF7C82),
+    ..DARK
+};
+
+/// Green and white, like the flag.
+pub(super) const PAKISTAN: Palette = Palette {
+    light: true,
+    base: rgb(0xD9E8DD),
+    panel: rgb(0xF3F9F4),
+    raised: rgb(0xE6F0E8),
+    hover: rgb(0xD6E6DA),
+    pressed: rgb(0xBFD6C6),
+    line: rgb(0xC9DDCF),
+    text: rgb(0x06281A),
+    text_dim: rgb(0x335A46),
+    text_faint: rgb(0x64866F),
+    row_alt: rgb(0xEBF4ED),
+    accent: rgb(0x01592B),
+    selected: faint(0x01592B),
+    warn: rgb(0x6F4700),
+    error: rgb(0xA3221A),
+    main: rgb(0x6FCF97),
+};
+
+/// Sandalwood paper, navy ink and saffron.
+pub(super) const INDIA: Palette = Palette {
+    light: true,
+    base: rgb(0xF5E2C6),
+    panel: rgb(0xFFF8EE),
+    raised: rgb(0xFAECD7),
+    hover: rgb(0xF2DFC2),
+    pressed: rgb(0xE5CBA2),
+    line: rgb(0xEBD6B4),
+    text: rgb(0x2B1A0A),
+    text_dim: rgb(0x5F452B),
+    text_faint: rgb(0x937555),
+    row_alt: rgb(0xFDF1E0),
+    accent: rgb(0x1B2F8A),
+    selected: faint(0x1B2F8A),
+    warn: rgb(0x7A4200),
+    error: rgb(0xA5160B),
+    main: rgb(0xFF9933),
+};
+
+/// Blue and yellow, like the flag.
+pub(super) const UKRAINE: Palette = Palette {
+    base: rgb(0x0F2C4D),
+    panel: rgb(0x0E3468),
+    raised: rgb(0x144079),
+    hover: rgb(0x194A89),
+    pressed: rgb(0x235CA5),
+    line: rgb(0x1B4B86),
+    text: rgb(0xF7FAFF),
+    text_dim: rgb(0xC9DAF2),
+    text_faint: rgb(0x8FB0DC),
+    row_alt: rgb(0x113A71),
+    accent: rgb(0xFFD500),
+    selected: faint(0xFFD500),
+    warn: rgb(0xFFC46B),
+    error: rgb(0xFFB3A8),
+    main: rgb(0xFFD500),
+    ..DARK
+};
+
 /// A photocopied fanzine: newsprint, black toner and one pink ink.
 pub(super) const ZINE: Palette = Palette {
     light: true,

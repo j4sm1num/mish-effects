@@ -58,6 +58,10 @@ pub enum Theme {
     Valentine,
     Mimosa,
     Halloween,
+    Serbia,
+    Pakistan,
+    India,
+    Ukraine,
     Zine,
     SafetyPin,
     Acid,
@@ -83,12 +87,18 @@ impl Theme {
         Theme::Kanagawa,
     ];
 
-    /// For holidays, in the order of the year.
-    pub const FESTIVE: [Theme; 5] = [
+    /// For holidays, in the order of the year. Those of a country are for its national day: the
+    /// 15th of February in Serbia, the 14th of August in Pakistan, the 15th in India and the
+    /// 24th in Ukraine.
+    pub const FESTIVE: [Theme; 9] = [
         Theme::NewYear,
         Theme::LunarNewYear,
         Theme::Valentine,
+        Theme::Serbia,
         Theme::Mimosa,
+        Theme::Pakistan,
+        Theme::India,
+        Theme::Ukraine,
         Theme::Halloween,
     ];
 
@@ -123,6 +133,10 @@ impl Theme {
             Theme::Valentine => crate::i18n::tr("theme-valentine"),
             Theme::Mimosa => crate::i18n::tr("theme-mimosa"),
             Theme::Halloween => crate::i18n::tr("theme-halloween"),
+            Theme::Serbia => crate::i18n::tr("theme-serbia"),
+            Theme::Pakistan => crate::i18n::tr("theme-pakistan"),
+            Theme::India => crate::i18n::tr("theme-india"),
+            Theme::Ukraine => crate::i18n::tr("theme-ukraine"),
             Theme::Zine => crate::i18n::tr("theme-zine"),
             Theme::SafetyPin => crate::i18n::tr("theme-safety-pin"),
             Theme::Acid => crate::i18n::tr("theme-acid"),
@@ -152,6 +166,10 @@ impl Theme {
             Theme::Valentine => "valentine",
             Theme::Mimosa => "mimosa",
             Theme::Halloween => "halloween",
+            Theme::Serbia => "serbia",
+            Theme::Pakistan => "pakistan",
+            Theme::India => "india",
+            Theme::Ukraine => "ukraine",
             Theme::Zine => "zine",
             Theme::SafetyPin => "safety-pin",
             Theme::Acid => "acid",
@@ -214,6 +232,10 @@ impl Theme {
             Theme::Valentine => occasions::VALENTINE,
             Theme::Mimosa => occasions::MIMOSA,
             Theme::Halloween => occasions::HALLOWEEN,
+            Theme::Serbia => occasions::SERBIA,
+            Theme::Pakistan => occasions::PAKISTAN,
+            Theme::India => occasions::INDIA,
+            Theme::Ukraine => occasions::UKRAINE,
             Theme::Zine => occasions::ZINE,
             Theme::SafetyPin => occasions::SAFETY_PIN,
             Theme::Acid => occasions::ACID,
@@ -760,7 +782,7 @@ mod tests {
             assert_eq!(Theme::from_key(t.key()), Some(t));
         }
         assert_eq!(Theme::from_key("petrol"), None);
-        assert_eq!(Theme::all().count(), 23);
+        assert_eq!(Theme::all().count(), 27);
     }
 
     /// Text must stay readable on every surface it is drawn on (WCAG AA: 4.5 for text,
