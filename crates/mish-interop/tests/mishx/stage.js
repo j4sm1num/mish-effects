@@ -235,7 +235,7 @@ const layer = (name, o = {}) => {
   const matchName = o.matchName || 'ADBE AV Layer';
   const flat = matchName === 'ADBE Camera Layer' || matchName === 'ADBE Light Layer';
   return {
-    name, matchName, index: 0, enabled: true, solo: false, shy: false, locked: false, label: 1, comment: '',
+    name, matchName, index: 0, hasVideo: true, enabled: true, solo: false, shy: false, locked: false, label: 1, comment: '',
     inPoint: 0, outPoint: 10, startTime: 0, stretch: 100, parent: null,
     autoOrient: G.AutoOrientType.NO_AUTO_ORIENT,
     marker: markers([]),

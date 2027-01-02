@@ -488,6 +488,45 @@ fn nothing_that_was_changed_is_passed_over() {
 }
 
 #[test]
+fn a_group_that_is_missing_or_broken_is_told() {
+    let text = written();
+    let changed = |id: &str, to: Option<serde_json::Value>| {
+        let lines = text.lines().map(|line| {
+            let mut json: serde_json::Value = serde_json::from_str(line).expect("JSON");
+            if json["layer"]["name"] == "Interview" {
+                let of = json["layer"]["of"].as_array_mut().expect("groups");
+                let i = of.iter().position(|n| n["match"] == id).expect(id);
+                match &to {
+                    Some(to) => of[i] = to.clone(),
+                    None => drop(of.remove(i)),
+                }
+            }
+            json.to_string()
+        });
+        moved(&lines.collect::<Vec<_>>().join("\n")).1
+    };
+    // A layer that is seen has a place, and one with time remap its keyframes.
+    for id in ["ADBE Transform Group", "ADBE Time Remapping"] {
+        assert_eq!(told(&changed(id, None), What::Unread), [("", 1)], "{id}");
+    }
+    for id in [
+        "ADBE Transform Group",
+        "ADBE Mask Parade",
+        "ADBE Effect Parade",
+        "ADBE Audio Group",
+        "ADBE Time Remapping",
+        "ADBE Layer Styles",
+        "ADBE Material Options Group",
+    ] {
+        let broken = serde_json::json!({
+            "match": id, "name": "Group", "changed": true, "error": "no luck",
+        });
+        let r = changed(id, Some(broken));
+        assert_eq!(told(&r, What::Unread), [("no luck", 1)], "{id}");
+    }
+}
+
+#[test]
 fn files_are_found_again() {
     let dir = std::env::temp_dir().join(format!("mishx-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("footage")).expect("a folder");

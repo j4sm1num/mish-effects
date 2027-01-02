@@ -123,6 +123,8 @@ pub struct Layer {
     pub index: usize,
     pub name: String,
     pub match_name: String,
+    /// It can be seen, or looked through: anything but sound alone.
+    pub has_video: bool,
     pub enabled: bool,
     pub audio_enabled: bool,
     pub solo: bool,

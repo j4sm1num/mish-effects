@@ -67,6 +67,8 @@ pub struct On<'a> {
 
 const CAMERA: &str = "ADBE Camera Layer";
 const LIGHT: &str = "ADBE Light Layer";
+const TRANSFORM_GROUP: &str = "ADBE Transform Group";
+const REMAP: &str = "ADBE Time Remapping";
 
 const TRANSFORM: [(&str, &str); 7] = [
     ("ADBE Anchor Point", props::ANCHOR),
@@ -296,22 +298,43 @@ impl<'a> Reader<'a> {
         LayerKind::Null
     }
 
+    /// Takes a group and what is in it. One that could not be read is told.
+    fn group<'n>(
+        &mut self,
+        left: &mut Left<'n>,
+        id: &str,
+        at: &Place,
+    ) -> Option<(&'n Node, Left<'n>)> {
+        let node = take(left, id)?;
+        if let Some(why) = &node.error {
+            self.book.note(What::Unread, why, at.at(&node.name));
+            return None;
+        }
+        Some((node, inside(node)))
+    }
+
     fn groups(&mut self, on: &mut On<'_>, l: &'a file::Layer, rig: bool) {
         let mut left: Left<'a> = l.of.iter().collect();
         let mut kept = Vec::new();
-        if let Some(t) = take(&mut left, "ADBE Transform Group") {
-            let mut own = inside(t);
+        for (id, needed) in [
+            (TRANSFORM_GROUP, l.has_video),
+            (REMAP, l.time_remap_enabled),
+        ] {
+            if needed && !left.iter().any(|n| n.id == id) {
+                self.book.note(What::Unread, "", on.at.clone());
+            }
+        }
+        if let Some((t, mut own)) = self.group(&mut left, TRANSFORM_GROUP, &on.at) {
             if rig {
                 // For these it is the place they look at.
                 kept.extend(take(&mut own, "ADBE Anchor Point"));
             }
             self.transform(on, own, t);
         }
-        if let Some(masks) = take(&mut left, "ADBE Mask Parade") {
+        if let Some((masks, _)) = self.group(&mut left, "ADBE Mask Parade", &on.at) {
             self.masks(on, masks);
         }
-        if let Some(sound) = take(&mut left, "ADBE Audio Group") {
-            let mut own = inside(sound);
+        if let Some((sound, mut own)) = self.group(&mut left, "ADBE Audio Group", &on.at) {
             let to = path(&[props::AUDIO, props::AUDIO_LEVELS]);
             let like = Property::new(Value::Vec2([0.0; 2]));
             let levels = take(&mut own, "ADBE Audio Levels");
@@ -321,7 +344,7 @@ impl<'a> Reader<'a> {
             self.put(on, levels, &to);
             self.rest(&on.at, own, &sound.name);
         }
-        if let Some(remap) = take(&mut left, "ADBE Time Remapping") {
+        if let Some(remap) = take(&mut left, REMAP) {
             let to = path(&[props::TIME_REMAP]);
             let like = Property::new(Value::Scalar(0.0));
             on.layer.props.insert(&to, like);
@@ -355,7 +378,8 @@ impl<'a> Reader<'a> {
             ("ADBE Effect Parade", What::Effect),
             ("ADBE Layer Styles", What::Style),
         ] {
-            for own in take(&mut left, group).map(inside).unwrap_or_default() {
+            let all = self.group(&mut left, group, &on.at);
+            for own in all.map(|g| g.1).unwrap_or_default() {
                 // A layer has every style, but only those that are on, or were, say anything.
                 let options = own.id == "ADBE Blend Options Group";
                 if what == What::Style && !own.changed && (own.off || options) {

@@ -222,7 +222,7 @@ $.global.mishExport = (function () {
     }
 
     function layer(comp, l) {
-        var out = some(l, "index name matchName enabled audioEnabled solo shy locked label comment " +
+        var out = some(l, "index name matchName hasVideo enabled audioEnabled solo shy locked label comment " +
             "inPoint outPoint startTime stretch nullLayer adjustmentLayer threeDLayer motionBlur " +
             "collapseTransformation guideLayer effectsActive preserveTransparency timeRemapEnabled",
             {comp: comp.id});
