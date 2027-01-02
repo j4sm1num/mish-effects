@@ -62,8 +62,9 @@ jobs:
 
   ci:
     needs: start
-    # The Intel Mac takes most of an hour when its build cache is not there, as after every new
-    # build of FFmpeg. The cache is saved at the end: cut off before, it would never be there.
+    # The Intel Mac builds for 38 to 48 minutes when its build cache is not there, as after every new
+    # build of FFmpeg, and for 11 when it is (2027-01-01 and 2027-01-02). The cache is saved at the
+    # end: cut off before, it would never be there.
     timeout-minutes: 90
     name: ${{ matrix.name }}
     # The Mac with Apple silicon is asked for with macos-15 and not with the newest system:
@@ -102,6 +103,8 @@ jobs:
           key: ${{ env.FFMPEG_CACHE_KEY }}
           # One for all branches: each with its own would push the others out.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # Also after a test that failed, or every night until it is mended builds all of it anew.
+          cache-on-failure: true
 
       - name: Install cargo-deny and cargo-nextest
         uses: taiki-e/install-action@v2

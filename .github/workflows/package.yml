@@ -80,6 +80,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: package-${{ env.FFMPEG_CACHE_KEY }}
+          # As in ci.yml: three gigabytes of every branch pushed out the one of the night.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Package
         run: cargo xtask package
@@ -126,6 +128,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: package-${{ env.FFMPEG_CACHE_KEY }}
+          # As in ci.yml: three gigabytes of every branch pushed out the one of the night.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Package
         run: cargo xtask package
@@ -173,6 +177,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: package-${{ env.FFMPEG_CACHE_KEY }}
+          # As in ci.yml: three gigabytes of every branch pushed out the one of the night.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Package
         run: |

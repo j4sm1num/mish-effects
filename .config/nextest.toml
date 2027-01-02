@@ -4,6 +4,10 @@
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 10 }
 
+# Those that run with nothing beside them come last, one after another. Each of them waits until
+# the others that run are done, and nothing else begins meanwhile: in the middle of the run that
+# cost the Intel runner four of its forty minutes on 2027-01-02.
+
 # Two tests that watch the clock run with nothing beside them on the Intel runner: it is the
 # slowest one, and next to the tests of the renderer they ran out of time there.
 [[profile.default.overrides]]
@@ -13,6 +17,7 @@ filter = '''
 | (package(mish-vector) & test(=geometry::tests::a_wide_line_along_very_many_ridges_takes_no_minutes))
 '''
 threads-required = "num-test-threads"
+priority = -1
 
 # On every runner: code that nothing can interrupt before it ends by itself is timed here, in six
 # threads. Next to other tests it was late on both Macs on 2026-12-25. The same of the renderer
@@ -23,6 +28,7 @@ filter = '''
 | (package(mish-render) & test(=an_endless_expression_costs_a_moment_and_nothing_else))
 '''
 threads-required = "num-test-threads"
+priority = -1
 
 # On every runner: this one compares how long the graphics card takes for a light effect and for a
 # heavy one, and what other tests draw at that moment counts as well. On the Intel runner the light
@@ -30,6 +36,7 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = 'package(mish-render) & test(=a_heavy_effect_is_found)'
 threads-required = "num-test-threads"
+priority = -1
 
 # Windows draws on the processor, with all of its cores for each picture. What this one takes of its
 # 60 s depends on what `random_editing_never_passes_the_limits` draws beside it at that moment: on
@@ -39,6 +46,7 @@ threads-required = "num-test-threads"
 platform = 'cfg(windows)'
 filter = 'package(mish-render) & test(=many_of_them_neither_hang_nor_fill_the_memory)'
 threads-required = "num-test-threads"
+priority = -1
 
 # Without a graphics card Windows is the slowest at drawing. On 2026-12-26 this one was not done
 # after ten minutes there: what it draws are compositions of 4000 pixels a side in each other, 19
