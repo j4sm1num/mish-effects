@@ -12,10 +12,12 @@ mish-anim = { workspace = true }
 mish-core = { workspace = true }
 mish-text = { workspace = true }
 mish-vector = { workspace = true }
+flate2 = { workspace = true }
 hayro-interpret = { workspace = true }
 image = { workspace = true }
 imagesize = { workspace = true }
 imbl = { workspace = true }
+moxcms = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

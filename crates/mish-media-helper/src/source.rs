@@ -28,7 +28,7 @@ impl Source {
         let Some(file) = file else {
             return Err(Fail {
                 not_found: true,
-                message: format!("{} not found", path.display()),
+                ..Fail::new(format!("{} not found", path.display()))
             });
         };
         Ok(Source {

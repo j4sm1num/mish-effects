@@ -7,7 +7,7 @@ mod fidelity;
 mod media;
 
 use mish_gpu::{AdapterChoice, Gpu};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -25,14 +25,15 @@ usage:
   mish-cli bench --scenes <folder> --out <report.json> [--software]
 
 resave reads a project of any supported schema and writes it in the current one.
-import takes an SVG, PDF or AI file as a composition of its size with layers in it, as long and
-as fast as the composition --comp if that is given; of a PDF it takes the first page. Its
+import takes an SVG, PDF, AI, PSD, PSB or Lottie file as a composition of its size with layers in it, as
+long and as fast as the composition --comp if that is given; of a PDF it takes the first page. Its
 pictures are written into a folder beside it, and what the file has and layers cannot hold is
 listed.
 export codecs: h264, hevc, hevc10, av1 (hardware encoder when available), vp9 (alpha);
 prores422proxy, prores422lt, prores422, prores422hq, prores4444, prores4444xq (alpha);
 dnxhrlb, dnxhrsq, dnxhrhq, dnxhrhqx, dnxhr444; gif, apng, webp (alpha); png, png16, exr,
-exrlayers (one file per frame: name_####.png; the last with every layer by itself); wav.
+exrlayers (one file per frame: name_####.png; the last with every layer by itself); wav;
+lottie (an animation for the web and phones; what the format cannot hold is listed).
 AV1 goes into .mp4 or .webm, VP9 into .webm, ProRes and DNxHR into .mov. The
 frame range defaults to the work area; --to is exclusive. Export stops if footage the
 composition uses cannot be read, unless --allow-missing. An export that was cut off goes on when
@@ -348,6 +349,9 @@ fn run(args: &[String]) -> Result<(), Failure> {
             let key = o.comp.ok_or_else(|| need("comp"))?;
             let out = o.out.ok_or_else(|| need("out"))?;
             let codec = o.codec.ok_or_else(|| need("codec"))?;
+            if codec == "lottie" {
+                return lottie(&project_path, &key, &out).map_err(err);
+            }
             let kind = mish_export::kind(&codec)
                 .ok_or_else(|| Failure::Usage(format!("unknown codec {codec}")))?;
             let audio = match o.audio.as_deref() {
@@ -415,4 +419,19 @@ fn run(args: &[String]) -> Result<(), Failure> {
         }
         other => Err(Failure::Usage(format!("unknown command {other}"))),
     }
+}
+
+/// Write a composition as a Lottie animation, and say what it does not hold.
+fn lottie(project: &Path, comp: &str, out: &Path) -> Result<(), String> {
+    let project = mish_project::load(project).map_err(|e| format!("{}: {e}", project.display()))?;
+    let (id, ..) = project
+        .find_comp(comp)
+        .ok_or_else(|| format!("no composition {comp:?}"))?;
+    let saved = mish_export::lottie(&project, id).ok_or("no such composition")?;
+    mish_export::write_lottie(&saved, out).map_err(|e| format!("{}: {e}", out.display()))?;
+    for (what, times, at) in &saved.lost {
+        eprintln!("left out: {what:?}, {times} times, first at {at:?}");
+    }
+    eprintln!("wrote {} ({} bytes)", out.display(), saved.json.len());
+    Ok(())
 }

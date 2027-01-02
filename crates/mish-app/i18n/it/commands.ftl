@@ -107,4 +107,5 @@ err-locked = Il livello { $id } è bloccato
 
 cmd-footage = Impostazioni metraggio
 cmd-proxy = Proxy
+cmd-make-proxy = Crea proxy
 cmd-replace-footage = Sostituisci file

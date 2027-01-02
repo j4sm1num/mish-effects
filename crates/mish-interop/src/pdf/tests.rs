@@ -308,7 +308,7 @@ fn a_page_without_an_end_is_given_up() {
     assert!(
         matches!(
             why,
-            Error::TooManyShapes | Error::TooLong | Error::TooLarge | Error::NotPdf(_)
+            Error::TooManyShapes | Error::TooLong | Error::TooLarge(_) | Error::NotPdf(_)
         ),
         "{why}"
     );

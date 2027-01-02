@@ -46,8 +46,8 @@ fn open(
 
 /// Adds `file` as footage and, when `comp` is given, as a layer on top of it, centred and
 /// as long as the footage (or the composition, for stills).
-/// An SVG or PDF file as a composition with shape layers. It is as long and as fast as `like`, or ten
-/// seconds at 30 frames. Gives the project and the id of the composition, and says on stderr
+/// An SVG, PDF or PSD file as a composition with its layers. It is as long and as fast as `like`,
+/// or ten seconds at 30 frames. Gives the project and the id of the composition, and says on stderr
 /// what did not come over.
 pub fn import_drawing(
     project: Project,

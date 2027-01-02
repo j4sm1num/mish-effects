@@ -71,6 +71,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "mish-render",
             "mish-media",
             "mish-audio",
+            "mish-interop",
         ],
     ),
     (

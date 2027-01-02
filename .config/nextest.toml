@@ -31,6 +31,15 @@ threads-required = "num-test-threads"
 filter = 'package(mish-render) & test(=a_heavy_effect_is_found)'
 threads-required = "num-test-threads"
 
+# Windows draws on the processor, with all of its cores for each picture. What this one takes of its
+# 60 s depends on what `random_editing_never_passes_the_limits` draws beside it at that moment: on
+# 2027-01-01 and 2027-01-02 it was done after 9 to 45 s there, and failed twice, after 77 and 88 s.
+# Elsewhere it is far from the limit: 2 s on Linux, 17 s at most on the Intel runner.
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'package(mish-render) & test(=many_of_them_neither_hang_nor_fill_the_memory)'
+threads-required = "num-test-threads"
+
 # Without a graphics card Windows is the slowest at drawing. On 2026-12-26 this one was not done
 # after ten minutes there: what it draws are compositions of 4000 pixels a side in each other, 19
 # billion pixels in all. The Intel runner takes longer than all of this anyway.

@@ -76,6 +76,9 @@ status-nothing-to-paste = Эти ключи некуда вставить: вы�
 status-all-locked = Ничего не изменилось: выделенные слои заблокированы
 status-nothing-to-split = Выделите слой, через который проходит текущий кадр, и повторите
 status-baking = Считаю ключи…
+status-lottie = Записываю анимацию…
+status-lottie-done = Записано: { $name }, { $size } КБ
+status-lottie-failed = Не удалось записать анимацию: { $why }
 status-bake-changed = Проект за это время изменился, ключи не созданы: повторите
 status-bake-failed = Ключи не созданы: { $why }
 status-looking = Поиск файлов для импорта…
@@ -172,6 +175,12 @@ status-collected = Скопировано: { $n ->
     }, { $size }: { $path }
 status-collect-missing = Не найдено файлов: { $n }
 status-collect-stopped = Копирование остановлено, новая папка удалена
+status-proxy = Создание прокси: { $percent } %
+status-proxy-more = в очереди: { $n }
+status-proxy-made = { $name } теперь показывается из прокси. Рендер идёт с самого файла
+status-proxy-lost = Не удалось прочитать кадров: { $n }
+status-proxy-stopped = Создание прокси остановлено, недоделанный удалён
+status-proxy-failed = Не удалось создать прокси для { $name }: { $why }
 status-collect-failed = Собрать проект не удалось: { $why }
 
 # Почему не получилось: стоит после двоеточия, поэтому без заглавной буквы и точки.
@@ -201,6 +210,9 @@ why-drawing-pdf = это не файл PDF, или он повреждён ({ $w
 why-drawing-locked = файл закрыт паролем
 why-drawing-postscript = внутри файла нет PDF; сохраните его ещё раз с содержимым PDF
 why-drawing-slow = страница читается слишком долго
+why-drawing-layers = в файле больше { $n } слоёв
+why-drawing-psd = это не файл PSD, или он повреждён ({ $why })
+why-drawing-lottie = это не анимация Lottie, или она повреждена ({ $why })
 why-picture-too-large = { $w } × { $h } больше, чем может нарисовать видеокарта
 why-too-deep = композиции вложены слишком глубоко
 why-too-many-layers = в кадре слишком много слоёв

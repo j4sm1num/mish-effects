@@ -83,6 +83,31 @@ fn has_audio(project: &Project, comp: Id, media: &FootageMedia) -> bool {
     })
 }
 
+/// The project with footage read from its own files, as a render is made of them and not of the
+/// proxies that one works with. A proxy stays where the file is not there; the items of `comp`
+/// with one are named.
+fn from_files(project: &Project, comp: Id) -> (Project, Vec<String>) {
+    let mut p = project.clone();
+    let used = used_footage(project, comp);
+    let mut proxies = Vec::new();
+    for (id, item) in &project.items {
+        let ItemKind::Footage(f) = &item.kind else {
+            continue;
+        };
+        if !f.use_proxy {
+            continue;
+        }
+        if !Path::new(&f.path).exists() {
+            if used.contains(id) {
+                proxies.push(item.name.to_string());
+            }
+        } else if let Some(ItemKind::Footage(f)) = p.items.get_mut(id).map(|i| &mut i.kind) {
+            f.use_proxy = false;
+        }
+    }
+    (p, proxies)
+}
+
 const RATE: u32 = 48_000;
 
 /// The expressions that did not work in the frames this thread has drawn.
@@ -116,7 +141,9 @@ fn print(project: &Project, comp: Id, o: &Output, how: &How) -> String {
         // What cannot be written down is never the same.
         Err(_) => std::time::SystemTime::now().hash(&mut h),
     }
-    (comp.0, how.from, how.to, how.hardware, how.allow_missing).hash(&mut h);
+    // What no graphics card encodes stays as it is if one breaks down.
+    let hardware = how.hardware && matches!(o.kind, Kind::Movie(c) if c.on_card());
+    (comp.0, how.from, how.to, hardware, how.allow_missing).hash(&mut h);
     format!("{:?} {:?} {:?}", o.kind, o.audio, o.transparent).hash(&mut h);
     // A file by the same name may have something else in it now.
     for id in used_footage(project, comp) {
@@ -199,7 +226,40 @@ enum End {
 ///
 /// What is cut off in another way, or left, goes on where it was when the same is asked for
 /// again, and the file is the same then. Until it is whole there is a folder beside it.
+///
+/// An encoder of the graphics card may break down in the middle, when its driver does or others
+/// take all there is of it. Then the render goes on by itself where it was, and without the card if
+/// that does not help: all of the film then, for what another encoder makes cannot follow the
+/// pieces that are there. `progress` hears of the frames before once more.
 pub fn export_all(
+    engine: &mut Engine,
+    project: &Project,
+    comp: Id,
+    files: &[Output],
+    how: &How,
+    progress: &mut dyn FnMut(i64, i64) -> Go,
+) -> Result<Vec<Report>, ExportError> {
+    let mut how = *how;
+    let mut before = None;
+    loop {
+        let mut began = None;
+        let mut hear = |done, all| {
+            began.get_or_insert(done);
+            progress(done, all)
+        };
+        match once(engine, project, comp, files, &how, &mut hear) {
+            Err(ExportError::Card(_)) if how.hardware => {}
+            done => return done,
+        }
+        // The card gets one more chance only if this one began farther on than any before, or a
+        // driver that fails here and there would have it begin for ever.
+        how.hardware = began > before;
+        before = began;
+    }
+}
+
+/// [`export_all`] until something goes wrong.
+fn once(
     engine: &mut Engine,
     project: &Project,
     comp: Id,
@@ -214,6 +274,9 @@ pub fn export_all(
         }
     }
     let mut warnings = Vec::new();
+    let (project, proxies) = from_files(project, comp);
+    let project = &project;
+    let c = project.comp(comp).ok_or(ExportError::NoComp)?;
     let fr = c.settings.frame_rate;
     let media = FootageMedia::new(MediaClient::new()?);
     media.sync(project);
@@ -230,6 +293,9 @@ pub fn export_all(
             });
         }
         warnings.push(Warning::Without(missing));
+    }
+    if !proxies.is_empty() {
+        warnings.push(Warning::Proxies(proxies));
     }
     let samples_of = |frame: i64| mixer.sample_at(fr.frame_to_time(frame));
     let mix_range = |a: i64, b: i64| {
@@ -657,6 +723,67 @@ fn wav(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mish_core::command::Command;
+    use mish_core::project::{CompSettings, Footage};
+    use mish_core::{FrameRate, Layer, Time};
+
+    #[test]
+    fn a_render_takes_the_file_and_the_proxy_only_in_its_place() {
+        let here = env!("CARGO_MANIFEST_DIR").to_owned() + "/Cargo.toml";
+        let mut p = Project::new();
+        let comp = Id(9);
+        let second = Time::from_seconds(1);
+        let mut all = vec![Command::AddComp {
+            id: comp,
+            name: "Main".into(),
+            parent: None,
+            settings: CompSettings {
+                width: 64,
+                height: 64,
+                pixel_aspect: [1, 1],
+                frame_rate: FrameRate::FPS_25,
+                duration: second,
+                start_time: Time::ZERO,
+                background: [0.0; 3],
+                motion_blur: Default::default(),
+            },
+        }];
+        for (id, path) in [
+            (1, here.as_str()),
+            (2, "/nowhere/a.mov"),
+            (3, "/nowhere/b.mov"),
+        ] {
+            let mut footage = Footage::file(path);
+            footage.proxy = Some("/nowhere/small.mov".into());
+            footage.use_proxy = true;
+            all.push(Command::AddFootage {
+                id: Id(id),
+                name: format!("{id}"),
+                parent: None,
+                footage,
+            });
+        }
+        // The third is in no layer.
+        for (index, id) in [1, 2].into_iter().enumerate() {
+            let kind = LayerKind::Footage { item: Id(id) };
+            all.push(Command::AddLayer {
+                comp,
+                id: Id(id + 20),
+                index,
+                layer: Box::new(Layer::new("a", kind, Time::ZERO, second)),
+            });
+        }
+        for c in all {
+            c.apply(&mut p).expect("applied");
+        }
+        let (made, proxies) = from_files(&p, comp);
+        let on = |id| match &made.items[&Id(id)].kind {
+            ItemKind::Footage(f) => f.use_proxy,
+            _ => false,
+        };
+        assert_eq!([1, 2, 3].map(on), [false, true, true]);
+        assert_eq!(proxies, ["2"]);
+    }
 
     #[test]
     fn sequence_names() {

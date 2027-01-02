@@ -64,44 +64,70 @@ pub fn decoded(data: &[u8]) -> Arc<Image> {
 }
 
 /// The file as layers in a composition on white, drawn by the program.
+#[allow(dead_code)]
 pub fn ours(engine: &mut mish_render::Engine, data: &[u8]) -> (Picture, Drawing) {
-    let mut p = Project::new();
-    let comp = p.peek_id();
-    let drawing = mish_interop::read(data, &Names::default()).expect("reads");
-    let like = CompSettings {
-        width: 1,
-        height: 1,
-        pixel_aspect: [1, 1],
-        frame_rate: FrameRate::FPS_30,
-        duration: Time(FLICKS_PER_SECOND),
-        start_time: Time::ZERO,
-        background: [1.0; 3],
-        motion_blur: MotionBlur::default(),
-    };
-    let footage: Vec<_> = (0..drawing.pictures.len())
-        .map(|i| Some(Footage::file(i.to_string())))
-        .collect();
-    for c in drawing.commands(comp, "drawing", None, &like, &footage) {
-        c.apply(&mut p).expect("the project takes it");
-    }
-    let pictures = p.items.iter().filter_map(|(id, item)| {
-        let ItemKind::Footage(f) = &item.kind else {
-            return None;
+    let film = Film::new(engine, data);
+    (film.frame(engine, 0), film.drawing)
+}
+
+/// A file in a project of its own.
+pub struct Film {
+    pub project: Project,
+    pub comp: Id,
+    pub drawing: Drawing,
+    media: Inside,
+}
+
+impl Film {
+    pub fn new(engine: &mut mish_render::Engine, data: &[u8]) -> Film {
+        let mut p = Project::new();
+        let comp = p.peek_id();
+        let drawing = mish_interop::read(data, &Names::default()).expect("reads");
+        let like = CompSettings {
+            width: 1,
+            height: 1,
+            pixel_aspect: [1, 1],
+            frame_rate: FrameRate::FPS_30,
+            duration: Time(FLICKS_PER_SECOND),
+            start_time: Time::ZERO,
+            background: [1.0; 3],
+            motion_blur: MotionBlur::default(),
         };
-        let n: usize = f.path.parse().ok()?;
-        Some((*id, decoded(&drawing.pictures[n].data)))
-    });
-    let media = Inside(pictures.collect());
-    let settings = mish_render::RenderSettings::default();
-    let (width, height, rgba) = engine
-        .render_rgba8(&p, comp, 0, &settings, &media)
-        .expect("renders");
-    let picture = Picture {
-        width,
-        height,
-        rgba,
-    };
-    (picture, drawing)
+        let footage: Vec<_> = (0..drawing.pictures.len())
+            .map(|i| Some(Footage::file(i.to_string())))
+            .collect();
+        for c in drawing.commands(comp, "drawing", None, &like, &footage) {
+            c.apply(&mut p).expect("the project takes it");
+        }
+        let pictures = p.items.iter().filter_map(|(id, item)| {
+            let ItemKind::Footage(f) = &item.kind else {
+                return None;
+            };
+            let n: usize = f.path.parse().ok()?;
+            Some((*id, decoded(&drawing.pictures[n].data)))
+        });
+        let media = Inside(pictures.collect());
+        // It knows footage by its ids, and every drawing has the same ones.
+        engine.clear_cache();
+        Film {
+            project: p,
+            comp,
+            drawing,
+            media,
+        }
+    }
+
+    pub fn frame(&self, engine: &mut mish_render::Engine, frame: i64) -> Picture {
+        let settings = mish_render::RenderSettings::default();
+        let (width, height, rgba) = engine
+            .render_rgba8(&self.project, self.comp, frame, &settings, &self.media)
+            .expect("renders");
+        Picture {
+            width,
+            height,
+            rgba,
+        }
+    }
 }
 
 /// The mean difference of a channel in the piece of 8 by 8 pixels where it is largest: a small
@@ -134,6 +160,8 @@ pub fn apart(a: &Picture, b: &Picture, much: u8) -> (f64, f64) {
 }
 
 /// A picture as another program drew it.
+// PSD files have the other picture in them.
+#[allow(dead_code)]
 pub fn there(file: &Path) -> Picture {
     let p = image::open(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     let p = p.to_rgba8();

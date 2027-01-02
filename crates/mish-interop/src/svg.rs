@@ -21,7 +21,7 @@ mod figure;
 mod filters;
 mod graph;
 mod group;
-mod paint;
+pub(crate) mod paint;
 mod patterns;
 mod saved;
 #[cfg(test)]
@@ -30,6 +30,7 @@ mod tests;
 mod tests_parts;
 mod texts;
 
+use crate::lottie::Film;
 use draft::{Carry, Draft, Part, Reader};
 use imbl::Vector;
 use mish_core::drawing::{Mask, Shape, ShapeKind};
@@ -39,7 +40,7 @@ use mish_core::letters::Letters;
 use mish_core::project::{Footage, MAX_COMP_SIDE};
 use mish_core::property::path as prop_path;
 use mish_core::value::Value;
-use mish_core::{Command, CompSettings, Id, Layer, LayerKind, PropGroup, Property, Time};
+use mish_core::{Command, CompSettings, Id, Layer, LayerKind, LayerRef, PropGroup, Property, Time};
 use mish_vector::kurbo::Rect;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -84,7 +85,9 @@ pub struct Drawing {
     /// What the file has and the layers do not, or not exactly.
     pub left_out: Vec<LeftOut>,
     /// The folder for the sheets and the pictures, if there are any.
-    folder: Option<(Id, String)>,
+    pub(crate) folder: Option<(Id, String)>,
+    /// An animation: its compositions are made already, and there are no `layers`.
+    pub(crate) film: Option<Film>,
     /// How many ids it takes in a project: one for its composition and one for each layer,
     /// shape, mask and effect, each sheet, each picture and their folder.
     pub ids: u64,
@@ -99,7 +102,7 @@ pub struct Sheet {
     /// The topmost first.
     pub layers: Vec<Drawn>,
     /// How many sheets lie in each other here, this one counted.
-    depth: usize,
+    pub(crate) depth: usize,
 }
 
 /// A picture of pixels inside a file.
@@ -133,12 +136,15 @@ impl Drawing {
             background,
             ..like.clone()
         };
-        let mut out = vec![Command::AddComp {
-            id: comp,
-            name: clean(name),
-            parent,
-            settings: settings(self.size.map(side), [1.0; 3]),
-        }];
+        let mut out = Vec::new();
+        if self.film.is_none() {
+            out.push(Command::AddComp {
+                id: comp,
+                name: clean(name),
+                parent,
+                settings: settings(self.size.map(side), [1.0; 3]),
+            });
+        }
         let mut inside = parent;
         if let Some((id, name)) = &self.folder {
             let id = after(comp, *id);
@@ -160,22 +166,42 @@ impl Drawing {
                 footage: footage.clone(),
             });
         }
+        if let Some(film) = &self.film {
+            let there: Vec<Id> = there.iter().map(|id| after(comp, *id)).collect();
+            let blur = like.motion_blur;
+            out.extend(film.commands(comp, name, [parent, inside], blur, &there));
+            return out;
+        }
         let add = |out: &mut Vec<Command>, to: Id, layers: &[Drawn]| {
-            let layers = layers.iter().enumerate();
-            out.extend(layers.map(|(index, l)| {
+            let mut mattes = Vec::new();
+            for (index, l) in layers.iter().enumerate() {
                 let mut layer = l.layer(Time::ZERO, like.duration, comp);
                 if let Kind::Picture(id) = l.kind
                     && !there.contains(&id)
                 {
                     layer.kind = LayerKind::Null;
                 }
-                Command::AddLayer {
+                let id = after(comp, l.id);
+                // What cuts a layer may lie below it: then it is not there yet.
+                let below =
+                    |m: &TrackMatte| layers[index..].iter().any(|l| after(comp, l.id) == m.layer);
+                if layer.track_matte.as_ref().is_some_and(below) {
+                    mattes.push(Command::SetTrackMatte {
+                        at: LayerRef {
+                            comp: to,
+                            layer: id,
+                        },
+                        matte: layer.track_matte.take(),
+                    });
+                }
+                out.push(Command::AddLayer {
                     comp: to,
-                    id: after(comp, l.id),
+                    id,
                     index,
                     layer: Box::new(layer),
-                }
-            }));
+                });
+            }
+            out.append(&mut mattes);
         };
         for s in &self.sheets {
             let id = after(comp, s.id);
@@ -196,6 +222,11 @@ impl Drawing {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Shapes,
+    /// One colour all over its size.
+    Solid {
+        color: [f64; 3],
+        size: [u32; 2],
+    },
     Text {
         text: String,
         letters: Letters,
@@ -244,6 +275,10 @@ pub struct Drawn {
     pub matte: Option<TrackMatte>,
     /// False for a layer that is only there to cut another one.
     pub seen: bool,
+    /// It is drawn only where there is something under it.
+    pub kept_in: bool,
+    /// Of a sheet: its layers are blended with what is under it, as if it were not there.
+    pub open: bool,
     pub shapes: Vector<Shape>,
     pub masks: Vector<Mask>,
     pub effects: Vector<Effect>,
@@ -256,6 +291,14 @@ impl Drawn {
     pub fn layer(&self, in_point: Time, out_point: Time, comp: Id) -> Layer {
         let kind = match &self.kind {
             Kind::Shapes => LayerKind::Shape,
+            Kind::Solid {
+                color: [r, g, b],
+                size: [width, height],
+            } => LayerKind::Solid {
+                color: [*r, *g, *b, 1.0],
+                width: *width,
+                height: *height,
+            },
             Kind::Text { text, letters } => LayerKind::Text {
                 text: text.clone(),
                 letters: letters.clone(),
@@ -276,6 +319,8 @@ impl Drawn {
             ..m
         });
         l.switches.visible = self.seen;
+        l.switches.collapse = self.open;
+        l.preserve_transparency = self.kept_in;
         l.shapes = self.shapes.iter().map(|s| numbered(s, comp)).collect();
         l.masks = self.masks.clone();
         for m in &mut l.masks {
@@ -316,12 +361,12 @@ impl Drawn {
 }
 
 /// An id of a drawing in a project where its composition is `comp`.
-fn after(comp: Id, own: Id) -> Id {
+pub(crate) fn after(comp: Id, own: Id) -> Id {
     Id(comp.0.saturating_add(own.0))
 }
 
 /// A shape and all in it with the ids they have there.
-fn numbered(s: &Shape, comp: Id) -> Shape {
+pub(crate) fn numbered(s: &Shape, comp: Id) -> Shape {
     let mut s = s.clone();
     s.id = after(comp, s.id);
     if let ShapeKind::Group { items } = &mut s.kind {
@@ -370,6 +415,39 @@ pub enum What {
     Shading,
     /// Things in a group that cut out what is under them there are laid over it.
     Knockout,
+    /// A layer that changes the colours of those below it is left out.
+    Adjustment,
+    /// Shadows, lines and the like that a layer has are left out.
+    Style,
+    /// A layer that is seen only where it, or what is below it, is bright or dark enough is
+    /// seen everywhere.
+    Range,
+    /// A group that is no picture of its own, but has a mask, is blended by itself.
+    Through,
+    /// A layer with another opacity for its colours only, in a mode where that is not the same.
+    Inside,
+    /// A text that no text layer can set as the file does: it became a picture.
+    Lettering,
+    /// A text in a font that is not here: it became a picture.
+    Typeface,
+    /// A shape or a fill that is more than one colour: it became a picture.
+    Painted,
+    /// A fill of more than one colour that the file has no pixels of is left out.
+    Unpainted,
+    /// Something of a kind that is not read, such as a camera or a sound, is left out.
+    Unknown,
+    /// A value that a script works out keeps its keyframes only.
+    Expression,
+    /// Letters that move by themselves, or a text along a path, came over as a plain text.
+    Animator,
+    /// A layer that is turned in space lies flat.
+    Depth,
+    /// A layer that leans stands upright.
+    Skew,
+    /// A fill or a line with a blending mode of its own is laid over the others.
+    PaintBlend,
+    /// A font is not here: the text is set in another one.
+    OtherFont,
 }
 
 /// How often something was left out, and where first.
@@ -422,8 +500,8 @@ impl Default for Names<'_> {
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("the file is larger than {} MB", MAX_BYTES >> 20)]
-    TooLarge,
+    #[error("the file is larger than {} MB", .0 >> 20)]
+    TooLarge(usize),
     #[error("a packed SVG is not read: unpack it first")]
     Packed,
     #[error("not an SVG file: {0}")]
@@ -434,6 +512,12 @@ pub enum Error {
     TooWide,
     #[error("more than {MAX_SHAPES} shapes")]
     TooManyShapes,
+    #[error("more than {} layers", crate::psd::MAX_LAYERS)]
+    TooManyLayers,
+    #[error("not a Lottie animation, or a broken one: {0}")]
+    NotLottie(String),
+    #[error("not a PSD file, or a broken one: {0}")]
+    NotPsd(String),
     #[error("nothing in it can be drawn")]
     Empty,
     #[error("not a PDF file, or a broken one: {0}")]
@@ -458,7 +542,7 @@ pub(crate) fn read_with(
     given: &[Arc<Vec<u8>>],
 ) -> Result<Drawing, Error> {
     if data.len() > MAX_BYTES {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge(MAX_BYTES));
     }
     // usvg would unpack it without a limit to what comes out.
     if data.starts_with(&[0x1f, 0x8b]) {
@@ -566,6 +650,7 @@ pub(crate) fn read_with(
         pictures: r.pictures,
         left_out: left_out.collect(),
         folder,
+        film: None,
         ids: r.next,
     })
 }
@@ -588,7 +673,7 @@ fn parse(data: &[u8]) -> Result<usvg::roxmltree::Document<'_>, Error> {
     }
     let uses = text.bytes().filter(|b| *b == b'&').count();
     if longest.saturating_mul(uses) > MAX_BYTES {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge(MAX_BYTES));
     }
     let options = usvg::roxmltree::ParsingOptions {
         allow_dtd: true,
@@ -600,7 +685,7 @@ fn parse(data: &[u8]) -> Result<usvg::roxmltree::Document<'_>, Error> {
 }
 
 /// A name the project takes: without what cannot be shown, and not endless.
-fn clean(name: &str) -> String {
+pub(crate) fn clean(name: &str) -> String {
     let kept = name.chars().filter(|c| !c.is_control());
     kept.take(200).collect::<String>().trim().to_owned()
 }

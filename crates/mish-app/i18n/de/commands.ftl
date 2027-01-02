@@ -107,4 +107,5 @@ err-locked = Ebene { $id } ist gesperrt
 
 cmd-footage = Footage-Einstellungen
 cmd-proxy = Proxy
+cmd-make-proxy = Proxy erstellen
 cmd-replace-footage = Datei ersetzen

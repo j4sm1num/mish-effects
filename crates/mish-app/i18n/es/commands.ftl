@@ -107,4 +107,5 @@ err-locked = La capa { $id } está bloqueada
 
 cmd-footage = Ajustes del material
 cmd-proxy = Proxy
+cmd-make-proxy = Crear proxy
 cmd-replace-footage = Reemplazar archivo

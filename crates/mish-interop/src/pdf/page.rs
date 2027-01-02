@@ -222,7 +222,7 @@ impl Page {
         } else if self.drawn > 4 * MAX_SHAPES {
             Error::TooManyShapes
         } else if self.written > MAX_BYTES / 2 {
-            Error::TooLarge
+            Error::TooLarge(super::MAX_BYTES)
         } else if self.tree.depth() > MAX_DEPTH {
             Error::NotPdf("groups in it lie too deep in each other".to_owned())
         } else {

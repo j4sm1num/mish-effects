@@ -107,4 +107,5 @@ err-locked = A camada { $id } está bloqueada
 
 cmd-footage = Configurações da gravação
 cmd-proxy = Proxy
+cmd-make-proxy = Criar proxy
 cmd-replace-footage = Substituir arquivo

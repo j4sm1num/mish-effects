@@ -79,6 +79,15 @@ pub fn pick_export(name: &str) -> Option<PathBuf> {
         .save_file()
 }
 
+/// Where to write an animation.
+pub fn pick_animation(name: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title(tr("action-export-lottie"))
+        .add_filter("Lottie", &["json"])
+        .set_file_name(format!("{name}.json"))
+        .save_file()
+}
+
 pub fn pick_media() -> Vec<PathBuf> {
     rfd::FileDialog::new()
         .set_title(tr("dialog-import-title"))
@@ -249,12 +258,14 @@ impl Plan {
             let path = e.path();
             // Links to folders are not followed: they can lead back here.
             let link = e.file_type().is_ok_and(|t| t.is_symlink());
-            if e.file_name().to_string_lossy().starts_with('.') {
+            // Lighter copies made by this program stand for files that are found themselves.
+            let copies = e.file_name() == mish_export::proxy::FOLDER;
+            if copies || e.file_name().to_string_lossy().starts_with('.') {
                 continue;
             } else if !path.is_dir() {
                 let known = |x: &str| MEDIA.iter().any(|m| x.eq_ignore_ascii_case(m));
                 let kind = path.extension().and_then(|x| x.to_str());
-                if kind.is_some_and(known) || drawings::is_drawing(&path) {
+                if kind.is_some_and(known) || drawings::is_found(&path) {
                     files.push(path);
                 }
             } else if !link && depth < MAX_DEPTH {
@@ -371,6 +382,7 @@ pub enum Done {
     Relinked(Vec<relink::Found>, usize),
     Collected(Result<CollectReport, NotCollected>),
     Baked(Box<Baked>),
+    Animation(Animation),
     Told(Told),
     /// A file, its sound tracks and its layers.
     Parts(String, Vec<SoundTrack>, Vec<String>),
@@ -391,6 +403,17 @@ pub struct Baked {
     pub project: mish_core::Project,
     pub made: Result<Vec<mish_core::Command>, Vec<String>>,
 }
+
+/// A composition written as an animation.
+pub struct Animation {
+    /// Of the file.
+    pub name: String,
+    /// How many bytes it has and what it does not hold, or why there is none.
+    pub written: Result<(usize, Vec<LostOne>), String>,
+}
+
+/// Something an animation does not hold, how often, and the layer where it was first.
+pub type LostOne = (mish_interop::lottie::save::Lost, usize, String);
 
 /// Why a project was not collected.
 pub enum NotCollected {
@@ -719,12 +742,18 @@ mod tests {
     #[test]
     fn a_folder_is_looked_through_with_the_folders_in_it() {
         let dir = std::env::temp_dir().join(format!("mish-look-{}", std::process::id()));
-        for d in ["shots/plates", "shots/notes", "shots/empty"] {
+        for d in [
+            "shots/plates",
+            "shots/notes",
+            "shots/empty",
+            "shots/MISH Proxies",
+        ] {
             std::fs::create_dir_all(dir.join(d)).expect("dir");
         }
         let files = [
             "shots/b.mov",
             "shots/.hidden.mov",
+            "shots/MISH Proxies/b.mov",
             "shots/plates/p_01.png",
             "shots/plates/p_02.png",
             "shots/plates/p_03.png",

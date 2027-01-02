@@ -46,6 +46,11 @@ impl MishApp {
         if !self.dialog.is_open() && !self.missed.0.is_empty() {
             self.dialog = Dialog::Missed(std::mem::take(&mut self.missed));
         }
+        if !self.dialog.is_open()
+            && let Some(lost) = self.lost.take()
+        {
+            self.dialog = Dialog::Lost(lost);
+        }
         let outcome = match &mut self.dialog {
             Dialog::None => return,
             Dialog::Palette(st) => dialogs::palette(ctx, st, &self.keymap),
@@ -194,6 +199,7 @@ impl MishApp {
                 o
             }
             Dialog::Missed(m) => crate::drawings::missed(ctx, m),
+            Dialog::Lost(l) => crate::drawings::lost(ctx, l),
             Dialog::Workspace(name) => {
                 let known = &self.settings.workspaces;
                 let o =

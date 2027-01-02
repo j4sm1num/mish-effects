@@ -89,9 +89,10 @@ fn fonts(p: &Project) -> impl Iterator<Item = &String> {
         .flat_map(fonts_of)
 }
 
-/// The file that is shown for this footage is not there. It asks the disk, which may take its time.
-pub fn is_not_there(f: &Footage) -> bool {
-    !Path::new(shown(f)).exists()
+/// There is nothing to render this footage from: a render takes the file itself, and the proxy only
+/// in its place. `lost` says which files are not there.
+pub fn leaves_hole(f: &Footage, lost: impl Fn(&str) -> bool) -> bool {
+    lost(&f.path) && lost(shown(f))
 }
 
 /// The file that is shown for footage: its own, or a proxy.
@@ -151,6 +152,11 @@ impl Gone {
     /// The file that is shown for this footage is not there.
     pub fn is_gone(&self, f: &Footage) -> bool {
         self.lost.files.contains(shown(f))
+    }
+
+    /// A file of the project is not there.
+    pub fn is_lost(&self, file: &str) -> bool {
+        self.lost.files.contains(file)
     }
 
     /// The fonts of the project that are not on this computer.

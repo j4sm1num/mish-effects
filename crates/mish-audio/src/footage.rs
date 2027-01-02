@@ -91,7 +91,9 @@ impl FootageAudio {
             .iter()
             .filter(|(id, e)| {
                 current.get(id).is_none_or(|f| {
-                    source_path(f) != source_path(&e.footage) || f.sequence != e.footage.sequence
+                    source_path(f) != source_path(&e.footage)
+                        || f.path != e.footage.path
+                        || f.sequence != e.footage.sequence
                 })
             })
             .map(|(id, _)| *id)
@@ -150,7 +152,19 @@ impl FootageAudio {
                 sequence: None,
                 hardware: false,
             };
-            match inner.client.open(Path::new(&path), opts) {
+            match inner.client.open(Path::new(&path), opts.clone()) {
+                // A proxy without sound: the file it stands for is heard, if it is there.
+                Ok((h, info)) if info.audio.is_none() && path != e.footage.path => {
+                    let own = inner.client.open(Path::new(&e.footage.path), opts);
+                    let own = own.ok().filter(|(_, i)| i.audio.is_some());
+                    e.opened = Some(match own {
+                        Some(own) => {
+                            inner.client.close(h);
+                            own
+                        }
+                        None => (h, info),
+                    });
+                }
                 Ok(o) => e.opened = Some(o),
                 Err(err) => {
                     e.error = Some(err.to_string());

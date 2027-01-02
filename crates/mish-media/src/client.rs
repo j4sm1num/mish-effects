@@ -72,6 +72,13 @@ impl MediaError {
     fn is_crash(&self) -> bool {
         matches!(self, MediaError::HelperDied(_) | MediaError::Protocol(_))
     }
+
+    /// Whether an encoder of the graphics card can be the reason: it says so, took the helper
+    /// with it, or does not come to an end.
+    pub fn may_be_a_driver(&self) -> bool {
+        let told = matches!(self, MediaError::Helper { kind, .. } if *kind == ErrorKind::Encoder);
+        told || self.is_crash() || matches!(self, MediaError::TimedOut { .. })
+    }
 }
 
 /// How to start the helper.
@@ -773,8 +780,8 @@ impl MediaClient {
     }
 
     /// Start writing a movie; for a client made by [`MediaClient::for_writing`]. If the helper
-    /// dies of it, a driver of the graphics card is the usual suspect, and it is tried once more
-    /// without. Later nothing is tried again: a crash fails the export.
+    /// dies of it or never answers, a driver of the graphics card is the usual suspect, and it is
+    /// tried once more without. Later nothing is tried again here: the pictures are gone.
     pub fn encode_start(
         &mut self,
         path: &Path,
@@ -782,7 +789,7 @@ impl MediaClient {
     ) -> Result<Encoder, MediaError> {
         let first = self.encode_start_once(path, settings.clone());
         match (first, settings.video.as_mut()) {
-            (Err(e), Some(v)) if v.hardware && e.is_crash() => {
+            (Err(e), Some(v)) if v.hardware && e.may_be_a_driver() => {
                 v.hardware = false;
                 self.restarts += 1;
                 self.encode_start_once(path, settings)

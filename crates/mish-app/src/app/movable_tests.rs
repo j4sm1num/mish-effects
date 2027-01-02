@@ -116,6 +116,10 @@ fn everything(h: &mut Window) -> Vec<(&'static str, Dialog)> {
             "logo.svg".into(),
             vec![left],
         )])),
+        Dialog::Lost(crate::drawings::Lost {
+            name: "logo.json".into(),
+            list: vec![(mish_interop::lottie::save::Lost::Sound, 2, "Voice".into())],
+        }),
         Dialog::Footage(Box::new(footage.expect("footage"))),
         Dialog::Project(settings),
         Dialog::Workspace("Mine".into()),
@@ -142,6 +146,7 @@ fn everything(h: &mut Window) -> Vec<(&'static str, Dialog)> {
             Dialog::Footage(_) => "footage_settings",
             Dialog::DeleteItems(_) => "delete-items",
             Dialog::Missed(_) => "drawing-missed",
+            Dialog::Lost(_) => "lottie-lost",
         };
         (id, d)
     })

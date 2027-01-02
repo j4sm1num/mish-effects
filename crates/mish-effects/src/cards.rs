@@ -50,6 +50,7 @@ pub static CARDS: Description = Description {
     ],
     shader: concat!(
         include_str!("shaders/smooth_noise.wgsl"),
+        include_str!("shaders/turns.wgsl"),
         include_str!("shaders/cards.wgsl")
     ),
     // The edge that comes to the front gets twice as long at most.

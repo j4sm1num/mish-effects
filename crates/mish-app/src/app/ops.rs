@@ -184,6 +184,7 @@ impl MishApp {
         self.drawing.take(Default::default());
         self.playback = None;
         self.trackers.reset();
+        self.proxies.stop();
         self.generation += 1;
     }
 
@@ -220,6 +221,7 @@ impl MishApp {
                 files::Done::Relinked(found, lost) => self.relinked(&found, lost),
                 files::Done::Collected(r) => self.collected(r),
                 files::Done::Baked(b) => self.baked(*b),
+                files::Done::Animation(a) => self.animation_written(a),
                 files::Done::Told(t) => self.spaces_told(&t),
                 files::Done::Parts(file, sounds, layers) => {
                     if let Dialog::Footage(form) = &mut self.dialog {

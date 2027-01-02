@@ -5,7 +5,8 @@ use crate::fonts::{SHIPPED, fonts};
 use crate::{DEFAULT_FONT, Style, layout};
 use fontique::Blob;
 use parley::FontData;
-use skrifa::MetadataProvider;
+use skrifa::{FontRef, MetadataProvider};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A font: a file and which of the fonts in it. Its bytes are read from the disk when they
 /// are needed.
@@ -22,9 +23,22 @@ impl FontFile {
         self.0.index
     }
 
-    /// Tells it from other fonts while the program runs.
+    /// Tells it from other fonts. It comes from what is in the font: one that is not used for a
+    /// while is dropped and read from the disk again, and is the same font then.
     pub fn name(&self) -> String {
-        format!("system-{}-{}", self.0.data.id(), self.0.index)
+        let bytes = self.0.data.as_ref();
+        let mut h = DefaultHasher::new();
+        bytes.len().hash(&mut h);
+        match FontRef::from_index(bytes, self.0.index) {
+            // Every table is there with its length and the sum of its bytes.
+            Ok(font) => {
+                for t in font.table_directory().table_records() {
+                    (t.tag().to_be_bytes(), t.checksum(), t.length()).hash(&mut h);
+                }
+            }
+            Err(_) => bytes.hash(&mut h),
+        }
+        format!("system-{:016x}-{}", h.finish(), self.0.index)
     }
 }
 
@@ -78,6 +92,25 @@ pub fn ships(letter: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The library drops what 128 texts in a row did not need.
+    #[test]
+    fn a_font_that_is_read_again_keeps_its_name() {
+        let of = |family: &str| crate::weighted(family, 400.0).map(|w| w.file.name());
+        let shipped = |family: &String| SHIPPED.iter().any(|(name, ..)| name == family);
+        let all = crate::families().iter();
+        let some: Vec<_> = all
+            .filter(|f| !shipped(f))
+            .filter_map(|f| Some((f, of(f)?)))
+            .take(5)
+            .collect();
+        for i in 0..300 {
+            crate::bounds(&format!("{i}"), &Style::default());
+        }
+        for (family, name) in some {
+            assert_eq!(of(family), Some(name), "{family}");
+        }
+    }
 
     #[test]
     fn letters_have_a_font_file() {

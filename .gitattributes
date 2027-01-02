@@ -17,3 +17,5 @@
 *.exr binary
 *.ttf binary
 *.pdf binary
+*.psd binary
+*.psb binary

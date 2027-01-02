@@ -73,6 +73,9 @@ status-nothing-to-paste = Estes quadros-chave não servem: selecione uma camada 
 status-all-locked = Nada mudou: as camadas selecionadas estão bloqueadas
 status-nothing-to-split = Selecione uma camada que cruze o quadro atual e divida-a
 status-baking = Calculando quadros-chave…
+status-lottie = Gravando a animação…
+status-lottie-done = Gravado: { $name }, { $size } KB
+status-lottie-failed = Não foi possível gravar a animação: { $why }
 status-bake-changed = O projeto mudou nesse meio-tempo e nenhum quadro-chave foi criado: tente de novo
 status-bake-failed = Nenhum quadro-chave foi criado: { $why }
 status-looking = Procurando arquivos para importar…
@@ -159,6 +162,12 @@ status-collect-missing = { $n ->
        *[other] { $n } arquivos não foram encontrados
     }
 status-collect-stopped = Cópia interrompida, a nova pasta foi removida
+status-proxy = Criando proxies: { $percent } %
+status-proxy-more = na fila: { $n }
+status-proxy-made = { $name } agora é mostrado a partir do proxy. A renderização usa o próprio arquivo
+status-proxy-lost = Quadros que não puderam ser lidos: { $n }
+status-proxy-stopped = Criação de proxies interrompida, o inacabado foi removido
+status-proxy-failed = Não foi possível criar o proxy de { $name }: { $why }
 status-collect-failed = O projeto não foi reunido: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -188,6 +197,9 @@ why-drawing-pdf = este não é um arquivo PDF ou está danificado ({ $why })
 why-drawing-locked = o arquivo está bloqueado com uma senha
 why-drawing-postscript = o arquivo não contém um PDF; salve-o de novo com conteúdo PDF
 why-drawing-slow = a leitura da página demora demais
+why-drawing-layers = o arquivo tem mais de { $n } camadas
+why-drawing-psd = este não é um arquivo PSD, ou está danificado ({ $why })
+why-drawing-lottie = esta não é uma animação Lottie, ou está danificada ({ $why })
 why-picture-too-large = { $w } × { $h } é mais do que a placa de vídeo consegue desenhar
 why-too-deep = as composições estão aninhadas a uma profundidade grande demais
 why-too-many-layers = há camadas demais no quadro

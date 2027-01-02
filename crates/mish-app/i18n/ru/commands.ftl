@@ -107,4 +107,5 @@ err-locked = Слой { $id } заблокирован
 
 cmd-footage = Настройки футажа
 cmd-proxy = Прокси
+cmd-make-proxy = Создать прокси
 cmd-replace-footage = Замена файла

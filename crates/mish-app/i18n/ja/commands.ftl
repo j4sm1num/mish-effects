@@ -107,4 +107,5 @@ err-locked = レイヤー { $id } はロックされています
 
 cmd-footage = フッテージ設定
 cmd-proxy = プロキシ
+cmd-make-proxy = プロキシを作成
 cmd-replace-footage = ファイルを置き換え

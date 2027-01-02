@@ -1092,6 +1092,70 @@ pub(crate) fn plan_text(
     Some((plan, maps))
 }
 
+/// What a text or a shape layer draws, as outlines with their paint, the lowest first, and
+/// whether that is all: letters that are pictures have no outlines. For other programs, in the
+/// colours of the project.
+pub fn drawn(layer: &Layer, tau: Time) -> (Vec<scene::Drawn>, bool) {
+    /// So much larger than life do curves stay smooth.
+    const SCALE: f64 = 4.0;
+    let layer = &*mish_anim::text::shown(layer, tau);
+    let LayerKind::Text { text, .. } = &layer.kind else {
+        return (scene::drawn(&shape_nodes(layer, tau), SCALE), true);
+    };
+    let colors = |name: &str| -> Vec<[f64; 4]> {
+        let each = values_of(layer, name, tau).into_iter().map(|v| match v {
+            Some(Value::Color(c)) => c,
+            _ => [0.0; 4],
+        });
+        each.collect()
+    };
+    let (fill, stroke) = (colors(props::FILL_COLOR), colors(props::STROKE_COLOR));
+    let one = |path: &BezPath, color: [f64; 4], opacity: f64| {
+        let seen = color[3] * opacity > 0.0 && !path.elements().is_empty();
+        seen.then(|| scene::Drawn {
+            outline: path.clone(),
+            rule: mish_core::drawing::FillRule::NonZero,
+            paint: Paint::Color(color),
+            space: Affine::IDENTITY,
+            opacity,
+        })
+    };
+    let (mut lines, mut letters, mut whole) = (Vec::new(), Vec::new(), true);
+    if let Some(all) = moved(layer, text, tau, SCALE) {
+        for m in &all {
+            let color = |of: &[[f64; 4]]| of.get(m.part).copied().unwrap_or_default();
+            whole &= m.colored.is_none();
+            for (path, paint, own, to) in [
+                (&m.line, &m.stroke, color(&stroke), &mut lines),
+                (&m.letter, &m.fill, color(&fill), &mut letters),
+            ] {
+                if let Some(path) = path {
+                    to.extend(one(&(m.to_layer * &**path), paint.of(own), m.opacity));
+                }
+            }
+        }
+    } else {
+        let style = text_style(layer, tau);
+        let all = mish_text::outlines(text, &style, &text_lines(layer, tau), SCALE);
+        for (i, o) in all.iter().enumerate() {
+            let color = |of: &[[f64; 4]]| of.get(i).copied().unwrap_or_default();
+            whole &= o.colored.is_empty();
+            let line = o.line.as_ref();
+            lines.extend(line.and_then(|l| one(&l.path, color(&stroke), 1.0)));
+            let own = o.letters.as_ref();
+            letters.extend(own.and_then(|l| one(&l.path, color(&fill), 1.0)));
+        }
+    }
+    let above = text_value(layer, props::STROKE_ORDER, tau) == Some(Value::Enum(1));
+    let [mut below, mut above] = if above {
+        [letters, lines]
+    } else {
+        [lines, letters]
+    };
+    below.append(&mut above);
+    (below, whole)
+}
+
 /// Plan the shapes of a layer; also gives the map from render pixels onto their picture for
 /// each sample. None if there is nothing to see.
 pub(crate) fn plan_shapes(

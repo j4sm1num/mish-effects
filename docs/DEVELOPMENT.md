@@ -44,6 +44,7 @@ They run on Metal, Vulkan and Direct3D, and each has its own idea of the rules.
 ## The window
 
 - On the device of the window only the thread of the window gives work to the graphics card (`Gpu::submit_through`), or a change of size brings the program down.
+- Tests that open a graphics device take a turn first, `gpu()` or `gpu_turn()` in `app/viewer_tests.rs`. It also keeps the drivers loaded (`mish_gpu::keep_drivers`). Loaded and unloaded for every device, those of NVIDIA and AMD on Windows crashed the tests now and then with 0xc0000005 (`nvoglv64.dll`, `amdihk64.dll_unloaded`), and a device took 1.3 s to open and close, not 0.23 s (RTX 4080, 02.01.2027).
 - `get_current_texture` may say `Occluded` for the first frame. That is no mistake: ask again.
 - New strings go into `i18n/en` and `i18n/ru`. The other languages show the English one until it is translated.
 

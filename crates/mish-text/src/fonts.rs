@@ -161,7 +161,7 @@ fn parse_style(name: &str) -> Option<Attributes> {
     Some(a)
 }
 
-fn attributes_of(font: &FontInfo) -> Attributes {
+pub(crate) fn attributes_of(font: &FontInfo) -> Attributes {
     Attributes::new(font.width(), font.style(), font.weight())
 }
 

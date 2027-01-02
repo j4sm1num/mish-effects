@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// After `smooth_noise.wgsl`. `numbers.x` is 1 if the cards have another layer on their back.
-
-const HALF_TURN: f32 = 3.141592653589793;
+// After `smooth_noise.wgsl` and `turns.wgsl`. `numbers.x` is 1 if the cards have another layer on
+// their back.
 
 // How a card stands.
 struct Card {
@@ -42,13 +41,13 @@ fn card_of(c: vec2<i32>, grid: vec2<i32>) -> Card {
     }
     // Without a back it is gone when only its edge is to be seen.
     let s = select(0.5 * t, t, fx.numbers.x > 0.5);
-    let angle = HALF_TURN * s * s * (3.0 - 2.0 * s);
+    let turned = 0.5 * s * s * (3.0 - 2.0 * s);
     var way = param.turn;
     if (way == 4u) {
         way = h & 3u;
     }
     let sign_ = select(1.0, -1.0, (way & 1u) == 1u);
-    return Card(t, cos(angle), sin(angle) * sign_, way >= 2u);
+    return Card(t, cosine(turned), sine(turned) * sign_, way >= 2u);
 }
 
 // A place in cards, on the side that is to be seen.

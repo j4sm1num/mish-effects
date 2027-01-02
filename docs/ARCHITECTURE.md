@@ -51,8 +51,8 @@ FFmpeg and third-party plugins run in their own processes. If they crash, the ma
 | `mish-audio` | Mixer, effects, A/V sync |
 | `mish-track` | Tracking, stabilization, camera solver |
 | `mish-plugin` | OpenFX, WASM, public SDK |
-| `mish-interop` | Files of other programs: SVG as layers ([ADR 059](adr/059-svg-as-shapes.md), [ADR 062](adr/062-svg-whole.md)), PDF and Illustrator files by way of it ([ADR 063](adr/063-pages-as-shapes.md)); later PSD, Lottie, After Effects |
-| `mish-export` | Writing compositions to movies, image sequences and sound files: the CLI's export and the window's render queue |
+| `mish-interop` | Files of other programs: SVG as layers ([ADR 059](adr/059-svg-as-shapes.md), [ADR 062](adr/062-svg-whole.md)), PDF and Illustrator files by way of it ([ADR 063](adr/063-pages-as-shapes.md)), PSD files with their layers ([ADR 065](adr/065-psd-as-layers.md)), Lottie animations, which are also written ([ADR 067](adr/067-lottie-both-ways.md)); later After Effects |
+| `mish-export` | Writing compositions to movies, image sequences and sound files: the CLI's export and the window's render queue; proxies of footage ([ADR 064](adr/064-proxies-made-here.md)) |
 | `mish-finder` | What Finder asks the program to open, on macOS |
 | `mish-app` | The application window |
 | `mish-cli` | Headless rendering and control |
@@ -97,7 +97,7 @@ Dependencies only point down: `core` knows nothing about the GPU, `render` knows
 | Cross-backend | Metal, Vulkan and DX12 render the same |
 | Fidelity | `cargo xtask fidelity` against frames rendered in After Effects |
 | UI | `egui_kittest` scenarios and panel snapshots |
-| Fuzzing | damaged `.mish` files, crash journals and messages of the media helper, both ways (`tests/fuzz.rs` in four crates and `tests/liar.rs`, on `tools/fuzz`): a short run with every `cargo test`, an hour with `MISH_FUZZ_MINUTES=60`; damaged SVG files in the tests of `mish-interop`; later Lottie, PSD, `.aep`, LUTs |
+| Fuzzing | damaged `.mish` files, crash journals and messages of the media helper, both ways (`tests/fuzz.rs` in four crates and `tests/liar.rs`, on `tools/fuzz`): a short run with every `cargo test`, an hour with `MISH_FUZZ_MINUTES=60`; damaged SVG, PSD and Lottie files in the tests of `mish-interop`; later `.aep`, LUTs |
 | Benchmarks | a slowdown over 10 % blocks the merge |
 | Endurance | leaks, memory growth, GPU loss |
 

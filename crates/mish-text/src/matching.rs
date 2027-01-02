@@ -2,9 +2,11 @@
 //! Fonts asked for the way web pages and SVG files do: a family, a weight, a width and a slant,
 //! each by itself.
 
-use crate::fonts::{fonts, style_name};
-use crate::{FontFile, is_available, join};
+use crate::fonts::{attributes_of, fonts, style_name};
+use crate::{FontFile, families, is_available, join};
 use fontique::{Attributes, FontStyle, FontWeight, FontWidth, GenericFamily};
+use skrifa::MetadataProvider;
+use skrifa::string::StringId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Slant {
@@ -63,6 +65,39 @@ pub fn matching(family: &str, weight: f32, width: f32, slant: Slant) -> Option<M
     })
 }
 
+/// The font whose file calls itself `name`, "TimesNewRomanPS-BoldMT": its PostScript name, which
+/// other programs store. As projects store it, and None if it is not here.
+pub fn by_postscript(name: &str) -> Option<String> {
+    let bare = |s: &str| -> String {
+        let kept = s.chars().filter(|c| c.is_alphanumeric());
+        kept.flat_map(char::to_lowercase).collect()
+    };
+    let wanted = bare(name);
+    // Such a name begins with that of the family. Only those are opened.
+    let near = families()
+        .iter()
+        .filter(|f| Some(bare(f)).is_some_and(|f| !f.is_empty() && wanted.starts_with(&f)));
+    for family in near {
+        let found = {
+            let mut all = fonts();
+            let all = &mut *all;
+            let family = all.fonts.collection.family_by_name(family)?;
+            family.fonts().iter().find_map(|f| {
+                let data = f.load(Some(&mut all.fonts.source_cache))?;
+                let font = skrifa::FontRef::from_index(data.as_ref(), f.index()).ok()?;
+                let own = font
+                    .localized_strings(StringId::POSTSCRIPT_NAME)
+                    .english_or_first()?;
+                (own.to_string() == name).then(|| style_name(&attributes_of(f)))
+            })
+        };
+        if let Some(style) = found {
+            return Some(join(family, &style));
+        }
+    }
+    None
+}
+
 /// The family that the system has for a kind of font.
 pub fn family_of(kind: Kind) -> Option<String> {
     let kind = match kind {
@@ -81,6 +116,16 @@ pub fn family_of(kind: Kind) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_is_found_by_the_name_in_its_file() {
+        let of = |name| by_postscript(name);
+        assert_eq!(of("IBMPlexSans").as_deref(), Some("IBM Plex Sans"));
+        // What a file calls its style need not be what it is called here.
+        let medium = of("IBMPlexSans-Medm");
+        assert_eq!(medium.as_deref(), Some("IBM Plex Sans Medium"));
+        assert_eq!(of("NoSuchFont-Bold"), None);
+    }
 
     #[test]
     fn a_font_is_found_by_its_weight_and_slant() {

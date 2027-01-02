@@ -259,9 +259,11 @@ actions! {
     FootageSettings = "footage.settings", File, "action-footage-settings";
     ReplaceFootage = "footage.replace", File, "action-replace-footage";
     UseProxy = "footage.use-proxy", File, "action-use-proxy";
+    MakeProxy = "footage.make-proxy", File, "action-make-proxy";
     FindMissing = "file.find-missing", File, "action-find-missing";
     Collect = "file.collect", File, "action-collect";
     Export = "file.export", File, "action-export";
+    ExportLottie = "file.export-lottie", File, "action-export-lottie";
     NewComp = "comp.new", Comp, "action-new-comp";
     CompSettings = "comp.settings", Comp, "action-comp-settings";
     CompMotionBlur = "comp.motion-blur", Comp, "action-comp-motion-blur";
@@ -484,10 +486,15 @@ impl Action {
             // J for how the footage is judged: rate, transparency, colour.
             Action::ProjectSettings => keys![Chord::primary(J).alt()],
             Action::FootageSettings => keys![Chord::primary(J)],
-            Action::ReplaceFootage | Action::UseProxy | Action::FindMissing | Action::Collect => {
+            Action::ReplaceFootage
+            | Action::UseProxy
+            | Action::MakeProxy
+            | Action::FindMissing
+            | Action::Collect => {
                 keys![]
             }
             Action::Export => keys![Chord::primary(E)],
+            Action::ExportLottie => keys![],
             // Compositions: the primary key and Alt, N for new, C for its settings.
             Action::NewComp => keys![Chord::primary(N).alt()],
             Action::CompSettings => keys![Chord::primary(C).alt()],

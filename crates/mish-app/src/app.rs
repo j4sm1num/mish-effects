@@ -127,6 +127,8 @@ pub struct MishApp {
     notice: Option<String>,
     /// What drawings had that shapes cannot hold, until there is room to say it.
     missed: crate::drawings::Missed,
+    /// What an animation does not hold, the same way.
+    lost: Option<crate::drawings::Lost>,
     /// The window may close: unsaved changes were dealt with.
     allow_close: bool,
     /// It closes to come back as the newer version.
@@ -144,6 +146,7 @@ pub struct MishApp {
     /// Project revision the playback was last given.
     played_revision: u64,
     queue: Queue,
+    proxies: crate::proxies::Proxies,
     probe: crate::info::Probe,
     meter: crate::audio_panel::Meter,
     updates: Updates,
@@ -182,6 +185,9 @@ pub struct MishApp {
 
 #[cfg(test)]
 mod align_tests;
+mod animation;
+#[cfg(test)]
+mod animation_tests;
 mod arrange;
 #[cfg(test)]
 mod arrange_tests;
@@ -244,6 +250,8 @@ mod ops;
 mod panel_tests;
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod proxy_tests;
 #[cfg(test)]
 pub(crate) mod queue_tests;
 #[cfg(test)]
@@ -455,6 +463,7 @@ impl MishApp {
             jobs: Jobs::new(cc.egui_ctx.clone()),
             notice: None,
             missed: Default::default(),
+            lost: None,
             titled: String::new(),
             allow_close: false,
             start_again: false,
@@ -465,6 +474,7 @@ impl MishApp {
             playback: None,
             played_revision: 0,
             queue: Queue::new(cc.egui_ctx.clone()),
+            proxies: crate::proxies::Proxies::new(cc.egui_ctx.clone()),
             probe: Default::default(),
             meter: Default::default(),
             updates: Updates::new(cc.egui_ctx.clone()),
@@ -618,6 +628,7 @@ impl eframe::App for MishApp {
         );
         self.updates.poll();
         self.queue.poll();
+        self.poll_proxies();
         self.poll_trackers();
         self.follow_playback(&ctx);
         self.handle_drops(&ctx);
@@ -696,6 +707,7 @@ impl eframe::App for MishApp {
             generation: self.generation,
             project: &mut self.project,
             gone: &self.gone,
+            proxies: &self.proxies,
             requests: Vec::new(),
             playing: self.playback.is_some(),
             queue: &mut self.queue,

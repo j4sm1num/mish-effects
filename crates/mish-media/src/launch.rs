@@ -8,6 +8,11 @@ use std::io::{self, Read};
 #[cfg(windows)]
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long a process that is stopped may take to go. It takes a moment, but for one that waits
+/// for a driver: that one may never go, and nobody is to wait for it.
+const GOING: Duration = Duration::from_secs(5);
 
 /// Where distributions keep the drivers for video decoding on the GPU.
 #[cfg(target_os = "linux")]
@@ -31,12 +36,15 @@ impl Process {
         }
     }
 
-    /// Stop it the hard way, and wait until it is gone.
+    /// Stop it the hard way, and wait until it is gone, if it goes at all.
     pub fn kill(&mut self) {
         match self {
             Process::Plain(c) => {
                 let _ = c.kill();
-                let _ = c.wait();
+                let start = Instant::now();
+                while matches!(c.try_wait(), Ok(None)) && start.elapsed() < GOING {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
             }
             #[cfg(windows)]
             Process::Contained(c) => c.kill(),

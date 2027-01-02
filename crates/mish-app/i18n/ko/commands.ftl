@@ -107,4 +107,5 @@ err-locked = 레이어 { $id }이(가) 잠겨 있습니다
 
 cmd-footage = 푸티지 설정
 cmd-proxy = 프록시
+cmd-make-proxy = 프록시 만들기
 cmd-replace-footage = 파일 바꾸기

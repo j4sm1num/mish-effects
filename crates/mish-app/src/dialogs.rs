@@ -58,6 +58,8 @@ pub enum Dialog {
     DeleteItems(crate::project_panel::Deletion),
     /// What drawings had that shapes cannot hold.
     Missed(crate::drawings::Missed),
+    /// What an animation does not hold of its composition.
+    Lost(crate::drawings::Lost),
 }
 
 /// What to do with numbered pictures.

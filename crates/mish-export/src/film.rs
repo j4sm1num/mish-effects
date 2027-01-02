@@ -10,9 +10,9 @@ use crate::ExportError;
 use crate::flow::{Pixels, Step};
 use crate::part::Part;
 use crate::work::{Encoded, Work};
-use mish_media::client::{Encoder, MediaClient};
+use mish_media::client::{Encoder, MediaClient, MediaError};
 use mish_media::planar::Planar;
-use mish_media::proto::{AudioEncode, EncodeSettings, VideoEncode};
+use mish_media::proto::{AudioEncode, EncodeSettings, ErrorKind, VideoEncode};
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -104,7 +104,7 @@ impl Film {
                 film.encoded = e.clone();
                 return Ok(film);
             }
-            let now = film.begin()?;
+            let now = film.begin().map_err(|e| film.blamed(e))?;
             if film.work.encoded().is_some_and(|e| *e != now) {
                 // It was another one: a driver is new, or the graphics card is.
                 let Film {
@@ -182,14 +182,31 @@ impl Film {
         })
     }
 
-    /// Encodes what comes, in order, and gives the film back when no more does.
+    /// Encodes what comes, in order, and gives the film back when no more does. If the encoder of
+    /// the graphics card breaks down, that is [`ExportError::Card`].
     pub fn write(mut self, steps: Receiver<Step>) -> Result<Film, ExportError> {
+        match self.take(steps) {
+            Ok(()) => Ok(self),
+            Err(e) => Err(self.blamed(e)),
+        }
+    }
+
+    fn take(&mut self, steps: Receiver<Step>) -> Result<(), ExportError> {
         for s in steps {
             self.catch_up()?;
             self.add(s)?;
         }
-        self.catch_up()?;
-        Ok(self)
+        self.catch_up()
+    }
+
+    /// Tells a driver from a full disk and from all else that another encoder would not help with.
+    fn blamed(&self, e: ExportError) -> ExportError {
+        match e {
+            ExportError::Media(e) if self.video.hardware && e.may_be_a_driver() => {
+                ExportError::Card(e)
+            }
+            e => e,
+        }
     }
 
     /// Encodes the frames that wait, as far as there are any.
@@ -224,8 +241,10 @@ impl Film {
         if self.enc.is_none() {
             let now = self.begin()?;
             if now != self.encoded {
-                let why = format!("{} gave way to {}", self.encoded.by, now.by);
-                return Err(std::io::Error::other(why).into());
+                return Err(ExportError::Card(MediaError::Helper {
+                    kind: ErrorKind::Encoder,
+                    message: format!("{} gave way to {}", self.encoded.by, now.by),
+                }));
             }
         }
         let enc = self.enc.as_ref().ok_or(ExportError::Stopped)?;

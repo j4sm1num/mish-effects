@@ -8,7 +8,7 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 
 /// Which adapter to ask for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -109,6 +109,19 @@ fn find_adapter(choice: AdapterChoice) -> Result<(wgpu::Adapter, bool), GpuError
             ))),
         },
     }
+}
+
+/// Keeps the drivers of this computer loaded until the process ends. For tests, which open and close
+/// devices all the time: without it the drivers are unloaded after each one, which takes most of the
+/// time, and on Windows those of NVIDIA and AMD now and then crash.
+pub fn keep_drivers() {
+    static KEPT: OnceLock<(wgpu::Instance, Vec<wgpu::Adapter>)> = OnceLock::new();
+    KEPT.get_or_init(|| {
+        let from = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+        let instance = wgpu::Instance::new(from);
+        let all = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+        (instance, all)
+    });
 }
 
 fn request_adapter(

@@ -84,11 +84,14 @@ fn shared(name: &str, len: u64, file: Option<File>) -> io::Result<SharedMem> {
 }
 
 fn fail(kind: ErrorKind, f: Fail) -> Response {
-    if f.not_found {
-        error(ErrorKind::NotFound, f.message)
-    } else {
-        error(kind, f.message)
-    }
+    let kind = match f {
+        Fail {
+            not_found: true, ..
+        } => ErrorKind::NotFound,
+        Fail { encoder: true, .. } => ErrorKind::Encoder,
+        _ => kind,
+    };
+    error(kind, f.message)
 }
 
 impl State {

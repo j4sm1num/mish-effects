@@ -8,9 +8,12 @@ use crate::dialogs::Dialog;
 use crate::files::{self, Progress};
 use crate::footage::{self, Form};
 use crate::i18n::{tr, trf};
+use crate::proxies::Job;
+use crate::why::why;
 use mish_core::command::Command;
 use mish_core::project::{Footage, ItemKind};
 use mish_core::{Id, Project};
+use mish_export::ExportError;
 use mish_project::collect::CollectReport;
 use mish_project::relink;
 use std::path::PathBuf;
@@ -64,6 +67,7 @@ impl MishApp {
                 .chosen_footage(p)
                 .iter()
                 .any(|(_, f)| f.proxy.is_some()),
+            Action::MakeProxy => !self.without_proxy(p).is_empty(),
             _ => !self.chosen_footage(p).is_empty(),
         }
     }
@@ -109,6 +113,105 @@ impl MishApp {
         if let Some(s) = &mut self.session {
             s.apply_in(Command::Batch { label, commands }, None);
         }
+    }
+
+    /// The selected footage that a proxy can be made of.
+    fn without_proxy<'a>(&self, p: &'a Project) -> Vec<(Id, &'a Footage)> {
+        let mut all = self.chosen_footage(p);
+        let free = |id| !self.proxies.has(id);
+        all.retain(|(id, f)| crate::proxies::wanted(f, &self.gone) && free(*id));
+        all
+    }
+
+    /// Make lighter copies of the selected footage, beside its files or, where nothing can be
+    /// written, beside the project.
+    pub(super) fn make_proxies(&mut self) {
+        let Some(s) = &self.session else { return };
+        let p = s.doc.project();
+        let beside = |file: &std::path::Path| file.parent().map(std::path::Path::to_path_buf);
+        let mut jobs: Vec<Job> = Vec::new();
+        for (id, f) in self.without_proxy(p) {
+            let own = beside(f.path.as_ref());
+            jobs.push(Job {
+                project: self.generation,
+                item: id,
+                name: p
+                    .items
+                    .get(&id)
+                    .map_or_else(String::new, |i| i.name.to_string()),
+                footage: f.clone(),
+                places: own
+                    .into_iter()
+                    .chain(s.path.as_deref().and_then(beside))
+                    .collect(),
+            });
+        }
+        for j in jobs {
+            self.proxies.add(j);
+        }
+    }
+
+    /// Proxies that have ended since the last frame.
+    pub(super) fn poll_proxies(&mut self) {
+        let Some((job, made)) = self.proxies.poll() else {
+            return;
+        };
+        let name = || ("name", job.name.as_str().into());
+        // Another project is open.
+        let here = job.project == self.generation;
+        let made = match made {
+            Ok(made) => made,
+            Err(e) => {
+                if here {
+                    self.notice = Some(match e {
+                        ExportError::Stopped => tr("status-proxy-stopped").to_owned(),
+                        e => trf("status-proxy-failed", &[name(), ("why", why(&e).into())]),
+                    });
+                }
+                return;
+            }
+        };
+        let item = self.session.as_ref().filter(|_| here);
+        let item = item.and_then(|s| s.doc.project().items.get(&job.item));
+        let now = match item.map(|i| &i.kind) {
+            // What was chosen for it meanwhile stays.
+            Some(ItemKind::Footage(f))
+                if (&f.path, f.sequence, &f.layer, &f.proxy)
+                    == (
+                        &job.footage.path,
+                        job.footage.sequence,
+                        &job.footage.layer,
+                        &job.footage.proxy,
+                    ) =>
+            {
+                f.clone()
+            }
+            _ => {
+                crate::proxies::discard(&made.path);
+                return;
+            }
+        };
+        let footage = Footage {
+            proxy: Some(made.path.to_string_lossy().into_owned()),
+            use_proxy: true,
+            ..now
+        };
+        let c = Command::Batch {
+            label: "cmd-make-proxy".into(),
+            commands: vec![Command::SetFootage {
+                id: job.item,
+                footage,
+            }],
+        };
+        if let Some(s) = &mut self.session {
+            s.apply_in(c, None);
+        }
+        let mut said = trf("status-proxy-made", &[name()]);
+        if made.lost > 0 {
+            let n = [("n", (made.lost as i64).into())];
+            said = format!("{said}. {}", trf("status-proxy-lost", &n));
+        }
+        self.notice = Some(said);
     }
 
     pub(super) fn replace_dialog(&mut self) {
@@ -217,6 +320,28 @@ impl MishApp {
                 text
             }
         });
+    }
+
+    /// How far the proxies are, with a way to stop them.
+    pub(super) fn making_proxies(&mut self, ui: &mut egui::Ui) {
+        let Some((name, Progress { done, all }, waiting)) = self.proxies.now() else {
+            return;
+        };
+        let percent = (done as f64 / all.max(1) as f64 * 100.0) as i64;
+        let mut text = trf("status-proxy", &[("percent", percent.into())]);
+        if waiting > 0 {
+            let n = [("n", (waiting as i64).into())];
+            text = format!("{text}, {}", trf("status-proxy-more", &n));
+        }
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(text).size(11.0))
+            .on_hover_text(name);
+        // Files may be copied at the same time, with a link of their own.
+        let stop = egui::RichText::new(tr("button-cancel")).size(11.0);
+        let stop = ui.push_id("proxies", |ui| ui.link(stop)).inner;
+        if stop.clicked() {
+            self.proxies.stop();
+        }
     }
 
     /// How far collecting is, with a way to stop it.

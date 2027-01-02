@@ -107,4 +107,5 @@ err-locked = Layer { $id } is locked
 
 cmd-footage = Footage Settings
 cmd-proxy = Proxy
+cmd-make-proxy = Make Proxy
 cmd-replace-footage = Replace File

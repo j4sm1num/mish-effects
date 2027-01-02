@@ -99,6 +99,8 @@ impl Failure {
 pub enum Concern {
     /// Files of footage that are not there. Their layers would be empty.
     Files(Vec<String>),
+    /// Footage whose proxies are rendered, as its own files are not there.
+    Proxies(Vec<String>),
     /// Another font stands in for these.
     Fonts(Vec<String>),
     /// Bytes that are needed, about, and that there are on that disk.
@@ -285,7 +287,7 @@ impl Queue {
     /// What should be known before the start. `gone` says which files of the open project are not
     /// there and which fonts; for a render of another one they are looked for here and now.
     pub fn look(&self, open: Option<&Project>, gone: &crate::gone::Gone) -> Vec<Concern> {
-        let (mut files, mut fonts) = (Vec::new(), Vec::new());
+        let (mut files, mut proxies, mut fonts) = (Vec::new(), Vec::new(), Vec::new());
         // The same number of free bytes is the same disk.
         let mut disks: BTreeMap<u64, u64> = BTreeMap::new();
         for i in self.ready(open) {
@@ -294,10 +296,15 @@ impl Queue {
                 let Some(item) = p.items.get(&id) else {
                     continue;
                 };
-                if let mish_core::project::ItemKind::Footage(f) = &item.kind
-                    && (gone.is_gone(f) || i.own.is_some() && crate::gone::is_not_there(f))
-                {
+                let mish_core::project::ItemKind::Footage(f) = &item.kind else {
+                    continue;
+                };
+                let lost =
+                    |file: &str| gone.is_lost(file) || i.own.is_some() && !Path::new(file).exists();
+                if crate::gone::leaves_hole(f, lost) {
                     files.push(item.name.to_string());
+                } else if lost(&f.path) {
+                    proxies.push(item.name.to_string());
                 }
             }
             for c in mish_export::used_comps(p, i.comp, |_| true) {
@@ -320,6 +327,7 @@ impl Queue {
         let mut all = Vec::new();
         for (names, concern) in [
             (&mut files, Concern::Files as fn(_) -> _),
+            (&mut proxies, Concern::Proxies),
             (&mut fonts, Concern::Fonts),
         ] {
             names.sort();
