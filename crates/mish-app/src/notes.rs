@@ -232,9 +232,16 @@ mod tests {
 
     #[test]
     fn no_mark_of_markdown_is_seen() {
-        let h = Harness::builder()
+        let mut h = Harness::builder()
             .with_size(egui::vec2(520.0, 700.0))
-            .build_ui(|ui| show(ui, NOTES, Lang::En));
+            .build_ui(|ui| {
+                crate::theme::install_fonts(ui.ctx(), Lang::En, &Default::default(), None);
+                // They are there from the next pass on.
+                if ui.ctx().cumulative_pass_nr() > 1 {
+                    show(ui, NOTES, Lang::En);
+                }
+            });
+        h.run_steps(3);
         for text in ["third", "SVG files", "examples/shades.mish", "the list"] {
             assert_eq!(h.query_all_by_label(text).count(), 1, "{text}");
         }
