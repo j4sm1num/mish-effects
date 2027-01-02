@@ -192,21 +192,37 @@ pub fn scrambled([x, y, z]: [i64; 3], seed: u32) -> u32 {
 }
 
 /// Gradient noise by its definition: the corners of a cell, each with a slope of its own.
-pub fn smooth(p: [f64; 3], seed: u32) -> f64 {
-    let k = p.map(f64::floor);
+///
+/// NOTE: the films of `flow.rs` ask for it five million times a picture, in code that is not
+/// optimised. So what the corners share is worked out once, and there are no closures and no
+/// iterators here: with them it took about four times as long.
+pub fn smooth([x, y, z]: [f64; 3], seed: u32) -> f64 {
+    let (kx, ky, kz) = (x.floor(), y.floor(), z.floor());
+    // How far the place is from both sides of the cell each way, and how much they count there.
+    let (x, y, z) = (x - kx, y - ky, z - kz);
+    let (xs, ys, zs) = ([x, x - 1.0], [y, y - 1.0], [z, z - 1.0]);
+    let fx = [faded(xs[0]), faded(xs[1])];
+    let fy = [faded(ys[0]), faded(ys[1])];
+    let fz = [faded(zs[0]), faded(zs[1])];
+    let (kx, ky, kz) = (kx as i64, ky as i64, kz as i64);
     let mut sum = 0.0;
     for corner in 0..8 {
-        let c = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1];
-        let d = [0, 1, 2].map(|i| p[i] - k[i] - f64::from(c[i]));
-        let h = scrambled([0, 1, 2].map(|i| k[i] as i64 + i64::from(c[i])), seed);
-        let sign = |bit: u32| if h & bit == 0 { 1.0 } else { -1.0 };
-        let (a, b) = [(0, 1), (1, 2), (2, 0)][((h >> 2) % 3) as usize];
-        let slope = sign(1) * d[a] + sign(2) * d[b];
-        let fade = |x: f64| {
-            let t = 1.0 - x.abs();
-            t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+        let (i, j, k) = (corner & 1, (corner >> 1) & 1, corner >> 2);
+        let h = scrambled([kx + i as i64, ky + j as i64, kz + k as i64], seed);
+        let (a, b) = match (h >> 2) % 3 {
+            0 => (xs[i], ys[j]),
+            1 => (ys[j], zs[k]),
+            _ => (zs[k], xs[i]),
         };
-        sum += slope * d.iter().map(|x| fade(*x)).product::<f64>();
+        let a = if h & 1 == 0 { a } else { -a };
+        let b = if h & 2 == 0 { b } else { -b };
+        sum += (a + b) * (fx[i] * fy[j] * fz[k]);
     }
     sum
+}
+
+/// How much a side of a cell counts at so far from it: all at 0, nothing at 1.
+fn faded(far: f64) -> f64 {
+    let t = 1.0 - far.abs();
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }
