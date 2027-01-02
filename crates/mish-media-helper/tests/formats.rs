@@ -5,9 +5,11 @@
 mod common;
 
 use common::*;
-use mish_media::client::{HelperCommand, MediaClient, OpenOptions};
+use mish_media::client::{HelperCommand, MediaClient, MediaError, OpenOptions};
 use mish_media::frame::to_rgba;
-use mish_media::proto::{AudioCodec, AudioEncode, EncodeSettings, VideoCodec, VideoEncode, WRITES};
+use mish_media::proto::{
+    AudioCodec, AudioEncode, EncodeSettings, ErrorKind, VideoCodec, VideoEncode, WRITES,
+};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -504,4 +506,41 @@ fn an_encoder_that_crashes_is_done_without() {
     assert!(e.video.as_deref().is_some_and(|v| v.starts_with("lib")));
     c.encode_finish(e).expect("finish");
     assert_eq!(c.restarts(), 1);
+}
+
+/// Whoever draws has to know whether another encoder would help: not with a file that cannot be
+/// written.
+#[cfg(debug_assertions)]
+#[test]
+fn an_encoder_that_fails_in_the_middle_is_told_from_a_file_that_does() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let list = path("failing-card.txt");
+    std::fs::write(&list, "3\n").expect("written");
+    let mut cmd = HelperCommand::new(env!("CARGO_BIN_EXE_mish-media-helper"));
+    cmd.args.push(WRITES.into());
+    let list = list.to_string_lossy().into_owned();
+    cmd.env
+        .push(("MISH_MEDIA_HELPER_FAILING_CARD".into(), list));
+    let mut c = MediaClient::with_command(cmd);
+    let out = path("failing-card.mp4");
+    let e = c.encode_start(&out, settings(VideoCodec::H264, 25, true));
+    let e = e.expect("it opens");
+    assert_eq!(e.video.as_deref(), Some("failing_card"));
+    let (w, h) = (W as u32, H as u32);
+    let mut send = |n| c.encode_video(&e, w, h, &frame(VideoCodec::H264, n));
+    send(0).expect("the first");
+    send(1).expect("the second");
+    let why = send(2).expect_err("the third");
+    let MediaError::Helper { kind, .. } = &why else {
+        panic!("{why}");
+    };
+    assert_eq!(*kind, ErrorKind::Encoder);
+    assert!(why.may_be_a_driver());
+
+    let nowhere = path("no-such-folder").join("a.mp4");
+    let why = writer().encode_start(&nowhere, settings(VideoCodec::H264, 25, false));
+    let why = why.expect_err("there is no such folder");
+    assert!(!why.may_be_a_driver(), "{why}");
 }

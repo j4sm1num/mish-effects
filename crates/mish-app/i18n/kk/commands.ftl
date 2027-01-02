@@ -107,4 +107,5 @@ err-locked = { $id } қабаты құлыптаулы
 
 cmd-footage = Футаж параметрлері
 cmd-proxy = Прокси
+cmd-make-proxy = Прокси жасау
 cmd-replace-footage = Файлды ауыстыру

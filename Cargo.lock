@@ -2915,6 +2915,7 @@ dependencies = [
 name = "mish-interop"
 version = "0.2.1"
 dependencies = [
+ "flate2",
  "hayro-interpret",
  "image",
  "imagesize",
@@ -2922,6 +2923,7 @@ dependencies = [
  "mish-core",
  "mish-text",
  "mish-vector",
+ "moxcms",
  "thiserror 2.0.21",
  "usvg",
 ]

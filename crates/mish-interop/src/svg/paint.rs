@@ -123,7 +123,7 @@ pub(super) fn placed(by: Affine) -> Vec<(&'static str, Value)> {
 
 /// A map as the place of a layer, and of one that it is tied to if that is not enough: a layer
 /// turns and stretches, but it leans only when one that is stretched holds one that is turned.
-pub(super) fn laid(by: Affine) -> (Place, Option<Place>) {
+pub(crate) fn laid(by: Affine) -> (Place, Option<Place>) {
     let [a, b, c, d, e, f] = by.as_coeffs();
     let position = [e, f].map(tidy);
     let (wide, tall) = (a.hypot(b), c.hypot(d));

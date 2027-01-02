@@ -158,5 +158,6 @@ action-project-settings = プロジェクト設定
 action-footage-settings = フッテージ設定
 action-replace-footage = ファイルを置き換え
 action-use-proxy = プロキシを使用
+action-make-proxy = プロキシを作成
 action-find-missing = 見つからないファイルを検索
 action-collect = プロジェクトとファイルを収集

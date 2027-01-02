@@ -79,9 +79,9 @@ drawing-clip = Ritaglio
 drawing-picture = Immagine
 drawing-pattern = Motivo
 drawing-parts = parti
-drawing-not-footage = un file SVG o PDF diventa una composizione con forme e non può prendere il posto di un metraggio; importalo
+drawing-not-footage = questo file diventa una composizione con livelli e non può prendere il posto di un metraggio; importalo
 drawing-missed-title = Non tutto è stato trasferito
-drawing-missed-body = I livelli non possono contenere tutto ciò che può un file SVG o PDF. Il resto è nella sua composizione.
+drawing-missed-body = Qui i livelli non possono contenere tutto ciò che ha il file. Il resto è nella sua composizione.
 drawing-missed-times = { $n ->
         [one] Una volta
        *[other] { $n } volte
@@ -105,6 +105,15 @@ drawing-left-clip = Non è stato possibile mantenere un ritaglio, quindi si vede
 drawing-left-pages = È arrivata solo la prima pagina
 drawing-left-shading = Una sfumatura di un tipo che qui le forme non hanno è arrivata come immagine
 drawing-left-knockout = Ciò che in un gruppo bucava quello che aveva sotto ora gli sta sopra
+drawing-left-adjustment = I livelli che cambiano i colori di quelli sottostanti sono omessi
+drawing-left-style = Gli stili di livello, come ombre e tracce, sono omessi
+drawing-left-range = Qualcosa che si vedeva solo sulle parti scure o chiare ora si vede ovunque
+drawing-left-through = Un gruppo i cui livelli si fondevano con ciò che sta sotto ora viene fuso per intero
+drawing-left-inside = Il riempimento di un livello era attenuato in un modo che il suo metodo di fusione qui mostra diversamente
+drawing-left-lettering = Il testo è arrivato come immagine: un livello di testo lo avrebbe composto diversamente
+drawing-left-typeface = Un font non è su questo computer: il suo testo è arrivato come immagine
+drawing-left-painted = Una forma o un riempimento di più colori è arrivato come immagine
+drawing-left-unpainted = Un riempimento di cui il file non ha i pixel è omesso
 project-sequences-title = Immagini numerate
 project-sequences-body = { $n ->
         [one] Queste immagini sembrano i fotogrammi di un video.

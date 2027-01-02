@@ -141,6 +141,12 @@ status-collecting = جارٍ نسخ الملفات: { $percent } %
 status-collected = الملفات المنسوخة: { $n }، { $size }: { $path }
 status-collect-missing = الملفات غير الموجودة: { $n }
 status-collect-stopped = توقف النسخ وأُزيل المجلد الجديد
+status-proxy = جارٍ إنشاء الوكلاء: { $percent } %
+status-proxy-more = في الانتظار: { $n }
+status-proxy-made = يُعرض { $name } الآن من الوكيل. أما العرض النهائي فيتم من الملف نفسه
+status-proxy-lost = إطارات تعذّرت قراءتها: { $n }
+status-proxy-stopped = توقف إنشاء الوكلاء وأُزيل الوكيل غير المكتمل
+status-proxy-failed = تعذّر إنشاء وكيل { $name }: { $why }
 status-collect-failed = لم يُجمع المشروع: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -170,6 +176,8 @@ why-drawing-pdf = هذا ليس ملف PDF أو أنه تالف ({ $why })
 why-drawing-locked = الملف مقفل بكلمة مرور
 why-drawing-postscript = لا يوجد PDF داخل الملف؛ احفظه مرة أخرى بمحتوى PDF
 why-drawing-slow = تستغرق قراءة الصفحة وقتًا أطول من اللازم
+why-drawing-layers = في الملف أكثر من { $n } طبقة
+why-drawing-psd = هذا ليس ملف PSD، أو أنه تالف ({ $why })
 why-picture-too-large = حجم { $w } × { $h } أكبر مما يمكن لبطاقة الرسوميات رسمه
 why-too-deep = التراكيب متداخلة بعمق زائد
 why-too-many-layers = في الإطار طبقات كثيرة جدًا

@@ -71,7 +71,10 @@ pub static IRIS: Description = Description {
         Param::new("angle", ParamKind::Angle { default: 0.0 }),
         FEATHER,
     ],
-    shader: include_str!("shaders/iris.wgsl"),
+    shader: concat!(
+        include_str!("shaders/turns.wgsl"),
+        include_str!("shaders/iris.wgsl")
+    ),
     covers: same,
     reads: same,
     passes: |v, _: &Picture| {
@@ -95,7 +98,7 @@ pub static IRIS: Description = Description {
                 (last + soft) * done - soft
             };
             Pass {
-                numbers: [star.steep, edge, 1.0 / soft, star.sector].map(|n| n as f32),
+                numbers: [star.steep, edge, 1.0 / soft, star.sector / TAU].map(|n| n as f32),
                 ..Pass::new("fs_iris")
             }
         })

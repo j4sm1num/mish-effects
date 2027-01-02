@@ -34,6 +34,8 @@ const KEEP_SOUNDS: usize = 32;
 struct Entry {
     footage: Footage,
     opened: Option<(Handle, MediaInfo)>,
+    /// The file itself, for its sound, where a proxy without any is shown.
+    heard: Option<(Handle, MediaInfo)>,
     error: Option<String>,
     /// The error was a missing file: it is tried again once the file is there.
     missing: bool,
@@ -87,6 +89,7 @@ fn same_file(a: &Footage, b: &Footage) -> bool {
     source_path(a) == source_path(b)
         && a.sequence == b.sequence
         && a.use_proxy == b.use_proxy
+        && (!a.use_proxy || a.path == b.path)
         && layer(a) == layer(b)
 }
 
@@ -169,12 +172,10 @@ impl FootageMedia {
             .map(|(id, _)| *id)
             .collect();
         for id in stale {
-            if let Some(Entry {
-                opened: Some((h, _)),
-                ..
-            }) = inner.items.remove(&id)
-            {
-                inner.client.close(h);
+            if let Some(e) = inner.items.remove(&id) {
+                for (h, _) in e.opened.into_iter().chain(e.heard) {
+                    inner.client.close(h);
+                }
             }
             inner.sounds.retain(|((i, _), _)| *i != id);
             ready.forget(id);
@@ -195,6 +196,7 @@ impl FootageMedia {
                     Entry {
                         footage: f.clone(),
                         opened: None,
+                        heard: None,
                         error: None,
                         missing: false,
                     },
@@ -282,7 +284,17 @@ fn open(inner: &mut Inner, item: Id) {
     let sound = e.footage.meta.as_ref().is_some_and(|m| !m.has_video);
     let layer = layer(&e.footage);
     match inner.client.open_layer(Path::new(&path), opts, layer) {
-        Ok(o) if sound || o.1.video.is_some() => e.opened = Some(o),
+        Ok(o) if sound || o.1.video.is_some() => {
+            if o.1.audio.is_none() && path != e.footage.path {
+                let opts = OpenOptions {
+                    sequence: None,
+                    hardware: false,
+                };
+                let own = inner.client.open(Path::new(&e.footage.path), opts);
+                e.heard = own.ok().filter(|(_, i)| i.audio.is_some());
+            }
+            e.opened = Some(o);
+        }
         Ok(_) => e.error = Some(format!("{path} has no pictures")),
         Err(err) => {
             e.error = Some(err.to_string());
@@ -309,7 +321,7 @@ fn second(inner: &mut Inner, item: Id, k: i64) -> Result<Option<Arc<Vec<f32>>>, 
     let Some(e) = inner.items.get(&item) else {
         return Err(());
     };
-    let Some((h, info)) = &e.opened else {
+    let Some((h, info)) = e.heard.as_ref().or(e.opened.as_ref()) else {
         return Err(());
     };
     if info.audio.is_none() {
@@ -341,7 +353,7 @@ impl Media for FootageMedia {
         let Some(e) = inner.items.get(&item) else {
             return true;
         };
-        let Some((_, info)) = &e.opened else {
+        let Some((_, info)) = e.heard.as_ref().or(e.opened.as_ref()) else {
             return false;
         };
         // Footage that loops sounds again with its pictures, as in the mix.

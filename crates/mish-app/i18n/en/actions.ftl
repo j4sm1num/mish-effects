@@ -158,5 +158,6 @@ action-project-settings = Project Settings
 action-footage-settings = Footage Settings
 action-replace-footage = Replace File
 action-use-proxy = Use Proxy
+action-make-proxy = Make Proxy
 action-find-missing = Find Missing Files
 action-collect = Collect Project with Files

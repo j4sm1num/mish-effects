@@ -42,6 +42,7 @@ fails when it is out of date.
 | Footage Settings | `⌘J` | `Ctrl+J` |
 | Replace File |  |  |
 | Use Proxy |  |  |
+| Make Proxy |  |  |
 | Find Missing Files |  |  |
 | Collect Project with Files |  |  |
 | Export | `⌘E` | `Ctrl+E` |

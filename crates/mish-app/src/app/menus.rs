@@ -84,6 +84,7 @@ impl MishApp {
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::FootageSettings));
                     clicked = clicked.or(self.menu_item(ui, Action::ReplaceFootage));
+                    clicked = clicked.or(self.menu_item(ui, Action::MakeProxy));
                     clicked = clicked.or(self.menu_item(ui, Action::UseProxy));
                     ui.separator();
                     clicked = clicked.or(self.menu_item(ui, Action::FindMissing));

@@ -34,6 +34,10 @@ pub fn told(r: &Report) -> String {
     for w in &r.warnings {
         match w {
             Warning::Without(files) => warnings.push(named("rq-without", files)),
+            Warning::Proxies(names) => {
+                let names = ("files", names.join(", ").into());
+                warnings.push(trf("rq-from-proxies", &[names]));
+            }
             Warning::Expression(_) => broken += 1,
         }
     }
@@ -51,7 +55,7 @@ pub fn details(r: &Report) -> Vec<String> {
     const MOST: usize = 8;
     let broken = r.warnings.iter().filter_map(|w| match w {
         Warning::Expression(b) => Some(b),
-        Warning::Without(_) => None,
+        Warning::Without(_) | Warning::Proxies(_) => None,
     });
     let line = |b: &Broken| format!("{} ({}): {}", b.layer, b.comp, b.problem.message);
     let mut all: Vec<String> = broken.clone().take(MOST).map(line).collect();
@@ -82,6 +86,7 @@ pub fn clock(d: Duration) -> String {
 pub fn concern(c: &Concern) -> String {
     match c {
         Concern::Files(names) => trf("rq-before-files", &[("files", names.join(", ").into())]),
+        Concern::Proxies(names) => trf("rq-before-proxies", &[("files", names.join(", ").into())]),
         Concern::Fonts(names) => trf("rq-before-fonts", &[("fonts", names.join(", ").into())]),
         Concern::Room { needs, has } => {
             let size = crate::app::size;

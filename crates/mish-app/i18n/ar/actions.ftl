@@ -158,5 +158,6 @@ action-project-settings = إعدادات المشروع
 action-footage-settings = إعدادات اللقطات
 action-replace-footage = استبدال الملف
 action-use-proxy = استخدام الوكيل
+action-make-proxy = إنشاء وكيل
 action-find-missing = البحث عن الملفات المفقودة
 action-collect = جمع المشروع مع ملفاته

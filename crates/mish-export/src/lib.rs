@@ -7,6 +7,7 @@ mod film;
 mod flow;
 mod layers;
 mod part;
+pub mod proxy;
 mod report;
 mod run;
 mod size;

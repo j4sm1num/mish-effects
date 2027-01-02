@@ -79,9 +79,9 @@ drawing-clip = Beschneidung
 drawing-picture = Bild
 drawing-pattern = Muster
 drawing-parts = Teile
-drawing-not-footage = eine SVG- oder PDF-Datei wird zu einer Komposition mit Formen und kann kein Footage ersetzen; importieren Sie sie
+drawing-not-footage = diese Datei wird zu einer Komposition mit Ebenen und kann kein Footage ersetzen; importieren Sie sie
 drawing-missed-title = Nicht alles wurde übernommen
-drawing-missed-body = Ebenen können nicht alles aufnehmen, was eine SVG- oder PDF-Datei kann. Der Rest ist in ihrer Komposition.
+drawing-missed-body = Ebenen können hier nicht alles aufnehmen, was die Datei enthält. Der Rest ist in ihrer Komposition.
 drawing-missed-times = { $n ->
         [one] Einmal
        *[other] { $n }-mal
@@ -105,6 +105,15 @@ drawing-left-clip = Eine Beschneidung ließ sich nicht erhalten, daher ist zu se
 drawing-left-pages = Nur die erste Seite wurde übernommen
 drawing-left-shading = Ein Verlauf einer Art, die Formen hier nicht kennen, kam als Bild
 drawing-left-knockout = Was in einer Gruppe das Darunterliegende ausstanzte, liegt jetzt darüber
+drawing-left-adjustment = Ebenen, die die Farben der darunterliegenden ändern, fehlen
+drawing-left-style = Ebenenstile wie Schatten und Konturen fehlen
+drawing-left-range = Etwas war nur über dunklen oder hellen Stellen zu sehen und ist jetzt überall zu sehen
+drawing-left-through = Eine Gruppe, deren Ebenen sich mit dem darunter mischten, wird jetzt als Ganzes gemischt
+drawing-left-inside = Die Füllung einer Ebene war so abgeschwächt, dass es mit ihrer Füllmethode hier anders aussieht
+drawing-left-lettering = Text kam als Bild: eine Textebene hätte ihn anders gesetzt
+drawing-left-typeface = Eine Schrift ist nicht auf diesem Computer: ihr Text kam als Bild
+drawing-left-painted = Eine Form oder Füllung mit mehr als einer Farbe kam als Bild
+drawing-left-unpainted = Eine Füllung, von der die Datei keine Pixel hat, fehlt
 project-sequences-title = Nummerierte Bilder
 project-sequences-body = { $n ->
         [one] Diese Bilder sehen aus wie die Frames eines Videos.

@@ -135,6 +135,12 @@ status-collecting = Файлдар көшірілуде: { $percent } %
 status-collected = { $n } файл көшірілді, { $size }: { $path }
 status-collect-missing = { $n } файл табылмады
 status-collect-stopped = Көшіру тоқтатылды, жаңа қалта жойылды
+status-proxy = Прокси жасалуда: { $percent } %
+status-proxy-more = кезекте: { $n }
+status-proxy-made = { $name } енді проксиден көрсетіледі. Рендер файлдың өзінен жасалады
+status-proxy-lost = Оқылмаған кадрлар: { $n }
+status-proxy-stopped = Прокси жасау тоқтатылды, аяқталмағаны жойылды
+status-proxy-failed = { $name } үшін прокси жасалмады: { $why }
 status-collect-failed = Жоба жиналмады: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -164,6 +170,8 @@ why-drawing-pdf = бұл PDF файлы емес немесе ол бүлінг�
 why-drawing-locked = файл құпиясөзбен жабылған
 why-drawing-postscript = файлдың ішінде PDF жоқ; оны PDF мазмұнымен қайта сақтаңыз
 why-drawing-slow = бетті оқу тым ұзаққа созылды
+why-drawing-layers = файлда { $n } қабаттан көп
+why-drawing-psd = бұл PSD файлы емес немесе ол зақымдалған ({ $why })
 why-picture-too-large = { $w } × { $h } бейнекарта сала алатын өлшемнен үлкен
 why-too-deep = композициялар тым терең кірістірілген
 why-too-many-layers = кадрда қабат тым көп

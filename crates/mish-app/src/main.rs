@@ -55,6 +55,7 @@ mod profiler;
 mod project_panel;
 mod project_settings;
 mod properties;
+mod proxies;
 mod queue;
 mod queue_panel;
 mod region;

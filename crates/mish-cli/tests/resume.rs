@@ -346,3 +346,59 @@ fn a_render_that_was_killed_goes_on() {
     }
     assert_same(&one, &parts, 1);
 }
+
+/// An encoder of the graphics card that breaks down costs its piece and not the render. If it does
+/// so again and again, the processor makes the film.
+#[cfg(debug_assertions)]
+#[test]
+fn a_render_goes_on_when_the_encoder_breaks_down() {
+    if !have_tools() || engine().is_none() {
+        return;
+    }
+    let src = folder("card-src");
+    let at = src.join("p.mish");
+    mish_project::save(&project(&src), &at).expect("saved");
+    // `card` has a line for every piece that is begun on the card: where it fails, if it does.
+    let export = |name: &str, card: &str, more: &[&str]| {
+        let (dir, list) = (folder(&format!("card-{name}")), src.join(name));
+        std::fs::write(&list, card).expect("written");
+        let o = Proc::new(env!("CARGO_BIN_EXE_mish-cli"))
+            .args(["export", "--comp", "Main", "--codec", "h264", "--project"])
+            .arg(&at)
+            .arg("--out")
+            .arg(dir.join("a.mp4"))
+            .args(more)
+            .env("MISH_MEDIA_HELPER_FAILING_CARD", &list)
+            .output()
+            .expect("runs");
+        let said = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert!(o.status.success(), "{name}: {said}");
+        let left = std::fs::read_to_string(&list).expect("the list");
+        (dir, said, left)
+    };
+    let (whole, said, _) = export("none", "", &["--no-hardware"]);
+    let by = |who: &str| format!("{FRAMES} frames with {who}");
+    assert!(said.contains(&by("lib")), "{said}");
+
+    // Three pieces, and the second one twice: the first one is not made again.
+    let (dir, said, left) = export("once", "well\n5\nwell\nwell\nrest", &[]);
+    assert!(said.contains(&by("failing_card")), "{said}");
+    assert_eq!(left, "rest");
+    assert_same(&whole, &dir, 1);
+
+    // The same if it does not open for a moment.
+    let (dir, said, left) = export("closed", "well\nclosed\nwell\nwell\nrest", &[]);
+    assert!(said.contains(&by("failing_card")), "{said}");
+    assert_eq!(left, "rest");
+    assert_same(&whole, &dir, 1);
+
+    // It is not tried for ever: neither if it always fails in the second piece, nor if it does not
+    // open now and then, which throws away the first one and begins anew.
+    for (name, again) in [("always", "5\n"), ("in-turn", "5\n5\nclosed\nwell\n")] {
+        let card = format!("well\n{}", again.repeat(20));
+        let (dir, said, left) = export(name, &card, &[]);
+        assert!(said.contains(&by("lib")), "{name}: {said}");
+        assert!(!left.is_empty(), "{name}: until the list was at its end");
+        assert_same(&whole, &dir, 1);
+    }
+}

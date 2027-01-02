@@ -159,6 +159,12 @@ status-collect-missing = { $n ->
        *[other] { $n } Dateien wurden
     } nicht gefunden
 status-collect-stopped = Kopieren angehalten, der neue Ordner wurde entfernt
+status-proxy = Proxys werden erstellt: { $percent } %
+status-proxy-more = wartend: { $n }
+status-proxy-made = { $name } wird jetzt aus dem Proxy gezeigt. Gerendert wird aus der Datei selbst
+status-proxy-lost = Nicht lesbare Bilder: { $n }
+status-proxy-stopped = Erstellen von Proxys angehalten, der unfertige wurde entfernt
+status-proxy-failed = Der Proxy von { $name } konnte nicht erstellt werden: { $why }
 status-collect-failed = Das Projekt wurde nicht gesammelt: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -188,6 +194,8 @@ why-drawing-pdf = dies ist keine PDF-Datei, oder sie ist beschädigt ({ $why })
 why-drawing-locked = die Datei ist mit einem Passwort gesperrt
 why-drawing-postscript = die Datei enthält kein PDF; speichern Sie sie erneut mit PDF-Inhalt
 why-drawing-slow = das Lesen der Seite dauert zu lange
+why-drawing-layers = die Datei hat mehr als { $n } Ebenen
+why-drawing-psd = das ist keine PSD-Datei, oder sie ist beschädigt ({ $why })
 why-picture-too-large = { $w } × { $h } ist mehr, als die Grafikkarte zeichnen kann
 why-too-deep = die Kompositionen sind zu tief verschachtelt
 why-too-many-layers = das Bild hat zu viele Ebenen

@@ -46,10 +46,13 @@ exr = { version = "1.74", default-features = false }
 half = "2.7"
 image = { version = "0.25", default-features = false, features = ["png"] }
 resvg = "0.51"
-# The same version as resvg has: it is its parser.
 # PDF and Illustrator files. Its makers say that it still changes, so one version is named.
 hayro-interpret = "=0.10.0"
 imagesize = "0.15"
+# The colours and the packed pixels of PSD files.
+flate2 = "1.1"
+moxcms = "0.8"
+# The same version as resvg has: it is its parser.
 usvg = { version = "0.51", default-features = false, features = ["text"] }
 rquickjs = "0.15"
 ocio = "0.3"

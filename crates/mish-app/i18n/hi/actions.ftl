@@ -158,5 +158,6 @@ action-project-settings = प्रोजेक्ट सेटिंग
 action-footage-settings = फ़ुटेज सेटिंग
 action-replace-footage = फ़ाइल बदलें
 action-use-proxy = प्रॉक्सी इस्तेमाल करें
+action-make-proxy = प्रॉक्सी बनाएँ
 action-find-missing = गायब फ़ाइलें खोजें
 action-collect = प्रोजेक्ट को फ़ाइलों के साथ इकट्ठा करें

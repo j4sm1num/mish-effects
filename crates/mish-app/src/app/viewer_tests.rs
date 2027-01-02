@@ -23,7 +23,9 @@ use std::time::{Duration, Instant};
 pub fn gpu_turn() -> MutexGuard<'static, ()> {
     static TURN: Mutex<()> = Mutex::new(());
     // A failed test must not fail the others.
-    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    mish_gpu::keep_drivers();
+    turn
 }
 
 /// A turn on the GPU, or none without an adapter.

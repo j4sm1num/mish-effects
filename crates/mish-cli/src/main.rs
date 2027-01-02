@@ -25,8 +25,8 @@ usage:
   mish-cli bench --scenes <folder> --out <report.json> [--software]
 
 resave reads a project of any supported schema and writes it in the current one.
-import takes an SVG, PDF or AI file as a composition of its size with layers in it, as long and
-as fast as the composition --comp if that is given; of a PDF it takes the first page. Its
+import takes an SVG, PDF, AI, PSD or PSB file as a composition of its size with layers in it, as
+long and as fast as the composition --comp if that is given; of a PDF it takes the first page. Its
 pictures are written into a folder beside it, and what the file has and layers cannot hold is
 listed.
 export codecs: h264, hevc, hevc10, av1 (hardware encoder when available), vp9 (alpha);

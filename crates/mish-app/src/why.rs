@@ -137,6 +137,7 @@ fn of_export(e: &ExportError) -> Option<String> {
         // The reason is their source.
         ExportError::Stopped
         | ExportError::Media(_)
+        | ExportError::Card(_)
         | ExportError::Render(_)
         | ExportError::Sound(_)
         | ExportError::System(_)

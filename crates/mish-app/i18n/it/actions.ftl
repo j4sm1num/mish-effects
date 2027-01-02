@@ -158,5 +158,6 @@ action-project-settings = Impostazioni progetto
 action-footage-settings = Impostazioni metraggio
 action-replace-footage = Sostituisci file
 action-use-proxy = Usa proxy
+action-make-proxy = Crea proxy
 action-find-missing = Trova i file mancanti
 action-collect = Raccogli il progetto con i file

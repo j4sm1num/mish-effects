@@ -158,5 +158,6 @@ action-project-settings = 项目设置
 action-footage-settings = 素材设置
 action-replace-footage = 替换文件
 action-use-proxy = 使用代理
+action-make-proxy = 创建代理
 action-find-missing = 查找缺失的文件
 action-collect = 收集项目及其文件

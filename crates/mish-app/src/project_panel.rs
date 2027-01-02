@@ -8,6 +8,7 @@ use crate::gone::Gone;
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::panels::{Request, fps, timecode};
+use crate::proxies::{self, Proxies};
 use crate::timeline::Edit;
 use crate::widgets::{self, Lead, ROW, Row};
 use egui::{CornerRadius, FontId, Rect, Sense, Stroke, Ui, Vec2, pos2};
@@ -307,6 +308,7 @@ pub struct Ctx<'a> {
     pub edits: &'a mut Vec<Edit>,
     pub keymap: &'a Keymap,
     pub gone: &'a Gone,
+    pub proxies: &'a Proxies,
 }
 
 pub fn show(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>) {
@@ -708,6 +710,11 @@ fn menu(ui: &mut Ui, st: &mut ProjectState, cx: &mut Ctx<'_>, id: Id, it: &Item)
                 if item(ui, &format!("{}…", tr(a.label_key())), Some(a), on) {
                     cx.requests.push(Request::Run(a));
                 }
+            }
+            let a = Action::MakeProxy;
+            let can = proxies::wanted(f, cx.gone) && !cx.proxies.has(id);
+            if item(ui, tr(a.label_key()), Some(a), can) {
+                cx.requests.push(Request::Run(a));
             }
             let key = match f.use_proxy {
                 true => "project-proxy-off",

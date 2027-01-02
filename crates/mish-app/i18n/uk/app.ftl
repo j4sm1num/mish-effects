@@ -140,6 +140,12 @@ status-collecting = Копіювання файлів: { $percent } %
 status-collected = Скопійовано файлів: { $n }, { $size }: { $path }
 status-collect-missing = Не знайдено файлів: { $n }
 status-collect-stopped = Копіювання зупинено, нову папку видалено
+status-proxy = Створення проксі: { $percent } %
+status-proxy-more = у черзі: { $n }
+status-proxy-made = { $name } тепер показується з проксі. Рендер іде із самого файлу
+status-proxy-lost = Не вдалося прочитати кадрів: { $n }
+status-proxy-stopped = Створення проксі зупинено, недороблений видалено
+status-proxy-failed = Не вдалося створити проксі для { $name }: { $why }
 status-collect-failed = Проєкт не зібрано: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -169,6 +175,8 @@ why-drawing-pdf = це не файл PDF, або його пошкоджено (
 why-drawing-locked = файл закрито паролем
 why-drawing-postscript = усередині файлу немає PDF; збережіть його ще раз із вмістом PDF
 why-drawing-slow = сторінка читається надто довго
+why-drawing-layers = у файлі понад { $n } шарів
+why-drawing-psd = це не файл PSD, або він пошкоджений ({ $why })
 why-picture-too-large = { $w } × { $h } більше, ніж може намалювати відеокарта
 why-too-deep = композиції вкладено занадто глибоко
 why-too-many-layers = у кадрі забагато шарів

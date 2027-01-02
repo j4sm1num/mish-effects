@@ -53,6 +53,17 @@ struct VEnc {
     last: Option<i64>,
     width: u32,
     height: u32,
+    /// The picture at which it fails, see [`failing_card`].
+    #[cfg(debug_assertions)]
+    fails_at: Option<i64>,
+}
+
+/// The encoder is to blame.
+fn broke(e: impl Into<Fail>) -> Fail {
+    Fail {
+        encoder: true,
+        ..e.into()
+    }
 }
 
 impl VEnc {
@@ -82,13 +93,17 @@ impl VEnc {
     }
 
     fn send(&mut self, at: i64, out: &mut ff::format::context::Output) -> Result<(), Fail> {
+        #[cfg(debug_assertions)]
+        if self.fails_at == Some(self.count) {
+            return Err(broke(Fail::new("the encoder failed (test hook)")));
+        }
         self.dst.set_pts(Some(at));
         match &self.surface {
             Some(s) => {
-                let there = s.upload(&self.dst)?;
-                self.enc.send_frame(&there)?;
+                let there = s.upload(&self.dst).map_err(broke)?;
+                self.enc.send_frame(&there).map_err(broke)?;
             }
-            None => self.enc.send_frame(&self.dst)?,
+            None => self.enc.send_frame(&self.dst).map_err(broke)?,
         }
         drain_video(out, self)
     }
@@ -157,7 +172,7 @@ impl Movie {
             .flags()
             .contains(ff::format::Flags::GLOBAL_HEADER);
         let video = match &s.video {
-            Some(v) => Some(open_video(&mut out, v, global)?),
+            Some(v) => Some(open_any(&mut out, v, global)?),
             None => None,
         };
         let audio = match &s.audio {
@@ -304,7 +319,7 @@ impl Movie {
 
     pub fn finish(mut self) -> Result<(), Fail> {
         if let Some(v) = self.video.as_mut() {
-            v.enc.send_eof()?;
+            v.enc.send_eof().map_err(broke)?;
             drain_video(&mut self.out, v)?;
         }
         if let Some(a) = self.audio.as_mut() {
@@ -386,6 +401,41 @@ fn set_raw_color(enc: &mut ff::codec::encoder::video::Video, rgb: bool) {
             ffi::AVColorRange::AVCOL_RANGE_MPEG
         };
     }
+}
+
+/// Test hook: a graphics card whose encoder breaks down. It is that of the processor by another
+/// name, so that all computers have it. `MISH_MEDIA_HELPER_FAILING_CARD` names a file, and each
+/// movie takes the first line of it: the picture at which the encoder fails, counted from 1, or
+/// `closed` if it does not even open. With any other line, or none, it does what it should.
+#[cfg(debug_assertions)]
+fn failing_card(s: &VideoEncode) -> Option<String> {
+    let list = std::env::var_os("MISH_MEDIA_HELPER_FAILING_CARD").filter(|_| s.hardware)?;
+    let all = std::fs::read_to_string(&list).unwrap_or_default();
+    let (line, rest) = all.split_once('\n').unwrap_or((&all, ""));
+    let _ = std::fs::write(&list, rest);
+    Some(line.to_owned())
+}
+
+/// The first encoder that opens, and its name.
+fn open_any(
+    out: &mut ff::format::context::Output,
+    s: &VideoEncode,
+    global: bool,
+) -> Result<(VEnc, String), Fail> {
+    #[cfg(debug_assertions)]
+    if let Some(line) = failing_card(s) {
+        let by_hand = VideoEncode {
+            hardware: false,
+            ..s.clone()
+        };
+        let (mut v, name) = open_video(out, &by_hand, global)?;
+        if line == "closed" {
+            return Ok((v, name));
+        }
+        v.fails_at = line.parse().ok();
+        return Ok((v, "failing_card".to_owned()));
+    }
+    open_video(out, s, global)
 }
 
 fn open_video(
@@ -529,6 +579,8 @@ fn open_video(
                 last: None,
                 width: s.width,
                 height: s.height,
+                #[cfg(debug_assertions)]
+                fails_at: None,
             },
             name.to_owned(),
         ));
@@ -637,7 +689,7 @@ fn drain_video(out: &mut ff::format::context::Output, v: &mut VEnc) -> Result<()
             }
             Err(ff::Error::Eof) => return Ok(()),
             Err(ff::Error::Other { errno }) if errno == ff::util::error::EAGAIN => return Ok(()),
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(broke(e)),
         }
     }
 }

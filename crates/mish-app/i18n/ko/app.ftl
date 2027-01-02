@@ -135,6 +135,12 @@ status-collecting = 파일 복사 중: { $percent } %
 status-collected = 파일 { $n }개 복사됨, { $size }: { $path }
 status-collect-missing = 파일 { $n }개를 찾을 수 없습니다
 status-collect-stopped = 복사를 중지하고 새 폴더를 제거했습니다
+status-proxy = 프록시 만드는 중: { $percent } %
+status-proxy-more = 대기 중: { $n }
+status-proxy-made = 이제 { $name }을(를) 프록시로 표시합니다. 렌더링은 원본 파일로 합니다
+status-proxy-lost = 읽을 수 없는 프레임: { $n }
+status-proxy-stopped = 프록시 만들기를 중지하고 완성되지 않은 것을 제거했습니다
+status-proxy-failed = { $name }의 프록시를 만들 수 없습니다: { $why }
 status-collect-failed = 프로젝트를 모으지 못함: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -164,6 +170,8 @@ why-drawing-pdf = PDF 파일이 아니거나 손상되었습니다({ $why })
 why-drawing-locked = 파일이 암호로 잠겨 있습니다
 why-drawing-postscript = 파일 안에 PDF가 없습니다. PDF 내용을 포함해 다시 저장하세요
 why-drawing-slow = 페이지를 읽는 데 시간이 너무 오래 걸립니다
+why-drawing-layers = 파일의 레이어가 { $n }개를 넘습니다
+why-drawing-psd = PSD 파일이 아니거나 손상되었습니다({ $why })
 why-picture-too-large = { $w } × { $h }은(는) 그래픽 카드가 그릴 수 있는 크기를 넘습니다
 why-too-deep = 컴포지션이 너무 깊게 중첩되어 있습니다
 why-too-many-layers = 프레임에 레이어가 너무 많습니다

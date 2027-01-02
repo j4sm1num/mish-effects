@@ -67,7 +67,7 @@ pub fn is_postscript(data: &[u8]) -> bool {
 /// Read the first page of a PDF file.
 pub fn read(data: &[u8], names: &Names<'_>) -> Result<Drawing, Error> {
     if data.len() > MAX_BYTES {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge(MAX_BYTES));
     }
     let data = data.to_vec();
     let (send, receive) = mpsc::channel();

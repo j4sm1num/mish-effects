@@ -17,7 +17,7 @@ use std::io::{self, Read, Write};
 /// Bumped on any change that the other side does not understand; the client checks it in the
 /// answer to `Hello`. That answer has to stay readable for all of them: what is added to it has
 /// a default.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 /// Largest message either side reads. Frame times of a long variable-rate video fit.
 pub const MAX_MESSAGE: usize = 32 << 20;
@@ -181,8 +181,10 @@ pub enum ErrorKind {
     OutOfRange,
     /// The request itself is wrong (unknown handle, bad sizes).
     BadRequest,
-    /// An encoder could not be opened or failed.
+    /// An encoder could not be opened, or a file not be written.
     Encode,
+    /// An encoder that was open failed at a picture. Nothing is wrong with the file.
+    Encoder,
     Other,
 }
 
@@ -319,6 +321,12 @@ impl VideoCodec {
     pub fn alpha(self) -> bool {
         use VideoCodec::*;
         matches!(self, Vp9 | ProRes4444 | ProRes4444Xq | Gif | Apng | Webp)
+    }
+
+    /// Whether a graphics card may have an encoder for it.
+    pub fn on_card(self) -> bool {
+        use VideoCodec::*;
+        matches!(self, H264 | Hevc | HevcTen | Av1)
     }
 
     /// Pictures that move: a browser shows them as it shows others, and they have no sound.

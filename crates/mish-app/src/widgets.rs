@@ -837,7 +837,9 @@ pub fn menu_item_with(
     let p = palette(ui);
     let before = if icon.is_some() { ICON + 8.0 } else { 0.0 };
     let font = FontId::proportional(13.0);
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, p.text);
+    // The colour is chosen when it is painted.
+    let text = text.to_owned();
+    let galley = (ui.painter()).layout_no_wrap(text.clone(), font, Color32::PLACEHOLDER);
     let keys_w = keys.map_or(0.0, |c| shortcut_width(ui, c) + 32.0);
     let width = (before + galley.size().x + keys_w + 16.0)
         .max(ui.available_width())
@@ -848,7 +850,7 @@ pub fn menu_item_with(
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW), sense);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, text));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, &text));
     if ui.is_rect_visible(rect) {
         if enabled && resp.hovered() {
             ui.painter()

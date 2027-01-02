@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Drawings among what is imported, SVG and PDF files: reading one, and the list of what shapes cannot hold.
+//! Drawings among what is imported, SVG, PDF and PSD files: reading one, and the list of what
+//! layers cannot hold.
 
 use crate::dialogs::{self, Outcome};
 use crate::i18n::{tr, trf};
@@ -38,9 +39,13 @@ pub fn read(file: &Path, names: &Names<'_>) -> Result<(String, Drawing), String>
         .unwrap_or_default();
     let mut data = Vec::new();
     // One byte more than is read says that there are too many.
-    std::fs::File::open(file)
-        .and_then(|f| f.take(svg::MAX_BYTES as u64 + 1).read_to_end(&mut data))
-        .map_err(|e| why(&e))?;
+    let mut all = || {
+        let mut f = std::fs::File::open(file)?;
+        f.by_ref().take(64).read_to_end(&mut data)?;
+        let rest = mish_interop::most(&data) + 1 - data.len();
+        f.take(rest as u64).read_to_end(&mut data)
+    };
+    all().map_err(|e| why(&e))?;
     let names = Names {
         layer: &name,
         ..*names
@@ -53,12 +58,14 @@ pub fn read(file: &Path, names: &Names<'_>) -> Result<(String, Drawing), String>
 pub fn refusal(e: &svg::Error) -> String {
     let limit = |key: &str, n: usize| trf(key, &[("n", (n as i64).into())]);
     match e {
-        svg::Error::TooLarge => limit("why-drawing-large", svg::MAX_BYTES >> 20),
+        svg::Error::TooLarge(most) => limit("why-drawing-large", most >> 20),
         svg::Error::Packed => tr("why-drawing-packed").to_owned(),
         svg::Error::NotSvg(e) => trf("why-drawing-damaged", &[("why", e.as_str().into())]),
         svg::Error::NoSize => tr("why-drawing-no-size").to_owned(),
         svg::Error::TooWide => limit("why-drawing-wide", MAX_COMP_SIDE as usize),
         svg::Error::TooManyShapes => limit("why-drawing-shapes", svg::MAX_SHAPES),
+        svg::Error::TooManyLayers => limit("why-drawing-layers", mish_interop::psd::MAX_LAYERS),
+        svg::Error::NotPsd(e) => trf("why-drawing-psd", &[("why", e.as_str().into())]),
         svg::Error::Empty => tr("why-drawing-empty").to_owned(),
         svg::Error::NotPdf(e) => trf("why-drawing-pdf", &[("why", e.as_str().into())]),
         svg::Error::Locked => tr("why-drawing-locked").to_owned(),
@@ -91,6 +98,15 @@ fn said(what: What) -> &'static str {
         What::Pages => "drawing-left-pages",
         What::Shading => "drawing-left-shading",
         What::Knockout => "drawing-left-knockout",
+        What::Adjustment => "drawing-left-adjustment",
+        What::Style => "drawing-left-style",
+        What::Range => "drawing-left-range",
+        What::Through => "drawing-left-through",
+        What::Inside => "drawing-left-inside",
+        What::Lettering => "drawing-left-lettering",
+        What::Typeface => "drawing-left-typeface",
+        What::Painted => "drawing-left-painted",
+        What::Unpainted => "drawing-left-unpainted",
     })
 }
 
@@ -213,6 +229,13 @@ mod tests {
         std::fs::write(&file, b"%!PS-Adobe-3.0").expect("writes");
         let why = read(&file, &names()).expect_err("no page in it");
         assert_eq!(why, tr("why-drawing-postscript"));
+        let layers = include_bytes!("../../mish-interop/tests/psd/curves.psd");
+        std::fs::write(&file, layers).expect("writes");
+        let (_, d) = read(&file, &names()).expect("reads");
+        assert_eq!(said(d.left_out[0].what), tr("drawing-left-adjustment"));
+        std::fs::write(&file, &layers[..40]).expect("writes");
+        let why = read(&file, &names()).expect_err("it is cut off");
+        assert!(why.contains("PSD"), "{why}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

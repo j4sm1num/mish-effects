@@ -158,5 +158,6 @@ action-project-settings = 프로젝트 설정
 action-footage-settings = 푸티지 설정
 action-replace-footage = 파일 바꾸기
 action-use-proxy = 프록시 사용
+action-make-proxy = 프록시 만들기
 action-find-missing = 누락된 파일 찾기
 action-collect = 프로젝트와 파일 모으기

@@ -79,9 +79,9 @@ drawing-clip = Recorte
 drawing-picture = Imagen
 drawing-pattern = Motivo
 drawing-parts = partes
-drawing-not-footage = un archivo SVG o PDF se convierte en una composición con formas y no puede ocupar el lugar del material; impórtelo
+drawing-not-footage = este archivo se convierte en una composición con capas y no puede ocupar el lugar de un metraje; impórtelo
 drawing-missed-title = No todo se ha trasladado
-drawing-missed-body = Las capas no pueden contener todo lo que puede un archivo SVG o PDF. El resto está en su composición.
+drawing-missed-body = Las capas no pueden contener aquí todo lo que tiene el archivo. El resto está en su composición.
 drawing-missed-times = { $n ->
         [one] Una vez
        *[other] { $n } veces
@@ -105,6 +105,15 @@ drawing-left-clip = No se ha podido conservar un recorte, así que se ve lo que 
 drawing-left-pages = Solo se ha traído la primera página
 drawing-left-shading = Un degradado de un tipo que las formas no tienen aquí ha llegado como imagen
 drawing-left-knockout = Lo que en un grupo recortaba lo que tenía debajo ahora queda encima
+drawing-left-adjustment = Se omiten las capas que cambian los colores de las que tienen debajo
+drawing-left-style = Se omiten los estilos de capa, como sombras y trazos
+drawing-left-range = Algo que solo se veía sobre partes oscuras o claras ahora se ve en todas partes
+drawing-left-through = Un grupo cuyas capas se fusionaban con lo que hay debajo ahora se fusiona entero
+drawing-left-inside = El relleno de una capa estaba atenuado de un modo que con su modo de fusión aquí se ve distinto
+drawing-left-lettering = El texto llegó como imagen: una capa de texto lo habría compuesto de otra forma
+drawing-left-typeface = Una fuente no está en este equipo: su texto llegó como imagen
+drawing-left-painted = Una forma o un relleno de más de un color llegó como imagen
+drawing-left-unpainted = Se omite un relleno del que el archivo no tiene píxeles
 project-sequences-title = Imágenes numeradas
 project-sequences-body = { $n ->
         [one] Estas imágenes parecen los fotogramas de un vídeo.

@@ -166,6 +166,12 @@ status-collect-missing = { $n ->
        *[other] { $n } files were not found
     }
 status-collect-stopped = Copying stopped, the new folder is removed
+status-proxy = Making proxies: { $percent } %
+status-proxy-more = waiting: { $n }
+status-proxy-made = { $name } is shown from its proxy now. Renders are made from the file itself
+status-proxy-lost = Frames that could not be read: { $n }
+status-proxy-stopped = No more proxies are made, the unfinished one is removed
+status-proxy-failed = The proxy of { $name } could not be made: { $why }
 status-collect-failed = The project was not collected: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -195,6 +201,8 @@ why-drawing-pdf = this is not a PDF file, or it is damaged ({ $why })
 why-drawing-locked = the file is locked with a password
 why-drawing-postscript = the file has no PDF in it; save it again with PDF content
 why-drawing-slow = reading the page takes too long
+why-drawing-layers = the file has more than { $n } layers
+why-drawing-psd = this is not a PSD file, or it is damaged ({ $why })
 why-picture-too-large = { $w } × { $h } is more than the graphics card can draw
 why-too-deep = compositions are nested too deep
 why-too-many-layers = there are too many layers in the frame

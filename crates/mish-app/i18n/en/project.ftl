@@ -79,9 +79,9 @@ drawing-clip = Clip
 drawing-picture = Picture
 drawing-pattern = Pattern
 drawing-parts = parts
-drawing-not-footage = an SVG or PDF file becomes a composition with shapes and cannot take the place of footage; import it
+drawing-not-footage = this file becomes a composition with layers and cannot take the place of footage; import it
 drawing-missed-title = Not Everything Came Over
-drawing-missed-body = Layers cannot hold all that an SVG or PDF file can. The rest is in its composition.
+drawing-missed-body = Layers here cannot hold all that the file has. The rest is in its composition.
 drawing-missed-times = { $n ->
         [one] Once
        *[other] { $n } times
@@ -105,6 +105,15 @@ drawing-left-clip = A clip could not be kept, so what it cut off is seen
 drawing-left-pages = Only the first page came over
 drawing-left-shading = A gradient of a kind that no shape here has came over as a picture
 drawing-left-knockout = Things in a group that cut out what is under them in it now lie over it
+drawing-left-adjustment = Layers that change the colours of those below them are left out
+drawing-left-style = Layer styles, such as shadows and strokes, are left out
+drawing-left-range = Something was seen only over dark or light parts and is now seen everywhere
+drawing-left-through = A group that lets its layers blend with what is under it is now blended as a whole
+drawing-left-inside = The fill of a layer was made fainter in a way that its blending mode shows otherwise here
+drawing-left-lettering = Text came over as a picture: a text layer would have set it otherwise
+drawing-left-typeface = A font is not on this computer: its text came over as a picture
+drawing-left-painted = A shape or a fill of more than one colour came over as a picture
+drawing-left-unpainted = A fill that the file has no pixels of is left out
 project-sequences-title = Numbered Pictures
 project-sequences-body = { $n ->
         [one] These pictures look like the frames of one video.

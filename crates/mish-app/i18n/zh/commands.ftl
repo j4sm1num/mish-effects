@@ -107,4 +107,5 @@ err-locked = 图层 { $id } 已锁定
 
 cmd-footage = 素材设置
 cmd-proxy = 代理
+cmd-make-proxy = 创建代理
 cmd-replace-footage = 替换文件

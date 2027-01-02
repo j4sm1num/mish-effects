@@ -107,4 +107,5 @@ err-locked = الطبقة { $id } مقفلة
 
 cmd-footage = إعدادات اللقطات
 cmd-proxy = الوكيل
+cmd-make-proxy = إنشاء وكيل
 cmd-replace-footage = استبدال الملف

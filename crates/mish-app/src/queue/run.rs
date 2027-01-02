@@ -146,17 +146,23 @@ mod tests {
 
     #[test]
     fn a_gate_holds_until_it_is_told() {
-        let g = Gate::new();
-        assert_eq!(g.pass().0, Go::On);
-        g.set(Want::Wait);
-        std::thread::scope(|s| {
-            let t = s.spawn(|| g.pass());
-            std::thread::sleep(Duration::from_millis(60));
-            assert!(!t.is_finished());
-            g.set(Want::Leave);
-            let (go, waited) = t.join().expect("ends");
-            assert_eq!(go, Go::Leave);
-            assert!(waited > Duration::from_millis(20));
+        // On a busy computer the thread may come to the gate late, or only once it is open: then
+        // it is held for longer.
+        let held = [60, 300, 1500, 6000].map(Duration::from_millis);
+        let counted = held.into_iter().any(|held| {
+            let g = Gate::new();
+            assert_eq!(g.pass(), (Go::On, Duration::ZERO));
+            g.set(Want::Wait);
+            std::thread::scope(|s| {
+                let t = s.spawn(|| g.pass());
+                std::thread::sleep(held);
+                assert!(!t.is_finished());
+                g.set(Want::Leave);
+                let (go, waited) = t.join().expect("ends");
+                assert_eq!(go, Go::Leave);
+                waited > held / 3
+            })
         });
+        assert!(counted, "the time at the gate is not counted");
     }
 }

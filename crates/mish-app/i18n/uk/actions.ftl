@@ -158,5 +158,6 @@ action-project-settings = Налаштування проєкту
 action-footage-settings = Налаштування футажу
 action-replace-footage = Замінити файл
 action-use-proxy = Використовувати проксі
+action-make-proxy = Створити проксі
 action-find-missing = Знайти відсутні файли
 action-collect = Зібрати проєкт із файлами

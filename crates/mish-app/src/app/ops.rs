@@ -184,6 +184,7 @@ impl MishApp {
         self.drawing.take(Default::default());
         self.playback = None;
         self.trackers.reset();
+        self.proxies.stop();
         self.generation += 1;
     }
 

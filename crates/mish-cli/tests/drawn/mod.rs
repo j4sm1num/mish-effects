@@ -92,6 +92,8 @@ pub fn ours(engine: &mut mish_render::Engine, data: &[u8]) -> (Picture, Drawing)
         Some((*id, decoded(&drawing.pictures[n].data)))
     });
     let media = Inside(pictures.collect());
+    // It knows footage by its ids, and every drawing has the same ones.
+    engine.clear_cache();
     let settings = mish_render::RenderSettings::default();
     let (width, height, rgba) = engine
         .render_rgba8(&p, comp, 0, &settings, &media)
@@ -134,6 +136,8 @@ pub fn apart(a: &Picture, b: &Picture, much: u8) -> (f64, f64) {
 }
 
 /// A picture as another program drew it.
+// PSD files have the other picture in them.
+#[allow(dead_code)]
 pub fn there(file: &Path) -> Picture {
     let p = image::open(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     let p = p.to_rgba8();

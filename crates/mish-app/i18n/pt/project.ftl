@@ -79,9 +79,9 @@ drawing-clip = Recorte
 drawing-picture = Imagem
 drawing-pattern = Padrão
 drawing-parts = partes
-drawing-not-footage = um arquivo SVG ou PDF vira uma composição com formas e não pode ocupar o lugar de uma gravação; importe-o
+drawing-not-footage = este arquivo se torna uma composição com camadas e não pode ocupar o lugar de uma gravação; importe-o
 drawing-missed-title = Nem tudo foi trazido
-drawing-missed-body = As camadas não comportam tudo o que um arquivo SVG ou PDF pode ter. O resto está na composição dele.
+drawing-missed-body = As camadas aqui não comportam tudo o que o arquivo tem. O resto está na composição dele.
 drawing-missed-times = { $n ->
         [one] Uma vez
        *[other] { $n } vezes
@@ -105,6 +105,15 @@ drawing-left-clip = Não foi possível manter um recorte, então aparece o que e
 drawing-left-pages = Só veio a primeira página
 drawing-left-shading = Um gradiente de um tipo que as formas não têm aqui veio como imagem
 drawing-left-knockout = O que recortava, dentro de um grupo, o que estava embaixo agora fica por cima
+drawing-left-adjustment = As camadas que mudam as cores das que estão abaixo foram omitidas
+drawing-left-style = Os estilos de camada, como sombras e traçados, foram omitidos
+drawing-left-range = Algo que só aparecia sobre partes escuras ou claras agora aparece em toda parte
+drawing-left-through = Um grupo cujas camadas se mesclavam com o que está abaixo agora é mesclado por inteiro
+drawing-left-inside = O preenchimento de uma camada foi atenuado de um modo que o modo de mesclagem dela mostra diferente aqui
+drawing-left-lettering = O texto veio como imagem: uma camada de texto o teria composto de outro jeito
+drawing-left-typeface = Uma fonte não está neste computador: o texto dela veio como imagem
+drawing-left-painted = Uma forma ou um preenchimento de mais de uma cor veio como imagem
+drawing-left-unpainted = Um preenchimento do qual o arquivo não tem pixels foi omitido
 project-sequences-title = Imagens numeradas
 project-sequences-body = { $n ->
         [one] Estas imagens parecem os quadros de um vídeo.

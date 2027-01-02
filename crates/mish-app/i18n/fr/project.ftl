@@ -79,9 +79,9 @@ drawing-clip = Découpe
 drawing-picture = Image
 drawing-pattern = Motif
 drawing-parts = parties
-drawing-not-footage = un fichier SVG ou PDF devient une composition avec des formes et ne peut pas remplacer un métrage ; importez-le
+drawing-not-footage = ce fichier devient une composition avec des calques et ne peut pas remplacer un métrage ; importez-le
 drawing-missed-title = Tout n’a pas été repris
-drawing-missed-body = Les calques ne peuvent pas contenir tout ce que peut un fichier SVG ou PDF. Le reste est dans sa composition.
+drawing-missed-body = Les calques ne peuvent pas contenir ici tout ce que le fichier possède. Le reste est dans sa composition.
 drawing-missed-times = { $n ->
         [one] Une fois
        *[other] { $n } fois
@@ -105,6 +105,15 @@ drawing-left-clip = Une découpe n’a pas pu être conservée, on voit donc ce 
 drawing-left-pages = Seule la première page a été reprise
 drawing-left-shading = Un dégradé d’un type que les formes n’ont pas ici est venu comme image
 drawing-left-knockout = Ce qui, dans un groupe, évidait ce qui était dessous se trouve maintenant par-dessus
+drawing-left-adjustment = Les calques qui changent les couleurs de ceux du dessous sont omis
+drawing-left-style = Les styles de calque, comme les ombres et les contours, sont omis
+drawing-left-range = Un élément visible seulement sur les parties sombres ou claires est maintenant visible partout
+drawing-left-through = Un groupe dont les calques se fondaient avec ce qui est dessous est maintenant fondu en entier
+drawing-left-inside = Le fond d’un calque était atténué d’une façon que son mode de fusion rend autrement ici
+drawing-left-lettering = Le texte est arrivé en image : un calque de texte l’aurait composé autrement
+drawing-left-typeface = Une police n’est pas sur cet ordinateur : son texte est arrivé en image
+drawing-left-painted = Une forme ou un fond de plusieurs couleurs est arrivé en image
+drawing-left-unpainted = Un fond dont le fichier n’a pas les pixels est omis
 project-sequences-title = Images numérotées
 project-sequences-body = { $n ->
         [one] Ces images ressemblent à celles d’une même vidéo.

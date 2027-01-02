@@ -76,9 +76,9 @@ drawing-clip = قص
 drawing-picture = صورة
 drawing-pattern = نقش
 drawing-parts = أجزاء
-drawing-not-footage = ملف SVG أو PDF يصير تركيبًا فيه أشكال ولا يمكنه أن يحل محل اللقطات؛ استورده
+drawing-not-footage = يصبح هذا الملف تركيبًا فيه طبقات ولا يمكنه أن يحل محل لقطة؛ استورده
 drawing-missed-title = لم يُنقل كل شيء
-drawing-missed-body = لا تتسع الطبقات لكل ما يتسع له ملف SVG أو PDF. والباقي موجود في تركيبه.
+drawing-missed-body = لا تتسع الطبقات هنا لكل ما في الملف. والباقي موجود في تركيبه.
 drawing-missed-times = { $n ->
         [one] مرة واحدة
         [two] مرتان
@@ -105,6 +105,15 @@ drawing-left-clip = تعذّر الإبقاء على قص، فظهر ما كان
 drawing-left-pages = وصلت الصفحة الأولى فقط
 drawing-left-shading = وصل تدرّج من نوع لا تعرفه الأشكال هنا على هيئة صورة
 drawing-left-knockout = ما كان يقتطع داخل مجموعة ما تحته صار الآن فوقه
+drawing-left-adjustment = تُركت الطبقات التي تغيّر ألوان ما تحتها
+drawing-left-style = تُركت أنماط الطبقات، مثل الظلال والحدود
+drawing-left-range = شيء كان يظهر فوق الأجزاء الداكنة أو الفاتحة فقط صار يظهر في كل مكان
+drawing-left-through = مجموعة كانت طبقاتها تمتزج بما تحتها صارت تُمزج كاملة
+drawing-left-inside = خُفّفت تعبئة طبقة بطريقة يُظهرها وضع المزج هنا بشكل مختلف
+drawing-left-lettering = جاء النص صورةً: كانت طبقة النص سترتبه بشكل آخر
+drawing-left-typeface = أحد الخطوط غير موجود على هذا الحاسوب: جاء نصه صورةً
+drawing-left-painted = شكل أو تعبئة بأكثر من لون جاء صورةً
+drawing-left-unpainted = تُركت تعبئة لا توجد بكسلاتها في الملف
 project-sequences-title = صور مرقّمة
 project-sequences-body = { $n ->
         [one] تبدو هذه الصور إطارات فيديو واحد.

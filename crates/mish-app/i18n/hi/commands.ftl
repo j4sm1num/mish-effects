@@ -107,4 +107,5 @@ err-locked = लेयर { $id } लॉक है
 
 cmd-footage = फ़ुटेज सेटिंग
 cmd-proxy = प्रॉक्सी
+cmd-make-proxy = प्रॉक्सी बनाएँ
 cmd-replace-footage = फ़ाइल बदलना

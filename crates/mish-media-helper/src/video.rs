@@ -41,6 +41,8 @@ const NEAR: u64 = 8;
 #[derive(Debug)]
 pub struct Fail {
     pub not_found: bool,
+    /// An encoder failed at a picture, and not the file it writes to.
+    pub encoder: bool,
     pub message: String,
 }
 
@@ -48,6 +50,7 @@ impl Fail {
     pub fn new(message: impl Into<String>) -> Fail {
         Fail {
             not_found: false,
+            encoder: false,
             message: message.into(),
         }
     }

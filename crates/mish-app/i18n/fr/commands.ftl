@@ -107,4 +107,5 @@ err-locked = Le calque { $id } est verrouillé
 
 cmd-footage = Réglages du métrage
 cmd-proxy = Proxy
+cmd-make-proxy = Créer un proxy
 cmd-replace-footage = Remplacement du fichier

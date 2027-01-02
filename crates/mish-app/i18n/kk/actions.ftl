@@ -158,5 +158,6 @@ action-project-settings = Жоба параметрлері
 action-footage-settings = Футаж параметрлері
 action-replace-footage = Файлды ауыстыру
 action-use-proxy = Проксиді пайдалану
+action-make-proxy = Прокси жасау
 action-find-missing = Жоқ файлдарды табу
 action-collect = Жобаны файлдарымен жинау

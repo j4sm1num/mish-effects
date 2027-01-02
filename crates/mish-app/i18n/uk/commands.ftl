@@ -107,4 +107,5 @@ err-locked = Шар { $id } заблоковано
 
 cmd-footage = Налаштування футажу
 cmd-proxy = Проксі
+cmd-make-proxy = Створити проксі
 cmd-replace-footage = Заміна файлу

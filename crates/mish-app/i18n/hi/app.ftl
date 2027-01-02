@@ -135,6 +135,12 @@ status-collecting = फ़ाइलें कॉपी हो रही है�
 status-collected = { $n } फ़ाइलें कॉपी हुईं, { $size }: { $path }
 status-collect-missing = { $n } फ़ाइलें नहीं मिलीं
 status-collect-stopped = कॉपी रोकी गई, नया फ़ोल्डर हटा दिया गया
+status-proxy = प्रॉक्सी बन रही हैं: { $percent } %
+status-proxy-more = इंतज़ार में: { $n }
+status-proxy-made = { $name } अब अपनी प्रॉक्सी से दिख रहा है। रेंडर मूल फ़ाइल से होता है
+status-proxy-lost = जो फ़्रेम पढ़े नहीं जा सके: { $n }
+status-proxy-stopped = प्रॉक्सी बनाना रोका गया, अधूरी प्रॉक्सी हटा दी गई
+status-proxy-failed = { $name } की प्रॉक्सी नहीं बन सकी: { $why }
 status-collect-failed = प्रोजेक्ट इकट्ठा नहीं हुआ: { $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -164,6 +170,8 @@ why-drawing-pdf = यह PDF फ़ाइल नहीं है या खर�
 why-drawing-locked = फ़ाइल पासवर्ड से बंद है
 why-drawing-postscript = फ़ाइल के अंदर PDF नहीं है; इसे PDF सामग्री के साथ फिर से सहेजें
 why-drawing-slow = पेज पढ़ने में बहुत ज़्यादा समय लग रहा है
+why-drawing-layers = फ़ाइल में { $n } से अधिक परतें हैं
+why-drawing-psd = यह PSD फ़ाइल नहीं है, या यह खराब है ({ $why })
 why-picture-too-large = { $w } × { $h } ग्राफ़िक्स कार्ड की क्षमता से बड़ा है
 why-too-deep = कंपोज़िशन बहुत गहराई तक एक-दूसरे के अंदर हैं
 why-too-many-layers = फ़्रेम में बहुत ज़्यादा लेयर हैं

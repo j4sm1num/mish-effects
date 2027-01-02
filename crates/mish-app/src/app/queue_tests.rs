@@ -5,7 +5,7 @@
 use super::scenario::{Folder, ready, wait};
 use super::{Launch, MishApp};
 use crate::i18n::Lang;
-use crate::queue::{Failure, Preset, State};
+use crate::queue::{Concern, Failure, Preset, State};
 use crate::session::Session;
 use egui::Shape;
 use egui_kittest::Harness;
@@ -689,6 +689,49 @@ fn what_a_render_of_another_project_lacks_is_said_before_it_starts() {
     assert_said(&h, &["Before it starts"]);
     assert!(written(&h).iter().any(|s| s.contains("gone.mp4")));
     assert!(!h.state().queue.rendering());
+}
+
+/// A proxy takes the place of a file that is missing there as well, and that is said.
+#[test]
+fn a_render_of_another_project_says_that_it_takes_proxies() {
+    let mut h = window(Lang::En);
+    let here = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+    let s = h.state_mut().session.as_mut().expect("session");
+    let end = settings().duration;
+    for (i, (name, proxy)) in [("light", here), ("neither", "/nowhere/small.mov")]
+        .into_iter()
+        .enumerate()
+    {
+        let item = Id(10 + i as u64);
+        let mut footage = Footage::file("/nowhere/gone.mp4");
+        (footage.proxy, footage.use_proxy) = (Some(proxy.into()), true);
+        let add = Command::AddFootage {
+            id: item,
+            name: name.into(),
+            parent: None,
+            footage,
+        };
+        assert!(s.apply_in(add, None));
+        let add = Command::AddLayer {
+            comp: LOST,
+            id: Id(20 + i as u64),
+            index: 0,
+            layer: Box::new(Layer::new(
+                name,
+                LayerKind::Footage { item },
+                Time::ZERO,
+                end,
+            )),
+        };
+        assert!(s.apply_in(add, None));
+    }
+    let q = &mut h.state_mut().queue;
+    q.add(LOST, "Lost".into(), "lost.png".into(), [0, 3]);
+    h.state_mut().replace_session(Session::untitled());
+    let said = h.state().queue.look(None, &crate::gone::Gone::default());
+    let has = |c| said.contains(&c);
+    assert!(has(Concern::Proxies(vec!["light".into()])), "{said:?}");
+    assert!(has(Concern::Files(vec!["neither".into()])), "{said:?}");
 }
 
 /// The queue renders what the composition has now, and says what that is.

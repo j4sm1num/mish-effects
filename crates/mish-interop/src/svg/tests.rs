@@ -558,7 +558,7 @@ fn a_small_file_does_not_grow_without_a_limit() {
         &format!(r#"<!ENTITY a "{}">"#, "x".repeat(100_000)),
         &"<g id=\"&a;\"/>".repeat(1000),
     );
-    assert!(matches!(reading(&long), Err(Error::TooLarge)));
+    assert!(matches!(reading(&long), Err(Error::TooLarge(_))));
     let many = of(
         &format!(r#"<!ENTITY a "{}">"#, "<g/>".repeat(10_000)),
         &"&a;".repeat(1000),

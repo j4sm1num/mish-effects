@@ -135,6 +135,12 @@ status-collecting = 正在复制文件：{ $percent } %
 status-collected = 已复制 { $n } 个文件，{ $size }：{ $path }
 status-collect-missing = 未找到 { $n } 个文件
 status-collect-stopped = 已停止复制，新文件夹已移除
+status-proxy = 正在创建代理：{ $percent } %
+status-proxy-more = 等待中：{ $n }
+status-proxy-made = { $name } 现在用代理显示。渲染使用原始文件
+status-proxy-lost = 无法读取的帧数：{ $n }
+status-proxy-stopped = 已停止创建代理，未完成的代理已移除
+status-proxy-failed = 无法创建 { $name } 的代理：{ $why }
 status-collect-failed = 项目未能收集：{ $why }
 
 # Why something did not work: put after a colon, so without a capital and a full stop.
@@ -164,6 +170,8 @@ why-drawing-pdf = 这不是 PDF 文件，或文件已损坏（{ $why }）
 why-drawing-locked = 文件已用密码锁定
 why-drawing-postscript = 文件中没有 PDF，请重新保存并包含 PDF 内容
 why-drawing-slow = 读取页面的时间过长
+why-drawing-layers = 文件的图层超过 { $n } 个
+why-drawing-psd = 这不是 PSD 文件，或者文件已损坏（{ $why }）
 why-picture-too-large = { $w } × { $h } 超出了显卡的绘制能力
 why-too-deep = 合成嵌套过深
 why-too-many-layers = 帧中的图层过多

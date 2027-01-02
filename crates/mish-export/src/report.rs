@@ -38,6 +38,8 @@ pub enum Wrote {
 pub enum Warning {
     /// The layers with this footage came out empty, as was asked for.
     Without(Vec<Unread>),
+    /// The proxies of these items are in the files: their own files are not there.
+    Proxies(Vec<String>),
     /// The keyframes counted in the place of an expression.
     Expression(Broken),
 }
@@ -97,6 +99,10 @@ pub enum ExportError {
     // the source.
     #[error("{0}")]
     Media(#[from] MediaError),
+    /// An encoder of the graphics card broke down in the middle. The render goes on without it, so
+    /// this is only told if that is not possible.
+    #[error("{0}")]
+    Card(#[source] MediaError),
     #[error("{0}")]
     Render(#[from] RenderError),
     #[error("{0}")]
@@ -203,6 +209,13 @@ impl fmt::Display for Warning {
                 write!(
                     f,
                     "rendering without footage that cannot be read:\n  {files}"
+                )
+            }
+            Warning::Proxies(names) => {
+                let names = names.join(", ");
+                write!(
+                    f,
+                    "rendered from proxies, as the files are missing: {names}"
                 )
             }
             Warning::Expression(b) => f.write_str(&b.line),

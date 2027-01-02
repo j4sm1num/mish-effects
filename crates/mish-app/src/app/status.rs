@@ -76,6 +76,7 @@ impl MishApp {
             self.media_problem.is_some(),
             self.notice.is_some() || said,
             self.jobs.collecting().is_some(),
+            self.proxies.now().is_some(),
         ] {
             others += if there { COPYING } else { 0.0 };
         }
@@ -90,15 +91,16 @@ impl MishApp {
     }
 
     /// What draws, what is wrong, and what was done last, from the left.
-    fn messages(&self, ui: &mut Ui) {
+    fn messages(&mut self, ui: &mut Ui) {
         let p = self.theme().palette();
         let status = self
             .notice
-            .as_deref()
-            .or(self.session.as_ref().map(|s| s.status.as_str()))
+            .clone()
+            .or(self.session.as_ref().map(|s| s.status.clone()))
             .filter(|s| !s.is_empty());
-        let copying = self.jobs.collecting().map_or(0.0, |_| COPYING);
-        let after_media = copying + status.map_or(0.0, |_| TEXT);
+        let copying = self.jobs.collecting().map_or(0.0, |_| COPYING)
+            + self.proxies.now().map_or(0.0, |_| COPYING);
+        let after_media = copying + status.as_ref().map_or(0.0, |_| TEXT);
         let after_card = after_media + self.media_problem.as_ref().map_or(0.0, |_| TEXT);
         let software = self.adapter.is_empty() || self.adapter.starts_with('!');
         let (icon, color) = if software {
@@ -124,9 +126,10 @@ impl MishApp {
         }
         if let Some(said) = status {
             ui.add_space(8.0);
-            text(ui, said, p.text, copying);
+            text(ui, &said, p.text, copying);
         }
         self.collecting(ui);
+        self.making_proxies(ui);
     }
 }
 

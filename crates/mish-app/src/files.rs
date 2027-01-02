@@ -249,7 +249,9 @@ impl Plan {
             let path = e.path();
             // Links to folders are not followed: they can lead back here.
             let link = e.file_type().is_ok_and(|t| t.is_symlink());
-            if e.file_name().to_string_lossy().starts_with('.') {
+            // Lighter copies made by this program stand for files that are found themselves.
+            let copies = e.file_name() == mish_export::proxy::FOLDER;
+            if copies || e.file_name().to_string_lossy().starts_with('.') {
                 continue;
             } else if !path.is_dir() {
                 let known = |x: &str| MEDIA.iter().any(|m| x.eq_ignore_ascii_case(m));
@@ -719,12 +721,18 @@ mod tests {
     #[test]
     fn a_folder_is_looked_through_with_the_folders_in_it() {
         let dir = std::env::temp_dir().join(format!("mish-look-{}", std::process::id()));
-        for d in ["shots/plates", "shots/notes", "shots/empty"] {
+        for d in [
+            "shots/plates",
+            "shots/notes",
+            "shots/empty",
+            "shots/MISH Proxies",
+        ] {
             std::fs::create_dir_all(dir.join(d)).expect("dir");
         }
         let files = [
             "shots/b.mov",
             "shots/.hidden.mov",
+            "shots/MISH Proxies/b.mov",
             "shots/plates/p_01.png",
             "shots/plates/p_02.png",
             "shots/plates/p_03.png",
