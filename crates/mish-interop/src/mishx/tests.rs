@@ -70,7 +70,7 @@ fn value(l: &Layer, at: &[&str]) -> Value {
 }
 
 /// How often something is told, and what about it.
-fn told<'a>(r: &'a Report, what: What) -> Vec<(&'a str, usize)> {
+fn told(r: &Report, what: What) -> Vec<(&str, usize)> {
     let notes = r.notes.iter().filter(|n| n.what == what);
     notes.map(|n| (n.detail.as_str(), n.at.len())).collect()
 }
@@ -211,11 +211,9 @@ fn layers_are_as_they_were() {
     assert_eq!(value(l, &["audio", "audio_levels"]), Value::Vec2([-6.0; 2]));
     assert_eq!(l.markers[0].time, Time(2 * SECOND));
     assert_eq!(l.markers[0].duration, Time(SECOND));
-    let remap = l
-        .props
-        .get(&path(&[props::TIME_REMAP]))
-        .expect("time remap");
-    assert_eq!(value_at(remap, Time(4 * SECOND)), Value::Scalar(2.0));
+    // The renderer takes the nearest flick, so the last digit does not count.
+    let seconds = mish_anim::source_seconds(l, Time(4 * SECOND));
+    assert!((seconds - 2.0).abs() < 1e-9, "{seconds}");
 
     let (_, n) = layer(&p, "Main", "Nested");
     assert_eq!(n.stretch, Stretch::REVERSED);
@@ -257,7 +255,10 @@ fn keyframes_go_the_same_way() {
     let times: Vec<Time> = place.keys.iter().map(|k| k.time).collect();
     assert_eq!(times, [0, 1, 2].map(|t| Time(t * SECOND)));
     assert!(place.keys[1].roving);
-    assert!(told(&r, What::Motion).is_empty(), "all go as they did there");
+    assert!(
+        told(&r, What::Motion).is_empty(),
+        "all go as they did there"
+    );
 
     // Where one goes another way, that is told.
     let text = written().replace("\"easeOut\":[[0,33.33", "\"easeOut\":[[0,93.33");
